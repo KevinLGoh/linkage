@@ -3,8 +3,9 @@
     python -m linkgraph.store.export [--db PATH] --cutoff YYYY-MM-DD [--out FILE.gexf] [--include-owns]
 
 Edges are the store's `snapshot(cutoff)`, so a later filing cannot change an earlier view. A relationship with only
-negating evidence is left out. `owns` edges are left out unless asked for: the 2,500 Exhibit 21 subsidiaries swamp the
-customer and supplier links. Communities come from label propagation, a deterministic stand-in for Leiden."""
+negating evidence, or only proposals, is left out. `owns` edges are left out unless asked for: the 2,500 Exhibit 21
+subsidiaries swamp the customer and supplier links. Communities come from deterministic Louvain (communities.py), a
+stand-in for Leiden."""
 
 from __future__ import annotations
 
@@ -16,11 +17,11 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+from .communities import louvain
 from .load import DEFAULT_DB, STATE_SUFFIX
 from .temporal import Store
 
 GEXF_NS = "http://gexf.net/1.3"
-MAX_ROUNDS = 100
 
 
 @dataclass(frozen=True)
@@ -47,7 +48,7 @@ def edges(store: Store, cutoff: datetime, include_owns: bool = False) -> list[Ed
     out = []
     for state in store.snapshot(cutoff):
         row = ends[state.relationship_id]
-        if state.status == "unknown" or (row["type"] == "owns" and not include_owns):
+        if state.status in ("unknown", "proposed") or (row["type"] == "owns" and not include_owns):
             continue
         # One filing often states a share and also names the firm elsewhere; the share is the more useful weight.
         quantified = [text for _, text in state.exposures if any(c.isdigit() for c in text)]
@@ -59,20 +60,18 @@ def edges(store: Store, cutoff: datetime, include_owns: bool = False) -> list[Ed
 
 def labels(store: Store, cutoff: datetime, nodes: set[str]) -> dict[str, str]:
     """A display name per node from evidence visible at the cutoff: a business's latest issuer name, otherwise the most
-    common spelling of the counterparty. Falls back to the node id when the store has no assertion_sources table."""
+    common spelling of the counterparty. Falls back to the node id when no visible assertion records the raw names."""
     issuer: dict[str, str] = {}
     spelled: dict[str, Counter[str]] = defaultdict(Counter)
-    if store.db.execute("SELECT 1 FROM sqlite_master WHERE name = 'assertion_sources'").fetchone():
-        rows = store.db.execute(
-            "SELECT r.source, r.target, s.role, s.issuer, s.counterparty FROM assertion_sources s "
-            "JOIN assertions a ON a.id = s.assertion_id JOIN relationships r ON r.id = a.relationship_id "
-            "JOIN documents d ON d.id = a.document_id WHERE d.available_at <= ? ORDER BY d.published_at, a.id",
-            (cutoff.astimezone(timezone.utc).isoformat(timespec="seconds"),))
-        for row in rows:
-            issuer_node, other = ((row["target"], row["source"]) if row["role"] == "supplier"
-                                  else (row["source"], row["target"]))
-            issuer[issuer_node] = STATE_SUFFIX.sub("", row["issuer"])
-            spelled[other][row["counterparty"]] += 1
+    rows = store.db.execute(
+        "SELECT r.source, r.target, a.role, a.raw_issuer, a.raw_counterparty FROM assertions a "
+        "JOIN relationships r ON r.id = a.relationship_id JOIN documents d ON d.id = a.document_id "
+        "WHERE d.available_at <= ? AND a.role IS NOT NULL AND a.raw_issuer IS NOT NULL AND a.raw_counterparty IS NOT NULL "
+        "ORDER BY d.published_at, a.ordinal, a.id", (cutoff.astimezone(timezone.utc).isoformat(timespec="seconds"),))
+    for row in rows:
+        issuer_node, other = (row["target"], row["source"]) if row["role"] == "supplier" else (row["source"], row["target"])
+        issuer[issuer_node] = STATE_SUFFIX.sub("", row["raw_issuer"])
+        spelled[other][row["raw_counterparty"]] += 1
     out = {}
     for node in nodes:
         if node in issuer:
@@ -85,31 +84,9 @@ def labels(store: Store, cutoff: datetime, nodes: set[str]) -> dict[str, str]:
 
 
 def communities(nodes: set[str], links: list[Edge]) -> dict[str, int]:
-    """Asynchronous label propagation on the undirected graph, visiting nodes in sorted order. A node keeps its label
-    when it is among the most frequent around it, else takes the smallest such label, so the result is deterministic.
-    Communities are numbered from 0 by size, largest first."""
-    neighbours: dict[str, list[str]] = defaultdict(list)
-    for link in links:
-        neighbours[link.source].append(link.target)
-        neighbours[link.target].append(link.source)
-    label = {node: node for node in nodes}
-    for _ in range(MAX_ROUNDS):
-        changed = False
-        for node in sorted(nodes):
-            counts = Counter(label[n] for n in neighbours[node])
-            if not counts:
-                continue
-            top = max(counts.values())
-            best = sorted(name for name, count in counts.items() if count == top)
-            if label[node] not in best:
-                label[node], changed = best[0], True
-        if not changed:
-            break
-    members: dict[str, list[str]] = defaultdict(list)
-    for node, name in label.items():
-        members[name].append(node)
-    ranked = sorted(members.values(), key=lambda group: (-len(group), min(group)))
-    return {node: index for index, group in enumerate(ranked) for node in group}
+    """Louvain communities of the undirected graph, each edge weighted like the GEXF weight: its evidence count, floored
+    at 1 so an edge known only from a termination still counts. Numbered from 0 by size, largest first."""
+    return louvain(nodes, [(link.source, link.target, max(1, link.evidence_count)) for link in links])
 
 
 def gexf(links: list[Edge], names: dict[str, str], community: dict[str, int], cutoff: datetime) -> ET.ElementTree:

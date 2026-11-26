@@ -19,31 +19,19 @@ from typing import Any, Iterable
 
 from ..annotation.relations_sheet import business
 from ..annotation.score_relations import same_firm, words
-from .temporal import Store, available_from_acceptance
+from .temporal import Provenance, Store, available_from_acceptance
 
 ANNOTATION = Path(__file__).resolve().parent.parent / "annotation"
 DEFAULT_DB = ANNOTATION / "graph" / "semis.sqlite"
 DEFAULT_LINKS = ANNOTATION / "semis_links.json"
 DEFAULT_MANIFEST = ANNOTATION / "semis_manifest.json"
 
-# A proposed link has no kind: `asserts` would read as active, and `negates` would claim a denial nobody made.
-KIND = {"current": "asserts", "past": "asserts", "unclear": "asserts", "terminated": "terminates", "negated": "negates"}
-# Within one filing, assertions are written in this order, so a termination in the same filing outranks the mention.
-KIND_ORDER = {"asserts": 0, "terminates": 1, "negates": 2}
+# A proposal is stored but never reads as active: see `state()`.
+KIND = {"current": "asserts", "past": "asserts", "unclear": "asserts", "terminated": "terminates", "negated": "negates",
+        "proposed": "proposes"}
 # EDGAR conformed names end in a state of incorporation ("QUALCOMM INC/DE", "LINEAR TECHNOLOGY CORP /CA/").
 STATE_SUFFIX = re.compile(r"\s*/[A-Z]{2}/?\s*$")
 FOOTNOTE = re.compile(r"\(\s*\d*\s*\)")
-
-SOURCES_SCHEMA = """
-CREATE TABLE IF NOT EXISTS assertion_sources (
-    assertion_id INTEGER PRIMARY KEY REFERENCES assertions(id), slot TEXT NOT NULL, role TEXT NOT NULL,
-    status TEXT NOT NULL, method TEXT NOT NULL, issuer TEXT NOT NULL, counterparty TEXT NOT NULL,
-    narrative_id TEXT, jurisdiction TEXT, source_check INTEGER);
-CREATE TRIGGER IF NOT EXISTS assertion_sources_fixed_u BEFORE UPDATE ON assertion_sources
-    BEGIN SELECT RAISE(ABORT, 'assertion sources are written once'); END;
-CREATE TRIGGER IF NOT EXISTS assertion_sources_fixed_d BEFORE DELETE ON assertion_sources
-    BEGIN SELECT RAISE(ABORT, 'assertion sources are written once'); END;
-"""
 
 
 def issuer_words(name: str) -> tuple[str, ...]:
@@ -106,8 +94,8 @@ def edge(link: dict[str, Any], issuer_node: str, counterparty_node: str) -> tupl
 
 def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, str], ingested_at: datetime) -> Counter[str]:
     """Write one document per slot and one assertion per loadable link; returns counts of what was written and skipped.
-    `slots` has the shape of semis_links.json and `acceptance` maps each slot to EDGAR's acceptanceDateTime (UTC)."""
-    store.db.executescript(SOURCES_SCHEMA)
+    `slots` has the shape of semis_links.json and `acceptance` maps each slot to EDGAR's acceptanceDateTime (UTC). Each
+    assertion's ordinal is the link's position in its slot's list, counted before any skips."""
     links = [link for slot in sorted(slots) for link in slots[slot]["links"]]
     resolver = Resolver((link["issuer"], business(link["anchor"])) for link in links)
     counts: Counter[str] = Counter()
@@ -119,8 +107,7 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
         available_at = datetime.fromisoformat(available.pop()) if available else available_from_acceptance(acceptance[slot])
         store.document(slot, published, available_at, ingested_at, availability_observed=False)
         counts["documents"] += 1
-        rows = []
-        for link in slots[slot]["links"]:
+        for ordinal, link in enumerate(slots[slot]["links"]):
             kind = KIND.get(link["status"])
             if kind is None:
                 counts[f"skipped {link['status']}"] += 1
@@ -134,14 +121,13 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
             if source == target:
                 counts["skipped self-link"] += 1
                 continue
-            rows.append((KIND_ORDER[kind], kind, source, target, type, link))
-        for _, kind, source, target, type, link in sorted(rows, key=lambda row: row[0]):
-            relationship = store.relationship(source, target, type)
-            assertion = store.assert_(relationship, slot, kind, link["quote"], exposure=link.get("exposure") or None)
-            store.db.execute("INSERT INTO assertion_sources VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                             (assertion, slot, link["role"], link["status"], link["source"], link["issuer"],
-                              link["counterparty"], link.get("narrative_id") or None, link.get("jurisdiction"),
-                              None if link.get("source_check") is None else int(link["source_check"])))
+            provenance = Provenance(method=link["source"], role=link["role"], source_status=link["status"],
+                                    raw_issuer=link["issuer"], raw_counterparty=link["counterparty"],
+                                    narrative_id=link.get("narrative_id") or None, jurisdiction=link.get("jurisdiction"),
+                                    source_check=link.get("source_check"))
+            store.assert_(store.relationship(source, target, type), slot, kind, link["quote"],
+                          exposure=link.get("exposure") or None, ordinal=ordinal, confidence=link.get("confidence"),
+                          provenance=provenance)
             counts[f"assertions {kind}"] += 1
     counts["relationships"] = store.db.execute("SELECT COUNT(*) FROM relationships").fetchone()[0]
     counts["ambiguous names"] = sum(resolver.ambiguous.values())

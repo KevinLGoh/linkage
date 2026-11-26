@@ -41,8 +41,7 @@ class Loaded(unittest.TestCase):
                 self.store.db.execute("SELECT source, target FROM relationships WHERE type = ?", (type,))}
 
     def kinds(self) -> list[str]:
-        return [row[0] for row in self.store.db.execute("SELECT kind FROM assertions a JOIN assertion_sources s "
-                                                        "ON s.assertion_id = a.id WHERE s.role != 'subsidiary' ORDER BY a.id")]
+        return [row[0] for row in self.store.db.execute("SELECT kind FROM assertions WHERE role != 'subsidiary' ORDER BY id")]
 
 
 class DirectionTest(Loaded):
@@ -83,14 +82,39 @@ class StatusTest(Loaded):
     def test_statuses_map_to_assertion_kinds(self):
         self.build(*(link("nvidia_2019", f"Firm {status}", status=status)
                      for status in ("current", "past", "unclear", "terminated", "negated", "proposed")))
-        self.assertEqual(sorted(self.kinds()), ["asserts", "asserts", "asserts", "negates", "terminates"])
-        self.assertEqual(self.counts["skipped proposed"], 1)
+        self.assertEqual(sorted(self.kinds()), ["asserts", "asserts", "asserts", "negates", "proposes", "terminates"])
+        self.assertEqual(self.counts["assertions proposes"], 1)
 
-    def test_a_termination_in_the_same_filing_is_read_last(self):
-        self.build(link("nvidia_2019", "Dell", status="terminated"), link("nvidia_2019", "Dell", status="current"))
-        self.assertEqual(self.kinds(), ["asserts", "terminates"])
+    def test_a_proposed_link_is_stored_but_not_exported_until_asserted(self):
+        self.build(link("nvidia_2019", "Dell", status="proposed"), link("nvidia_2024", "Dell"))
+        (relationship,) = self.store.db.execute("SELECT id FROM relationships WHERE target = 'name:dell'").fetchone()
+        self.assertEqual(self.store.state(relationship, parse_cutoff("2020-01-01")).status, "proposed")
+        self.assertEqual(edges(self.store, parse_cutoff("2020-01-01")), [])
+        self.assertEqual([(e.target, e.status, e.evidence_count) for e in edges(self.store, parse_cutoff("2025-01-01"))],
+                         [("name:dell", "active", 1)])
+
+    def test_position_in_the_filing_decides_within_one_filing(self):
+        self.build(link("nvidia_2019", "Dell"), link("nvidia_2019", "Dell", status="terminated"),
+                   link("nvidia_2019", "HP", status="terminated"), link("nvidia_2019", "HP"))
         cutoff = parse_cutoff("2019-03-01")
-        self.assertEqual([e.status for e in edges(self.store, cutoff)], ["ended"])
+        self.assertEqual(sorted((e.target, e.status) for e in edges(self.store, cutoff)),
+                         [("name:dell", "ended"), ("name:hp", "active")])
+
+    def test_ordinal_is_the_position_in_the_filing_counting_skipped_links(self):
+        self.build(link("nvidia_2019", "Inc."), link("nvidia_2019", "Dell"), link("nvidia_2019", "HP", status="terminated"))
+        rows = self.store.db.execute("SELECT raw_counterparty, ordinal FROM assertions WHERE document_id = 'nvidia_2019'")
+        self.assertEqual(sorted(tuple(row) for row in rows), [("Dell", 1), ("HP", 2)])
+
+    def test_provenance_is_kept_on_the_assertion(self):
+        self.build(link("nvidia_2019", "Dell Inc.", status="unclear", narrative_id="n7"),
+                   link("nvidia_2019", "NVIDIA GmbH", "subsidiary", jurisdiction="Germany", narrative_id=""))
+        rows = {row["raw_counterparty"]: row for row in self.store.db.execute(
+            "SELECT * FROM assertions WHERE document_id = 'nvidia_2019'")}
+        dell, gmbh = rows["Dell Inc."], rows["NVIDIA GmbH"]
+        self.assertEqual((dell["kind"], dell["source_status"], dell["method"], dell["role"], dell["raw_issuer"],
+                          dell["narrative_id"], dell["source_check"], dell["confidence"]),
+                         ("asserts", "unclear", "text", "customer", "NVIDIA CORP", "n7", 1, None))
+        self.assertEqual((gmbh["method"], gmbh["jurisdiction"], gmbh["narrative_id"]), ("ex21", "Germany", None))
 
     def test_unnamed_and_self_links_are_skipped_and_counted(self):
         self.build(link("nvidia_2019", "Inc."), link("nvidia_2019", "(12)", "subsidiary"), link("nvidia_2019", "Nvidia Corp"))
@@ -114,8 +138,10 @@ class PointInTimeTest(Loaded):
         self.assertEqual(view("2025-01-01"), {("name:dell", "ended"), ("name:hp", "active")})
 
     def test_loaded_rows_are_written_once(self):
-        with self.assertRaises(sqlite3.DatabaseError):
-            self.store.db.execute("DELETE FROM assertion_sources")
+        with self.assertRaisesRegex(sqlite3.DatabaseError, "written once"):
+            self.store.db.execute("UPDATE assertions SET raw_counterparty = 'Dell Technologies'")
+        with self.assertRaisesRegex(sqlite3.DatabaseError, "written once"):
+            self.store.db.execute("DELETE FROM assertions")
 
 
 class ExportTest(Loaded):
