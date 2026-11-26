@@ -11,7 +11,6 @@ import re
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
-from html.parser import HTMLParser
 from typing import Any, Mapping
 
 from ..core.errors import LinkgraphError
@@ -37,47 +36,11 @@ class FilingNarrative:
     by_id: Mapping[str, NarrativeBlock]
 
 
-class _IndexPage(HTMLParser):
-    """The document table of a filing's -index.htm page, as rows of cell text."""
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.rows: list[list[str]] = []
-        self._depth = 0
-        self._row: list[str] | None = None
-        self._cell: list[str] | None = None
-
-    def handle_starttag(self, tag: str, attrs: list) -> None:
-        if tag == "table" and (self._depth or "tablefile" in (dict(attrs).get("class") or "").lower()):
-            self._depth += 1
-        elif self._depth and tag == "tr":
-            self._row = []
-        elif self._row is not None and tag in ("td", "th"):
-            self._cell = []
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag == "table" and self._depth:
-            self._depth -= 1
-        elif tag in ("td", "th") and self._cell is not None and self._row is not None:
-            self._row.append(" ".join("".join(self._cell).split()))
-            self._cell = None
-        elif tag == "tr" and self._row is not None:
-            self.rows.append(self._row)
-            self._row = None
-
-    def handle_data(self, data: str) -> None:
-        if self._cell is not None:
-            self._cell.append(data)
-
-
 def exhibit_13_names(raw: bytes) -> list[str]:
     """HTML EX-13 documents listed on an index page, in page order. Names that are not plain file names are ignored."""
-    page = _IndexPage()
-    page.feed(raw.decode("utf-8", "replace"))
-    page.close()
     names: list[str] = []
     header: list[str] | None = None
-    for row in page.rows:
+    for row in _index.index_page_rows(raw):
         lowered = [cell.lower() for cell in row]
         if "document" in lowered and "type" in lowered:
             header = lowered

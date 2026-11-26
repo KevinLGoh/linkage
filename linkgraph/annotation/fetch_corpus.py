@@ -19,7 +19,6 @@ import random
 import re
 import sys
 from dataclasses import dataclass
-from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -158,47 +157,11 @@ def draw_holdout(slots: tuple[Slot, ...] = SLOTS, seed: int = HOLDOUT_SEED) -> s
 
 # ---------------------------------------------------------------- filing index page
 
-class _IndexPageReader(HTMLParser):
-    """Rows of the document table on a filing's -index.htm page, as lists of cell text."""
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.rows: list[list[str]] = []
-        self._depth = 0
-        self._row: list[str] | None = None
-        self._cell: list[str] | None = None
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag == "table" and (self._depth or "tablefile" in (dict(attrs).get("class") or "").lower()):
-            self._depth += 1
-        elif self._depth and tag == "tr":
-            self._row = []
-        elif self._row is not None and tag in ("td", "th"):
-            self._cell = []
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag == "table" and self._depth:
-            self._depth -= 1
-        elif tag in ("td", "th") and self._cell is not None and self._row is not None:
-            self._row.append(" ".join("".join(self._cell).split()))
-            self._cell = None
-        elif tag == "tr" and self._row is not None:
-            self.rows.append(self._row)
-            self._row = None
-
-    def handle_data(self, data: str) -> None:
-        if self._cell is not None:
-            self._cell.append(data)
-
-
 def parse_index_page(raw: bytes) -> list[dict[str, str]]:
     """Document name and SEC type for each listed document. An unsafe name is refused, never written to disk."""
-    reader = _IndexPageReader()
-    reader.feed(raw.decode("utf-8", "replace"))
-    reader.close()
     out: list[dict[str, str]] = []
     header: list[str] | None = None
-    for row in reader.rows:
+    for row in index.index_page_rows(raw):
         lowered = [cell.lower() for cell in row]
         if "document" in lowered and "type" in lowered:
             header = lowered
