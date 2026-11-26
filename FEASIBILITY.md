@@ -205,11 +205,11 @@ their figures are optimistic until the holdout sheet confirms them:
 | Measure | Baseline rules | With tables | Frozen rules |
 | --- | --- | --- | --- |
 | Precision of customers and suppliers, weighted by stratum | 95% | 96% | **99%** |
-| Recall of customers and suppliers, weighted | 34% | 47% | **95%** |
-| Recall of customers and suppliers, unweighted (134 named links) | 51% | 72% | **96%** |
+| Recall of customers and suppliers, weighted | 34% | 47% | **93%** |
+| Recall of customers and suppliers, unweighted (134 named links) | 51% | 72% | **95%** (127) |
 | Customer tables (`tables`) | 0 of 28 | 28 of 28 | 28 of 28, every one correct |
 | Status right, where the link is right, weighted | 90% | 93% | 89% |
-| EX-21 entity count against the labelled count | within 14% | within 6% on all 10 lists, exact on 6 | the same |
+| EX-21 entity count against the labelled count | within 14% | within 6% on all 10 lists | within 6%, exact on 7 |
 
 The frozen rules add general patterns for what the labels showed missing: distributors in lists ("revenue generated through
 Avnet Inc. and Weikeng…", "our primary distributor is…"), names around asides and dashes, a name before a long comma
@@ -252,16 +252,42 @@ filings did not:
 - a transposed customer table, with firms under year columns (KLA), read as "2019" and "Year ended June"
 - anonymous rows named "Customer/licensee (x)", and "China-based", "Ultrabook" and "SOI" read as firms
 
+**After the holdout.** The rules now cover the general patterns above: names in brackets or after a comma, "accounting
+for", "revenues from … each comprised", a colon before a list, anonymous "Customer/licensee (x)" rows, and "-based"
+descriptors. A transposed customer table is no longer read row by row; the hybrid sends it to the model instead. Supplier
+patterns skip sentences about competitors or joint ventures, and "supply agreement with" no longer implies a direction.
+On the used holdout these rules reach 92% precision and 75% recall (45 of 49 and 45 of 60), against 64% and 60% before; the
+development rows hold at 99% and 95%. The holdout figure is optimistic, since the fixes came from its passages, so it is not
+a result: only a fresh holdout can say whether the fixes generalise.
+
 This holdout is now used. Rules changed after it need a fresh holdout for an unbiased figure: the 27 prototype registrants,
 once fetched, are the natural source, since no rule has seen them. The hybrid and LLM arms have still not been run.
 
-**Waiting on:** a model run of the hybrid and LLM arms on both sheets, which shows how much of the gap a model closes.
+**Model arms, ready to run.** The hybrid embeds the rules, so on the holdout only the plain LLM arm is still unbiased.
+A bug that would have wasted every real run is fixed: the model adapter reports a reply carrying the tool call as
+stopping for "tool_calls", and the LLM and hybrid arms had treated that as a failure, so every good reply would have been
+discarded, not cached, and paid for again on each run. Runs now write to `labels/runs/<sheet>/<arm>.json`, so runs on the
+two sheets never overwrite each other.
+
+- **Semantic check** (`linkgraph/extract/verify.py`), the plan's second check: a model reads each claim beside its passage
+  and returns supported, wrong counterparty, wrong role, wrong status (with the right one) or not stated, from the passage
+  alone. Only supported claims, and those with a corrected status, are kept. It never sees the labels, and its confidence is
+  never used. On the rules' claims it costs about 0.7 cents on the development sheet and 0.3 cents on the holdout with Haiku
+  5.5.
+- **Comparison report** (`python3 -m linkgraph.annotation.compare_arms`): one table per sheet with every arm, including any
+  run under `labels/runs/`: precision and recall, unweighted and weighted, status, exposure, all-roles recall, and the EX-21
+  counts. It reproduces the published holdout score of the frozen rules exactly.
+
+**Waiting on:** a model run of the hybrid, LLM and semantic-check arms on both sheets, then a fresh holdout from the
+prototype registrants.
 The model id is a placeholder; use the id the router lists.
 `--price-as` names the profile whose prices enforce the budget, and a charge the router reports itself is used where it
 gives one:
 
 ```bash
-python3 -m linkgraph.extract.hybrid --model openrouter:<model id> --price-as claude-haiku-5-5 --budget 1
+python3 -m linkgraph.extract.hybrid linkgraph/annotation/labels/relations_holdout.csv --model openrouter:<model id> --price-as claude-haiku-5-5 --budget 1
+python3 -m linkgraph.extract.verify linkgraph/annotation/labels/relations_holdout.csv --rules --model openrouter:<model id> --price-as claude-haiku-5-5 --budget 1
+python3 -m linkgraph.annotation.compare_arms
 python3 -m linkgraph.extract.llm_arm --model openrouter:<model id> --price-as claude-haiku-5-5 --budget 2
 ```
 
@@ -312,35 +338,35 @@ was observed (`availability_observed`). Times rebuilt from acceptance are to be 
 corpus into the store yet. Exchange holidays wait for the CRSP
 trading calendar.
 
-**Loaded with the corpus** (`linkgraph/store/load.py`; `SCHEMA.md` gives the schema and rules as built). The 3,055 links
-become 1,609 relationships from 69 filings: customer and supplier links as `supplies_to`, subsidiaries as `owns`. Every
+**Loaded with the corpus** (`linkgraph/store/load.py`; `SCHEMA.md` gives the schema and rules as built). The 3,194 links
+become 1,649 relationships from 69 filings: customer and supplier links as `supplies_to`, subsidiaries as `owns`. Every
 document's times are stored as reconstructed. A proposed link is stored as a proposal, which never reads as active. Each
 assertion keeps its raw names, method, original status and position in its filing, and position decides order within one
 filing. `linkgraph/store/export.py` writes a Gephi (GEXF) view of the graph at any cutoff, with communities from Louvain
 modularity in plain Python (`store/communities.py`); Leiden, which guarantees connected communities, needs a package not yet
 approved:
 
-| Cutoff | Nodes | Customer and supplier edges | Active | Stale | Ended | Communities (modularity) |
+| Cutoff | Nodes | Customer and supplier edges | Active | Stale | Ended | Communities |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 January 2015 | 86 | 91 | 90 | 0 | 1 | 11 (0.78) |
-| 1 January 2020 | 137 | 166 | 86 | 79 | 1 | 11 (0.72) |
-| 1 January 2025 | 147 | 188 | 48 | 139 | 1 | 11 (0.68) |
+| 1 January 2015 | 106 | 119 | 118 | 0 | 1 | 10 |
+| 1 January 2020 | 163 | 202 | 116 | 85 | 1 | 11 |
+| 1 January 2025 | 179 | 228 | 73 | 154 | 1 | 10 |
 
 Most stale edges come from sampling filings five years apart: a link not repeated in the next sampled 10-K goes stale.
 The all-years fetch (Phase 1, below) fills the gaps. Counterparties are still name nodes until entity resolution (item 7).
 
 ## 9. Graph coverage
 
-From the 508 supply-link candidates the frozen rules find over all 69 filings (`corpus_links --summary`). They are unverified: they include false
+From the 647 supply-link candidates the current rules find over all 69 filings (`corpus_links --summary`). They are unverified: they include false
 positives and miss names the rules cannot read, so the counts are rough in both directions until item 6 measures them.
 
 | Diagnostic | Result |
 | --- | --- |
-| Filings with at least one customer or supplier link | 63 of 69 (91%) |
+| Filings with at least one customer or supplier link | 61 of 69 (88%) |
 | Median distinct counterparties per filing | 4 |
-| Isolated filings | 8.7% |
-| By period | 2014: 18 of 21 linked; 2019: 20 of 21; 2024: 16 of 18 |
-| Links with a quantified exposure | 50% |
+| Isolated filings | 11.6% (KLA's transposed tables and Qualcomm's anonymous rows no longer give junk links) |
+| By period | 2014: 18 of 21 linked; 2019: 19 of 21; 2024: 15 of 18 |
+| Links with a quantified exposure | 42% |
 | Subsidiaries listed in EX-21 | 2,547 |
 | Links between two businesses of the corpus | 12, for example Ichor and Ultra Clean to Lam and Applied Materials, Micron to Intel and Applied Materials, and NVIDIA to Amkor and Micron |
 
@@ -433,7 +459,7 @@ before it starts.
 2. Done: the 103 holdout rows are labelled and scored once.
 3. Before Phase 2: choose how it gets prices with delisted firms (item 1), and the E2 benchmark (item 2).
 4. Run `resolve_semis --fetch`, then fill the verdict column in `resolution_dev.csv`.
-5. Choose the model and budget, and run `hybrid` (and `llm_arm` for comparison) on both labelled sheets.
+5. Choose the model and budget, then run `hybrid`, `llm_arm` and `verify` on both labelled sheets, and read `compare_arms`.
 6. With `SEC_USER_AGENT` set: `fetch_semis --survey --set prototype` (check `name_matches` and `first_year`), then
    `fetch_semis --all-years`, `fetch_semis --all-years --set prototype`, `fetch_semis --verify --all-years`, and
    `corpus_links --manifest semis_all_manifest.json --links semis_all_links.json`.
