@@ -75,9 +75,10 @@ OUT_OF_ORDER_NOTE = "labelled out of order with no caption or prose of its own, 
 # The items whose content is often only a list of exhibits, and a table row that starts with an exhibit number, such as
 # "99.1", "104", "101.INS", "Exhibit 99 -" or "EX-3.1:", or is one in a cell of its own.
 _EXHIBIT_ITEMS = {"9.01", "7"}
-_EXHIBIT_CAPTION = re.compile(r"exhibit", re.IGNORECASE)
-_EXHIBIT_ROW = re.compile(r"^(?:ex(?:hibit)?[\s.-]*(?:no\.?\s*)?)?\d{1,3}(?:\.\d{1,3})?(?:\.[a-z]{2,4})?(?:\s*[:.—–-]?\s*[a-z(“\"]|$)",
-                          re.IGNORECASE)
+# Plural, as captions are; the header cell of an exhibit table, "Exhibit No.", can be taken for a caption.
+_EXHIBIT_CAPTION = re.compile(r"\bexhibits\b", re.IGNORECASE)
+_EXHIBIT_ROW = re.compile(r"^(?:ex(?:hibit)?[\s.-]*(?:no\.?\s*)?)?\d{1,3}(?:\.\d{1,3})?(?:\.[a-z]{2,4})?"
+                          r"(?:\s*[:.—–-]?\s*[a-z(“\"]|\s+\S|$)", re.IGNORECASE)
 POINTER_MAX_CHARACTERS = 800
 POINTER_MAX_BLOCKS = 10       # a pointer may list several places; the character limit does the real work
 

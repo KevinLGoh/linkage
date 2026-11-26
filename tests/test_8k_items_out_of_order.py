@@ -31,7 +31,7 @@ LISTED_THEN_POINTING = f"""{COVER}
 <p><b>Item 1.01 Entry into a Material Definitive Agreement</b></p><p><b>Item 2.01 Completion of Acquisition</b></p>
 <p><b>Item 1.01 Entry into a Material Definitive Agreement.</b></p><p>See Item 2.01.</p>
 <p><b>Item 2.01 Completion of Acquisition or Disposition of Assets.</b></p><p>{LONG}</p>{SIGNATURE}"""
-# Labels with nothing of their own: a caption alone, an exhibit list, and a label straight after another.
+# Labels with nothing of their own, a caption alone and a label straight after another, and a 9.01 that lists exhibits.
 NOTHING_OF_THEIR_OWN = f"""{COVER}
 <p><b>Item 9.01 Financial Statements and Exhibits.</b></p>{EXHIBITS}
 <p><b>Item 2.02 Results of Operations and Financial Condition.</b></p><p>{LONG}</p>
@@ -149,6 +149,7 @@ class DecimalOutOfOrderTest(unittest.TestCase):
             "rows without exhibit numbers": "<p><b>Item 9.01 Financial Statements and Exhibits.</b></p><p>(d) Exhibits.</p>"
                                             "<table><tr><td>Name</td><td>Title</td></tr><tr><td>Jane Doe</td><td>Officer</td></tr></table>",
             "no caption": "<p><b>Item 9.01</b></p><p>(d) Exhibits.</p>" + EXHIBITS.replace("<p>(d) Exhibits.</p>", ""),
+            "a table header for a caption": "<p><b>Item 9.01</b></p>" + EXHIBITS.replace("<p>(d) Exhibits.</p>", ""),
             "a caption that does not name exhibits": label.replace("Financial Statements and Exhibits.", "Financial Statements."),
             "a data table": "<p><b>Item 9.01 Financial Statements and Exhibits.</b></p>" + figures,
             "prose before the table": label.replace("(d) Exhibits.", "(d) Exhibits. These are the exhibits the Company files."),
@@ -159,6 +160,13 @@ class DecimalOutOfOrderTest(unittest.TestCase):
                 placed = name == "prose before the table"     # placed by the prose rule
                 self.assertEqual("item_9_01" in keys(result), placed)
                 self.assertEqual([note.split(":")[0] for note in result.notes], [] if placed else ["item_9_01"])
+
+    def test_exhibit_descriptions_that_start_with_a_figure(self):
+        body = NINE_EXHIBITS_ONLY.replace("<tr><td>99.1</td><td>Press release dated January 30, 2026</td></tr>",
+                                          "<tr><td>10.1</td><td>$2,000,000,000 Revolving Credit Agreement</td></tr>")
+        result, _ = narrative(body)
+        self.assertIn("item_9_01", keys(result))
+        self.assertEqual(result.notes, ())
 
     def test_another_item_over_an_exhibit_table_is_noted(self):
         body = NINE_EXHIBITS_ONLY.replace("Item 9.01 Financial Statements and Exhibits.",
