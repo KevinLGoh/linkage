@@ -1,6 +1,7 @@
 """Rule links from the whole semiconductor corpus, for Phase 0 items 6, 7, 9 and 10 (FEASIBILITY.md).
 
     python3 -m linkgraph.annotation.corpus_links       # writes semis_links.json; offline
+    python3 -m linkgraph.annotation.corpus_links --manifest semis_all_manifest.json --links semis_all_links.json
 
 For each filing: the rules arm on every text passage, each candidate put through the source check (checks/), and the named
 customers its Inline XBRL tags. It also times the rules and counts the tokens an LLM would read, both for the whole filing
@@ -164,13 +165,17 @@ def economics(filings: dict[str, Any], output_per_request: int = 300, output_per
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent)
-    parser.add_argument("--summary", action="store_true", help="print items 9 and 10 from a saved semis_links.json")
+    parser.add_argument("--manifest", default=MANIFEST_NAME, help="manifest under --root to read (default: %(default)s)")
+    parser.add_argument("--links", default=LINKS_NAME, help="links file under --root to write, or read with --summary (default: %(default)s)")
+    parser.add_argument("--summary", action="store_true", help="print items 9 and 10 from a saved links file")
     args = parser.parse_args(argv)
+    if args.manifest != MANIFEST_NAME and args.links == LINKS_NAME and not args.summary:
+        parser.error(f"name the links file with --links, so {LINKS_NAME} from {MANIFEST_NAME} is not overwritten")
     if args.summary:
-        filings = json.loads((args.root / LINKS_NAME).read_text(encoding="utf-8"))
+        filings = json.loads((args.root / args.links).read_text(encoding="utf-8"))
         print(json.dumps({"coverage": coverage(filings), "economics": economics(filings)}, indent=1))
         return 0
-    manifest = json.loads((args.root / MANIFEST_NAME).read_text(encoding="utf-8"))
+    manifest = json.loads((args.root / args.manifest).read_text(encoding="utf-8"))
     held = holdout_businesses()
     filings = {}
     for slot, entry in sorted(manifest["slots"].items()):
@@ -185,8 +190,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{slot:24} text={counts['text']:3} table={counts['table']:2} xbrl={counts['xbrl']:2} ex21={counts['ex21']:3} "
               f"source_check_failed={sum(not l['source_check'] for l in result['links'])} "
               f"{result['economics']['total_seconds']:5.1f}s", flush=True)
-    (args.root / LINKS_NAME).write_text(json.dumps(filings, indent=1) + "\n", encoding="utf-8")
-    print(f"\n{sum(len(f['links']) for f in filings.values())} candidate links from {len(filings)} filings: {args.root / LINKS_NAME}")
+    (args.root / args.links).write_text(json.dumps(filings, indent=1) + "\n", encoding="utf-8")
+    print(f"\n{sum(len(f['links']) for f in filings.values())} candidate links from {len(filings)} filings: {args.root / args.links}")
     return 0
 
 
