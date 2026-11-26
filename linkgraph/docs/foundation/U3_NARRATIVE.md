@@ -158,8 +158,9 @@ appears as a passage with empty text, so prose keeps its place around it.
    the last item. A label outside the ascending run is also a start when its item is not already one, it has a caption, it has
    at least 40 characters of prose of its own outside table cells, the label just before it has text of its own, so the two are
    not a list, and it comes before the signatures. An Item 9.01, or old Item 7, whose only content is a list of exhibits needs
-   no prose: its caption must name exhibits, and less than 40 characters of prose may come before a table row that starts with
-   an exhibit number, such as `99.1`, `104`, `Exhibit 99 -` or `EX-3.1:`, or holds one alone. Otherwise its text stays in the
+   no prose: its caption must say "exhibits", since a table's `Exhibit No.` header can be taken for a caption, and less than 40
+   characters of prose may come before a table row that starts with an exhibit number, such as `99.1`, `104`, `Exhibit 99 -`
+   or `EX-3.1:`, or holds one alone. Otherwise its text stays in the
    section before it, and a note names the item. Every item is
    `content`: most name an exhibit, which this ruleset does not search, so steps 4 to 7 do not apply. Passages and their
    `narrative_id`s are the same as when 8-K was unsupported; only `status` and the sections changed.
@@ -216,10 +217,10 @@ heading is broken across two lines.
   Sempra 0001032208-25-000070 put Item 8.01 before 7.01, and Sempra 0001032208-26-000057 puts 8.01 before 5.02), and every
   item in them is placed. The other eleven have their labels in order and were picked by prose naming an item, such as
   "Exhibit 99.1 in Item 9.01". 48 of SEC's 48 items were found, and none more. No sample has an Item 9.01 or old Item 7 out
-  of order, so the exhibit-table rule was checked on hand-made shapes, and on the 94 in-order ones in all seven sample groups:
-  68 are recognised, including Hershey's and Coca-Cola's exhibit numbers in cells of their own; 25 more have 40 characters of
-  prose or more, often a sentence before the table, so the prose rule would place them; and QUALCOMM's 0000936392-02-000149
-  holds pro forma statements, not a list of exhibits. A data table's rows have no text, so an item listing exhibits in one
+  of order, so the exhibit-table rule was checked on hand-made shapes, and on the 92 in-order ones in all seven sample groups
+  (two filings are in two groups): 67 are recognised, including Hershey's and Coca-Cola's exhibit numbers in cells of their
+  own; 24 more have 40 characters of prose or more, often a sentence before the table, so the prose rule would place them;
+  and QUALCOMM's 0000936392-02-000149 holds pro forma statements, not a list of exhibits. A data table's rows have no text, so an item listing exhibits in one
   is still noted. Any other out-of-order item with no prose, such as one whose only content is a table, stays in the item
   before it, or in `front_matter`, and a note names it. A label after the signatures is never placed this way.
 - **An old 8-K label needs a caption.** `Item 5.` alone, with the prose below it, is not a label: its text stays in the section
