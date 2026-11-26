@@ -240,7 +240,13 @@ def _label_blocks(table: Any, groups: list[list[int]], kept: list[int]) -> tuple
 
 
 def _displayed(cell: dict[str, Any]) -> str:
-    return f'{cell.get("text") or ""}{cell.get("footnote") or ""}'
+    """The cell's text with its superscript marks where the filing puts them: a mark before the text stays before it, apart
+    from the text by a space, and any other mark follows the text, joined to it as before."""
+    text, footnote, before = cell.get("text") or "", cell.get("footnote") or "", cell.get("footnote_before") or ""
+    if not before:
+        return f"{text}{footnote}"
+    # The parser's footnote is every mark of the cell in order, so it starts with the marks before the text.
+    return f"{before} {text}{footnote.removeprefix(before).strip()}"
 
 
 def _is_symbol(text: str) -> bool:
@@ -298,7 +304,7 @@ def _logical_rows(labels: list[str], body: list[list[dict[str, Any]]]) -> tuple[
             texts: list[str] = []
             for c in group:
                 cell = row[c]
-                # The parser sets a superscript mark apart from the text. It goes back, since it is how a reader finds the note.
+                # The parser sets a superscript mark apart from the text. It goes back where it was, since it is how a reader finds the note.
                 text = _displayed(cell)
                 # A cell spanning rows repeats on each row, but only once across a row, even if it also spans columns.
                 echoes_left = c and not cell.get("origin") and cell.get("colspan", 1) > 1 and _displayed(row[c - 1]) == text
