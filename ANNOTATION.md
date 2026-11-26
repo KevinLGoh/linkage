@@ -84,8 +84,15 @@ set, whole documents labelled independently, comes in Phase 1.
 Five of the 23 businesses are held out, drawn from the business list with seed 20261127 before any passage was sampled:
 see `HOLDOUT_SEED` in `relations_sheet.py`. Registrants of one business stay together, so Avago, Broadcom Ltd and
 Broadcom Inc. are one business, and so are both Marvell registrants. No row in the development sheet comes from a holdout
-business, and no rule or prompt may be tuned on one. A holdout sheet is drawn the same way once the rules and prompts are
-frozen.
+business, and no rule or prompt may be tuned on one.
+
+The holdout sheet, `labels/relations_holdout.csv` (103 rows, `h001` onwards), was drawn on 27 November 2026 with
+`relations_sheet --draw-holdout`, from the same frames, after the rules were frozen. Its pool sizes and the frozen rules'
+hash are in `labels/relations_holdout_pools.json`. The frozen rules' predictions on the development sheet are in
+`labels/predictions_rules_frozen.json`. Nobody had read its passages before it was labelled. Label it exactly like the
+development sheet, then score it once. A rule changed after that needs a new holdout. While the rules were being finished, extraction output from the whole corpus, holdout filings included, was
+inspected for faults. No rule was changed on what only holdout filings showed; those faults are listed in `FEASIBILITY.md`
+and wait until the holdout has been scored.
 
 The text rules in `measure_semis.py` were written while reading candidate strings from all 69 filings, the holdout ones
 included. So was one change to `extract/rules.py`: dropping "revenue from", after a count of candidates over the whole
