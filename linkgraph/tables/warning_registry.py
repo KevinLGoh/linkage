@@ -14,8 +14,6 @@ TIMESERIES_) so the table warning `scale_unresolved` and the cell status
 
     render(code, **render_params) -> str   strict: unknown code, missing or
                                            extra parameter is an error
-    record(code, render_params, metadata)  the structured form kept beside the
-                                           prose in `warning_records`
 """
 
 from __future__ import annotations
@@ -23,7 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
-__all__ = ["REGISTRY", "WarningSpec", "render", "record", "RegistryError"]
+__all__ = ["REGISTRY", "WarningSpec", "render", "RegistryError"]
 
 
 class RegistryError(ValueError):
@@ -36,7 +34,7 @@ class WarningSpec:
     surface: str                 # A: table _manifest.csv, B: extract manifest, C: timeseries manifest
     template: str                # frozen prose with {name} placeholders
     render_params: tuple[str, ...] = ()
-    metadata_keys: tuple[str, ...] = ()   # structured fields carried in the record, never rendered
+    metadata_keys: tuple[str, ...] = ()   # structured fields, never rendered
     # how each render parameter is turned into the text the frozen code wrote
     formatters: dict[str, Callable[[Any], str]] = field(default_factory=dict)
 
@@ -113,18 +111,3 @@ def render(code: str, **render_params: Any) -> str:
         fmt = spec.formatters.get(name, str)
         text = text.replace("{" + name + "}", fmt(render_params[name]))
     return text
-
-
-def record(code: str, render_params: dict[str, Any] | None = None,
-           metadata: dict[str, Any] | None = None) -> dict[str, Any]:
-    """The structured warning carried beside its prose in `warning_records`."""
-    spec = REGISTRY.get(code)
-    if spec is None:
-        raise RegistryError(f"unknown warning code {code!r}")
-    render_params = dict(render_params or {})
-    metadata = dict(metadata or {})
-    if set(metadata) - set(spec.metadata_keys):
-        raise RegistryError(f"{code}: metadata {sorted(set(metadata) - set(spec.metadata_keys))} not declared")
-    # Structured values must be JSON-serialisable and stable: lists, not sets.
-    params_out = {k: (sorted(v) if isinstance(v, (set, frozenset)) else v) for k, v in render_params.items()}
-    return {"code": code, "parameters": params_out, "metadata": metadata}
