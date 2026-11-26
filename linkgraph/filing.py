@@ -299,8 +299,9 @@ def read_table(
     passage is looked up in that exhibit, and may be any passage inside a table, since a list of subsidiaries is usually text passages.
     The block rules read such a table as layout, so it is read without a header: every row is a row and the column labels are empty,
     unless the first row reads as a header over the list, such as "Name | Jurisdiction", which is then the column labels; that row
-    may sit below up to six title rows, and those that name the whole list, such as "Exhibit 21", go to `header_lines`. A data table in an exhibit that the parser found no header for, such as "Product/Project | Milestone |
-    Recent Development" over rows of prose, takes its first row as the column labels if it reads as them. A layout table with no
+    may sit below a run of title rows of any length, and those that name the whole list, such as "Exhibit 21", go to
+    `header_lines`. A blank "Name:" line of a signature block is not a header row. A data table in an exhibit that the parser found
+    no header for, such as "Product/Project | Milestone | Recent Development" over rows of prose, takes its first row as the column labels if it reads as them. A layout table with no
     header row of its own that directly follows a layout table with column labels over as many columns, as a subsidiary list
     continued page after page does, takes those labels, and `column_labels_carried_from` names the first passage of the table that
     has them (None otherwise). The carried labels are not text of this table, so `verify_citations` does not check quotes against

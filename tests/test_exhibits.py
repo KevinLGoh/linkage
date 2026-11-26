@@ -317,9 +317,23 @@ class HeaderRowTest(unittest.TestCase):
                 self.assertEqual((view.column_labels, view.rows), (header, (*titles[3:count], row)))
                 self.assertEqual(view.header_lines, ("EXHIBIT 21", "Subsidiaries of Acme Corp", "As of December 31, 2025", "Name Jurisdiction"))
 
-    def test_a_header_row_below_seven_title_rows_is_not_looked_for(self):
-        view = self.view(*((f"Group {n}", "") for n in range(7)), ("Name", "Jurisdiction"), ("Acme Holdings LLC", "Delaware"))
-        self.assertIs(table_reader.first_row_as_labels(view), view)
+    def test_a_header_row_below_any_run_of_title_rows(self):
+        header, row = ("Name", "Jurisdiction"), ("Acme Holdings LLC", "Delaware")
+        for count in (7, 12, 30):
+            with self.subTest(count=count):
+                groups = tuple((f"Group {n}", "") for n in range(count))
+                view = table_reader.first_row_as_labels(self.view(("EXHIBIT 21", ""), *groups, header, row))
+                self.assertEqual((view.column_labels, view.rows, view.header_lines), (header, (*groups, row), ("EXHIBIT 21", "Name Jurisdiction")))
+
+    def test_a_blank_name_line_is_not_a_header_row(self):
+        signature = (("ACME BANK, N.A.", "", ""), ("By:", "", ""), ("", "Name:", ""), ("", "Title:", ""))
+        for rows in (signature, signature[2:], (*((f"Line {n}", "", "") for n in range(9)), ("", "Name:", ""), ("", "Name:", "Jane Roe"))):
+            with self.subTest(rows=rows):
+                view = self.view(*rows)
+                self.assertIs(table_reader.first_row_as_labels(view), view)
+        # A header ending in ":" at the end of its row still heads its column, as Coca-Cola's does.
+        view = table_reader.first_row_as_labels(self.view(("", "Name:", "Organized Under Laws of:"), ("", "Acme Holdings LLC", "Delaware")))
+        self.assertEqual(view.column_labels, ("", "Name:", "Organized Under Laws of:"))
 
     def test_a_data_row_below_title_rows_is_not_a_header(self):
         titles = tuple((title, "") for title in ("EXHIBIT 21", "Acme Corp", "Subsidiaries of Acme Corp", "As of December 31, 2025", "U.S."))

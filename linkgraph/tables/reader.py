@@ -131,13 +131,13 @@ _LIST_TITLE = re.compile(r"\bexhibit\s+\d|\bsubsidiaries\s+of\b|\blist\s+of\b|\b
 
 
 def _header_row(row: tuple[str, ...]) -> bool:
+    """Every filled cell reads as a column header, and one past the first is filled. A cell ending in ":" with an empty cell after
+    it is a label for a value written there, as a signature block's blank "Name:" line, not a header: "Organized Under Laws of:"
+    heads its column at the end of its row."""
     filled = [i for i, cell in enumerate(row) if cell]
+    if any(row[i].endswith(":") and i + 1 < len(row) and not row[i + 1] for i in filled):
+        return False
     return bool(filled) and filled != [0] and all(_reads_as_header(row[i]) for i in filled)
-
-
-# The most title rows looked past for a header row; CAT sets three over its list. The header row's own words keep a data row from
-# being taken for one; the bound keeps a header far down a run of one-cell rows, as a later list's, from labelling the whole table.
-TITLE_ROWS = 6
 
 
 def _title_row(row: tuple[str, ...]) -> bool:
@@ -148,17 +148,19 @@ def _title_row(row: tuple[str, ...]) -> bool:
 def first_row_as_labels(view: TableView) -> TableView:
     """A table read without a header (`find_header` False), with its first row as the column labels if it reads as a header row
     over a list such as a subsidiary list: "Name | Jurisdiction". Each filled cell must read as a column header, a lone filled cell
-    must not be the first (that is a title), and at least one row must follow. The header row may instead sit below one to six
-    title rows (`_title_row`), and nothing need follow it then, since such a table is often only the header of a list continued in
-    the tables after it. The title rows that open the table and name the whole list, as "Exhibit 21", "Subsidiaries of ..." or
-    "... as of December 31, 2025" does, leave the rows for `header_lines`; any after them stay as rows, above the header's rows,
-    since such a row may head a group. Any other table is returned as it is."""
+    must not be the first (that is a title), and at least one row must follow. The header row may instead sit below a run of title
+    rows (`_title_row`) of any length, and nothing need follow it then, since such a table is often only the header of a list
+    continued in the tables after it. The title rows that open the table and name the whole list, as "Exhibit 21", "Subsidiaries
+    of ..." or "... as of December 31, 2025" does, leave the rows for `header_lines`; any after them stay as rows, above the
+    header's rows, since such a row may head a group. Any other table is returned as it is."""
+    # A run of any length is safe: a title row fills only the first column, so the labels say nothing of the rows above the
+    # header but what that column holds, and in a list that column holds names.
     if any(view.column_labels) or view.header_lines or len(view.rows) < 2 or len(view.column_labels) < 2:
         return view
     first = view.rows[0]
     if _header_row(first):
         return replace(view, column_labels=tuple(first), rows=view.rows[1:], header_lines=(row_text(first),))
-    at = next((i for i, row in enumerate(view.rows[1:TITLE_ROWS + 1], 1) if not _title_row(row)), None)
+    at = next((i for i, row in enumerate(view.rows[1:], 1) if not _title_row(row)), None)
     if not _title_row(first) or at is None or not _header_row(view.rows[at]):
         return view
     titles, header = view.rows[:at], view.rows[at]

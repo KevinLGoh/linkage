@@ -65,10 +65,10 @@ digests and stored identifiers.
 - Entity resolution reads today's `company_tickers.json`: no delisted firms, ticker history or former names.
 - Exhibits load only on request, each on its own, and carry no items: an exhibit's passages are all under one section, such as
   `exhibit_21`. Most subsidiary lists are text passages, not table passages. `read_table` reads them only with `exhibit`, and
-  takes a first row such as "Name | Jurisdiction", or such a row below up to six title rows (CAT sets three), as the column
-  labels. A list continued in later layout tables without their own header row takes those labels, with
-  `column_labels_carried_from` naming the table they come from; quotes are not checked against carried labels. A header row
-  below seven or more title rows is not found.
+  takes a first row such as "Name | Jurisdiction", or such a row below any run of one-cell title rows (CAT sets three), as the
+  column labels. A row whose cell ends in ":" before an empty cell, as a blank "Name:" line in a signature block, is not a
+  header row. A list continued in later layout tables without their own header row takes those labels, with
+  `column_labels_carried_from` naming the table they come from; quotes are not checked against carried labels.
 - With `exhibit`, a data table the parser found no header for takes its first row as the column labels only if every cell is a
   short label over rows of figures or prose. Tables of the filing itself are read as before.
 - `exhibits` returns exhibits in the order of the types asked, and at most 200 passages and 60,000 characters of passage text
