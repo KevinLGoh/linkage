@@ -62,8 +62,6 @@ _ENTRIES: tuple[WarningSpec, ...] = (
     WarningSpec("TABLE_CURRENCY_MIXED_NARRATIVE", "A", "mixed_currency_narrative"),
     WarningSpec("TABLE_CURRENCY_TEXT_SYMBOL_CONFLICT", "A", "currency_text_symbol_conflict"),
     WarningSpec("TABLE_CURRENCY_SYMBOL_WITHOUT_CURRENCY", "A", "currency_symbol_without_currency"),
-    WarningSpec("TABLE_SECTION_ROW_UNRECOGNISED", "A", "unrecognised_row_in_section:{labels}",
-                ("labels",), formatters={"labels": _join_sorted_set(",")}),
     # ---- surface B: extract manifest sentences ---------------
     WarningSpec("FILING_NO_XBRL", "B",
                 "Submissions metadata reports no XBRL for this filing; use scope='tables' for untagged documents."),
@@ -94,7 +92,7 @@ _ENTRIES: tuple[WarningSpec, ...] = (
 )
 
 REGISTRY: dict[str, WarningSpec] = {e.code: e for e in _ENTRIES}
-assert len(REGISTRY) == len(_ENTRIES) == 19, "registry must hold exactly the 19 migrated sites"
+assert len(REGISTRY) == len(_ENTRIES) == 18, "registry must hold exactly the 18 migrated sites"
 
 
 def render(code: str, **render_params: Any) -> str:
