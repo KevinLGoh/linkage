@@ -34,7 +34,7 @@ filing.read_table(accession="0000104169-17-000021", ticker="WMT", narrative_id="
 | `checks/` | Verify assertions | Check 1 of 4, the source check: a quote is in the named passage or table row |
 | `filing.py` | Verify assertions | One filing end to end: `load`, `exhibits`, and `read_table` and `verify_citations` on the filing or one exhibit |
 | `llm/` | Extract links | One interface to a hosted or local model; cost per request |
-| `extract/` | Extract links | Phase 0 benchmark arms: rules on a passage's text, and an LLM through one frozen prompt |
+| `extract/` | Extract links | The benchmark arms: rules on a passage's text and tables, an LLM through one frozen prompt, the hybrid of the two, and a model's semantic check of each claim |
 | `store/` | Store | The bitemporal relationship store on SQLite (`temporal.py`), its loader from extracted links, a Gephi export, and the company master |
 | `annotation/` | Phase 0 annotation | Label file checkers, the corpus fetchers, and the semiconductor corpus's labelling, scoring and coverage scripts |
 | `benchmarks/parsing/` | Parse and chunk | Run other parsers' trees through the same block rules; add Docling here |
