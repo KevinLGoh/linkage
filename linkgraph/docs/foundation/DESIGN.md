@@ -31,7 +31,8 @@ Out of scope until later stages:
 - section names such as Item 7 or MD&A (U3)
 - search, embeddings, BM25 (U5, U6)
 - LLM extraction, sentiment, knowledge graphs, HyDE, multi-query expansion (not planned for v1)
-- pre-2001 plain-text filings and PDFs: refused with a clear error, never parsed as HTML
+- pre-2001 plain-text filings and PDFs: refused with a clear error, never parsed as HTML. Plain-text exhibits were added later,
+  under their own ruleset, `plaintext_v1` (PLAINTEXT.md)
 
 ## 3. Layer rules
 

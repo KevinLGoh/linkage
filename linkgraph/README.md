@@ -25,7 +25,7 @@ filing.read_table(accession="0000104169-17-000021", ticker="WMT", narrative_id="
 | --- | --- | --- |
 | `core/` | All | Error types, document and filing identities (`refs.py`) and evidence identities |
 | `sources/sec/` | Data sources | Fetch from sec.gov only: throttle, retries, cache, filing lists with `acceptance_datetime` |
-| `documents/blocks/` | Parse and chunk | HTML to ordered blocks with byte spans; invariants that no text is lost or duplicated |
+| `documents/blocks/` | Parse and chunk | HTML, and plain-text exhibits (`plaintext_v1`), to ordered blocks with byte spans; invariants that no text is lost or duplicated |
 | `documents/passages/` | Parse and chunk | Blocks to 10-K, 10-Q and 8-K items, headings and passages |
 | `documents/loader.py` | Parse and chunk | Load one filing: primary document and EX-13; on request, each exhibit, such as EX-21, EX-10 or EX-99, on its own |
 | `search/` | Extract links | Find candidate passages: BM25, and optional search by meaning |
@@ -78,8 +78,10 @@ digests and stored identifiers.
 - An 8-K's EX-99 exhibits, such as the EX-99.1 press release, load with `types=("EX-99",)`. For an 8-K, `exhibits` also reads
   the primary document and links each exhibit to the items whose text names its number, "Exhibit 99.1" or the row "99.1 Press
   release" of the Item 9.01 list. An exhibit named only in the front matter, after the signatures, in a data table, or without
-  its number is not linked, and an item that says it also answers another item links to its own section only. Exhibits that are
-  not HTML, such as PDF or plain-text files, are not read.
+  its number is not linked, and an item that says it also answers another item links to its own section only.
+- Plain-text exhibits (`.txt`, common before 2001) are read on request by the rules of `docs/foundation/PLAINTEXT.md`, never
+  by `load`. Their tables are read into columns from the gaps between fields, with no scales. PDF exhibits are still not read:
+  `load_exhibits` names each one in a note.
 - `sources/` has SEC only. GLEIF, OpenFIGI and market data need their own clients.
 - `annotation/manifest.json` and the slots in `fetch_corpus.py` describe the corpus that `docs/foundation/` measured, not a
   semiconductor one. The corpus would go in `annotation/filings/`, where `benchmarks/parsing/run.py` looks for it.
