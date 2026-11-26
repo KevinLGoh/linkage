@@ -1,0 +1,163 @@
+"""Loading extracted links into the point-in-time store, and the Gephi export, on small synthetic link lists."""
+
+import sqlite3
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
+from pathlib import Path
+
+from linkgraph.store import Store
+from linkgraph.store.export import GEXF_NS, communities, edges, export, parse_cutoff
+from linkgraph.store.load import load
+
+INGESTED = datetime(2026, 11, 27, tzinfo=timezone.utc)
+ISSUERS = {"nvidia": "NVIDIA CORP", "amkor": "AMKOR TECHNOLOGY, INC.", "qualcomm": "QUALCOMM INC/DE", "amd": "ADVANCED MICRO DEVICES INC",
+           "xilinx": "XILINX INC", "broadcom": "Broadcom Inc.", "broadcom_corp": "BROADCOM CORP"}
+
+
+def link(slot: str, counterparty: str, role: str = "customer", status: str = "current", **extra) -> dict:
+    anchor = slot.rsplit("_", 1)[0]
+    year = slot.rsplit("_", 1)[1]
+    return {"slot": slot, "anchor": anchor, "business": anchor, "issuer": ISSUERS[anchor], "filing_date": f"{year}-02-20",
+            "available_at": f"{year}-02-20T21:30:00+00:00", "counterparty": counterparty, "role": role, "status": status,
+            "exposure": extra.pop("exposure", ""), "quote": f"{counterparty} quote", "narrative_id": "n1",
+            "source": "ex21" if role == "subsidiary" else "text", "source_check": True, **extra}
+
+
+class Loaded(unittest.TestCase):
+    def build(self, *links: dict) -> None:
+        slots: dict[str, dict] = {}
+        for item in links:
+            slots.setdefault(item["slot"], {"links": []})["links"].append(item)
+        for anchor in ISSUERS:          # every issuer files once, so its name is known to the resolver
+            slots.setdefault(f"{anchor}_2014", {"links": [link(f"{anchor}_2014", f"{anchor} sub one", "subsidiary")]})
+        acceptance = {slot: f"{slot[-4:]}-02-20T21:00:00.000Z" for slot in slots}
+        self.store = Store()
+        self.counts = load(self.store, slots, acceptance, INGESTED)
+
+    def relationships(self, type: str = "supplies_to") -> set[tuple[str, str]]:
+        return {(r["source"], r["target"]) for r in
+                self.store.db.execute("SELECT source, target FROM relationships WHERE type = ?", (type,))}
+
+    def kinds(self) -> list[str]:
+        return [row[0] for row in self.store.db.execute("SELECT kind FROM assertions a JOIN assertion_sources s "
+                                                        "ON s.assertion_id = a.id WHERE s.role != 'subsidiary' ORDER BY a.id")]
+
+
+class DirectionTest(Loaded):
+    def test_each_role_has_its_direction(self):
+        self.build(link("nvidia_2019", "Dell Inc.", "customer"), link("nvidia_2019", "Foundry Co", "supplier"),
+                   link("nvidia_2019", "Mellanox Technologies Ltd", "subsidiary"))
+        self.assertEqual(self.relationships(), {("business:nvidia", "name:dell"), ("name:foundry", "business:nvidia")})
+        self.assertIn(("business:nvidia", "name:mellanox-technologies-ltd"), self.relationships("owns"))
+
+    def test_a_counterparty_named_like_a_corpus_issuer_is_that_business(self):
+        self.build(link("amkor_2019", "Qualcomm Technologies, Inc.", "customer"),
+                   link("nvidia_2019", "Amkor Technology", "supplier"))
+        self.assertEqual(self.relationships(), {("business:amkor", "business:qualcomm"), ("business:amkor", "business:nvidia")})
+
+    def test_a_subsidiary_named_after_its_parent_is_not_the_parent(self):
+        self.build(link("nvidia_2019", "NVIDIA GmbH", "subsidiary"), link("nvidia_2019", "NVIDIA Ltd", "subsidiary"))
+        owned = {target for source, target in self.relationships("owns") if source == "business:nvidia"}
+        self.assertTrue({"name:nvidia-gmbh", "name:nvidia-ltd"} <= owned)
+
+    def test_a_subsidiary_with_another_issuers_full_name_is_that_business(self):
+        self.build(link("amd_2024", "Xilinx, Inc", "subsidiary"), link("amd_2024", "Xilinx GmbH", "subsidiary"))
+        owned = {target for source, target in self.relationships("owns") if source == "business:amd"}
+        self.assertTrue({"business:xilinx", "name:xilinx-gmbh"} <= owned)
+
+    def test_a_name_matching_two_businesses_stays_a_name_node(self):
+        self.build(link("amkor_2019", "Broadcom Corporation"))
+        self.assertEqual(self.relationships(), {("business:amkor", "name:broadcom")})
+        self.assertEqual(self.counts["ambiguous names"], 1)
+
+    def test_one_filing_repeating_a_link_adds_evidence_not_edges(self):
+        self.build(link("nvidia_2019", "Dell Inc.", exposure="12% revenue"), link("nvidia_2019", "Dell", exposure="named"),
+                   link("nvidia_2024", "Dell"))
+        self.assertEqual(self.relationships(), {("business:nvidia", "name:dell")})
+        self.assertEqual(self.counts["assertions asserts"], 3 + len(ISSUERS))
+
+
+class StatusTest(Loaded):
+    def test_statuses_map_to_assertion_kinds(self):
+        self.build(*(link("nvidia_2019", f"Firm {status}", status=status)
+                     for status in ("current", "past", "unclear", "terminated", "negated", "proposed")))
+        self.assertEqual(sorted(self.kinds()), ["asserts", "asserts", "asserts", "negates", "terminates"])
+        self.assertEqual(self.counts["skipped proposed"], 1)
+
+    def test_a_termination_in_the_same_filing_is_read_last(self):
+        self.build(link("nvidia_2019", "Dell", status="terminated"), link("nvidia_2019", "Dell", status="current"))
+        self.assertEqual(self.kinds(), ["asserts", "terminates"])
+        cutoff = parse_cutoff("2019-03-01")
+        self.assertEqual([e.status for e in edges(self.store, cutoff)], ["ended"])
+
+    def test_unnamed_and_self_links_are_skipped_and_counted(self):
+        self.build(link("nvidia_2019", "Inc."), link("nvidia_2019", "(12)", "subsidiary"), link("nvidia_2019", "Nvidia Corp"))
+        self.assertEqual((self.counts["skipped unnamed"], self.counts["skipped self-link"]), (2, 1))
+
+
+class PointInTimeTest(Loaded):
+    def setUp(self):
+        self.build(link("nvidia_2019", "Dell"), link("nvidia_2024", "HP"), link("nvidia_2024", "Dell", status="terminated"))
+
+    def test_documents_are_reconstructed_filings(self):
+        row = self.store.db.execute("SELECT * FROM documents WHERE id = 'nvidia_2019'").fetchone()
+        self.assertEqual((row["published_at"], row["available_at"], row["availability_observed"]),
+                         ("2019-02-20T21:00:00+00:00", "2019-02-20T21:30:00+00:00", 0))
+
+    def test_a_snapshot_sees_only_filings_available_by_the_cutoff(self):
+        def view(cutoff: str) -> set[tuple[str, str]]:
+            return {(e.target, e.status) for e in edges(self.store, parse_cutoff(cutoff))}
+        self.assertEqual(view("2019-02-20T21:15:00+00:00"), set())
+        self.assertEqual(view("2020-01-01"), {("name:dell", "active")})
+        self.assertEqual(view("2025-01-01"), {("name:dell", "ended"), ("name:hp", "active")})
+
+    def test_loaded_rows_are_written_once(self):
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.store.db.execute("DELETE FROM assertion_sources")
+
+
+class ExportTest(Loaded):
+    def setUp(self):
+        self.build(link("nvidia_2019", "Dell", exposure="12% revenue"), link("nvidia_2019", "Mellanox", "subsidiary"),
+                   link("amkor_2019", "Qualcomm Incorporated"), link("amkor_2019", "Apple"))
+
+    def write(self, include_owns: bool) -> ET.Element:
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / "graph.gexf"
+            export(self.store, parse_cutoff("2020-01-01"), out, include_owns)
+            return ET.parse(out).getroot()
+
+    def test_gexf_parses_and_leaves_out_owns_by_default(self):
+        root = self.write(include_owns=False)
+        ns = {"g": GEXF_NS}
+        self.assertEqual(root.get("version"), "1.3")
+        relations = {e.find("g:attvalues/g:attvalue[@for='relation']", ns).get("value")
+                     for e in root.iterfind(".//g:edge", ns)}
+        self.assertEqual(relations, {"supplies_to"})
+        nodes = {n.get("id"): n for n in root.iterfind(".//g:node", ns)}
+        self.assertEqual(nodes["business:qualcomm"].get("label"), "QUALCOMM INC")
+        kind = {i: n.find("g:attvalues/g:attvalue[@for='kind']", ns).get("value") for i, n in nodes.items()}
+        self.assertEqual(kind["business:amkor"], "issuer")
+        self.assertEqual(kind["name:dell"], "counterparty")
+        dell = root.find(".//g:edge[@target='name:dell']", ns)
+        self.assertEqual(dell.find("g:attvalues/g:attvalue[@for='exposure']", ns).get("value"), "12% revenue")
+
+    def test_owns_edges_on_request(self):
+        root = self.write(include_owns=True)
+        relations = [e.get("label") for e in root.iterfind(f".//{{{GEXF_NS}}}edge")]
+        self.assertIn("owns", relations)
+
+    def test_communities_are_deterministic_and_ranked_by_size(self):
+        links = edges(self.store, parse_cutoff("2020-01-01"))
+        nodes = {n for e in links for n in (e.source, e.target)}
+        first = communities(nodes, links)
+        self.assertEqual(first, communities(set(sorted(nodes, reverse=True)), list(reversed(links))))
+        self.assertEqual(first["business:amkor"], first["name:apple"])
+        self.assertNotEqual(first["business:amkor"], first["business:nvidia"])
+        self.assertEqual(first["business:amkor"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
