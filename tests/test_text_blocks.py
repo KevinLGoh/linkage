@@ -287,6 +287,10 @@ class BlockRulesTest(unittest.TestCase):
     def test_a_lone_cr_ends_a_line(self):
         self.assertEqual([(line.start, line.text) for line in source_lines(b"a\rb\r\rc\r\nd\r\r\ne\x0cf", "utf-8")],
                          [(0, "a"), (2, "b"), (4, ""), (5, "c"), (8, "d"), (12, "e"), (14, "f")])
+        paged = b"a\n\n\n\x0cb\nc\n\x0c\n2"
+        cr, lf = (source_lines(raw, "utf-8") for raw in (paged.replace(b"\n", b"\r"), paged))
+        self.assertEqual([(line.number, line.start, line.text, line.page_break) for line in cr],
+                         [(line.number, line.start, line.text, line.page_break) for line in lf])
         lf, cr = read(EX10), read(EX10.replace(b"\n", b"\r"))
         self.assertEqual([(b.block_type, b.text, b.span) for b in lf.blocks], [(b.block_type, b.text, b.span) for b in cr.blocks])
         self.assertEqual(clean(cr, EX10.replace(b"\n", b"\r")), {})

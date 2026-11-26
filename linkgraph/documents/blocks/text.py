@@ -99,15 +99,16 @@ def source_lines(content: bytes, encoding: str) -> list[SourceLine]:
     offset = number = 0
     for piece in content.split(b"\n"):
         number += 1
-        part_offset, after_cr = offset, False
-        for index, part in enumerate(piece.split(b"\f")):
+        part_offset = offset
+        parts = piece.split(b"\f")
+        for index, part in enumerate(parts):
             line_offset = part_offset
-            for row, text in enumerate(part.rstrip(b"\r").split(b"\r")):
-                number += row > 0 or after_cr
-                after_cr = False
+            # CRs just before the LF belong to its line end; any other CR ends a line of its own.
+            for row, text in enumerate((part.rstrip(b"\r") if index == len(parts) - 1 else part).split(b"\r")):
+                number += row > 0
                 lines.append(_line(number, line_offset, text.decode(encoding), encoding, page_break=index > 0 and row == 0))
                 line_offset += len(text) + 1
-            part_offset, after_cr = part_offset + len(part) + 1, part.endswith(b"\r")
+            part_offset += len(part) + 1
         offset += len(piece) + 1
     return lines
 
