@@ -1,7 +1,7 @@
-# Plain-text exhibits: ruleset plaintext_v3
+# Plain-text exhibits: ruleset plaintext_v4
 
 Exhibits filed before about 2001 are often typed text (`.txt`) inside SEC's SGML wrapper. `documents/blocks/text.py` reads
-them with block rules of their own, under the ruleset name `plaintext_v3`. The HTML rules (`unstructured_v3`) and the passage
+them with block rules of their own, under the ruleset name `plaintext_v4`. The HTML rules (`unstructured_v3`) and the passage
 rules (`narrative_v3`) are not changed, and no HTML output changes.
 
 `plaintext_v3` replaces `plaintext_v2`, which was in use for one day and whose identifiers nothing stored. Its fixes give
