@@ -54,6 +54,21 @@ class ExhibitIndexTest(unittest.TestCase):
                       + "<p><b>EMPLOYMENT AGREEMENT</b></p><p>10.1 Duties. The Executive shall serve as Chief Financial Officer.</p>", listing)
         self.assertEqual(found.items, {"item_9_01": ("ex99-1.htm",)})
 
+    def test_rows_as_filers_of_2005_to_2015_write_them(self):
+        nine_one = "<p><b>Item 9.01 Financial Statements and Exhibits.</b></p><p>(d) Exhibits. See the Exhibit Index.</p>"
+        titled = (nine_one + SIGNED + "<p><b>Exhibit Index</b></p><p><b>Exhibit Number Exhibit Title or Description</b></p>"
+                  "<p>99.1 Press release dated April 30, 2026.</p>")
+        self.assertEqual(links(titled).bases, {"item_9_01": {"ex99-1.htm": loader.BASIS_EXHIBIT_INDEX}})
+        typed = nine_one + SIGNED + "<p><b>EXHIBIT INDEX</b></p><p><b>Exhibit No. Description</b></p><p>EX-3.1 Amended Bylaws of Acme Corp.</p>"
+        self.assertEqual(links(typed, [("EX-3.1", "ex3-1.htm")]).items, {"item_9_01": ("ex3-1.htm",)})
+
+    def test_a_row_numbered_as_an_item_is_one_only_if_the_index_writes_it_so(self):
+        body = ("<p><b>Item 9.01 Financial Statements and Exhibits.</b></p><p>(d) Exhibits.</p>"
+                "<p>1.01 Underwriting Agreement dated November 26, 2012.</p><p>4.01 Indenture dated November 29, 2012.</p>" + SIGNED)
+        listing = [("EX-1.01", "ex101.htm"), ("EX-4.01", "ex401.htm")]
+        self.assertEqual(links(body, listing).items, {"item_9_01": ("ex101.htm", "ex401.htm")})
+        self.assertEqual(links(body, [("EX-1.1", "ex101.htm"), ("EX-4.1", "ex401.htm")]).items, {"item_9_01": ()})
+
     def test_numbers_after_the_signatures_without_an_index_title_tie_nothing(self):
         found = links("<p><b>Item 9.01 Financial Statements and Exhibits.</b></p><p>(d) Exhibits. None of note.</p>" + SIGNED
                       + "<p>99.1 Press release dated April 30, 2026.</p>")
@@ -76,6 +91,8 @@ class DataTableTest(unittest.TestCase):
         rows = [["Exhibit No.", "Description"], ["99.1", "Press release"], ["", ""], ["Exhibit 99.2", "Investor presentation"]]
         found = loader.item_links(narrative, LISTING, self.rows_of(rows))
         self.assertEqual(found.items, {"item_9_01": ("ex99-1.htm", "ex99-2.htm")})
+        typed = [["Exhibit Number", "Exhibit Title or Description"], ["EX-99.1", "Press release"], ["99.2", "Investor presentation"]]
+        self.assertEqual(loader.item_links(narrative, LISTING, self.rows_of(typed)).items, {"item_9_01": ("ex99-1.htm", "ex99-2.htm")})
         self.assertEqual(loader.item_links(narrative, LISTING).items, {"item_9_01": ()})       # no table reader, no rows
 
     def test_a_table_with_any_other_row_names_nothing(self):

@@ -81,14 +81,15 @@ digests and stored identifiers.
   the result's notes name it.
 - An 8-K's EX-99 exhibits, such as the EX-99.1 press release, load with `types=("EX-99",)`. For an 8-K, `exhibits` also reads
   the primary document and links each exhibit to the items whose text names its number, "Exhibit 99.1" or the row "99.1 Press
-  release" of the Item 9.01 list, also when that list is a data table. An exhibit index after the signatures counts as the
+  release" or "EX-99.1 Press release" of the Item 9.01 list, also when that list is a data table; a row "1.01", which could
+  be an item's number, counts only if the index page lists EX-1.01. An exhibit index after the signatures counts as the
   Item 9.01 list (Item 7 before August 2004); without that item it ties its exhibits to no item, and `named_outside_items` says
   so. "Pursuant to both Item 2.02 and Item 7.01" links the exhibits that passage names to both items. "Attached as an exhibit"
   with no number links only when the filing lists one exhibit, or one EX-99. The front matter links nothing. `item_link_bases`
   gives the rule behind each link. When the index lists several exhibits as a bare EX-99, or numbers one differently from the
   8-K, the exhibit that prints the 8-K's number at its top, "Exhibit 99.2", is linked (`exhibit_heading`), with a note if the
   index numbers it otherwise. Only the word "Exhibit" spelled out counts, so an exhibit that prints no number, or only "EX-99.1",
-  stays unlinked.
+  stays unlinked. A bare "Exhibit 100" is not linked to lettered parts such as EX-100.INS, which are data files.
 - An index page whose document table SEC builds with JavaScript lists no documents. The exhibit path and `load`, for an EX-13,
   then list documents from the filing's header page, with a note.
 - Plain-text exhibits (`.txt`, common before 2001) are read on request by the rules of `docs/foundation/PLAINTEXT.md`, never
