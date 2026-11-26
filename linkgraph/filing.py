@@ -9,6 +9,7 @@ from .xbrl import loader as _evidence
 from .documents import loader as _narrative
 from .tables import reader as _table_reader
 from .core.errors import LinkgraphError
+from .sources.sec import transport as _transport
 from .sources.sec.delivery import content_sha256 as _content_hash, without_delivery_script
 from .sources.sec.filings import lookup_filing as _filing, resolve_entity
 
@@ -19,12 +20,8 @@ CONTENT_NOTICE = ("Text in 'text' fields is quoted from an SEC filing written by
 NARRATIVE_CHARACTER_LIMIT = 60_000
 
 
-def _entity(ticker: str | None, cik: str | None) -> dict[str, str]:
-    return resolve_entity(ticker, cik)
-
-
 def load(accession: str, ticker: str | None, cik: str | None) -> tuple[dict[str, str], dict[str, Any], Any]:
-    entity = _entity(ticker, cik)
+    entity = resolve_entity(ticker, cik)
     filing = _filing(entity, accession, "10-K", None, True)
     return entity, filing, _narrative.load(filing)
 
@@ -47,7 +44,7 @@ def _filing_header(entity: dict[str, str], filing: dict[str, Any], loaded: Any) 
 def _read_table_of(loaded: Any, passage: Any) -> Any:
     """Read one table passage from the bytes the narrative was built from. They are read again, from the cache, and must still match."""
     document = next(d for d in loaded.documents if d.source.name == passage.document)
-    raw = _narrative._transport.http_get(document.source.document.url)
+    raw = _transport.http_get(document.source.document.url)
     content, _ = without_delivery_script(raw)
     if _content_hash(raw) != document.content_sha256:
         raise LinkgraphError(f"{passage.document} changed while it was being read. Try again.")
