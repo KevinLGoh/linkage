@@ -35,7 +35,7 @@ TEXT_RULESET = "plaintext_v1"
 _HEADER_FIELD = re.compile(r"^[ \t]*<(TYPE|SEQUENCE|FILENAME|DESCRIPTION)>.*?(?=\s*$)", re.IGNORECASE)
 _TAG = re.compile(r"</?(?:DOCUMENT|TEXT|PAGE|TABLE|CAPTION|S|C|FN|R)>", re.IGNORECASE)
 _RULE = re.compile(r"^[-=_*~ ]+$")
-_PAGE_NUMBER = re.compile(r"^(?:page\s+)?(?:[A-Z]{1,2}\s*-\s*)?\d{1,3}$|^-\s*\d{1,3}\s*-$|^[ivxl]{1,6}$", re.IGNORECASE)
+_PAGE_NUMBER = re.compile(r"^(?:page\s+)?(?:[A-Z]{1,2}\s*-\s*)?\d{1,3}\.?$|^-\s*\d{1,3}\s*-$|^[ivxl]{1,6}$", re.IGNORECASE)
 _NUMBERED_HEADING = re.compile(r"^(?:article|section|item|part|schedule|exhibit|annex|appendix)\s+[0-9IVXLC]+[A-Z]?\b",
                                re.IGNORECASE)
 _DATE_LINE = re.compile(r"^[A-Z][a-z]+ \d{1,2}, \d{4}$")
@@ -44,6 +44,7 @@ _FOOTNOTE = re.compile(r"^[*†‡]")
 _TABLE_NOTE = re.compile(r"^(?:[*†‡]|\(\d{1,2}\)|\([A-Za-z]\))\s*\S")
 _SENTENCE_END = ".:;?!"
 _GAP = re.compile(r"[ \t]{2,}")
+_INVISIBLE_EDGES = re.compile("^[\\s\u00ad\u200b\ufeff]+|[\\s\u00ad\u200b\ufeff]+$")
 FILL_SLACK = 15             # a printed line ending within this many columns of the measure fills it
 MIN_FILL_COLUMN = 50        # and never short of this: typed text wraps at 60 to 80 columns, so a list of short lines fills nothing
 MIN_TABLE_LINES = 3         # aligned lines outside EDGAR table markup that make a table
@@ -73,7 +74,8 @@ class SourceLine:
 
     @property
     def stripped(self) -> str:
-        return self.text.strip()
+        """Without white space or invisible characters, such as a byte-order mark, at either end."""
+        return _INVISIBLE_EDGES.sub("", self.text)
 
     @property
     def indent(self) -> int:
@@ -153,8 +155,10 @@ def _units(lines: list[SourceLine]) -> list[_Unit]:
                 close("table", edgar=True)
                 in_table = False
             continue
-        if line.rule and current and _within(line, current[-1]):
-            current.append(line)        # words underlined inside a line, such as a run-in heading: the paragraph goes on
+        if line.rule and current and (_within(line, current[-1]) or _column_rule(line)):
+            # Words underlined inside a line, such as a run-in heading, or the rule under a table's column labels: what it
+            # rules goes on.
+            current.append(line)
             continue
         if line.rule:                   # any other ruling line ends what it rules off, and may underline a heading
             if current and _underlines(line, current[-1]):
@@ -178,6 +182,11 @@ def _underlines(rule: SourceLine, line: SourceLine) -> bool:
 
 def _within(rule: SourceLine, line: SourceLine) -> bool:
     return rule.indent >= line.indent - 1 and rule.end_column < line.end_column - 1
+
+
+def _column_rule(rule: SourceLine) -> bool:
+    """A rule in pieces, one under each column's label."""
+    return len(re.findall(r"\S+", rule.stripped)) >= 2 and bool(_GAP.search(rule.stripped))
 
 
 def _gaps(line: SourceLine) -> set[int]:
@@ -206,7 +215,12 @@ def _split_aligned(unit: _Unit) -> list[_Unit]:
     while i < len(lines):
         shared = set() if lines[i].rule else _gaps(lines[i])
         j = i + 1
-        while shared and j < len(lines) and not lines[j].rule and _has_gutter(shared & _gaps(lines[j])):
+        while shared and j < len(lines):
+            if lines[j].rule and _column_rule(lines[j]) and j + 1 < len(lines) and not lines[j + 1].rule:
+                j += 1                  # the rule under the labels stays in the table
+                continue
+            if lines[j].rule or not _has_gutter(shared & _gaps(lines[j])):
+                break
             shared &= _gaps(lines[j])
             j += 1
         if _has_gutter(shared) and j - i >= MIN_TABLE_LINES:
@@ -230,22 +244,28 @@ def _measure(lines: list[SourceLine]) -> int:
 
 
 def _printed_blocks(unit: _Unit, measure: int) -> tuple[list[list[SourceLine]], bool]:
-    """Join a chunk's lines into blocks. A line that fills the measure goes on into the next. In a list, where most lines are
-    short, only a line indented under one that fills the measure goes on, as a name wrapped onto a second line."""
+    """Join a chunk's lines into blocks. A line that fills the measure goes on into the next, and so does a long line whose
+    sentence the next line takes up in lower case. In a list, where most lines are short, a line that fills the measure goes on
+    only into an indented line under it, as a name wrapped onto a second line."""
     content = [line for line in unit.lines if not line.rule]
     fills = [line.end_column >= max(measure - FILL_SLACK, MIN_FILL_COLUMN) for line in content]
     listing = len(content) >= 3 and sum(fills) * 2 < len(content)
     blocks: list[list[SourceLine]] = []
     for index, line in enumerate(content):
         previous = content[index - 1] if index else None
-        joins = previous is not None and fills[index - 1] and not _BULLET.match(line.stripped)
-        if listing:
-            joins = joins and line.indent > previous.indent
+        joins = previous is not None and not _BULLET.match(line.stripped) and (
+            _runs_on(previous, line) or (fills[index - 1] and (not listing or line.indent > previous.indent)))
         if joins and blocks:
             blocks[-1].append(line)
         else:
             blocks.append([line])
     return blocks, listing
+
+
+def _runs_on(previous: SourceLine, line: SourceLine) -> bool:
+    """A sentence left open on a long line and taken up in lower case on the next: a line wrapped short of the measure."""
+    return (previous.end_column >= MIN_FILL_COLUMN and previous.stripped[-1] not in _SENTENCE_END
+            and line.stripped[:1].islower())
 
 
 def _column_spans(body: list[SourceLine]) -> list[tuple[int, int]]:
@@ -417,7 +437,7 @@ def text_blocks(content: bytes, encoding: str) -> tuple[list[_Raw], list[Exclusi
     for unit in units:
         if unit.kind == "table":
             body = [line for line in unit.lines if not line.rule]
-            if not body:
+            if not body or not _block_text(unit.lines):
                 continue
             read = table_rows(unit.lines)
             columns = len(read.rows[0]) if read else 1
@@ -428,6 +448,8 @@ def text_blocks(content: bytes, encoding: str) -> tuple[list[_Raw], list[Exclusi
         centred = _centred_lines(unit, context.measure)
         for position, group in enumerate(groups):
             text = _block_text(group)
+            if not text:
+                continue                    # invisible characters only, such as a byte-order mark
             kind, signals = _classify(group, text, position == 0, listing, group[0].number in centred, context)
             if kind in {"paragraph", "text"} and raws and raws[-1].type in {"table", "footnote"} and _TABLE_NOTE.match(text):
                 kind = "footnote"           # numbered notes straight under a table

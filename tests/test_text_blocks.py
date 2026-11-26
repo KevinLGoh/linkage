@@ -61,6 +61,13 @@ files its own accounts.  The Company guarantees none of their debts.  This note
 is given for the year.  It is not a part of the consolidated statements at all.
 """
 
+RULED = b"""Name                        Country          Owned
+----                        -------          -----
+Acme Anvils Ltd.            England          100%
+Acme Canada Inc.            Canada           100%
+Acme Brasil Ltda.           Brazil            75%
+"""
+
 EX10 = b"""<DOCUMENT>
 <TYPE>EX-10.1
 <SEQUENCE>2
@@ -168,6 +175,26 @@ class BlockRulesTest(unittest.TestCase):
                          [("heading", None), ("table", True), ("paragraph", None)])
         self.assertEqual((document.blocks[1].table.rows, document.blocks[1].table.columns), (3, 3))
         self.assertEqual(clean(document, ALIGNED), {})
+
+    def test_ruled_column_labels_stay_with_their_table(self):
+        document = read(RULED)
+        self.assertEqual([b.block_type for b in document.blocks], ["table"])
+        lines = [line for line in source_lines(RULED, "utf-8") if line.stripped]
+        self.assertEqual(table_rows(lines).column_labels, ("Name", "Country", "Owned"))
+        self.assertEqual(clean(document, RULED), {})
+
+    def test_a_byte_order_mark_and_invisible_lines_make_no_block(self):
+        raw = b"\xef\xbb\xbf" + EX21.replace(b"<TEXT>\n", b"<TEXT>\n\xc2\xad\n")
+        document = read(raw)
+        self.assertEqual([b.block_type for b in document.blocks], ["heading", "heading", "table", "footnote"])
+        self.assertEqual(clean(document, raw), {})
+
+    def test_a_sentence_wrapped_short_of_the_measure_runs_on(self):
+        raw = (b"    The Company shall pay the Executive a base salary each year, as set by the Board,\n"
+               b"payable monthly. It is reviewed in March of each year by the Compensation Committee\n\n"
+               b"1. TERM. This Agreement relates to the period of employment\n"
+               b"described in the letter, and ends when the Executive leaves the Company or retires.\n")
+        self.assertEqual([b.block_type for b in read(raw).blocks], ["paragraph", "paragraph"])
 
     def test_contract_headings_paragraphs_and_page_breaks(self):
         document = read(EX10, "ex10-1.txt")
