@@ -22,9 +22,6 @@ from .score import score_document, summarise
 from .trees import BUILDERS, decode
 
 CORPUS = Path(__file__).resolve().parents[2] / "annotation"
-# Splits with a measurement of their own (the repeated-lines benchmark). Loops over "every filing" skip them, so no recorded
-# whole-corpus result changed when they were fetched, and a holdout among them is read by its own runner only.
-HELD_OUT = frozenset({"holdout_v4"})
 DOCUMENT_TIMEOUT_SECONDS = 300
 
 

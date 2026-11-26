@@ -35,7 +35,7 @@ Labels sha256 `00a19ccc…`. Every label's text was checked against the pinned b
 
 ## The scoring
 
-`benchmarks/parsing/score.py`, `score_repeated`. Each copy is judged by the block that covers it in the source, not by matching text:
+Each copy is judged by the block that covers it in the source, not by matching text:
 a content copy is lost only when it lies in a `page_artifact` block, and a furniture copy is left in only when it lies in a
 prose block. A copy inside a table block is neither. A label gives counts, so counts are compared: page artifacts beyond the
 furniture count are content lost, prose copies beyond the content count are furniture left in.
@@ -68,7 +68,7 @@ stored as two blocks, and Item 8.
 
 ## Keeping the filings apart
 
-The split `holdout_v4` is in `HELD_OUT` in `benchmarks/parsing/run.py`. The release record, the table audit and the search tests skip it, so no recorded whole-corpus
+The split `holdout_v4` is not `development`, so `benchmarks/parsing/run.py` refuses it. The release record, the table audit and the search tests skip it, so no recorded whole-corpus
 result changed when these filings were fetched.
 
 ## To measure a later ruleset

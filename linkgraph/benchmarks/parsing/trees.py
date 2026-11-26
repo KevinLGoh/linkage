@@ -5,8 +5,6 @@ from __future__ import annotations
 
 from ...documents.blocks.tree import Element, Text, build_tree, decode
 
-build_stdlib = build_tree
-
 
 def build_lxml(raw: bytes) -> Element:
     import lxml.html

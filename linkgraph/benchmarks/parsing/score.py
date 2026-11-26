@@ -6,13 +6,11 @@ it with its neighbours scores on the first and not the second."""
 
 from __future__ import annotations
 
-import bisect
 import html
 import re
 from typing import Any
 
-from ...annotation import repeated_lines
-from ...annotation.check_truth import document_text, repeated_pattern, squeeze
+from ...annotation.check_truth import document_text, squeeze
 from ...documents.blocks.rules import BULLETS, PROSE_TYPES, Block
 from .trees import decode
 
@@ -189,74 +187,3 @@ def summarise(documents: dict[str, dict]) -> dict[str, Any]:
     summary["span_verifiable"] = _ratio(total("span_verifiable"), total("span_total"))
     summary["coverage"] = _ratio(total("captured_chars"), total("visible_chars"))
     return summary
-
-
-_LEADING = re.compile(rb"(?:\s|<[^>]*>|&nbsp;|&#160;|&#xa0;|&#xA0;)*")
-
-
-def repeated_copies(raw: bytes, anchor: dict[str, Any]) -> list[int]:
-    """Where each copy of a `repeated` label's line stands: the byte offset of its first visible character. Copies are
-    found the way the labeller found them, by annotation/repeated_lines.py, which knows nothing of the block rules."""
-    pattern = repeated_pattern(anchor)
-    return [_LEADING.match(raw, offset).end() for offset, text in repeated_lines.lines(raw) if pattern.fullmatch(squeeze(text))]
-
-
-def score_repeated(blocks: list[Block], anchors: list[dict], raw: bytes) -> dict[str, Any]:
-    """`repeated` labels, counted by occurrence (docs/foundation/REPEATED_LINES.md). `score_document` asks whether
-    a label's text is in some block, so a line kept three times out of four passes it. Here every copy counts.
-
-    Each copy is judged by the block that covers it in the source, not by matching text. A heading whose number and title
-    are separate lines, or a signature line inside a table, is kept without ever being a block of its own; matching text
-    would call that a miss, and the miss would say nothing about page furniture. So a content copy is lost only when it
-    lies in a `page_artifact` block, and a furniture copy is left in only when it lies in a prose block.
-
-    A label gives counts, not which copies are which, so counts are compared: page artifacts beyond the number of
-    furniture copies are content lost, and prose copies beyond the number of content copies are furniture left in."""
-    spans = sorted((b.start, b.end, b.type) for b in blocks if b.start is not None and b.end is not None)
-    starts = [start for start, _, _ in spans]
-
-    def covering(offset: int) -> str | None:
-        """The type of the innermost block that covers this byte."""
-        at = bisect.bisect_right(starts, offset) - 1
-        while at >= 0:
-            if spans[at][0] <= offset < spans[at][1]:
-                return spans[at][2]
-            at -= 1
-        return None
-
-    counts = {"content": {"total": 0, "kept": 0}, "furniture": {"total": 0, "removed": 0}}
-    misses: list[dict[str, str]] = []
-    for anchor in anchors:
-        if anchor["kind"] != "repeated":
-            continue
-        types = [covering(offset) for offset in repeated_copies(raw, anchor)]
-        artifacts = sum(t == "page_artifact" for t in types)
-        in_prose = sum(t in PROSE_TYPES for t in types)
-        content, furniture = anchor["content"], anchor["occurrences"] - anchor["content"]
-        lost = min(max(artifacts - furniture, 0), content)
-        left = min(max(in_prose - content, 0), furniture)
-        # A copy that was not found in the source is not credited: it can be neither kept nor removed.
-        kept = max(min(content - lost, len(types) - artifacts), 0)
-        removed = max(min(furniture - left, len(types) - in_prose), 0)
-        lost, left = content - kept, furniture - removed
-        counts["content"]["total"] += content
-        counts["content"]["kept"] += kept
-        counts["furniture"]["total"] += furniture
-        counts["furniture"]["removed"] += removed
-        if lost:
-            misses.append({"kind": "repeated", "problem": f"{lost} of {content} content copies marked as page furniture or not found",
-                           "anchor": anchor["text"][:70]})
-        if left:
-            misses.append({"kind": "repeated", "problem": f"{left} of {furniture} furniture copies left in prose or not found",
-                           "anchor": anchor["text"][:70]})
-    return {"counts": counts, "misses": misses}
-
-
-def summarise_repeated(documents: dict[str, dict]) -> dict[str, Any]:
-    def total(group: str, key: str) -> int:
-        return sum(d["counts"][group][key] for d in documents.values())
-
-    return {"repeated_content_total": total("content", "total"), "repeated_content_kept": total("content", "kept"),
-            "repeated_content_recall": _ratio(total("content", "kept"), total("content", "total")),
-            "furniture_total": total("furniture", "total"), "furniture_removed_count": total("furniture", "removed"),
-            "furniture_removed": _ratio(total("furniture", "removed"), total("furniture", "total"))}
