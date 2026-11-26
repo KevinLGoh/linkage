@@ -8,7 +8,12 @@ resolved to the caption it quotes, or else to the usual title for that item, if 
 An 8-K has its own rules. Its labels are decimal, like "Item 2.02", and may run into their first paragraph or put the caption in
 the next block. It lists only the items it reports, in ascending order, so the longest run in canonical order is still kept. A
 label with no prose whose item comes again later is a list of items and is dropped. Every 8-K item is content, and neither
-pointers nor the title fallback apply. Forms outside FORMS are reported as unsupported rather than guessed at."""
+pointers nor the title fallback apply.
+
+An 8-K filed before 23 August 2004 numbers its items 1 to 12, and nothing in the document gives its filing date. So a document
+with any decimal label is read only by the decimal numbering, as before, and one with none is read by the old numbering. A
+whole number such as "Item 5" is too common to trust alone, so an old label also needs a caption that names its item. Its key
+is like `item_5`, which no decimal item can have. Forms outside FORMS are reported as unsupported rather than guessed at."""
 
 from __future__ import annotations
 
@@ -25,6 +30,14 @@ PARTS_10Q = {"I": ("1", "2", "3", "4"), "II": ("1", "1A", "2", "3", "4", "5", "5
 ITEMS_8K = ("1.01", "1.02", "1.03", "1.04", "1.05", "2.01", "2.02", "2.03", "2.04", "2.05", "2.06", "3.01", "3.02", "3.03",
             "4.01", "4.02", "5.01", "5.02", "5.03", "5.04", "5.05", "5.06", "5.07", "5.08", "6.01", "6.02", "6.03", "6.04",
             "6.05", "6.06", "6.10", "7.01", "8.01", "9.01")
+# Form 8-K's items before 23 August 2004, each with words its caption must contain.
+ITEMS_8K_BEFORE_2004 = {
+    "1": re.compile(r"control", re.IGNORECASE), "2": re.compile(r"acqui|dispos", re.IGNORECASE),
+    "3": re.compile(r"bankrupt|receiver", re.IGNORECASE), "4": re.compile(r"accountant", re.IGNORECASE),
+    "5": re.compile(r"other events|\bfd\b", re.IGNORECASE), "6": re.compile(r"resign|director", re.IGNORECASE),
+    "7": re.compile(r"exhibits|financial statements|pro forma", re.IGNORECASE), "8": re.compile(r"fiscal year", re.IGNORECASE),
+    "9": re.compile(r"\bfd\b", re.IGNORECASE), "10": re.compile(r"ethics", re.IGNORECASE),
+    "11": re.compile(r"suspension|benefit plan", re.IGNORECASE), "12": re.compile(r"results of operations", re.IGNORECASE)}
 FORMS = {"10-K": PARTS_10K, "10-K/A": PARTS_10K, "10-K405": PARTS_10K, "10-Q": PARTS_10Q, "10-Q/A": PARTS_10Q,
          "8-K": {None: ITEMS_8K}, "8-K/A": {None: ITEMS_8K}}
 PART_SCOPED = {"10-Q", "10-Q/A"}
@@ -33,6 +46,8 @@ CURRENT_REPORTS = {"8-K", "8-K/A"}
 _ITEM = re.compile(r"^(?:part\s+(i{1,3}|iv|[1-4])\s*[,.:—–-]*\s*)?item\s*(\d{1,2}[a-c]?)\b\s*[.:—–-]*\s*(.*)$",
                    re.IGNORECASE | re.DOTALL)
 _ITEM_8K = re.compile(r"^item\s*(\d\.\d\d)(?!\d)(?:\s*\([a-z]\))?\s*[.:—–-]*\s*(.*)$", re.IGNORECASE | re.DOTALL)
+_ITEM_8K_BEFORE_2004 = re.compile(r"^item\s*(\d{1,2})(?!\w|\.\d)(?:\s*\([a-z]\))?\s*[.:—–-]*\s*(.*)$",
+                                  re.IGNORECASE | re.DOTALL)
 _PART = re.compile(r"^part\s+(i{1,3}|iv|[1-4])\b(?:\s*[.:—–-].*)?$", re.IGNORECASE)
 _SIGNATURES = re.compile(r"^signatures?\.?$", re.IGNORECASE)
 _CONTINUED = re.compile(r"[–—(-]\s*continued\)?\s*$", re.IGNORECASE)
@@ -115,15 +130,16 @@ def _labels(blocks: tuple[UnstructuredBlock, ...]) -> list[_Label]:
     return found
 
 
-def _labels_8k(blocks: tuple[UnstructuredBlock, ...]) -> list[_Label]:
+def _labels_8k(blocks: tuple[UnstructuredBlock, ...], pattern: re.Pattern = _ITEM_8K,
+               items: tuple[str, ...] | dict[str, re.Pattern] = ITEMS_8K) -> list[_Label]:
     """8-K labels may run into their first paragraph, so length does not rule one out. A label standing alone takes its
     caption from the next block."""
     found: list[_Label] = []
     for position, block in enumerate(blocks):
         if block.block_type not in {"heading", "text", "paragraph"}:
             continue
-        match = _ITEM_8K.match(block.text)
-        if match is None or match.group(1) not in ITEMS_8K or _CONTINUED.search(block.text):
+        match = pattern.match(block.text)
+        if match is None or match.group(1) not in items or _CONTINUED.search(block.text):
             continue
         title = match.group(2).strip()
         if title and title[0].islower():
@@ -132,10 +148,15 @@ def _labels_8k(blocks: tuple[UnstructuredBlock, ...]) -> list[_Label]:
             title = re.split(r"(?<=[.:])\s+", title, maxsplit=1)[0]
         following = blocks[position + 1] if position + 1 < len(blocks) else None
         if not title and following is not None and following.block_type in {"heading", "text"} \
-                and len(following.text) <= CAPTION_MAX_CHARACTERS and not _ITEM_8K.match(following.text):
+                and len(following.text) <= CAPTION_MAX_CHARACTERS and not pattern.match(following.text):
             title = following.text
         found.append(_Label(position, match.group(1), None, title or block.text))
     return found
+
+
+def _labels_8k_before_2004(blocks: tuple[UnstructuredBlock, ...]) -> list[_Label]:
+    return [label for label in _labels_8k(blocks, _ITEM_8K_BEFORE_2004, ITEMS_8K_BEFORE_2004)
+            if ITEMS_8K_BEFORE_2004[label.item].search(label.title)]
 
 
 def _without_empty_repeats(labels: list[_Label], blocks: tuple[UnstructuredBlock, ...]) -> list[_Label]:
@@ -166,9 +187,11 @@ def _without_contents_pages(labels: list[_Label], blocks: tuple[UnstructuredBloc
     return kept
 
 
-def _longest_canonical_chain(labels: list[_Label], form: str) -> list[tuple[_Label, str, str]]:
-    """The most labels that appear in canonical order. On a tie the earlier occurrence wins."""
-    order = canonical_order(form)
+def _longest_canonical_chain(labels: list[_Label], form: str,
+                             order: list[tuple[str | None, str]] | None = None) -> list[tuple[_Label, str, str]]:
+    """The most labels that appear in canonical order, the form's unless `order` is given. On a tie the earlier occurrence
+    wins."""
+    order = order or canonical_order(form)
     options: list[tuple[int, _Label, int]] = []
     for at, label in enumerate(labels):
         for rank, (part, item) in enumerate(order):
@@ -318,7 +341,12 @@ def _current_report_sections(form: str, primary: UnstructuredDocument) -> list[S
     """An 8-K lists only the items it reports, in ascending order. Each item is content: nearly every one is short and
     names an exhibit, and the exhibits are not this ruleset's to search, so a pointer role would say nothing."""
     blocks = primary.blocks
-    chain = _longest_canonical_chain(_without_empty_repeats(_labels_8k(blocks), blocks), form)
+    decimal = any(b.block_type in {"heading", "text", "paragraph"} and _ITEM_8K.match(b.text) for b in blocks)
+    if decimal:
+        chain = _longest_canonical_chain(_without_empty_repeats(_labels_8k(blocks), blocks), form)
+    else:
+        chain = _longest_canonical_chain(_without_empty_repeats(_labels_8k_before_2004(blocks), blocks), form,
+                                         [(None, item) for item in ITEMS_8K_BEFORE_2004])
     sections = []
     for label, _, item in chain:
         block = blocks[label.position]
