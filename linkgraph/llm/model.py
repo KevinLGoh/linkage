@@ -178,12 +178,8 @@ PROFILES: dict[str, Profile] = {
                                  analyses=True),
     "claude-opus-5-5": Profile("anthropic", 1_000_000, 4.00, 0.20, 5.00, 20.00, verified="the prices the judge is costed at", analyses=True),
     # Two rate cards, by the length of the prompt: these up to 100,000 tokens, and five times as much for a longer one.
-    # Lookups, yes: on 2026-11-16 it answered the four short questions and U7's twelve with every citation verified, for
-    # about a sixth of what claude-sonnet-5-5 cost. Analyses, no: the same day it was given the Intel liquidity question
-    # three times (run_depth --analyses) and handled 4, 0 and 0 of 21 disclosures, where Sonnet handles 11 to 16. Two runs
-    # used all 60 requests without submitting. Its tool results are cleared at 100,000 tokens to stay out of the dearer
-    # band, so it wrote with most of what it had read gone (up to 292,000 tokens cleared), and giving it Sonnet's room
-    # would cost five times the rate. So `analyses` stays unset.
+    # On a question needing 21 disclosures it handled 4 or fewer, where claude-sonnet-5-5 handles 11 to 16, so `analyses`
+    # stays unset.
     "claude-haiku-5-5": Profile("anthropic", 1_000_000, 0.10, 0.01, 0.125, 0.50, long_prompt_over=100_000, long_input_x=5.0, long_output_x=5.0,
                                 verified="read from Anthropic's pricing page on 2026-11-15, not yet checked against a bill",
                                 refusal_fallback=False),
@@ -229,7 +225,7 @@ MIN_OUTPUT = 4_000                   # less than this cannot hold a short answer
 
 
 class ModelConfigError(ValueError):
-    """The model as configured cannot be used. The message says what to set, for whoever starts the server or an evaluation."""
+    """The model as configured cannot be used. The message says what to set, for whoever configures the model."""
 
 
 def resolve(spec: str, context: int | None = None) -> tuple[str, str, Profile | None]:

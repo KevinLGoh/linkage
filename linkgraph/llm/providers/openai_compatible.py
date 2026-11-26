@@ -31,14 +31,14 @@ was full, which the user is told in plain words.
 What it cannot see: a local server that shortens a long request instead of refusing
 it. Ollama's context length is set when the model is loaded (`num_ctx` in a Modelfile
 or OLLAMA_CONTEXT_LENGTH), not by a request, and is often far smaller than the model's
-own. eval/smoke_model.py checks that an agent-sized request was read whole.
+own.
 
 What this adapter does not reach: OpenAI's newest models take tools only through its
 Responses API, which is a different interface and would be a different adapter.
 
 OpenRouter's and Ollama's details were read from their documentation on 2026-11-14.
-Both have since been checked against the endpoint itself, by eval/smoke_model.py, which
-passed every check that day:
+Both have since been checked against the endpoint itself, and passed every check that
+day:
 
 - Ollama 0.40.16 with gemma4:12b. It sends reasoning as `reasoning`, a tool call's
   arguments whole and only once the call is complete, and reports cached input. A turn
