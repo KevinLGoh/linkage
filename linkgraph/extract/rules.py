@@ -65,7 +65,9 @@ LEGAL_ONLY = frozenset("inc inc. ltd ltd. llc corp corp. co co. company limited 
 # Not after the abbreviations in company names, as in "Weikeng Industrial Co. Ltd".
 SENTENCE_END = re.compile(r"(?<=[.!?])(?<!\bCo\.)(?<!\bInc\.)(?<!\bLtd\.)(?<!\bCorp\.)(?<!\bNo\.)(?<!U\.S\.)\s+(?=[A-Z(\u201c\"])")
 PERCENT = re.compile(r"(\d{1,3}(?:\.\d+)?)\s?%|\b(\d{1,3}(?:\.\d+)?|ten)\s+percent", re.IGNORECASE)
-TERMINATED = re.compile(r"\bno longer\b|\bterminat|\bceased\b|\bended\b", re.IGNORECASE)
+# "Ended" only where it is not a reporting period: "for the year ended December 29, 2018" ends nothing.
+TERMINATED = re.compile(r"\bno longer\b|\bterminat|\bceased\b|(?<!year )(?<!years )(?<!quarter )(?<!period )(?<!months )(?<!weeks )"
+                        r"(?<!then )\bended\b", re.IGNORECASE)
 NEGATED = re.compile(r"\bno (?:single |other )?customer\b|\bdid not have any\b|\bnone of our customers\b", re.IGNORECASE)
 PROPOSED = re.compile(r"\bpropos|\bpending\b|\bdefinitive agreement\b|\bexpect(?:s|ed)? to (?:acquire|enter)\b", re.IGNORECASE)
 

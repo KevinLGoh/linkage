@@ -212,6 +212,12 @@ class PatternTest(unittest.TestCase):
         self.assertEqual(self.found("For 2014, we purchased $2.68 billion of DRAM products from Inotera and our supply from Inotera "
                                     "accounted for 38% of our DRAM production."), {("Inotera", "supplier")})
 
+    def test_a_reporting_period_is_not_a_termination(self):
+        [link] = rules.extract("Sales to Microsoft accounted for 12% of net revenue for the year ended December 29, 2018.")
+        self.assertEqual(link.status, "current")
+        [ended] = rules.extract("Sales to FEI were 11% of revenue until our relationship with FEI was terminated.")
+        self.assertEqual(ended.status, "terminated")
+
     def test_a_name_inside_a_longer_one_is_dropped(self):
         self.assertEqual(self.found("We believe our aggregate sales to Cisco Systems Inc., when our direct sales to it are combined "
                                     "with indirect sales, accounted for more than 10% of our net revenue."),
