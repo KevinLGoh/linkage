@@ -6,9 +6,10 @@ pointer is recognised by what it is: a short section with no table of its own wh
 resolved to the caption it quotes, or else to the usual title for that item, if the filing has one.
 
 An 8-K has its own rules. Its labels are decimal, like "Item 2.02", and may run into their first paragraph or put the caption in
-the next block. It lists only the items it reports, in ascending order, so the longest run in canonical order is still kept. A
-label with no prose whose item comes again later is a list of items and is dropped. Every 8-K item is content, and neither
-pointers nor the title fallback apply.
+the next block. It lists only the items it reports, normally in ascending order, so the longest run in canonical order is kept
+first. A label with no prose whose item comes again later is a list of items and is dropped. A label outside that run is then
+kept too when it is a real one: its item is not already kept, it has a caption and prose of its own, it is not in a list of
+labels, and it comes before the signatures. Every 8-K item is content, and neither pointers nor the title fallback apply.
 
 An 8-K filed before 23 August 2004 numbers its items 1 to 12, and nothing in the document gives its filing date. So a document
 with any decimal label is read only by the decimal numbering, as before, and one with none is read by the old numbering. A
@@ -68,6 +69,7 @@ _ARABIC_PART = {"1": "I", "2": "II", "3": "III", "4": "IV"}
 CAPTION_MAX_CHARACTERS = 160
 TOC_GAP_CHARACTERS = 40
 TOC_RUN = 4
+OUT_OF_ORDER_NOTE = "labelled out of order with no caption or prose of its own, or in a list, so its text stays in the section before it"
 POINTER_MAX_CHARACTERS = 800
 POINTER_MAX_BLOCKS = 10       # a pointer may list several places; the character limit does the real work
 
@@ -161,12 +163,13 @@ def _labels_8k_before_2004(blocks: tuple[UnstructuredBlock, ...]) -> list[_Label
 
 
 def _without_empty_repeats(labels: list[_Label], blocks: tuple[UnstructuredBlock, ...]) -> list[_Label]:
-    """A label with no prose of its own whose item appears again later is a list of items, not where the item starts."""
+    """A label with no prose of its own whose item appears again is a list of items, not where the item starts. The list may
+    come after the labels, as links after the signatures do, and in an 8-K out of order it could otherwise outrun them."""
     kept = []
     for index, label in enumerate(labels):
         end = labels[index + 1].position if index + 1 < len(labels) else len(blocks)
-        later = any(other.item == label.item for other in labels[index + 1:])
-        if not (later and _prose_between(blocks, label.position, end) < TOC_GAP_CHARACTERS):
+        again = any(other.item == label.item for other in labels if other is not label)
+        if not (again and _prose_between(blocks, label.position, end) < TOC_GAP_CHARACTERS):
             kept.append(label)
     return kept
 
@@ -253,7 +256,7 @@ def detect_sections(form: str, documents: tuple[UnstructuredDocument, ...]) -> t
     if form not in FORMS or not documents:
         return [], notes
     if form in CURRENT_REPORTS:
-        return _current_report_sections(form, documents[0]), notes
+        return _current_report_sections(form, documents[0])
     primary = documents[0]
     name = primary.source.name
     blocks = primary.blocks
@@ -338,26 +341,61 @@ def detect_sections(form: str, documents: tuple[UnstructuredDocument, ...]) -> t
     return everything, notes
 
 
-def _current_report_sections(form: str, primary: UnstructuredDocument) -> list[Section]:
-    """An 8-K lists only the items it reports, in ascending order. Each item is content: nearly every one is short and
-    names an exhibit, and the exhibits are not this ruleset's to search, so a pointer role would say nothing."""
+def _current_report_sections(form: str, primary: UnstructuredDocument) -> tuple[list[Section], list[str]]:
+    """Each item is content: nearly every one is short and names an exhibit, and the exhibits are not this ruleset's to search,
+    so a pointer role would say nothing."""
     blocks = primary.blocks
     decimal = any(b.block_type in {"heading", "text", "paragraph"} and _ITEM_8K.match(b.text) for b in blocks)
     if decimal:
-        chain = _longest_canonical_chain(_without_empty_repeats(_labels_8k(blocks), blocks), form)
+        pattern, found, order = _ITEM_8K, _labels_8k(blocks), None
     else:
-        chain = _longest_canonical_chain(_without_empty_repeats(_labels_8k_before_2004(blocks), blocks), form,
-                                         [(None, item) for item in ITEMS_8K_BEFORE_2004])
-    sections = []
-    for label, _, item in chain:
-        block = blocks[label.position]
-        sections.append(Section(section_key(form, None, item), None, item, label.title, primary.source.name, block.block_id,
-                                block.order, "content", "item_heading", None))
-    last_label = chain[-1][0].position if chain else -1
+        pattern, found, order = _ITEM_8K_BEFORE_2004, _labels_8k_before_2004(blocks), [(None, item) for item in ITEMS_8K_BEFORE_2004]
+    labels = _without_empty_repeats(found, blocks)
+    chain = [label for label, _, _ in _longest_canonical_chain(labels, form, order)]
+    last_label = chain[-1].position if chain else -1
     signature = next((i for i, b in enumerate(blocks) if i > last_label and b.block_type in {"heading", "text"}
                       and _SIGNATURES.match(b.text)), None)
+    kept, missed = _out_of_order(chain, labels, found, blocks, pattern, len(blocks) if signature is None else signature)
+    sections = []
+    for label in kept:
+        block = blocks[label.position]
+        sections.append(Section(section_key(form, None, label.item), None, label.item, label.title, primary.source.name,
+                                block.block_id, block.order, "content", "item_heading", None))
     if signature is not None:
         block = blocks[signature]
         sections.append(Section("signatures", None, None, block.text, primary.source.name, block.block_id, block.order,
                                 "content", "structural", None))
-    return sections
+    return sections, [f"{section_key(form, None, item)}: {OUT_OF_ORDER_NOTE}" for item in missed]
+
+
+def _out_of_order(chain: list[_Label], labels: list[_Label], found: list[_Label], blocks: tuple[UnstructuredBlock, ...],
+                  pattern: re.Pattern, end: int) -> tuple[list[_Label], list[str]]:
+    """The chain plus every real label outside it, in block order, and the items labelled out of order that were not placed.
+    `found` holds every label, so a list of labels is still seen after its repeats are dropped."""
+    kept = list(chain)
+    placed = {label.item for label in chain}
+    missed: list[str] = []
+    for label in labels:
+        if label in chain or label.item in placed or label.position >= end:
+            continue
+        at = found.index(label)
+        stop = min(next((other.position for other in found[at + 1:]), end), end)
+        listed = at > 0 and _own_text(found[at - 1], blocks, pattern, label.position, False) < TOC_GAP_CHARACTERS
+        if label.title != blocks[label.position].text and not listed \
+                and _own_text(label, blocks, pattern, stop, True) >= TOC_GAP_CHARACTERS:
+            kept.append(label)
+            placed.add(label.item)
+        elif label.item not in missed:
+            missed.append(label.item)
+    return sorted(kept, key=lambda label: label.position), [item for item in missed if item not in placed]
+
+
+def _own_text(label: _Label, blocks: tuple[UnstructuredBlock, ...], pattern: re.Pattern, end: int, prose: bool) -> int:
+    """Characters a label has of its own before `end`: what runs on after its caption, then every block, or only prose outside
+    table cells, since a list of exhibits is not prose. A caption taken from the next block is not counted."""
+    block = blocks[label.position]
+    rest = pattern.match(block.text).group(2).strip()
+    start = label.position + 1 if rest or label.title == block.text else label.position + 2
+    after = sum(len(b.text) for b in blocks[start:end]
+                if not prose or (b.block_type in _PROSE and not b.signals.get("layout_table")))
+    return after + (len(rest) - len(label.title) if rest else 0)
