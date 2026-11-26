@@ -26,7 +26,7 @@ def narrative_id(ruleset: str, source_block_ids: tuple[str, ...]) -> str:
 
 @dataclass(frozen=True)
 class Section:
-    key: str                # item_7, part_ii_item_1a, front_matter, exhibit_other or signatures
+    key: str                # item_7, part_ii_item_1a, item_2_02 (8-K), front_matter, exhibit_other or signatures
     part: str | None
     item: str | None
     title: str

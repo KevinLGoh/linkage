@@ -18,6 +18,7 @@ from ..sources.sec import filings as _index
 from ..sources.sec import transport as _transport
 from ..core.refs import Document, FilingId
 from .passages import RULESET, NarrativeBlock, NarrativeDocument, extract_narrative
+from .passages.sections import CURRENT_REPORTS
 from .blocks import UnstructuredDocument, extract
 from .blocks.invariants import order_problems, overlap_problems
 
@@ -83,7 +84,11 @@ def section_gaps(result: NarrativeDocument) -> list[str]:
     if missing:
         gaps.append(f"no content was found for {', '.join(missing)}. It may sit under another section, such as front_matter or exhibit_other, or "
                     "be in a table, so search the whole filing before concluding it is absent")
-    if characters.get("signatures", 0) > LONG_SIGNATURES_CHARACTERS:
+    # An 8-K reports any items it needs, so none is expected, but it always reports at least one.
+    if result.form in CURRENT_REPORTS and result.status == "ok" and not any(s.item for s in result.sections):
+        gaps.append("no 8-K item label was found, so every passage is under front_matter or signatures. Search the whole filing for the "
+                    "items it reports")
+    if result.form not in CURRENT_REPORTS and characters.get("signatures", 0) > LONG_SIGNATURES_CHARACTERS:
         gaps.append("the signatures section is unusually long, so it probably holds other content, such as financial statements placed after the "
                     "signatures. Search the whole filing, and treat a section map of Item 8 as unreliable here")
     return gaps

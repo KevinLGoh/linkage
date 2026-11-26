@@ -3,8 +3,12 @@
 Item labels are found by shape, contents pages and cross-reference indexes are removed as runs of labels with no prose
 between them, and the longest run of labels in canonical order is kept, so a stray mention cannot start a section. A
 pointer is recognised by what it is: a short section with no table of its own whose first text names somewhere else. It is
-resolved to the caption it quotes, or else to the usual title for that item, if the filing has one. Forms outside FORMS are
-reported as unsupported rather than guessed at."""
+resolved to the caption it quotes, or else to the usual title for that item, if the filing has one.
+
+An 8-K has its own rules. Its labels are decimal, like "Item 2.02", and may run into their first paragraph or put the caption in
+the next block. It lists only the items it reports, in ascending order, so the longest run in canonical order is still kept. A
+label with no prose whose item comes again later is a list of items and is dropped. Every 8-K item is content, and neither
+pointers nor the title fallback apply. Forms outside FORMS are reported as unsupported rather than guessed at."""
 
 from __future__ import annotations
 
@@ -17,11 +21,18 @@ from .models import Section
 PARTS_10K = {"I": ("1", "1A", "1B", "1C", "2", "3", "4"), "II": ("5", "6", "7", "7A", "8", "9", "9A", "9B", "9C"),
              "III": ("10", "11", "12", "13", "14"), "IV": ("15", "16")}
 PARTS_10Q = {"I": ("1", "2", "3", "4"), "II": ("1", "1A", "2", "3", "4", "5", "5A", "6")}
-FORMS = {"10-K": PARTS_10K, "10-K/A": PARTS_10K, "10-K405": PARTS_10K, "10-Q": PARTS_10Q, "10-Q/A": PARTS_10Q}
+# An 8-K has no parts. Its items as Form 8-K lists them; there is no 6.07 to 6.09.
+ITEMS_8K = ("1.01", "1.02", "1.03", "1.04", "1.05", "2.01", "2.02", "2.03", "2.04", "2.05", "2.06", "3.01", "3.02", "3.03",
+            "4.01", "4.02", "5.01", "5.02", "5.03", "5.04", "5.05", "5.06", "5.07", "5.08", "6.01", "6.02", "6.03", "6.04",
+            "6.05", "6.06", "6.10", "7.01", "8.01", "9.01")
+FORMS = {"10-K": PARTS_10K, "10-K/A": PARTS_10K, "10-K405": PARTS_10K, "10-Q": PARTS_10Q, "10-Q/A": PARTS_10Q,
+         "8-K": {None: ITEMS_8K}, "8-K/A": {None: ITEMS_8K}}
 PART_SCOPED = {"10-Q", "10-Q/A"}
+CURRENT_REPORTS = {"8-K", "8-K/A"}
 
 _ITEM = re.compile(r"^(?:part\s+(i{1,3}|iv|[1-4])\s*[,.:—–-]*\s*)?item\s*(\d{1,2}[a-c]?)\b\s*[.:—–-]*\s*(.*)$",
                    re.IGNORECASE | re.DOTALL)
+_ITEM_8K = re.compile(r"^item\s*(\d\.\d\d)(?!\d)\s*[.:—–-]*\s*(.*)$", re.IGNORECASE | re.DOTALL)
 _PART = re.compile(r"^part\s+(i{1,3}|iv|[1-4])\b(?:\s*[.:—–-].*)?$", re.IGNORECASE)
 _SIGNATURES = re.compile(r"^signatures?\.?$", re.IGNORECASE)
 _CONTINUED = re.compile(r"[–—(-]\s*continued\)?\s*$", re.IGNORECASE)
@@ -38,6 +49,7 @@ _TITLE_TYPES = {"heading", "page_artifact", "paragraph"}
 _STATEMENT = re.compile(r"^(?:consolidated (?:statements? of|balance sheets?)|statements? of consolidated)", re.IGNORECASE)
 _INSIDE_DISCUSSION = {"1A", "7A"}   # often a part of the discussion: resolving them there would cut it short
 _ARABIC_PART = {"1": "I", "2": "II", "3": "III", "4": "IV"}
+CAPTION_MAX_CHARACTERS = 160
 TOC_GAP_CHARACTERS = 40
 TOC_RUN = 4
 POINTER_MAX_CHARACTERS = 800
@@ -74,6 +86,8 @@ def canonical_order(form: str) -> list[tuple[str, str]]:
 def section_key(form: str, part: str, item: str) -> str:
     if form in PART_SCOPED:
         return f"part_{part.lower()}_item_{item.lower()}"
+    if form in CURRENT_REPORTS:
+        return f"item_{item.replace('.', '_')}"
     return f"item_{item.lower()}"
 
 
@@ -99,6 +113,40 @@ def _labels(blocks: tuple[UnstructuredBlock, ...]) -> list[_Label]:
         explicit = _roman(match.group(1)) if match.group(1) else None
         found.append(_Label(position, match.group(2).upper(), explicit or part, title))
     return found
+
+
+def _labels_8k(blocks: tuple[UnstructuredBlock, ...]) -> list[_Label]:
+    """8-K labels may run into their first paragraph, so length does not rule one out. A label standing alone takes its
+    caption from the next block."""
+    found: list[_Label] = []
+    for position, block in enumerate(blocks):
+        if block.block_type not in {"heading", "text", "paragraph"}:
+            continue
+        match = _ITEM_8K.match(block.text)
+        if match is None or match.group(1) not in ITEMS_8K or _CONTINUED.search(block.text):
+            continue
+        title = match.group(2).strip()
+        if title and title[0].islower():
+            continue            # "Item 2.02 of this report" is a mention, not a label
+        if len(title) > CAPTION_MAX_CHARACTERS:
+            title = re.split(r"(?<=[.:])\s+", title, maxsplit=1)[0]
+        following = blocks[position + 1] if position + 1 < len(blocks) else None
+        if not title and following is not None and following.block_type in {"heading", "text"} \
+                and len(following.text) <= CAPTION_MAX_CHARACTERS and not _ITEM_8K.match(following.text):
+            title = following.text
+        found.append(_Label(position, match.group(1), None, title or block.text))
+    return found
+
+
+def _without_empty_repeats(labels: list[_Label], blocks: tuple[UnstructuredBlock, ...]) -> list[_Label]:
+    """A label with no prose of its own whose item appears again later is a list of items, not where the item starts."""
+    kept = []
+    for index, label in enumerate(labels):
+        end = labels[index + 1].position if index + 1 < len(labels) else len(blocks)
+        later = any(other.item == label.item for other in labels[index + 1:])
+        if not (later and _prose_between(blocks, label.position, end) < TOC_GAP_CHARACTERS):
+            kept.append(label)
+    return kept
 
 
 def _prose_between(blocks: tuple[UnstructuredBlock, ...], start: int, end: int) -> int:
@@ -180,6 +228,8 @@ def detect_sections(form: str, documents: tuple[UnstructuredDocument, ...]) -> t
     notes: list[str] = []
     if form not in FORMS or not documents:
         return [], notes
+    if form in CURRENT_REPORTS:
+        return _current_report_sections(form, documents[0]), notes
     primary = documents[0]
     name = primary.source.name
     blocks = primary.blocks
@@ -262,3 +312,23 @@ def detect_sections(form: str, documents: tuple[UnstructuredDocument, ...]) -> t
     everything = sections + resolved + fallback + structural
     everything.sort(key=lambda s: (rank[s.document], s.start_order))
     return everything, notes
+
+
+def _current_report_sections(form: str, primary: UnstructuredDocument) -> list[Section]:
+    """An 8-K lists only the items it reports, in ascending order. Each item is content: nearly every one is short and
+    names an exhibit, and the exhibits are not this ruleset's to search, so a pointer role would say nothing."""
+    blocks = primary.blocks
+    chain = _longest_canonical_chain(_without_empty_repeats(_labels_8k(blocks), blocks), form)
+    sections = []
+    for label, _, item in chain:
+        block = blocks[label.position]
+        sections.append(Section(section_key(form, None, item), None, item, label.title, primary.source.name, block.block_id,
+                                block.order, "content", "item_heading", None))
+    last_label = chain[-1][0].position if chain else -1
+    signature = next((i for i, b in enumerate(blocks) if i > last_label and b.block_type in {"heading", "text"}
+                      and _SIGNATURES.match(b.text)), None)
+    if signature is not None:
+        block = blocks[signature]
+        sections.append(Section("signatures", None, None, block.text, primary.source.name, block.block_id, block.order,
+                                "content", "structural", None))
+    return sections
