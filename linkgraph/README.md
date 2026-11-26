@@ -25,7 +25,7 @@ filing.read_table(accession="0000104169-17-000021", ticker="WMT", narrative_id="
 | --- | --- | --- |
 | `core/` | All | Error types, document and filing identities (`refs.py`) and evidence identities |
 | `sources/sec/` | Data sources | Fetch from sec.gov only: throttle, retries, cache, filing lists with `acceptance_datetime` |
-| `documents/blocks/` | Parse and chunk | HTML, and plain-text exhibits (`plaintext_v4`), to ordered blocks with byte spans; invariants that no text is lost or duplicated |
+| `documents/blocks/` | Parse and chunk | HTML, and plain-text exhibits (`plaintext_v5`), to ordered blocks with byte spans; invariants that no text is lost or duplicated |
 | `documents/passages/` | Parse and chunk | Blocks to 10-K, 10-Q and 8-K items, headings and passages |
 | `documents/loader.py` | Parse and chunk | Load one filing: primary document and EX-13; on request, each exhibit, such as EX-21, EX-10 or EX-99, on its own |
 | `search/` | Extract links | Find candidate passages: BM25, and optional search by meaning |
