@@ -341,21 +341,25 @@ _OPEN_END = re.compile(r"(?:[,&/(-]|\b(?:of|de|del|des|du|da|do|and|the|for|y|e|
 def _rows(body: list[SourceLine], spans: list[tuple[int, int]]) -> list[list[str]]:
     """One row per entry: a name wrapped onto more lines is joined, cell by cell. A line with only its first column filled
     goes on into the indented lines under it until one fills the other columns, or else ends the row above when it is
-    indented further than that row or the row's name is left open, as after "of" or a comma. A label such as "Subsidiaries:"
-    is a row of its own. A line filling any other column never joins one that does."""
+    indented further than that row or the row's name is left open, as after "of" or a comma. Where most rows are set apart by
+    blank lines, such a line set solid under a row ends it too. A label such as "Subsidiaries:" is a row of its own. A line
+    filling any other column never joins one that does."""
     rows: list[list[str]] = []
     starts: list[SourceLine] = []
     labels: list[bool] = []
     open_head = False                   # the last row has only its first column so far
+    gaps = [b.number - a.number for a, b in zip(body, body[1:])]
+    spaced = len(gaps) >= 2 and sum(gap > 1 for gap in gaps) * 2 > len(gaps)
     for i, line in enumerate(body):
         cells = _cells(line, spans)
         first_only = bool(cells[0]) and not any(cells[1:])
         label = first_only and cells[0].endswith(":")
         heads = i + 1 < len(body) and body[i + 1].indent > line.indent
+        solid = spaced and i > 0 and gaps[i - 1] == 1
         joins = bool(rows) and not label and (
             (open_head and line.indent > starts[-1].indent)
-            or (first_only and not heads and not labels[-1]
-                and (line.indent > starts[-1].indent or bool(_OPEN_END.search(rows[-1][0])) or cells[0][:1].islower())))
+            or (first_only and not labels[-1] and (solid or not heads and (
+                line.indent > starts[-1].indent or bool(_OPEN_END.search(rows[-1][0])) or cells[0][:1].islower()))))
         if joins:
             rows[-1] = [" ".join(filter(None, pair)) for pair in zip(rows[-1], cells)]
             open_head = open_head and first_only

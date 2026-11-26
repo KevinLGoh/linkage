@@ -227,6 +227,19 @@ class BlockRulesTest(unittest.TestCase):
         view = read_text_table(wrapped, table.span.start, table.span.end, "utf-8")
         self.assertEqual(len(view.rows), 8)
 
+    def test_a_line_set_solid_in_a_table_spaced_by_blank_lines_ends_its_row(self):
+        raw = (b"Acme Laboratorios, Limitada                Portugal\n\n\n"
+               b"Acmefarma - Promocao de Produtos           Portugal\n"
+               b"Farmaceuticos, Limitada\n\n\n"
+               b"Acme Trade Services, Ltd.\n\n\n"
+               b"Acme Laboratories (Singapore)              Singapore\n")
+        lines = [line for line in source_lines(raw, "utf-8") if line.stripped]
+        self.assertEqual(table_rows(lines).rows, (
+            ("Acme Laboratorios, Limitada", "Portugal"), ("Acmefarma - Promocao de Produtos Farmaceuticos, Limitada", "Portugal"),
+            ("Acme Trade Services, Ltd.", ""), ("Acme Laboratories (Singapore)", "Singapore")))
+        solid = raw.replace(b"\n\n\n", b"\n")
+        self.assertEqual(len(table_rows([line for line in source_lines(solid, "utf-8") if line.stripped]).rows), 5)
+
     def test_aligned_columns_are_a_table_and_sentence_spacing_is_not(self):
         document = read(ALIGNED)
         self.assertEqual([(b.block_type, dict(b.signals).get("aligned_columns")) for b in document.blocks],
