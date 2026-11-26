@@ -48,15 +48,6 @@ def load(filing: Mapping[str, Any], entity: Mapping[str, Any]) -> FilingFacts:
     return loaded
 
 
-def tagged_outside(filing: Mapping[str, Any], read: frozenset[str]) -> bool:
-    """Whether the filing's facts were tagged in a document other than those in `read`, as a registration statement's are in
-    its filing fee exhibit. Decided from the filing's folder alone, so a filing whose facts tag its own text costs no parse."""
-    names = [c["name"] for c in ixbrl.instance_candidates(ixbrl.filing_directory(filing["cik"], filing["accession"]))]
-    if not names or not names[0].lower().endswith("_htm.xml"):
-        return False
-    return names[0][:-len("_htm.xml")].lower() + ".htm" not in read
-
-
 def clear_cache() -> None:
     with _lock:
         _cache.clear()

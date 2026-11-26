@@ -1,7 +1,7 @@
 """Shared identity and provenance references for filings and their documents.
 
-The models are pipeline-neutral: two identity scopes (`FilingId`, `DocumentId`), their descriptive records (`FilingRef`,
-`DocumentRef`), the byte-owning `Document`, and `SourceRef`, the pointer a result keeps to where it came from. Nothing here
+The models are pipeline-neutral: two identity scopes (`FilingId`, `DocumentId`), the descriptive record
+`DocumentRef`, the byte-owning `Document`, and `SourceRef`, the pointer a result keeps to where it came from. Nothing here
 knows a pipeline's roles or output shapes: `role` is an opaque, syntactically validated token, and each pipeline imposes
 its own closed role domain. The only product dependency is `errors.LinkgraphError`. Mappings are returned, never
 rendered."""
@@ -128,25 +128,6 @@ class FilingId(_Identity):
 
     def to_mapping(self) -> dict:
         return {"cik": self.cik, "accession": self.accession}
-
-
-@dataclass(frozen=True, eq=False)
-class FilingRef(_Identity):
-    filing: FilingId
-    form: str
-    filing_date: str
-    report_date: str
-    primary_document: str
-
-    def __post_init__(self) -> None:
-        _Check.typed("filing", self.filing, FilingId, "FilingId")
-        _Check.text("form", self.form)
-        _Check.date("filing_date", self.filing_date)
-        _Check.date("report_date", self.report_date, empty=True)
-        _Check.text("primary_document", self.primary_document, empty=True)
-
-    def _identity(self) -> tuple:
-        return (self.filing,)
 
 
 @dataclass(frozen=True, eq=False)
