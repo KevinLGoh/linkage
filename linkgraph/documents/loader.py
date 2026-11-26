@@ -1,6 +1,6 @@
 """Load one filing's narrative for the tools: fetch its primary document and any EX-13, then run the frozen pipelines. Other
 exhibits, such as EX-21 and EX-10 of a 10-K or EX-99 of an 8-K, are loaded only on request, each read on its own, so they never
-change what `load` returns. `item_exhibits` links an 8-K's items to the exhibits they name, reading the 8-K as `load` does.
+change what `load` returns. `item_links` links an 8-K's items to the exhibits they name, reading the 8-K as `load` does.
 
 Documents come only from the filing's own index, never from a caller's URL or path. An exhibit that cannot be listed or read
 leaves the pointer unresolved and says so, because the primary document alone is still worth reading. Results are kept in a
@@ -14,7 +14,7 @@ import re
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from ..core.errors import LinkgraphError
 from ..sources.sec import filings as _index
@@ -368,6 +368,7 @@ def clear_cache() -> None:
 
 # An 8-K item names its exhibits in its text, "furnished as Exhibit 99.1", or in a row of the exhibit list under Item 9.01 (Item 7
 # before August 2004), "99.1 Press release dated ...". A number is read only where one of these says it is an exhibit's.
+# `item_links` adds the exhibit index after the signatures and a few narrower rules.
 _NUMBER = r"\d{1,3}(?:\.\d{1,3})?(?!\.?\d)"
 _MENTION = re.compile(rf"\bexhibits?\s+(?:nos?\.?\s*)?({_NUMBER}(?:\s*(?:,\s*(?:and\s+|&\s*)?|and\s+|&\s*|through\s+){_NUMBER})*)", re.IGNORECASE)
 _LIST_ROW = re.compile(rf"\s*(?:exhibit\s+(?:no\.?\s*)?)?({_NUMBER})(?:\s|$)", re.IGNORECASE)
@@ -419,23 +420,177 @@ def _matching(cited: tuple[int, str | None], said_exhibit: bool, listed: Sequenc
     return []
 
 
-def item_exhibits(result: NarrativeDocument, listing: Sequence[tuple[str, str]]) -> dict[str, tuple[str, ...]]:
-    """For each item section of an 8-K, in section order, the names of the listed exhibits its passages name by number, in
-    `listing` order. `listing` is (type, name) pairs as `exhibit_names` gives them. Front matter and signatures are not items, so an
-    exhibit list after the signatures links nothing; a table passage has no text to read."""
+# How a link was made, strongest first. An item keeps the strongest basis for each exhibit.
+BASIS_NUMBER = "number"                 # the item's text or its exhibit list names the exhibit's number
+BASIS_EXHIBIT_INDEX = "exhibit_index"   # the exhibit index after the signatures names it, tied to the exhibit-list item
+BASIS_OTHER_ITEM = "other_item"         # an item that names it says it answers this item too
+BASIS_ONLY_EXHIBIT = "only_exhibit"     # the item says "attached as an exhibit" with no number, and the filing lists one exhibit
+EXHIBIT_LIST_ITEMS = ("item_9_01", "item_7")       # Financial Statements and Exhibits, and its number before August 2004
+DATA_EXHIBITS = (101, 104)              # interactive data files and the cover page file, not documents an item describes
+_INDEX_TITLE = re.compile(r"(?:exhibit\s+index|index\s+(?:to|of)\s+exhibits|exhibits?\s+list|list\s+of\s+exhibits)\W*", re.IGNORECASE)
+_COLUMN_HEADING = re.compile(r"(?:exhibits?|numbers?|nos?\.?|descriptions?|of|and|[#\s.:])+", re.IGNORECASE)
+_TABLE_NUMBER = re.compile(rf"\s*(exhibit\s+(?:no\.?\s*)?)?({_NUMBER})\s*", re.IGNORECASE)
+# "Attached as an exhibit to this report" or "furnished herewith as an exhibit": this report's exhibit, with no number.
+_UNNUMBERED = re.compile(r"\b(?:attached|furnished)\s+(?:(?:hereto|herewith)\s+as\s+an\s+exhibit\b|as\s+an\s+exhibit\s+"
+                         r"(?:to\s+this\s+(?:current\s+)?report|hereto|herewith)\b)", re.IGNORECASE)
+_NOT_NOW = re.compile(r"\b(?:will|would|was|were|been|previously)\s+(?:be\s+)?$", re.IGNORECASE)
+# "furnished pursuant to both Item 2.02 and Item 7.01", "under Items 7.01 and 8.01"
+_BOTH_ITEMS = re.compile(r"\b(?:pursuant\s+to|under)\s+(?:both\s+)?items?\s+(\d{1,2}(?:\.\d\d)?)\s*,?\s+(?:and|&)\s+(?:item\s+)?"
+                         r"(\d{1,2}(?:\.\d\d)?)(?![\d.]\d)", re.IGNORECASE)
+
+Rows = Sequence[Sequence[str]]
+
+
+@dataclass(frozen=True)
+class ItemLinks:
+    items: dict[str, tuple[str, ...]]           # each item section, in section order: its exhibits, in listing order
+    bases: dict[str, dict[str, str]]            # item section, then exhibit name: how the link was made, a BASIS_ value
+    outside_items: dict[str, tuple[str, ...]]   # exhibit name: where the filing names it without tying it to an item,
+                                                # "exhibit_index" or "front_matter", in listing order
+    notes: tuple[str, ...]
+
+
+def _list_table_numbers(rows: Rows) -> list[tuple[tuple[int, str | None], bool]]:
+    """The exhibit numbers of a data table laid out as an exhibit list: every row whose first filled cell is not a column heading
+    opens with an exhibit number. Any other table names none."""
+    found = []
+    for row in rows:
+        first = next((cell for cell in row if cell), "")
+        if not first or _COLUMN_HEADING.fullmatch(first):
+            continue
+        match = _TABLE_NUMBER.fullmatch(first)
+        if match is None or _ITEM_NUMBER.fullmatch(match.group(2)):
+            return []
+        found.append((exhibit_number(f"EX-{match.group(2)}"), bool(match.group(1))))
+    return found
+
+
+def _numbers(passage: NarrativeBlock, table_rows: Callable[[NarrativeBlock], Rows | None] | None) -> list[tuple[tuple[int, str | None], bool]]:
+    if passage.kind != "table":
+        return _cited_numbers(passage.text)
+    rows = table_rows(passage) if table_rows is not None else None
+    return _list_table_numbers(rows) if rows else []
+
+
+def _exhibit_index(blocks: Sequence[NarrativeBlock], table_rows: Callable[[NarrativeBlock], Rows | None] | None) -> list[tuple[tuple[int, str | None], bool]]:
+    """The numbers in each exhibit index after the signatures: the rows under a title such as "Exhibit Index", past any column
+    headings, up to the first passage that is not a row. A run of rows, not all that follows, since an exhibit may follow its index."""
+    found: list[tuple[tuple[int, str | None], bool]] = []
+    after = [p for p in blocks if p.section_key == "signatures"]
+    for at, passage in enumerate(after):
+        if passage.kind == "table" or not _INDEX_TITLE.fullmatch(passage.text.strip()):
+            continue
+        for row in after[at + 1:]:
+            if row.kind == "page_artifact" or (row.kind != "table" and _COLUMN_HEADING.fullmatch(row.text)):
+                continue
+            numbers = _numbers(row, table_rows)
+            if not numbers:
+                break
+            found += numbers
+    return found
+
+
+def item_links(result: NarrativeDocument, listing: Sequence[tuple[str, str]],
+               table_rows: Callable[[NarrativeBlock], Rows | None] | None = None) -> ItemLinks:
+    """Link an 8-K's item sections to the listed exhibits they name. `listing` is (type, name) pairs as `exhibit_names` gives
+    them. `table_rows` gives a table passage's rows, so a data table laid out as an exhibit list counts as the list; without it a
+    table names nothing. The rules, each deterministic, and none links to an item the filing does not have:
+
+    - number: an item's passages name the exhibit's number, "furnished as Exhibit 99.1", or open a row of its list with it,
+      "99.1 Press release", in text or in a data table whose rows all open with exhibit numbers.
+    - exhibit_index: an exhibit index after the signatures names it, tied to Item 9.01 (Item 7 before August 2004). A filing
+      without that item ties the index to nothing, and `outside_items` says the index names it.
+    - other_item: a passage of one item says it is furnished "pursuant to both Item 2.02 and Item 7.01", and both items are in
+      the filing: the exhibits that passage names link to the other item too, since the filer says they answer both.
+    - only_exhibit: an item that names no listed exhibit says one is "attached as an exhibit to this report" or "furnished
+      herewith as an exhibit", with no number. It links only if the filing lists one exhibit, apart from data files (EX-101,
+      EX-104), or else one EX-99, and a note says the link rests on that.
+
+    The front matter is not an item, and a mention there, such as an amendment's note on what it changes in "Exhibit 99.1",
+    does not say which item the exhibit answers, so it links nothing; `outside_items` records it. Only the word "Exhibit" before
+    a number counts there, since a cover page opens lines with street numbers."""
     numbered = [(exhibit_number(exhibit_type), name) for exhibit_type, name in listing]
-    named: dict[str, set[str]] = {s.key: set() for s in result.sections if s.item}
-    for passage in result.blocks:
-        if passage.section_key in named:
-            for cited, said_exhibit in _cited_numbers(passage.text):
-                named[passage.section_key].update(_matching(cited, said_exhibit, numbered))
     order = list(dict.fromkeys(name for _, name in listing))
-    return {key: tuple(name for name in order if name in found) for key, found in named.items()}
+    keys = [s.key for s in result.sections if s.item]
+    bases: dict[str, dict[str, str]] = {key: {} for key in keys}
+    outside: dict[str, list[str]] = {}
+    notes: list[str] = []
+
+    def named(numbers: Sequence[tuple[tuple[int, str | None], bool]]) -> list[str]:
+        return [name for cited, said_exhibit in numbers for name in _matching(cited, said_exhibit, numbered)]
+
+    unnumbered: dict[str, bool] = {key: False for key in keys}
+    for passage in result.blocks:
+        if passage.section_key in bases:
+            for name in named(_numbers(passage, table_rows)):
+                bases[passage.section_key].setdefault(name, BASIS_NUMBER)
+            unnumbered[passage.section_key] |= passage.kind != "table" and any(
+                not _NOT_NOW.search(passage.text[:m.start()]) for m in _UNNUMBERED.finditer(passage.text))
+        elif passage.section_key == "front_matter" and passage.kind != "table":
+            for name in named([(cited, True) for cited, said_exhibit in _cited_numbers(passage.text) if said_exhibit]):
+                outside.setdefault(name, []).append("front_matter")
+
+    indexed = list(dict.fromkeys(named(_exhibit_index(result.blocks, table_rows))))
+    list_item = next((key for key in EXHIBIT_LIST_ITEMS if key in bases), None)
+    for name in indexed:
+        if list_item is not None:
+            bases[list_item].setdefault(name, BASIS_EXHIBIT_INDEX)
+        else:
+            outside.setdefault(name, []).append("exhibit_index")
+    if indexed and list_item is None:
+        notes.append(f"the exhibit index after the signatures names {', '.join(n for n in order if n in indexed)}, but the filing has "
+                     "no Item 9.01 (Item 7 before August 2004) for that list to belong to, so the index ties them to no item")
+
+    for passage in result.blocks:
+        if passage.section_key not in bases or passage.kind == "table":
+            continue
+        for match in _BOTH_ITEMS.finditer(passage.text):
+            both = [f"item_{number.replace('.', '_')}" for number in match.groups()]
+            if passage.section_key in both and all(key in bases for key in both):
+                for name in named(_cited_numbers(passage.text)):
+                    for key in both:
+                        bases[key].setdefault(name, BASIS_OTHER_ITEM)
+
+    documents = [(number, name) for number, name in numbered if number[0] not in DATA_EXHIBITS]
+    for kind, candidates in (("exhibit", documents), ("EX-99", [(n, name) for n, name in documents if n[0] == 99])):
+        if len({name for _, name in candidates}) == 1:
+            only, only_kind = candidates[0][1], kind
+            break
+    else:
+        only = only_kind = None
+    for key in keys:
+        if unnumbered[key] and only is not None and not any(basis == BASIS_NUMBER for basis in bases[key].values()):
+            bases[key].setdefault(only, BASIS_ONLY_EXHIBIT)
+            if bases[key][only] == BASIS_ONLY_EXHIBIT:
+                notes.append(f"{key} says an exhibit is attached without giving its number; it is linked to {only} only because that "
+                             f"is the one {only_kind} the filing lists")
+
+    linked = {name for found in bases.values() for name in found}
+    front = [name for name in order if "front_matter" in outside.get(name, ()) and name not in linked]
+    if front:
+        notes.append(f"the front matter names {', '.join(front)}, but not under an item, so it ties them to no item")
+    return ItemLinks({key: tuple(name for name in order if name in bases[key]) for key in keys},
+                     {key: {name: bases[key][name] for name in order if name in bases[key]} for key in keys},
+                     {name: tuple(dict.fromkeys(outside[name])) for name in order if name in outside}, tuple(notes))
+
+
+def item_exhibits(result: NarrativeDocument, listing: Sequence[tuple[str, str]]) -> dict[str, tuple[str, ...]]:
+    """For each item section of an 8-K, in section order, the names of the listed exhibits linked to it by `item_links`, in
+    `listing` order, without reading any table."""
+    return item_links(result, listing).items
+
+
+def load_item_links(filing: Mapping[str, Any], table_rows: Callable[[FilingNarrative, NarrativeBlock], Rows | None] | None = None) -> ItemLinks:
+    """`item_links` for an 8-K or 8-K/A, from its primary document as `load` reads it and its index page's exhibits. Both are
+    cached, and an 8-K's primary document is small, so this costs little beside loading its exhibits. `table_rows` reads a table
+    passage of that document, which this package's document layer cannot do itself."""
+    if filing["form"] not in CURRENT_REPORTS:
+        raise LinkgraphError(f"form {filing['form']} has no 8-K items to link exhibits to")
+    loaded = load(filing)
+    rows = None if table_rows is None else (lambda passage: table_rows(loaded, passage))
+    return item_links(loaded.result, _listing(filing), rows)
 
 
 def load_item_exhibits(filing: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
-    """`item_exhibits` for an 8-K or 8-K/A, from its primary document as `load` reads it and its index page's HTML exhibits. Both
-    are cached, and an 8-K's primary document is small, so this costs little beside loading its exhibits."""
-    if filing["form"] not in CURRENT_REPORTS:
-        raise LinkgraphError(f"form {filing['form']} has no 8-K items to link exhibits to")
-    return item_exhibits(load(filing).result, _listing(filing))
+    """`load_item_links` without reading tables, as item names only."""
+    return load_item_links(filing).items
