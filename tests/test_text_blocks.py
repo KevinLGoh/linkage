@@ -240,6 +240,26 @@ class BlockRulesTest(unittest.TestCase):
         solid = raw.replace(b"\n\n\n", b"\n")
         self.assertEqual(len(table_rows([line for line in source_lines(solid, "utf-8") if line.stripped]).rows), 5)
 
+    def test_a_title_wrapped_before_its_page_number_is_one_row(self):
+        raw = (b"                                                       PAGE\n"
+               b"SECTION 4.  CONDITIONS PRECEDENT TO ADDITIONAL LOANS\n"
+               b"            ON OR AFTER THE EFFECTIVE DATE..............19\n"
+               b"    4.1     Conditions to the Initial Loans.............19\n"
+               b"            (d) Alcatel Procurement Agreement...........20\n"
+               b"            (e) Alcatel Credit Agreement; Other\n"
+               b"                Alcatel Documents.......................20\n")
+        rows = table_rows([line for line in source_lines(raw, "utf-8") if line.stripped]).rows
+        self.assertEqual(rows, (
+            ("", "", "PAGE"), ("SECTION 4.", "CONDITIONS PRECEDENT TO ADDITIONAL LOANS ON OR AFTER THE EFFECTIVE DATE", "19"),
+            ("4.1", "Conditions to the Initial Loans", "19"), ("", "(d) Alcatel Procurement Agreement", "20"),
+            ("", "(e) Alcatel Credit Agreement; Other Alcatel Documents", "20")))
+        labels = (b"     NUMBER OF\n"
+                  b"     DEFERRED                     DISTRIBUTION DATE\n"
+                  b"     UNITS        VESTING DATE    IF NO DEFERRAL\n"
+                  b"1.   150,000      June 4, 2000    January 1, 2003\n")
+        rows = table_rows([line for line in source_lines(labels, "utf-8") if line.stripped]).rows
+        self.assertEqual(rows[:2], (("", "NUMBER OF", "", ""), ("", "DEFERRED", "", "DISTRIBUTION DATE")))
+
     def test_aligned_columns_are_a_table_and_sentence_spacing_is_not(self):
         document = read(ALIGNED)
         self.assertEqual([(b.block_type, dict(b.signals).get("aligned_columns")) for b in document.blocks],

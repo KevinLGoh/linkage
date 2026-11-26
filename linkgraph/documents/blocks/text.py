@@ -342,8 +342,11 @@ def _rows(body: list[SourceLine], spans: list[tuple[int, int]]) -> list[list[str
     """One row per entry: a name wrapped onto more lines is joined, cell by cell. A line with only its first column filled
     goes on into the indented lines under it until one fills the other columns, or else ends the row above when it is
     indented further than that row or the row's name is left open, as after "of" or a comma. Where most rows are set apart by
-    blank lines, such a line set solid under a row ends it too. A label such as "Subsidiaries:" is a row of its own. A line
-    filling any other column never joins one that does."""
+    blank lines, such a line set solid under a row ends it too. In a table of three or more columns, a row whose last column
+    is empty, as a contents entry whose title wraps before its page number, takes the lines that go on in the column it
+    ended in, with its first column empty; lines above the first row to fill the first column are column labels, and are
+    left as printed. A label such as "Subsidiaries:" is a row of its own. Otherwise a line filling any
+    other column never joins one that does."""
     rows: list[list[str]] = []
     starts: list[SourceLine] = []
     labels: list[bool] = []
@@ -356,8 +359,11 @@ def _rows(body: list[SourceLine], spans: list[tuple[int, int]]) -> list[list[str
         label = first_only and cells[0].endswith(":")
         heads = i + 1 < len(body) and body[i + 1].indent > line.indent
         solid = spaced and i > 0 and gaps[i - 1] == 1
+        first = next((k for k, cell in enumerate(cells) if cell), 0)
+        wraps = (len(spans) >= 3 and any(row[0] for row in rows) and first >= 1 and not rows[-1][-1] and not labels[-1]
+                 and first == max((k for k, cell in enumerate(rows[-1]) if cell), default=-1))
         joins = bool(rows) and not label and (
-            (open_head and line.indent > starts[-1].indent)
+            wraps or (open_head and line.indent > starts[-1].indent)
             or (first_only and not labels[-1] and (solid or not heads and (
                 line.indent > starts[-1].indent or bool(_OPEN_END.search(rows[-1][0])) or cells[0][:1].islower()))))
         if joins:
