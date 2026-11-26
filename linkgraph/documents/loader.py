@@ -44,7 +44,8 @@ class FilingNarrative:
 
 @dataclass(frozen=True)
 class Exhibit:
-    """One exhibit read as a filing of its own form, so `narrative.result` has status `unsupported_form`: every passage, no items."""
+    """One exhibit read as a filing of its own form, so `narrative.result` has status `unsupported_form`: every passage, no items.
+    Its passages are under one section, keyed by the exhibit number, such as exhibit_21, and titled with the listed type."""
     type: str       # as the index lists it, such as EX-10.1
     name: str
     narrative: FilingNarrative
@@ -167,10 +168,18 @@ def load(filing: Mapping[str, Any]) -> FilingNarrative:
     return loaded
 
 
+def exhibit_section_key(exhibit_type: str) -> str:
+    """exhibit_21 for EX-21, EX-21.1 or ex-21.01: the number before any part, so every part of one exhibit shares a key."""
+    match = _EXHIBIT_TYPE.match(exhibit_type)
+    if match is None:
+        raise LinkgraphError(f"{exhibit_type!r} is not an exhibit type such as EX-21.1")
+    return f"exhibit_{int(match.group(0)[3:])}"
+
+
 def exhibit_narrative(document: Document, exhibit_type: str) -> FilingNarrative:
     """One exhibit's passages from its bytes, as `load_exhibits` builds them. A document that is not HTML raises LinkgraphError."""
     extracted = extract(document, role="exhibit")
-    result = extract_narrative([extracted], form=exhibit_type)
+    result = extract_narrative([extracted], form=exhibit_type, lead_section=(exhibit_section_key(exhibit_type), exhibit_type))
     return FilingNarrative(result, (extracted,), tuple(_document_notes((extracted,))), {p.narrative_id: p for p in result.blocks})
 
 

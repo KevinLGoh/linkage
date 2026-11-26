@@ -10,6 +10,7 @@ from linkgraph.core.refs import Document, FilingId
 from linkgraph.documents import loader
 from linkgraph.documents.blocks import extract
 from linkgraph.documents.passages import RULESET, extract_narrative
+from linkgraph.documents.passages.invariants import all_problems
 from linkgraph.tables import reader as table_reader
 
 CIK, ACCESSION = "0000000001", "0000000001-25-000001"
@@ -86,10 +87,10 @@ class FakeSec:
         return self.pages[url]
 
 
-def direct_narrative(pairs, form):
+def direct_narrative(pairs, form, lead_section=None):
     identity = FilingId(CIK, ACCESSION)
     documents = [extract(Document.of(f"{BASE}/{name}", name, raw, identity), role=role) for name, raw, role in pairs]
-    return extract_narrative(documents, form=form)
+    return extract_narrative(documents, form=form, lead_section=lead_section)
 
 
 class Case(unittest.TestCase):
@@ -146,9 +147,30 @@ class LoadExhibitsTest(Case):
 
     def test_passages_are_those_of_the_exhibit_read_alone(self):
         ex21 = next(e for e in loader.load_exhibits(FILING, ("EX-21",)).exhibits if e.name == "ex21.htm")
-        expected = direct_narrative([("ex21.htm", EX21, "exhibit")], "EX-21")
+        expected = direct_narrative([("ex21.htm", EX21, "exhibit")], "EX-21", ("exhibit_21", "EX-21"))
         self.assertEqual(ex21.narrative.result.digest, expected.digest)
         self.assertEqual([p.kind for p in ex21.narrative.result.blocks], ["heading", "heading", "table"])
+
+    def test_passages_sit_under_the_exhibit_section_with_unchanged_identifiers(self):
+        for exhibit in loader.load_exhibits(FILING).exhibits:
+            result = exhibit.narrative.result
+            key = "exhibit_21" if exhibit.type.upper().startswith("EX-21") else "exhibit_10"
+            with self.subTest(exhibit=exhibit.name):
+                self.assertEqual([(s.key, s.title, s.method) for s in result.sections], [(key, exhibit.type, "structural")])
+                self.assertEqual({(p.section_key, p.section_role, p.heading_path[0]) for p in result.blocks}, {(key, "content", exhibit.type)})
+                self.assertEqual(result.notes, (f"{exhibit.type} has no section rules; its passages are under {key} and carry no item",))
+                self.assertEqual(all_problems(result, exhibit.narrative.documents), {k: [] for k in ("coverage", "text", "provenance", "structure")})
+                plain = extract_narrative(exhibit.narrative.documents, form=exhibit.type)
+                self.assertEqual([p.narrative_id for p in result.blocks], [p.narrative_id for p in plain.blocks])
+                self.assertEqual({p.section_key for p in plain.blocks}, {"front_matter"})
+
+    def test_section_key_is_the_exhibit_number(self):
+        for listed, key in (("EX-21", "exhibit_21"), ("ex-21.1", "exhibit_21"), ("EX-10.8(A)", "exhibit_10"), ("EX-99.01", "exhibit_99"),
+                            ("EX-099", "exhibit_99")):
+            with self.subTest(listed=listed):
+                self.assertEqual(loader.exhibit_section_key(listed), key)
+        with self.assertRaises(LinkgraphError):
+            loader.exhibit_section_key("10-K")
 
     def test_limit_applies_to_each_type(self):
         loaded = loader.load_exhibits(FILING, ("EX-10", "EX-21"), limit=1)
@@ -223,7 +245,8 @@ class FilingExhibitsTest(Case):
         ex21 = out["exhibits"][0]
         self.assertEqual((ex21["type"], ex21["name"], ex21["status"]), ("EX-21", "ex21.htm", "unsupported_form"))
         self.assertEqual([s["name"] for s in ex21["sources"]], ["ex21.htm"])
-        self.assertEqual(ex21["notes"][0], "form EX-21 has no section rules; passages carry no item")
+        self.assertEqual(ex21["notes"][0], "EX-21 has no section rules; its passages are under exhibit_21 and carry no item")
+        self.assertEqual({p["section_key"] for p in ex21["passages"]}, {"exhibit_21"})
         self.assertEqual([p["kind"] for p in ex21["passages"]], ["heading", "heading", "table"])
         self.assertEqual(ex21["tables"], [ex21["passages"][2]["narrative_id"]])
         self.assertNotIn(f"{BASE}/acme-20251231.htm", self.sec.asked)

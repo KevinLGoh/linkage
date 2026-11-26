@@ -14,8 +14,11 @@ from .models import RULESET, NarrativeBlock, NarrativeDocument, Section, content
 from .sections import FORMS, detect_sections
 
 
-def extract_narrative(documents: Sequence[UnstructuredDocument], *, form: str) -> NarrativeDocument:
-    """`documents` are one filing's, primary first. A form with no section rules keeps every passage and assigns no items."""
+def extract_narrative(documents: Sequence[UnstructuredDocument], *, form: str,
+                      lead_section: tuple[str, str] | None = None) -> NarrativeDocument:
+    """`documents` are one filing's, primary first. A form with no section rules keeps every passage and assigns no items.
+    `lead_section`, as (key, title), names the section for the primary document's passages before any section it finds,
+    instead of front_matter; an exhibit read on its own uses it. Passage identifiers do not depend on it."""
     if not documents:
         raise LinkgraphError("A filing needs at least one document.")
     filings = {d.source.filing for d in documents}
@@ -27,20 +30,24 @@ def extract_narrative(documents: Sequence[UnstructuredDocument], *, form: str) -
     status = "ok" if form in FORMS else "unsupported_form"
     sections, notes = detect_sections(form, tuple(documents))
     if status != "ok":
-        notes = [f"form {form} has no section rules; passages carry no item"]
+        notes = [f"form {form} has no section rules; passages carry no item" if lead_section is None
+                 else f"{form} has no section rules; its passages are under {lead_section[0]} and carry no item"]
 
     blocks: list[NarrativeBlock] = []
     artifacts = 0
     structural: list[Section] = []
     for document in documents:
         own = [s for s in sections if s.document == document.source.name]
-        default = "front_matter" if document is documents[0] else "exhibit_other"
+        if document is documents[0]:
+            default, default_title = lead_section or ("front_matter", "front_matter")
+        else:
+            default = default_title = "exhibit_other"
         ranges: list[tuple[str, str, str, list]] = []
         starts = [s.start_order for s in own] + [len(document.blocks)]
         if starts[0] > 0 and document.blocks:
-            ranges.append((default, "content", default, list(document.blocks[:starts[0]])))
+            ranges.append((default, "content", default_title, list(document.blocks[:starts[0]])))
             first = document.blocks[0]
-            structural.append(Section(default, None, None, default, document.source.name, first.block_id, first.order,
+            structural.append(Section(default, None, None, default_title, document.source.name, first.block_id, first.order,
                                       "content", "structural", None))
         for index, section in enumerate(own):
             ranges.append((section.key, section.role, section.title, list(document.blocks[section.start_order:starts[index + 1]])))
