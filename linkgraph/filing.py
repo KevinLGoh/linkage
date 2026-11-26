@@ -95,6 +95,44 @@ def _exhibit_table_of(loaded: Any, passage: Any) -> Any:
     return _table_reader.first_row_as_data_labels(view) if passage.kind == "table" else _table_reader.first_row_as_labels(view)
 
 
+def _continued_labels(loaded: Any, passage: Any) -> tuple[Any, str] | None:
+    """For a layout table of an exhibit with no header row of its own, the table read with the column labels of the layout table
+    it continues, and the first passage of that table. It must follow that table directly, with nothing but page artifacts
+    between, and have as many columns; a run of such tables takes the labels of the last one before it that has its own. None
+    for any other table."""
+    if passage.kind == "table" or loaded.documents[0].ruleset == TEXT_RULESET:
+        return None
+    view = _exhibit_table_of(loaded, passage)
+    if view is None or any(view.column_labels) or view.header_lines:
+        return None
+    content, _ = _content_of(loaded, loaded.documents[0].source.name)
+    intervals = _table_reader.table_intervals(content)
+    runs: list[tuple[Any, list[Any]]] = []      # consecutive passages in one table, or outside any (None)
+    for block in loaded.result.blocks:
+        around = _table_reader.enclosing(intervals, block.start, block.end)
+        if runs and runs[-1][0] == around:
+            runs[-1][1].append(block)
+        else:
+            runs.append((around, [block]))
+    at = next(i for i, (around, blocks) in enumerate(runs) if passage in blocks)
+    for around, blocks in reversed(runs[:at]):
+        if around is None:
+            if all(block.kind == "page_artifact" for block in blocks):
+                continue
+            return None
+        if blocks[0].kind == "table":
+            return None
+        previous = _exhibit_table_of(loaded, blocks[0])
+        if previous is None or len(previous.column_labels) != len(view.column_labels):
+            return None
+        carried = _table_reader.carry_labels(view, previous)
+        if carried is not None:
+            return carried, blocks[0].narrative_id
+        if any(previous.column_labels) or previous.header_lines:
+            return None
+    return None
+
+
 def _read_text_table(content: bytes, document: Any, passage: Any, find_header: bool) -> Any:
     """Only a table block of a plain-text document has rows; its other passages are prose, with no table around them."""
     if passage.kind != "table":
@@ -259,8 +297,11 @@ def read_table(
     The block rules read such a table as layout, so it is read without a header: every row is a row and the column labels are empty,
     unless the first row reads as a header over the list, such as "Name | Jurisdiction", which is then the column labels; that row
     may sit below a title row. A data table in an exhibit that the parser found no header for, such as "Product/Project | Milestone |
-    Recent Development" over rows of prose, takes its first row as the column labels if it reads as them. Without `exhibit`, tables
-    are read as they always were."""
+    Recent Development" over rows of prose, takes its first row as the column labels if it reads as them. A layout table with no
+    header row of its own that directly follows a layout table with column labels over as many columns, as a subsidiary list
+    continued page after page does, takes those labels, and `column_labels_carried_from` names the first passage of the table that
+    has them (None otherwise). The carried labels are not text of this table, so `verify_citations` does not check quotes against
+    them. Without `exhibit`, tables are read as they always were, and `column_labels_carried_from` is absent."""
     entity, filing, loaded = _load_one(accession, ticker, cik, exhibit)
     passage = loaded.by_id.get(narrative_id)
     if passage is None:
@@ -269,6 +310,9 @@ def read_table(
     if passage.kind != "table" and exhibit is None:
         raise LinkgraphError(f"narrative_id: {narrative_id!r} is a {passage.kind}, not a table.")
     view = _read_table_of(loaded, passage) if exhibit is None else _exhibit_table_of(loaded, passage)
+    carried = None if exhibit is None or view is None else _continued_labels(loaded, passage)
+    if carried is not None:
+        view = carried[0]
     if view is None and passage.kind != "table":
         raise LinkgraphError(f"narrative_id: {narrative_id!r} is a {passage.kind} that is not inside a table with rows.")
     if view is None:
@@ -289,4 +333,5 @@ def read_table(
             "label_blocks": [{"from_row": at, "column_labels": list(labels)} for at, labels in view.label_blocks if at < len(rows)],
             "total_rows": len(view.rows), "truncated": truncated, "scales": [{"text": text, "multiplier": multiplier} for text, multiplier in view.scales],
             "scale_source": view.scale_source, "scale_exceptions": list(view.scale_exceptions),
-            "columns_outside_scale": list(view.columns_outside_scale), "currency": view.currency, "warnings": list(view.warnings)}
+            "columns_outside_scale": list(view.columns_outside_scale), "currency": view.currency, "warnings": list(view.warnings),
+            **({} if exhibit is None else {"column_labels_carried_from": None if carried is None else carried[1]})}

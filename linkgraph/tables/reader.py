@@ -1,6 +1,7 @@
 """Read a table the narrative only marks the place of. This finds the <table> element around a passage's byte span and hands it to
 the accepted structured parser. It adds no reading of its own, apart from `first_row_as_labels` for a table read without a header
-and `first_row_as_data_labels` for a table the parser found no header for, both used on exhibits only, and leaves
+`first_row_as_data_labels` for a table the parser found no header for, and `carry_labels` for a table continuing another,
+all used on exhibits only, and leaves
 documents/blocks/ and documents/passages/ as they are: their passages keep empty text, so no digest or identifier changes."""
 
 from __future__ import annotations
@@ -152,6 +153,16 @@ def first_row_as_labels(view: TableView) -> TableView:
     if _LIST_TITLE.search(title[0]):
         return replace(view, column_labels=tuple(header), rows=view.rows[2:], header_lines=(row_text(title), row_text(header)))
     return replace(view, column_labels=tuple(header), rows=(title, *view.rows[2:]), header_lines=(row_text(header),))
+
+
+def carry_labels(view: TableView, previous: TableView) -> TableView | None:
+    """`view` with the column labels of `previous`, the table it continues, as a subsidiary list split over several tables, each
+    a page, gives its header row only once: `view` has no labels or header lines of its own, and `previous` has labels over as
+    many columns. None otherwise. The labels are not text of `view`'s table, so a caller must say where they came from."""
+    if any(view.column_labels) or view.header_lines or not any(previous.column_labels) \
+            or len(previous.column_labels) != len(view.column_labels):
+        return None
+    return replace(view, column_labels=previous.column_labels)
 
 
 _MONTH_DAY = re.compile(r"\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2}\b", re.IGNORECASE)
