@@ -37,8 +37,14 @@ def words(name: str) -> tuple[str, ...]:
     return tuple(w for w in re.sub(r"[^a-z0-9& ]", " ", name.lower()).split() if w not in LEGAL)
 
 
+def _singular(name: str) -> tuple[str, ...]:
+    return tuple(w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words(name))
+
+
 def same_firm(a: str, b: str) -> bool:
-    x, y = words(a), words(b)
+    """One name is the other, or its first words, ignoring a trailing plural "s": a filing that writes both "Applied
+    Material" and "Applied Materials" means one firm."""
+    x, y = _singular(a), _singular(b)
     if not x or not y:
         return False
     short, long = sorted((x, y), key=len)
