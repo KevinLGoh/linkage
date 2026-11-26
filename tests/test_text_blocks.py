@@ -211,6 +211,19 @@ class BlockRulesTest(unittest.TestCase):
         rows = table_rows([line for line in source_lines(contents, "utf-8") if line.stripped]).rows
         self.assertEqual([row[1] for row in rows], ["Loans. Notes", "Repayment of Loans", "Interest"])
 
+    def test_a_word_the_document_writes_with_a_period_before_a_comma_keeps_it_before_a_leader(self):
+        raw = (b"Acme Intl., the Owner, will notify the Agent.   The Agent shall appoint\n"
+               b"Acme Ind. as its agent, and it shall act so.\n\n"
+               b"Acme Trading Intl..............   Delaware\n"
+               b"Acme Ind.......................   Ohio\n"
+               b"Agent..........................   Ohio\n")
+        document = read(raw)
+        table = next(b for b in document.blocks if b.block_type == "table")
+        view = read_text_table(raw, table.span.start, table.span.end, "utf-8")
+        self.assertEqual([row[0] for row in view.rows], ["Acme Trading Intl.", "Acme Ind", "Agent"])
+        lines = [line for line in source_lines(raw, "utf-8") if line.stripped][2:]
+        self.assertEqual([row[0] for row in table_rows(lines).rows], ["Acme Trading Intl", "Acme Ind", "Agent"])
+
     def test_a_leader_running_into_a_page_number_is_a_gutter(self):
         raw = (b"<TABLE>\n"
                b"                                        Page\n"

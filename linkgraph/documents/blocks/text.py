@@ -324,6 +324,16 @@ def _written_with_period(lines: list[SourceLine]) -> frozenset[str]:
     return frozenset(match.group(1) for line in lines for match in _INNER_PERIOD.finditer(line.text))
 
 
+_PERIOD_BEFORE_COMMA = re.compile(r"\b([A-Za-z]{2,})\.(?=[,;])")
+
+
+def abbreviated_words(lines: list[SourceLine]) -> frozenset[str]:
+    """Words a document writes anywhere with a period before a comma or semicolon, as "Acme Intl., Ltd." in its prose. Outside
+    a table only this form marks abbreviations alone: a period before a word in lower case may be a slip of typing, and one
+    before a wide gap a sentence's end or a section's number."""
+    return frozenset(match.group(1) for line in lines for match in _PERIOD_BEFORE_COMMA.finditer(line.text))
+
+
 def _without_leaders(text: str, written: frozenset[str] = frozenset()) -> str:
     """Dot leaders, runs of two or more dots or of dots and spaces, blanked to spaces column for column. A single period after
     a word is not a leader; when a leader runs on from an abbreviation such as "Inc", "Pvt" or "B.V", or from a word in
@@ -403,16 +413,18 @@ def _rows(body: list[SourceLine], spans: list[tuple[int, int]], written: frozens
     return rows
 
 
-def table_rows(lines: list[SourceLine], find_header: bool = True) -> TextTable | None:
+def table_rows(lines: list[SourceLine], find_header: bool = True,
+               abbreviated: frozenset[str] = frozenset()) -> TextTable | None:
     """Column labels and rows of a plain-text table. Lines above a ruling line near its top are the column labels, each column's
     words read down; without one, or without `find_header`, there are no labels. The other lines are the rows, split where the
-    columns' gutters are, with a name wrapped onto more lines joined into one row (`_rows`), and dot leaders dropped. None if
-    the lines have fewer than two columns."""
+    columns' gutters are, with a name wrapped onto more lines joined into one row (`_rows`), and dot leaders dropped; a word
+    in `abbreviated` (`abbreviated_words` of the whole document) keeps its period before a leader. None if the lines have
+    fewer than two columns."""
     rules = [i for i, line in enumerate(lines) if line.rule]
     head = rules[0] if find_header and rules and rules[0] <= 6 and any(not line.rule for line in lines[rules[0]:]) else 0
     header = [line for line in lines[:head] if not line.rule]
     body = [line for line in lines[head:] if not line.rule]
-    written = _written_with_period(lines)
+    written = _written_with_period(lines) | abbreviated
     spans = _column_spans(body, written)
     if len(spans) < 2 or not body:
         return None
@@ -590,6 +602,7 @@ def text_blocks(content: bytes, encoding: str) -> tuple[list[_Raw], list[Exclusi
     prose = [line for unit in units if unit.kind == "lines" for line in unit.lines if not line.rule]
     pages = 1 + sum(line.page_break for line in lines)
     context = _Context(_measure(prose), _near_breaks(lines), pages, Counter(_shape(line.stripped) for line in prose))
+    abbreviated = abbreviated_words(lines)
     raws: list[_Raw] = []
     page_numbers: list[SourceLine] = []
     for unit in units:
@@ -597,7 +610,7 @@ def text_blocks(content: bytes, encoding: str) -> tuple[list[_Raw], list[Exclusi
             body = [line for line in unit.lines if not line.rule]
             if not body or not _block_text(unit.lines):
                 continue
-            read = table_rows(unit.lines)
+            read = table_rows(unit.lines, abbreviated=abbreviated)
             columns = len(read.rows[0]) if read else 1
             info = TableInfo(len(body), columns, visible_characters(_block_text(unit.lines)))
             raws.append(_Raw("table", unit.lines, {"edgar_table" if unit.edgar else "aligned_columns": True}, info))
