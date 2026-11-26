@@ -125,6 +125,58 @@ def score(rows: list[dict[str, str]], predict: Predictor, weights: dict[str, flo
             for (frame, role), c in sorted(counts.items()) if c["predicted"] or c["gold"]}
 
 
+SUPPLY_ROLES = ("customer", "supplier")
+
+
+def supply_scores(rows: list[dict[str, str]], predict: Predictor,
+                  weights: dict[str, float] | None = None) -> dict[str, dict[str, float | None]]:
+    """Named customers and suppliers, the links every arm targets, as numbers: under "unweighted" and, given stratum weights,
+    "weighted", the counts and the ratios precision, recall, status, exposure and all_roles_recall (None over an empty
+    denominator). Matching is score()'s: same role and firm, each label matched at most once, so a second prediction of a
+    matched firm is a false positive. Status and exposure are judged on matched links; all_roles_recall also counts the
+    partners, competitors, parents and subsidiaries the labels name in prose."""
+    scales = {"unweighted": None, **({"weighted": weights} if weights is not None else {})}
+    counts = {name: dict.fromkeys(("predicted", "true_positive", "status_right", "exposure_labelled", "exposure_right", "gold",
+                                   "found", "all_gold", "all_found"), 0.0) for name in scales}
+    for row in rows:
+        gold = parse(row.get("relationships", ""))
+        if gold is None or row["frame"] == "ex21":
+            continue
+        named = [g for g in gold if g.counterparty.lower() != "unnamed"]
+        pairs: list[tuple[Any, int | None]] = []
+        matched: set[int] = set()
+        for p in predict(row):
+            hit = next((i for i, g in enumerate(named) if i not in matched and g.role == p.role and same_firm(g.counterparty, p.counterparty)), None)
+            if hit is not None:
+                matched.add(hit)
+            pairs.append((p, hit))
+        for name, scale in scales.items():
+            weight, c = 1.0 if scale is None else scale.get(row["row_id"], 0.0), counts[name]
+            for p, hit in pairs:
+                if p.role not in SUPPLY_ROLES:
+                    continue
+                c["predicted"] += weight
+                if hit is not None:
+                    c["true_positive"] += weight
+                    c["status_right"] += weight * (named[hit].status == p.status)
+                    if named[hit].exposure:
+                        c["exposure_labelled"] += weight
+                        c["exposure_right"] += weight * (exposure_key(named[hit].exposure) == exposure_key(p.exposure))
+            for i, g in enumerate(named):
+                c["all_gold"] += weight
+                c["all_found"] += weight * (i in matched)
+                if g.role in SUPPLY_ROLES:
+                    c["gold"] += weight
+                    c["found"] += weight * (i in matched)
+
+    def ratio(hit: float, total: float) -> float | None:
+        return hit / total if total else None
+    return {name: {**c, "precision": ratio(c["true_positive"], c["predicted"]), "recall": ratio(c["found"], c["gold"]),
+                   "status": ratio(c["status_right"], c["true_positive"]), "exposure": ratio(c["exposure_right"], c["exposure_labelled"]),
+                   "all_roles_recall": ratio(c["all_found"], c["all_gold"])}
+            for name, c in counts.items()}
+
+
 def subsidiary_errors(rows: list[dict[str, str]], root: Path = ROOT) -> list[dict[str, Any]]:
     """The rule count of each labelled subsidiary list against the labelled count."""
     manifest = json.loads((root / MANIFEST_NAME).read_text(encoding="utf-8"))["slots"]
