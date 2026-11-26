@@ -86,7 +86,9 @@ digests and stored identifiers.
   so. "Pursuant to both Item 2.02 and Item 7.01" links the exhibits that passage names to both items. "Attached as an exhibit"
   with no number links only when the filing lists one exhibit, or one EX-99. The front matter links nothing. `item_link_bases`
   gives the rule behind each link. When the index lists several exhibits as a bare EX-99, or numbers one differently from the
-  8-K, a number cannot pick one, so it is not linked.
+  8-K, the exhibit that prints the 8-K's number at its top, "Exhibit 99.2", is linked (`exhibit_heading`), with a note if the
+  index numbers it otherwise. Only the word "Exhibit" spelled out counts, so an exhibit that prints no number, or only "EX-99.1",
+  stays unlinked.
 - An index page whose document table SEC builds with JavaScript lists no documents. The exhibit path and `load`, for an EX-13,
   then list documents from the filing's header page, with a note.
 - Plain-text exhibits (`.txt`, common before 2001) are read on request by the rules of `docs/foundation/PLAINTEXT.md`, never
