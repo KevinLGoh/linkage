@@ -287,6 +287,17 @@ class BlockRulesTest(unittest.TestCase):
                b"described in the letter, and ends when the Executive leaves the Company or retires.\n")
         self.assertEqual([b.block_type for b in read(raw).blocks], ["paragraph", "paragraph"])
 
+    def test_a_sentence_broken_early_inside_a_paragraph_runs_on(self):
+        raw = (b"     The Trust Fund shall be composed of the Acme Stock Fund, effective as of\n"
+               b"     March 1, 2001, and such other Investment Funds as shall be designated by\n"
+               b"     the Company.  Prior to March 1, 2001,\n"
+               b"     the Trust Fund also included the Acme Bond Fund, and all references in\n"
+               b"     the Plan to such Funds shall be construed in a manner consistent with it.\n\n"
+               b"                               ACME BANK N.V.\n"
+               b"                            as Syndication Agent\n")
+        self.assertEqual([(b.block_type, b.text[:14]) for b in read(raw, "ex10-1.txt").blocks],
+                         [("paragraph", "The Trust Fund"), ("heading", "ACME BANK N.V."), ("heading", "as Syndication")])
+
     def test_contract_headings_paragraphs_and_page_breaks(self):
         document = read(EX10, "ex10-1.txt")
         self.assertEqual([(b.block_type, b.text[:24]) for b in document.blocks], [

@@ -254,16 +254,20 @@ def _measure(lines: list[SourceLine]) -> int:
 
 def _printed_blocks(unit: _Unit, measure: int) -> tuple[list[list[SourceLine]], bool]:
     """Join a chunk's lines into blocks. A line that fills the measure goes on into the next, and so does a long line whose
-    sentence the next line takes up in lower case. In a list, where most lines are short, a line that fills the measure goes on
-    only into an indented line under it, as a name wrapped onto a second line."""
+    sentence the next line takes up in lower case, or, outside a list, a short one straight after a full line. In a list,
+    where most lines are short, a line that fills the measure goes on only into an indented line under it, as a name wrapped
+    onto a second line."""
     content = [line for line in unit.lines if not line.rule]
     fills = [line.end_column >= max(measure - FILL_SLACK, MIN_FILL_COLUMN) for line in content]
     listing = len(content) >= 3 and sum(fills) * 2 < len(content)
     blocks: list[list[SourceLine]] = []
     for index, line in enumerate(content):
         previous = content[index - 1] if index else None
+        # A short line straight after a full one, in prose, was broken early by the typist.
+        broken = not listing and index >= 2 and fills[index - 2]
         joins = previous is not None and not _BULLET.match(line.stripped) and (
-            _runs_on(previous, line) or (fills[index - 1] and (not listing or line.indent > previous.indent)))
+            _runs_on(previous, line, 0 if broken else MIN_FILL_COLUMN)
+            or (fills[index - 1] and (not listing or line.indent > previous.indent)))
         if joins and blocks:
             blocks[-1].append(line)
         else:
@@ -271,10 +275,10 @@ def _printed_blocks(unit: _Unit, measure: int) -> tuple[list[list[SourceLine]], 
     return blocks, listing
 
 
-def _runs_on(previous: SourceLine, line: SourceLine) -> bool:
-    """A sentence left open on a long line and taken up in lower case on the next: a line wrapped short of the measure."""
-    return (previous.end_column >= MIN_FILL_COLUMN and previous.stripped[-1] not in _SENTENCE_END
-            and line.stripped[:1].islower())
+def _runs_on(previous: SourceLine, line: SourceLine, floor: int) -> bool:
+    """A sentence left open on a line reaching `floor` and taken up in lower case on the next: a line wrapped short of the
+    measure."""
+    return previous.end_column >= floor and previous.stripped[-1] not in _SENTENCE_END and line.stripped[:1].islower()
 
 
 def _column_spans(body: list[SourceLine]) -> list[tuple[int, int]]:
