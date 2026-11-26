@@ -152,11 +152,11 @@ table fills its last column does not show a wrapped name. The 8-K samples from b
   "Purchasing Company LLC", stays a row of its own, since an entry printing no jurisdiction looks the same. No signal in the
   samples tells them apart. An indent is read already, and in the samples "Purchasing Company LLC" is indented one column and
   joined. A legal form ending the line ("LLC", "Inc.", "Limited") under a name without one is what 19 of the 20 lines joined
-  into a name in the spaced tables show, but 55 subsidiaries set solid that print a jurisdiction do the same, such as "Bayfine
-  Cayman Ltd." under "Bayfine UK Products" or "WFFI Manager, Inc." under "WFFI Auto Loan Funding LLC 2000-A"; it does not end a
-  name either, as in "International Business Machines Corporation" over "Magyarorszagi Kft.". A line not starting with the word
-  most rows start with, such as "Abbott" or "IBM", still leaves 11 entries in that shape. Where rows are set apart, an entry
-  with only its first column printed and set solid under another row is joined to it.
+  into a name in the spaced tables show, but so do 52 subsidiaries set solid under another, both printing a jurisdiction, such
+  as "Bayfine Cayman Ltd." under "Bayfine UK Products" or "Delta AB 1 General Partner Limited" under "Morgan Stanley Group
+  (Europe)"; it does not end a name either, as in "International Business Machines Corporation" over "Magyarorszagi Kft.". A
+  line not starting with the word most rows start with, such as "Abbott" or "IBM", still leaves 10 such pairs. Where rows are
+  set apart, an entry with only its first column printed and set solid under another row is joined to it.
 - In a table of three or more columns, a line with the first column empty that fills the column where the row above, with no
   last column, ended is joined to it, even where it is a row of its own with nothing printed in its first column.
 - An entry of a list left open after a comma or a word in lower case, or a line ending in a blank to fill in, such as a line
