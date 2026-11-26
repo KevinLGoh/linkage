@@ -254,6 +254,17 @@ class BlockRulesTest(unittest.TestCase):
         self.assertEqual(narrative.result.page_artifacts, 2)
         self.assertEqual(narrative.notes, ())
 
+    def test_repeated_signature_labels_are_content_and_a_running_header_is_not(self):
+        page = (b"Acme Credit Agreement\n\nThe %s named below agrees to the terms of this Agreement and signs it here.\n\n"
+                b"                                    %s\n\n                                    By:\n"
+                b"                                    Title:\n")
+        raw = b"<PAGE>\n".join(page % (name, name.upper()) for name in (b"Agent", b"Arranger", b"Lender", b"Issuer", b"Trustee"))
+        document = read(raw, "ex10-1.txt")
+        artifacts = {b.text for b in document.blocks if b.block_type == "page_artifact"}
+        self.assertEqual(artifacts, {"Acme Credit Agreement"})
+        self.assertEqual(sum(b.text in {"By:", "Title:"} for b in document.blocks), 10)
+        self.assertEqual(clean(document, raw), {})
+
     def test_crlf_gives_the_same_blocks_at_shifted_spans(self):
         lf, crlf = read(EX10), read(EX10.replace(b"\n", b"\r\n"))
         self.assertEqual([(b.block_type, b.text) for b in lf.blocks], [(b.block_type, b.text) for b in crlf.blocks])

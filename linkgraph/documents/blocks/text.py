@@ -43,6 +43,8 @@ _BULLET = re.compile(r"^(?:[•·●▪◦‣■▫○]|[o-]\s)")
 _FOOTNOTE = re.compile(r"^[*†‡]")
 _TABLE_NOTE = re.compile(r"^(?:[*†‡]|\(\d{1,2}\)|\([A-Za-z]\))\s*\S")
 _SENTENCE_END = ".:;?!"
+# A line to fill in, such as "Title:" or "Date: ______", repeats down a long contract's signature pages without being furniture.
+_FORM_LABEL = re.compile(r"[:_]$|^(?:by|name|printed name|title|its|date|signature|witness|attest)\s*(?::|$)", re.IGNORECASE)
 _GAP = re.compile(r"[ \t]{2,}")
 _INVISIBLE_EDGES = re.compile("^[\\s\u00ad\u200b\ufeff]+|[\\s\u00ad\u200b\ufeff]+$")
 FILL_SLACK = 15             # a printed line ending within this many columns of the measure fills it
@@ -403,7 +405,8 @@ def _classify(lines: list[SourceLine], text: str, first: bool, listing: bool, ce
     if _PAGE_NUMBER.match(text) and (near or (first and not listing)):
         return "page_artifact", {"page_number": True}
     repeats = context.shapes[_shape(text)]
-    if len(text) <= 160 and near and repeats >= max(REPEATS_FOR_RUNNING_HEADER, context.pages / 2):
+    if (len(text) <= 160 and near and repeats >= max(REPEATS_FOR_RUNNING_HEADER, context.pages / 2)
+            and not _FORM_LABEL.search(text)):
         return "page_artifact", {"running_header": True}
     if line.underlined:
         signals["underline"] = True
