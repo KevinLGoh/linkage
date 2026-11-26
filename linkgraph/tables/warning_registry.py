@@ -1,16 +1,14 @@
 """
 warning_registry: the single emission path for every warning the package writes.
 
-Stage 1b (lock v2.32 rev-1), design D and migration table E. Each entry keeps
-the exact prose the frozen v2.31 code produced, as a template with named
-placeholders only where that code interpolated. `render` owns every join and
-sort step, so byte identity with the frozen output is proven in one place.
+Each entry is the exact token a table warning carries, as a template with
+named placeholders where a value is interpolated. `render` owns every join and
+sort step, so the output is defined in one place.
 
 The registry does not decide whether to warn, does not deduplicate, and does
 not sort: the emitting site keeps its condition, its position and any dedupe
-check it had. Codes are namespaced by concern (TABLE_, FILING_, XBRL_,
-TIMESERIES_) so the table warning `scale_unresolved` and the cell status
-`scale_unresolved` cannot be confused.
+check it had. Codes are namespaced (TABLE_) so the table warning
+`scale_unresolved` and the cell status `scale_unresolved` cannot be confused.
 
     render(code, **render_params) -> str   strict: unknown code, missing or
                                            extra parameter is an error
@@ -19,7 +17,7 @@ TIMESERIES_) so the table warning `scale_unresolved` and the cell status
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable
+from typing import Any, Callable
 
 __all__ = ["REGISTRY", "WarningSpec", "render", "RegistryError"]
 
@@ -31,27 +29,15 @@ class RegistryError(ValueError):
 @dataclass(frozen=True)
 class WarningSpec:
     code: str
-    surface: str                 # A: table _manifest.csv, B: extract manifest, C: timeseries manifest
+    surface: str                 # A: table-level tokens
     template: str                # frozen prose with {name} placeholders
     render_params: tuple[str, ...] = ()
     # how each render parameter is turned into the text the frozen code wrote
     formatters: dict[str, Callable[[Any], str]] = field(default_factory=dict)
 
 
-def _join_sorted_set(sep: str) -> Callable[[Iterable[str]], str]:
-    return lambda values: sep.join(sorted(set(values)))
-
-
-def _seams(values: Iterable[Iterable[str]]) -> str:
-    return "; ".join(f"{item}: {a} -> {b}" for item, a, b in values)
-
-
-def _weak(values: Iterable[Iterable[str]]) -> str:
-    return "; ".join(f"{item} {end} {status}" for item, end, status in values)
-
-
 _ENTRIES: tuple[WarningSpec, ...] = (
-    # ---- surface A: table-level tokens (tables.py) ----------------------
+    # ---- surface A: table-level tokens ----------------------
     WarningSpec("TABLE_LOCALE_CONFLICT", "A", "conflicting_number_locales"),
     WarningSpec("TABLE_SCALE_MULTIPLE", "A", "multiple_scales_declared"),
     WarningSpec("TABLE_SCALE_FROM_PRECEDING_TEXT", "A", "scale_from_text_outside_table"),
@@ -61,37 +47,10 @@ _ENTRIES: tuple[WarningSpec, ...] = (
     WarningSpec("TABLE_CURRENCY_MIXED_NARRATIVE", "A", "mixed_currency_narrative"),
     WarningSpec("TABLE_CURRENCY_TEXT_SYMBOL_CONFLICT", "A", "currency_text_symbol_conflict"),
     WarningSpec("TABLE_CURRENCY_SYMBOL_WITHOUT_CURRENCY", "A", "currency_symbol_without_currency"),
-    # ---- surface B: extract manifest sentences ---------------
-    WarningSpec("FILING_NO_XBRL", "B",
-                "Submissions metadata reports no XBRL for this filing; use scope='tables' for untagged documents."),
-    WarningSpec("XBRL_DUPLICATE_CONFLICT", "B",
-                "{n} fact group(s) report values that cannot be reconciled even allowing for their declared "
-                "decimals; nothing was deduplicated.", ("n",)),
-    WarningSpec("XBRL_TRANSFORMATION_UNSUPPORTED", "B",
-                "{n} fact(s) use Inline XBRL transformations this parser does not implement ({formats}). "
-                "No value is reported for them: display_value and normalized_value are blank and the "
-                "displayed characters appear in candidate_value only.",
-                ("n", "formats"), formatters={"formats": _join_sorted_set(", ")}),
-    WarningSpec("XBRL_EXTRACTION_FAILED", "B", "XBRL extraction failed: {exc}", ("exc",)),
-    WarningSpec("FILING_NO_PRIMARY_DOCUMENT", "B", "Filing has no primary document to scrape."),
-    WarningSpec("TABLE_WARNINGS_RELAYED", "B", "{table_id}: {parse_warnings}",
-                ("table_id", "parse_warnings")),
-    # ---- surface C: timeseries manifest sentences (companyfacts.py) -----
-    WarningSpec("TIMESERIES_SHARE_BASIS_CHANGES", "C",
-                "share_basis_changes_across_series: {seams}. Values are correct as filed; periods either side "
-                "of a seam sit on different share bases (see split_events_reflected) and are not comparable "
-                "without adjustment.", ("seams",), formatters={"seams": _seams}),
-    WarningSpec("TIMESERIES_SHARE_BASIS_NOT_ESTABLISHED", "C",
-                "share_basis_not_fully_established: {weak}. See split_basis_evidence for what could and could "
-                "not be established.", ("weak",), formatters={"weak": _weak}),
-    WarningSpec("TIMESERIES_SOURCE_VERSION_EVIDENCE", "C",
-                "source_version_evidence: {n} selected rows carry cross-version, same-filing consistency, or "
-                "date evidence; see source_version_status. Values are as filed; no version is asserted correct "
-                "and no fact is identified as the source of an inconsistency.", ("n",)),
 )
 
 REGISTRY: dict[str, WarningSpec] = {e.code: e for e in _ENTRIES}
-assert len(REGISTRY) == len(_ENTRIES) == 18, "registry must hold exactly the 18 migrated sites"
+assert len(REGISTRY) == len(_ENTRIES) == 9, "registry must hold exactly the 9 table warnings"
 
 
 def render(code: str, **render_params: Any) -> str:
