@@ -30,21 +30,17 @@ A model is named by a spec. A Claude model is its id, as ever. Any other is
 `openrouter:qwen/qwen3-max`, `ollama:qwen3:32b`. Such a model needs no entry here. What
 the application must know about it is how much it holds, and a model run on this
 machine holds what its server was started with, which only whoever started it knows:
-that is LINKGRAPH_LLM_CONTEXT_TOKENS. A model with a small window gets old tool results
-cleared by the application (make_room), since no server does it for it.
+that is LINKGRAPH_LLM_CONTEXT_TOKENS.
 """
 
 from __future__ import annotations
 
-import json
 import os
-import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
 # Why a turn ended, in the application's words.
-END, TOOL_CALLS, LENGTH, REFUSED, CONTEXT_FULL, PAUSED, ERROR = "end", "tool_calls", "length", "refused", "context_full", "paused", "error"
-STOPS = (END, TOOL_CALLS, LENGTH, REFUSED, CONTEXT_FULL, PAUSED, ERROR)
+END, TOOL_CALLS, LENGTH, REFUSED, CONTEXT_FULL, ERROR = "end", "tool_calls", "length", "refused", "context_full", "error"
 
 
 @dataclass(frozen=True)
@@ -69,7 +65,7 @@ class Tokens:
 class ModelTurn:
     text: str
     tool_calls: list[ToolCall]
-    stop: str                                             # one of STOPS
+    stop: str                                             # one of the reasons above
     tokens: Tokens
     native: dict[str, Any] = field(default_factory=dict)  # what this provider needs back to carry on; opaque to the loop
     notes: dict[str, Any] = field(default_factory=dict)   # for logs and evaluations: the provider's own stop reason, a refusal's text
@@ -179,13 +175,6 @@ def cost_usd(profile: Profile, tokens: Tokens) -> float | None:
              + tokens.cache_write * profile.price_cache_write) * scale_in + tokens.output * profile.price_output * scale_out) / 1e6
 
 
-def clear_at(profile: Profile, wanted: int) -> int:
-    """The input tokens at which the application should start clearing old tool results for this model: what was asked
-    for, but never past 60% of what the model holds, and never into a dearer price band if it has one."""
-    limits = [wanted, int(profile.window * 0.6)] + ([profile.long_prompt_over] if profile.long_prompt_over else [])
-    return min(limits)
-
-
 READ = "read from the provider's pricing page on 2026-11-14, not yet checked against a bill"
 PROFILES: dict[str, Profile] = {
     "claude-sonnet-5-5": Profile("anthropic", 1_000_000, 2.00, 0.10, 2.50, 10.00, verified="the prices every evaluation run here was costed at",
@@ -206,8 +195,6 @@ PROFILES: dict[str, Profile] = {
 
 # This table is the one place a model's prices, window and limits are written down. The rest of the application asks
 # it, here and through the functions below, so a new model or a changed price is a change to this file alone.
-DEFAULT_MODEL = "claude-sonnet-5-5"   # answers every question unless LINKGRAPH_LLM_MODEL names another
-LOOKUP_MODEL = "claude-haiku-5-5"     # answers the questions routed as lookups unless LINKGRAPH_LLM_LOOKUP_MODEL says otherwise
 
 
 def flat_rate(model: str) -> Profile | None:
@@ -280,59 +267,3 @@ def resolve(spec: str, context: int | None = None) -> tuple[str, str, Profile | 
 def output_limit(profile: Profile, wanted: int) -> int:
     """The output tokens to ask for: what was wanted, but within the model's own limit and a quarter of what it holds."""
     return min(wanted, profile.max_output or UNPROFILED_OUTPUT, profile.window // 4)
-
-
-def file_name(spec: str) -> str:
-    """A model's spec as part of a file name: `openrouter:qwen/qwen3-max` holds a colon and a slash."""
-    return re.sub(r"[^A-Za-z0-9._-]+", "-", spec).strip("-")
-
-
-# ------------------------------------------------------------------ making room in a small window
-
-CLEARED = "[This tool result was cleared to make room. Call the tool again if you need it.]"
-KEEP_RESULTS = 6                     # the newest results are never cleared: as many as Claude's server keeps
-CHARACTERS_PER_TOKEN = 3.5           # before an endpoint has reported a count to measure it by
-
-
-def characters(system: str, tools: list[dict[str, Any]], history: list[dict[str, Any]]) -> int:
-    """The size of a request in characters, by which its tokens are estimated before it is sent."""
-    total = len(system) + len(json.dumps(tools))
-    for entry in history:
-        total += len(entry.get("text") or "")
-        total += sum(len(call["name"]) + len(json.dumps(call["input"]) if call.get("input") is not None else call.get("raw", ""))
-                     for call in entry.get("tool_calls") or [])
-        total += sum(len(result["content"]) for result in entry.get("results") or [])
-    return total
-
-
-def make_room(history: list[dict[str, Any]], cleared: set[str], *, system: str, tools: list[dict[str, Any]], threshold: int,
-              per_token: float = CHARACTERS_PER_TOKEN, exempt: frozenset[str] = frozenset()) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """The conversation with old tool results cleared, for a model no server does it for.
-
-    Results whose ids are in `cleared` are replaced by a line saying so. If the request is still estimated to be over
-    `threshold` input tokens, more are cleared, oldest first, and their ids added to `cleared`: enough to get under it
-    with a margin, so that it does not happen again at the next request. Every clearing changes the start of the
-    conversation, which a provider's cache, or a local server's, then has to read again. The newest results are kept, and
-    so are those of the tools named in `exempt`. Returns the conversation to send and what was done: how many results
-    are cleared in it, about how many tokens that saved, and the estimated size of what is sent.
-    """
-    names = {call["id"]: call["name"] for entry in history for call in entry.get("tool_calls") or []}
-    results = [result for entry in history for result in entry.get("results") or []]
-    keep = max(2, min(KEEP_RESULTS, threshold // 20_000))        # a small window cannot keep six reads of a filing
-    size = lambda result: 0 if result["id"] in cleared else len(result["content"]) - len(CLEARED)   # noqa: E731
-    total = characters(system, tools, history) - sum(len(result["content"]) - len(CLEARED) for result in results if result["id"] in cleared)
-    over = total / per_token - threshold
-    if over > 0:
-        wanted = (over + min(30_000, threshold // 4)) * per_token
-        for result in results[:-keep]:
-            if wanted <= 0:
-                break
-            if size(result) > 0 and names.get(result["id"]) not in exempt:
-                wanted, total = wanted - size(result), total - size(result)
-                cleared.add(result["id"])
-    saved = sum(len(result["content"]) - len(CLEARED) for result in results if result["id"] in cleared)
-    sent = [entry if entry["role"] != "tool" else
-            {**entry, "results": [{**result, "content": CLEARED} if result["id"] in cleared else result for result in entry["results"]]}
-            for entry in history]
-    return sent, {"cleared_tool_uses": sum(1 for result in results if result["id"] in cleared),
-                  "cleared_input_tokens": int(saved / per_token), "characters": total, "input_tokens": int(total / per_token)}
