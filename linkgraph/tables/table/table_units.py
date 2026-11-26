@@ -28,8 +28,7 @@ class _TableUnits:
         both conventions is left undecided rather than forced.
 
         A table with no evidence at all falls back to the dot-decimal
-        convention, recorded as such rather than assumed silently. That is what
-        the overwhelming majority of EDGAR filings use, and the alternative is
+        convention. That is what the overwhelming majority of EDGAR filings use, and the alternative is
         refusing every "1,234" in an ordinary US filing.
         """
         votes = {"comma_decimal": 0, "dot_decimal": 0}
