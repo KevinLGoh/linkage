@@ -35,7 +35,7 @@ ITEMS_8K = ("1.01", "1.02", "1.03", "1.04", "1.05", "2.01", "2.02", "2.03", "2.0
 # sales of equity securities under Regulation S.
 ITEMS_8K_BEFORE_2004 = {
     "1": re.compile(r"control", re.IGNORECASE), "2": re.compile(r"acqui|dispos", re.IGNORECASE),
-    "3": re.compile(r"bankrupt|receiver", re.IGNORECASE), "4": re.compile(r"accountant", re.IGNORECASE),
+    "3": re.compile(r"bankrupt|receiver", re.IGNORECASE), "4": re.compile(r"accountant|auditor", re.IGNORECASE),
     "5": re.compile(r"other events|\bfd\b", re.IGNORECASE), "6": re.compile(r"resign|director", re.IGNORECASE),
     "7": re.compile(r"exhibits|financial statements|pro forma", re.IGNORECASE), "8": re.compile(r"fiscal year", re.IGNORECASE),
     "9": re.compile(r"\bfd\b|regulation s(?![\w-])", re.IGNORECASE), "10": re.compile(r"ethics", re.IGNORECASE),
