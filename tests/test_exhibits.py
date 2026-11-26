@@ -135,7 +135,7 @@ class LoadExhibitsTest(Case):
     def test_default_types(self):
         loaded = loader.load_exhibits(FILING)
         self.assertEqual([(e.type, e.name) for e in loaded.exhibits],
-                         [("EX-10.1", "ex10-1.htm"), ("EX-10.2", "ex10-2.htm"), ("EX-21", "ex21.htm"), ("ex-21.1", "ex21-1.htm")])
+                         [("EX-21", "ex21.htm"), ("ex-21.1", "ex21-1.htm"), ("EX-10.1", "ex10-1.htm"), ("EX-10.2", "ex10-2.htm")])
         self.assertEqual(len(loaded.notes), 1)
         self.assertIn("exhibit ex10-4.htm could not be read", loaded.notes[0])
         for exhibit in loaded.exhibits:
@@ -179,6 +179,10 @@ class LoadExhibitsTest(Case):
                                         "1 more EX-21 exhibits are listed but were not loaded, because the limit is 1 per type"))
         self.assertNotIn(f"{BASE}/ex10-2.htm", self.sec.asked)
 
+    def test_exhibits_come_in_the_order_of_the_types_asked(self):
+        self.assertEqual([e.name for e in loader.load_exhibits(FILING, ("EX-10", "EX-21")).exhibits],
+                         ["ex10-1.htm", "ex10-2.htm", "ex21.htm", "ex21-1.htm"])
+
     def test_one_type(self):
         self.assertEqual([e.name for e in loader.load_exhibits(FILING, ["ex-21"]).exhibits], ["ex21.htm", "ex21-1.htm"])
 
@@ -200,7 +204,7 @@ class LoadExhibitsTest(Case):
         first = loader.load_exhibits(FILING, ("EX-21",))
         self.sec.asked.clear()
         again = loader.load_exhibits(FILING)
-        self.assertIs(again.exhibits[2], first.exhibits[0])
+        self.assertIs(again.exhibits[0], first.exhibits[0])
         self.assertNotIn(f"{BASE}/ex21.htm", self.sec.asked)
         self.assertIs(loader.load_exhibit(FILING, "ex21-1.htm"), first.exhibits[1])
 
@@ -307,6 +311,10 @@ class FilingExhibitsTest(Case):
         self.assertEqual([p["kind"] for p in ex21["passages"]], ["heading", "heading", "table"])
         self.assertEqual(ex21["tables"], [ex21["passages"][2]["narrative_id"]])
         self.assertNotIn(f"{BASE}/acme-20251231.htm", self.sec.asked)
+
+    def test_exhibits_come_in_the_order_of_the_types_asked(self):
+        self.assertEqual(list(self.listed()), ["ex21.htm", "ex21-1.htm", "ex10-1.htm", "ex10-2.htm"])
+        self.assertEqual(list(self.listed(types=("EX-10", "EX-21"))), ["ex10-1.htm", "ex10-2.htm", "ex21.htm", "ex21-1.htm"])
 
     def test_a_small_listing_is_whole(self):
         out = filing.exhibits(ACCESSION, "ACME", None)

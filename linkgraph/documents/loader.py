@@ -57,7 +57,7 @@ class Exhibit:
 
 @dataclass(frozen=True)
 class FilingExhibits:
-    exhibits: tuple[Exhibit, ...]       # in index page order
+    exhibits: tuple[Exhibit, ...]       # in the order of the types asked, then index page order
     notes: tuple[str, ...]              # about listing and fetching; each exhibit's own notes are on its narrative
 
 
@@ -243,8 +243,9 @@ def _exhibit(filing: Mapping[str, Any], exhibit_type: str, name: str) -> Exhibit
 
 
 def load_exhibits(filing: Mapping[str, Any], types: Sequence[str] = EXHIBIT_TYPES, limit: int | None = EXHIBIT_LIMIT) -> FilingExhibits:
-    """The HTML exhibits of `types` that the filing's index lists, such as EX-21.1 for EX-21. `limit` caps each type, in page order,
-    since a 10-K can list dozens of EX-10s; None loads them all. An exhibit that cannot be listed or read is left out with a note."""
+    """The HTML exhibits of `types` that the filing's index lists, such as EX-21.1 for EX-21, in the order of `types` and in page
+    order within a type. `limit` caps each type, since a 10-K can list dozens of EX-10s; None loads them all. An exhibit that cannot
+    be listed or read is left out with a note."""
     wanted = _exhibit_types(types)
     if limit is not None and (type(limit) is not int or limit < 1):
         raise LinkgraphError(f"limit: {limit!r} is not a whole number of at least 1, or None")
@@ -253,14 +254,13 @@ def load_exhibits(filing: Mapping[str, Any], types: Sequence[str] = EXHIBIT_TYPE
     except LinkgraphError as exc:
         return FilingExhibits((), (f"the filing index could not be read, so no exhibits were listed: {exc}",))
     patterns = {t: _type_pattern((t,)) for t in wanted}
-    counts = dict.fromkeys(wanted, 0)
+    by_type: dict[str, list[tuple[str, str]]] = {t: [] for t in wanted}
+    for exhibit_type, name in listed:
+        by_type[next(t for t, pattern in patterns.items() if pattern.match(exhibit_type))].append((exhibit_type, name))
+    counts = {t: len(found) for t, found in by_type.items()}
     exhibits: list[Exhibit] = []
     notes: list[str] = []
-    for exhibit_type, name in listed:
-        asked = next(t for t, pattern in patterns.items() if pattern.match(exhibit_type))
-        counts[asked] += 1
-        if limit is not None and counts[asked] > limit:
-            continue
+    for exhibit_type, name in (pair for found in by_type.values() for pair in found[:limit]):
         try:
             exhibits.append(_exhibit(filing, exhibit_type, name))
         except LinkgraphError as exc:

@@ -112,7 +112,8 @@ def exhibits(
     `verify_citations`; `tables` names, for each table in it that `read_table` can read, a passage to start from.
 
     One call returns at most EXHIBIT_PASSAGE_LIMIT (200) passages and NARRATIVE_CHARACTER_LIMIT (60,000) characters of passage
-    text, in page order, and at least one passage. Every exhibit is still listed with its `total_passages`; where some are left
+    text, and at least one passage. Exhibits come in the order of `types`, then in page order, so the EX-21 comes before the
+    EX-10s by default, and passages in exhibit order. Every exhibit is still listed with its `total_passages`; where some are left
     out, `truncated` is true and `next_start` is the index of the first one left out. For the rest, call again with that exhibit's
     name as `exhibit` and `next_start` as `start`: the result then holds that exhibit alone, whatever its type, and `types` and
     `limit` are not used."""
