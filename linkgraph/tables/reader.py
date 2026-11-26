@@ -58,8 +58,9 @@ def enclosing(intervals: list[tuple[int, int]], start: int, end: int) -> tuple[i
     return min(holding, key=lambda pair: pair[1] - pair[0]) if holding else None
 
 
-def read_table(content: bytes, start: int, end: int, encoding: str = "utf-8") -> TableView | None:
-    """`content` is the document as the narrative saw it, and (start, end) the passage's span. None if no table with rows is found."""
+def read_table(content: bytes, start: int, end: int, encoding: str = "utf-8", *, find_header: bool = True) -> TableView | None:
+    """`content` is the document as the narrative saw it, and (start, end) the passage's span. None if no table with rows is found.
+    With `find_header` False every row is a row, for a table of names with no figures, whose leading rows would otherwise read as a header."""
     intervals = table_intervals(content)
     around = enclosing(intervals, start, end)
     if around is None:
@@ -80,7 +81,7 @@ def read_table(content: bytes, start: int, end: int, encoding: str = "utf-8") ->
     groups, labels, rows, kept = _logical_rows(table.column_labels, table.body_rows)
     header = [" ".join(text for text in (_displayed(cell) for cell in row if cell.get("origin")) if text) for row in table.matrix[:table.header_rows]]
     blocks: tuple[tuple[int, tuple[str, ...]], ...] = ()
-    if not rows:
+    if not rows or not find_header:
         # Every row was read as a header, as on a cover page, so there is no body to label: the whole table is rows.
         labels, rows = logical_rows([""] * len(table.matrix[0]), table.matrix)
         header = []

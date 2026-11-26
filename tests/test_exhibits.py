@@ -10,6 +10,7 @@ from linkgraph.core.refs import Document, FilingId
 from linkgraph.documents import loader
 from linkgraph.documents.blocks import extract
 from linkgraph.documents.passages import RULESET, extract_narrative
+from linkgraph.tables import reader as table_reader
 
 CIK, ACCESSION = "0000000001", "0000000001-25-000001"
 BASE = "https://www.sec.gov/Archives/edgar/data/1/000000000125000001"
@@ -47,10 +48,14 @@ EX21 = b"""<html><body><p style="text-align:center"><b>EXHIBIT 21</b></p><p>Subs
 <tr><td>Acme Europe B.V.</td><td>Netherlands</td><td>100%</td></tr>
 <tr><td>Acme Japan K.K.</td><td>Japan</td><td>60%</td></tr></table></body></html>"""
 
-# Two columns with no figures: the block rules read this as a layout table, so its rows are text passages.
-EX21_1 = b"""<html><body><p><b>EXHIBIT 21.1</b></p>
-<table><tr><td>Acme Anvils Ltd.</td><td>England</td></tr><tr><td>Acme Canada Inc.</td><td>Ontario</td></tr>
-<tr><td>Acme Brasil Ltda.</td><td>Brazil</td></tr></table></body></html>"""
+# Names and places with a spacer column and no figures: the block rules read this as a layout table, so its rows are text passages,
+# and the table parser, looking for a header, takes the first six rows for one.
+SUBSIDIARIES = [["Acme Anvils Ltd.", "England"], ["Acme Canada Inc.", "Ontario"], ["Acme Brasil Ltda.", "Brazil"], ["Acme Chile SpA", "Chile"],
+                ["Acme Korea Co., Ltd.", "Korea"], ["Acme India Private Limited", "India"], ["Acme Mexico S.A. de C.V.", "Mexico"],
+                ["Acme Nordic AB", "Sweden"]]
+EX21_1 = (b"""<html><body><p><b>EXHIBIT 21.1</b></p><table><tr><td>Name</td><td> </td><td>Where Incorporated</td></tr>"""
+          + "".join(f"<tr><td>{name}</td><td> </td><td>{place}</td></tr>" for name, place in SUBSIDIARIES).encode()
+          + b"</table></body></html>")
 
 EX10_1 = b"""<html><body><p><b>EMPLOYMENT AGREEMENT</b></p>
 <p>This Employment Agreement is made between Acme Corp and Jane Roe, effective January 1, 2025.</p>
@@ -231,11 +236,14 @@ class FilingExhibitsTest(Case):
 
     def test_read_table_from_a_text_passage_of_a_layout_table(self):
         ex21_1 = self.listed()["ex21-1.htm"]
-        self.assertEqual([p["kind"] for p in ex21_1["passages"]], ["heading", "text", "text", "text"])
+        self.assertEqual([p["kind"] for p in ex21_1["passages"]], ["heading", *["text"] * 9])
         self.assertEqual(ex21_1["tables"], [ex21_1["passages"][1]["narrative_id"]])
         for passage in ex21_1["passages"][1:]:
             out = filing.read_table(accession=ACCESSION, narrative_id=passage["narrative_id"], ticker="ACME", exhibit="ex21-1.htm")
-            self.assertEqual(out["rows"], [["Acme Anvils Ltd.", "England"], ["Acme Canada Inc.", "Ontario"], ["Acme Brasil Ltda.", "Brazil"]])
+            self.assertEqual((out["column_labels"], out["header_lines"]), (["", ""], []))
+            self.assertEqual(out["rows"], [["Name", "Where Incorporated"], *SUBSIDIARIES])
+        start = EX21_1.index(b"Acme Nordic")
+        self.assertEqual(len(table_reader.read_table(EX21_1, start, start + 5).rows), 3)
         with self.assertRaises(LinkgraphError):
             filing.read_table(accession=ACCESSION, narrative_id=ex21_1["passages"][0]["narrative_id"], ticker="ACME", exhibit="ex21-1.htm")
 

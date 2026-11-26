@@ -73,10 +73,10 @@ def _content_of(loaded: Any, name: str) -> tuple[bytes, Any]:
     return content, document
 
 
-def _read_table_of(loaded: Any, passage: Any) -> Any:
+def _read_table_of(loaded: Any, passage: Any, find_header: bool = True) -> Any:
     """Read the table holding one passage from the bytes the narrative was built from."""
     content, document = _content_of(loaded, passage.document)
-    return _table_reader.read_table(content, passage.start, passage.end, document.encoding)
+    return _table_reader.read_table(content, passage.start, passage.end, document.encoding, find_header=find_header)
 
 
 def _table_starts(loaded: Any) -> list[str]:
@@ -154,7 +154,8 @@ def read_table(
     exhibit: str | None = None,
 ) -> dict[str, Any]:
     """Return a table passage's rows as the filing displays them, with any scale and currency the parser found. With `exhibit`, the
-    passage is looked up in that exhibit, and may be any passage inside a table, since a list of subsidiaries is usually text passages."""
+    passage is looked up in that exhibit, and may be any passage inside a table, since a list of subsidiaries is usually text passages.
+    The block rules read such a table as layout, so it is read without a header: every row is a row and the column labels are empty."""
     entity, filing, loaded = _load_one(accession, ticker, cik, exhibit)
     passage = loaded.by_id.get(narrative_id)
     if passage is None:
@@ -162,7 +163,7 @@ def read_table(
                              f"{loaded.result.ruleset}. Passage identifiers change with the ruleset; list or extract the filing again.")
     if passage.kind != "table" and exhibit is None:
         raise LinkgraphError(f"narrative_id: {narrative_id!r} is a {passage.kind}, not a table.")
-    view = _read_table_of(loaded, passage)
+    view = _read_table_of(loaded, passage, find_header=passage.kind == "table")
     if view is None and passage.kind != "table":
         raise LinkgraphError(f"narrative_id: {narrative_id!r} is a {passage.kind} that is not inside a table with rows.")
     if view is None:
