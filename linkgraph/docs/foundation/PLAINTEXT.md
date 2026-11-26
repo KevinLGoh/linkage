@@ -44,8 +44,9 @@ The rules read the shape of the text only, and are deterministic.
 - **Headings.** A single line of at most 100 characters is a heading when it is underlined by a ruling line that ends where
   its words end, starts like "ARTICLE I" or "Section 2", is centred, or is all capitals (in a list, only its first line). A
   line that is a heading only for being centred is `text` instead when it ends in a word in lower case and the next block,
-  past any page number, takes it up in lower case and is not centred itself: it is a paragraph's first line set under a wide
-  indent. A centred line ending in a comma, as a party's name above "as Agent", stays a heading.
+  past any page number, is a paragraph or a short line, not centred, that takes it up in lower case: it is a paragraph's first
+  line set under a wide indent. On one page, after blank lines only, the two are then one block with `across_blank_line`. A
+  centred line ending in a comma, as a party's name above "as Agent", stays a heading.
 - **Page artifacts.** A page number such as `1`, `A-1`, `- 3 -` or `iv` at a page's top or bottom, and a short line repeated
   at the top or bottom of at least half the pages (and at least four times), are `page_artifact` blocks. A line to fill in is
   never a repeated header: one ending in `:` or `_`, or one that is only "By", "Name", "Printed Name", "Title", "Its", "Date",
@@ -70,7 +71,8 @@ abbreviation, its first dot is kept as the word's own: after one of a few common
 "Etc" and the like), a word with a period inside, such as "B.V", or a capitalised word of two to four letters with no vowel,
 such as "Pvt", "Kft" or "Srl", which no English word is. Letter case keeps "LLC" and "GmbH" bare. Beyond these, a word keeps
 its period before a leader where the same table writes it with a period that cannot end a sentence: before a comma or a
-semicolon, before a word in lower case, or before a gutter and the next column, as "Acme Intl., Ltd." or "Acme PVT.    India".
+semicolon, before a word in lower case, or before three or more spaces and the next column, as "Acme Intl., Ltd." or "Acme
+PVT.    India" (two spaces after a period are a sentence's spacing).
 A name wrapped onto more lines is one row: a line with only its first column filled goes on into the indented lines under it
 until one fills the other columns, or else ends the row above when it is indented further, the row's name is left open (after
 "of", "de", "and", a comma or a hyphen, or inside a bracket it has not closed), the line takes it up in lower case or with "&",
@@ -143,5 +145,6 @@ table fills its last column does not show a wrapped name. The 8-K samples from b
 - A list entry split at a printed page number stays two passages, since passages join across a page number only paragraphs
   and short lines.
 - A sentence the source splits within a page stays two blocks and two passages where the line before the split is short and not
-  straight after a full line, as the first line of a paragraph, where it is left open across a blank line in a way that does
-  not show (after a figure or a capitalised word), or where it goes on in a lettered entry such as "d.".
+  straight after a full line, as the first line of a paragraph, or where it is left open across a blank line in a way that does
+  not show (after a figure or a capitalised word). A chunk that starts with a lettered entry such as "d." is never joined to
+  the block above, since it starts a new entry of a list.
