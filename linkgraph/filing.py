@@ -180,8 +180,11 @@ def exhibits(
     "exhibit_heading" (either of those, for a number the index page's types cannot place, matched to the exhibit that prints it
     at its top, "Exhibit 99.2"; a note says when the index numbers it otherwise), "description" (such a number that the exhibit
     list alone describes as a press or news release, matched to the one bare exhibit of that base that says it is one, and
-    that also carries a date the list gives it if only its HTML title says so; a note says so), "other_item" (an item naming it says it answers this item too) or "only_exhibit" (the item says "attached as an exhibit" with
-    no number, and the filing lists one exhibit; a note says so). `named_outside_items` gives, for an exhibit the filing names
+    that also carries a date the list gives it if only its HTML title says so; a note says so), "elimination" (the one such number
+    left when every other of its base is matched so, each to its own exhibit, and the index lists exactly as many bare exhibits
+    of that base as the filing names numbers: the one exhibit left, if it prints no number; a note says so), "other_item" (an
+    item naming it says it answers this item too) or "only_exhibit" (the item says "attached as an exhibit" with no number, and
+    the filing lists one exhibit; a note says so). `named_outside_items` gives, for an exhibit the filing names
     without tying it to an item, where: "exhibit_index" (an index after the signatures in a filing with no Item 9.01) or
     "front_matter". Each exhibit carries its own `item_link_bases` and `named_outside_items`. All are None, with a note, if the
     primary document or the index page cannot be read. `load` is unchanged by this.

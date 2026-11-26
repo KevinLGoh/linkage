@@ -1,6 +1,6 @@
 """Two bare EX-99s that print no number are told apart only where the 8-K's exhibit list describes one number alone as a press
-or news release and one exhibit alone says at its top that it is one. Nothing is fetched: every SEC response comes from the pages
-below."""
+or news release and one exhibit alone says at its top that it is one; the other number then goes to the exhibit left. Nothing is
+fetched: every SEC response comes from the pages below."""
 
 import unittest
 from unittest import mock
@@ -30,14 +30,17 @@ def asking(answers):
 
 class ItemLinksTest(unittest.TestCase):
     def test_the_one_release_goes_to_the_one_number_described_as_one(self):
+        # The other number then goes to the one exhibit left, by elimination (tests/test_exhibits_elimination.py).
         is_release, asked = asking({"press.htm": True})
         found = loader.item_links(result(ITEMS), BARE, None, lambda name: None, is_release)
-        self.assertEqual(found.bases, {"item_5": {}, "item_7": {"press.htm": loader.BASIS_DESCRIPTION}})
+        self.assertEqual(found.bases, {"item_5": {"res.htm": loader.BASIS_ELIMINATION},
+                                       "item_7": {"res.htm": loader.BASIS_ELIMINATION, "press.htm": loader.BASIS_DESCRIPTION}})
         self.assertEqual(found.notes, (
             "press.htm prints no number of its own; it is matched to Exhibit 99.2 because the 8-K's exhibit list describes only that "
             "EX-99 as a press or news release, and press.htm alone of the filing's EX-99s says at its top that it is one",
-            "the 8-K names Exhibit 99.1, but the index page lists res.htm as a bare EX-99, no number of its own was read from it, and "
-            "nothing else says which exhibit that is, so it is matched to none"))
+            "res.htm prints no number of its own; it is matched to Exhibit 99.1 by elimination: the index page lists 2 bare EX-99s, "
+            "the filing names exactly Exhibits 99.1, 99.2, and the others are matched (press.htm to Exhibit 99.2 by its description "
+            "as a press or news release), so res.htm is the one left"))
         self.assertEqual(sorted(set(asked)), ["press.htm", "res.htm"])
 
     def test_a_data_table_exhibit_list(self):
@@ -45,7 +48,7 @@ class ItemLinksTest(unittest.TestCase):
         body = TABLE_LIST.replace("Item 9.01", "Item 7.").replace("(d)", "(c)")
         found = loader.item_links(result(body), BARE, lambda passage: rows if passage.kind == "table" else None, lambda name: None,
                                   asking({"press.htm": True})[0])
-        self.assertEqual(found.bases, {"item_7": {"press.htm": loader.BASIS_DESCRIPTION}})
+        self.assertEqual(found.bases, {"item_7": {"press.htm": loader.BASIS_DESCRIPTION, "res.htm": loader.BASIS_ELIMINATION}})
 
     def test_nothing_is_linked_without_one_clear_match(self):
         both = ITEMS.replace("99.1 Resolutions", "99.1 Press release and resolutions")
@@ -124,9 +127,10 @@ class OutputTest(unittest.TestCase):
 
     def test_filing_exhibits_links_the_press_release(self):
         out = filing.exhibits(ACCESSION, "ACME", None, types=("EX-99",))
-        self.assertEqual(out["item_exhibits"], {"item_5": [], "item_7": ["press.htm"]})
-        self.assertEqual([e["item_link_bases"] for e in out["exhibits"]], [{}, {"item_7": "description"}])
-        self.assertEqual(sum("matched to none" in note for note in out["notes"]), 1)
+        self.assertEqual(out["item_exhibits"], {"item_5": ["res.htm"], "item_7": ["res.htm", "press.htm"]})
+        self.assertEqual([e["item_link_bases"] for e in out["exhibits"]],
+                         [{"item_5": "elimination", "item_7": "elimination"}, {"item_7": "description"}])
+        self.assertEqual(sum("matched to none" in note for note in out["notes"]), 0)
 
     def test_a_pdf_beside_an_unplaced_number_is_named_as_not_read(self):
         index = INDEX.replace(b"</table>", b"<tr><td>4</td><td></td><td>slides.pdf</td><td>EX-99</td></tr></table>")
@@ -143,7 +147,8 @@ class OutputTest(unittest.TestCase):
                 loader.clear_cache()
                 self.sec.pages[f"{BASE}/press.htm"] = b"<html><head><title>Press Release</title></head><body>" + body + b"</body></html>"
                 links = loader.load_item_links(FILING)
-                self.assertEqual(links.bases["item_7"], {"press.htm": loader.BASIS_DESCRIPTION} if linked else {})
+                self.assertEqual(links.bases["item_7"], {"press.htm": loader.BASIS_DESCRIPTION, "res.htm": loader.BASIS_ELIMINATION}
+                                 if linked else {})
                 undated = [note for note in links.notes if "HTML title alone" in note]
                 self.assertEqual(undated, [] if linked else [
                     "press.htm says it is a press or news release in its HTML title alone, and none of its first 10 passages carries "
