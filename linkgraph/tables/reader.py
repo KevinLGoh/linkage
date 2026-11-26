@@ -153,6 +153,39 @@ def first_row_as_labels(view: TableView) -> TableView:
     return replace(view, column_labels=tuple(header), rows=(title, *view.rows[2:]), header_lines=(row_text(header),))
 
 
+_MONTH_DAY = re.compile(r"\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2}\b", re.IGNORECASE)
+_YEAR = re.compile(r"\b(?:19|20)\d\d\b")
+LABEL_CELL_CHARACTERS = 60
+LABEL_CELL_WORDS = 8
+
+
+def _reads_as_label(cell: str) -> bool:
+    """A short column label such as "Product/Project", "Year Ended June 30," or "2026": no sentence, and no figure but a date."""
+    if len(cell) > LABEL_CELL_CHARACTERS or len(cell.split()) > LABEL_CELL_WORDS or cell.endswith((".", "!", "?", ";")) or ". " in cell:
+        return False
+    if _YEAR.fullmatch(cell):
+        return True
+    rest = _YEAR.sub("", _MONTH_DAY.sub("", cell))
+    return any(c.isalpha() for c in cell) and not any(c.isdigit() or c in "$€£¥%" for c in rest)
+
+
+def first_row_as_data_labels(view: TableView) -> TableView:
+    """A data table the parser found no header for, with its first row as the column labels if it reads as one: every cell
+    filled, but perhaps the first, each a short label (`_reads_as_label`) and none repeated, over at least one row with a cell that
+    is not, such as a figure or a sentence. A press release sets "Product/Project | Milestone | Recent Development" over rows of
+    prose this way. Any other table is returned as it is."""
+    if any(view.column_labels) or view.header_lines or len(view.rows) < 2 or len(view.column_labels) < 2:
+        return view
+    first = view.rows[0]
+    filled = [cell for cell in first[1:] if cell] if not first[0] else [cell for cell in first if cell]
+    if len(filled) < 2 or len(filled) != len(first) - (not first[0]) or len(set(filled)) != len(filled) \
+            or not all(_reads_as_label(cell) for cell in filled):
+        return view
+    if all(_reads_as_label(cell) for row in view.rows[1:] for cell in row if cell):
+        return view
+    return replace(view, column_labels=tuple(first), rows=view.rows[1:], header_lines=(row_text(first),))
+
+
 def _label_blocks(table: Any, groups: list[list[int]], kept: list[int]) -> tuple[tuple[int, tuple[str, ...]], ...]:
     """
     The parser's labels for each block below a heading inside the table, as (index into rows, labels), with the columns

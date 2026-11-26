@@ -82,6 +82,15 @@ def _read_table_of(loaded: Any, passage: Any, find_header: bool = True) -> Any:
     return _table_reader.read_table(content, passage.start, passage.end, document.encoding, find_header=find_header)
 
 
+def _exhibit_table_of(loaded: Any, passage: Any) -> Any:
+    """Read a table of an exhibit read alone. A layout table, whose rows are text passages, is read without a header, and a data
+    table the parser found no header for, with its first row as the labels if that row reads as them."""
+    view = _read_table_of(loaded, passage, find_header=passage.kind == "table")
+    if view is None:
+        return None
+    return _table_reader.first_row_as_data_labels(view) if passage.kind == "table" else _table_reader.first_row_as_labels(view)
+
+
 def _table_starts(loaded: Any) -> list[str]:
     """For each table in a one-document narrative that `read_table` can read, the first passage inside it. The block rules read a
     table of names without figures, as most subsidiary lists are, as layout, so its rows are text passages; `read_table` with
@@ -202,7 +211,7 @@ def verify_citations(
     for citation in citations:
         passage = loaded.by_id.get(citation.get("narrative_id")) if isinstance(citation, Mapping) and isinstance(citation.get("narrative_id"), str) else None
         if passage is not None and passage.kind == "table" and passage.narrative_id not in tables:
-            view = _read_table_of(loaded, passage)
+            view = _read_table_of(loaded, passage) if exhibit is None else _exhibit_table_of(loaded, passage)
             if view is not None:
                 tables[passage.narrative_id] = [*view.header_lines, _table_reader.row_text(view.column_labels), *(_table_reader.row_text(row) for row in view.rows)]
     checked = _analysis.check_citations(citations, passages=loaded.by_id, facts=facts, tables=tables)
@@ -220,7 +229,10 @@ def read_table(
     """Return a table passage's rows as the filing displays them, with any scale and currency the parser found. With `exhibit`, the
     passage is looked up in that exhibit, and may be any passage inside a table, since a list of subsidiaries is usually text passages.
     The block rules read such a table as layout, so it is read without a header: every row is a row and the column labels are empty,
-    unless the first row reads as a header over the list, such as "Name | Jurisdiction", which is then the column labels."""
+    unless the first row reads as a header over the list, such as "Name | Jurisdiction", which is then the column labels; that row
+    may sit below a title row. A data table in an exhibit that the parser found no header for, such as "Product/Project | Milestone |
+    Recent Development" over rows of prose, takes its first row as the column labels if it reads as them. Without `exhibit`, tables
+    are read as they always were."""
     entity, filing, loaded = _load_one(accession, ticker, cik, exhibit)
     passage = loaded.by_id.get(narrative_id)
     if passage is None:
@@ -228,13 +240,11 @@ def read_table(
                              f"{loaded.result.ruleset}. Passage identifiers change with the ruleset; list or extract the filing again.")
     if passage.kind != "table" and exhibit is None:
         raise LinkgraphError(f"narrative_id: {narrative_id!r} is a {passage.kind}, not a table.")
-    view = _read_table_of(loaded, passage, find_header=passage.kind == "table")
+    view = _read_table_of(loaded, passage) if exhibit is None else _exhibit_table_of(loaded, passage)
     if view is None and passage.kind != "table":
         raise LinkgraphError(f"narrative_id: {narrative_id!r} is a {passage.kind} that is not inside a table with rows.")
     if view is None:
         raise LinkgraphError(f"The table at {narrative_id!r} could not be read into rows. It has no usable columns, or its markup could not be matched.")
-    if passage.kind != "table":
-        view = _table_reader.first_row_as_labels(view)
     rows: list[list[str]] = []
     characters = sum(len(label) for label in view.column_labels)
     truncated = False

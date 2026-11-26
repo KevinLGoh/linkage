@@ -306,6 +306,33 @@ class HeaderRowTest(unittest.TestCase):
         self.assertIs(table_reader.first_row_as_labels(narrow), narrow)
 
 
+class DataTableLabelsTest(unittest.TestCase):
+    def view(self, *rows):
+        return table_reader.TableView("", ("",) * len(rows[0]), tuple(tuple(row) for row in rows))
+
+    def test_a_label_row_over_figures_or_prose(self):
+        for rows in ((("Year Ended June 30,", "2026", "2025"), ("Dividends per share", "$ 0.83", "$ 0.75")),
+                     (("Product/Project", "Milestone", "Recent Development"), ("Anvil 9", "Launch", "April 2026. Acme began selling the Anvil 9.")),
+                     (("", "2026", "2025"), ("Revenue", "1,200", "1,100"))):
+            with self.subTest(rows=rows):
+                view = table_reader.first_row_as_data_labels(self.view(*rows))
+                self.assertEqual((view.column_labels, view.rows), (rows[0], rows[1:]))
+                self.assertEqual(view.header_lines, (table_reader.row_text(rows[0]),))
+
+    def test_other_first_rows_are_rows(self):
+        for rows in ((("Net sales", "1,300", "1,204"), ("Net income", "210", "190")),
+                     (("Three Months Ended", "", ""), ("Net sales", "1,300", "1,204")),
+                     (("Anvils", "Rockets", "Skates"), ("Magnets", "Springs", "Glue")),
+                     (("2026", "2026"), ("1,300", "1,204")),
+                     (("Revenue grew because prices rose.", "Note"), ("Net income", "210")),
+                     (("Product", "Milestone"),)):
+            with self.subTest(rows=rows):
+                view = self.view(*rows)
+                self.assertIs(table_reader.first_row_as_data_labels(view), view)
+        labelled = table_reader.TableView("", ("", "2026"), (("Product", "Milestone"), ("Revenue", "1,200")))
+        self.assertIs(table_reader.first_row_as_data_labels(labelled), labelled)
+
+
 class FilingExhibitsTest(Case):
     def setUp(self):
         super().setUp()

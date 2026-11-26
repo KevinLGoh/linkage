@@ -44,7 +44,10 @@ PRESS_RELEASE = b"""<html><body><table><tr><td><b>Acme Corp News</b></td></tr></
 </body></html>"""
 
 PRESENTATION = b"""<html><body><p><b>First Quarter 2026 Investor Presentation</b></p>
-<p>Acme expects to open two plants in 2027.</p></body></html>"""
+<p>Acme expects to open two plants in 2027.</p>
+<table><tr><td>Product</td><td>Milestone</td><td>Recent Development</td></tr>
+<tr><td>Anvil 9</td><td>Launch</td><td>April 2026. Acme began selling the Anvil 9 in 12 countries.</td></tr>
+<tr><td>Rocket Skates</td><td>Phase 3 Results</td><td>March 2026. Trials met 3 of 4 goals.</td></tr></table></body></html>"""
 
 PAGES = {f"{BASE}/{ACCESSION}-index.htm": INDEX, f"{BASE}/acme-8k.htm": PRIMARY, f"{BASE}/ex99-1.htm": PRESS_RELEASE,
          f"{BASE}/ex99-2.htm": PRESENTATION}
@@ -170,6 +173,15 @@ class FilingExhibitsTest(Case):
         out = filing.read_table(accession=ACCESSION, narrative_id=contact, ticker="ACME", exhibit="ex99-1.htm")
         self.assertEqual((out["column_labels"], out["header_lines"]), (["", ""], []))
         self.assertEqual(out["rows"], [["Contact:", "Investor Relations"], ["Phone:", "Springfield office"]])
+
+    def test_read_table_takes_the_labels_of_a_data_table_without_a_header(self):
+        [table] = next(e for e in filing.exhibits(ACCESSION, "ACME", None, types=("EX-99",))["exhibits"] if e["name"] == "ex99-2.htm")["tables"]
+        out = filing.read_table(accession=ACCESSION, narrative_id=table, ticker="ACME", exhibit="ex99-2.htm")
+        self.assertEqual((out["column_labels"], out["header_lines"]), (["Product", "Milestone", "Recent Development"], ["Product Milestone Recent Development"]))
+        self.assertEqual([row[0] for row in out["rows"]], ["Anvil 9", "Rocket Skates"])
+        checked = filing.verify_citations(accession=ACCESSION, ticker="ACME", exhibit="ex99-2.htm", citations=[
+            {"narrative_id": table, "quote": "Rocket Skates Phase 3 Results"}, {"narrative_id": table, "quote": "Product Milestone"}])
+        self.assertTrue(checked["all_verified"])
 
     def test_verify_citations_in_the_press_release(self):
         release = self.press_release()
