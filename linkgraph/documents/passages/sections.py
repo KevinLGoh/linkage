@@ -60,9 +60,9 @@ _PART = re.compile(r"^part\s+(i{1,3}|iv|[1-4])\b(?:\s*[.:—–-].*)?$", re.IGNO
 _SIGNATURES = re.compile(r"^(?:s\s?ignatures?|s\si\sg\sn\sa\st\su\sr\se(?:\ss)?)\.?$", re.IGNORECASE)
 # Form 8-K's signing sentence, which starts the signatures when no heading is printed. Only a short block that opens with it
 # counts, so prose quoting it is not the start.
-_SIGNING = re.compile(r"^pursuant to the requirements of (?:section\s+\d[\w() ]{0,15}?\s+(?:of\s+)?)?the securities exchange act "
-                      r"of 1934,?(?:\s+as amended,?)?\s+[^;]{1,80}?\s(?:has|have)\s+(?:duly\s+)?caused\s+this\s+[^;]{1,80}?\s+"
-                      r"to\s+be\s+signed\b", re.IGNORECASE)
+_SIGNING = re.compile(r"^pursuant\s+to\s+the\s+requirements\s+of\s+(?:section\s+\d[\w() ]{0,15}?\s+(?:of\s+)?)?the\s+securities\s+"
+                      r"(?:and\s+)?exchange\s+act\s+of\s+1934,?(?:\s+as\s+amended,?)?\s+[^;]{1,80}?\s(?:has|have)\s+(?:duly\s+)?"
+                      r"caused\s+this\s+[^;]{1,80}?\s+to\s+be\s+signed\b", re.IGNORECASE)
 SIGNING_MAX_CHARACTERS = 400
 _CONTINUED = re.compile(r"[–—(-]\s*continued\)?\s*$", re.IGNORECASE)
 # Words that name another place. These decide nothing alone: the section must also be short and hold no table.

@@ -25,7 +25,14 @@ VARIANTS = (
     "Pursuant to the requirements of Section 13 or 15(d) of the Securities Exchange Act of 1934, each registrant has duly "
     "caused this Current Report on Form 8-K/A (Amendment No. 1) to be signed on its behalf by the undersigned; thereunto duly "
     "authorized. EXAMPLE HOLDINGS CORPORATION",
+    "Pursuant to the requirements of the Securities and Exchange Act of 1934, the Registrant has duly caused this report to be "
+    "signed on its behalf by the undersigned hereunto duly authorized.",
 )
+# As in PG&E's 8-Ks: the heading and the signers in a data table, and the sentence a note between its parts.
+PGE = f"""{COVER}<p><b>Item 9.01 Financial Statements and Exhibits.</b></p><p>{LONG}</p>
+<table><tr><td colspan="3">SIGNATURES</td></tr><tr><td colspan="3">{SENTENCE}</td></tr>
+<tr><td>Dated:</td><td>October 21, 2026</td><td>By: /s/ Jane Doe</td></tr>
+<tr><td>Name:</td><td>Jane Doe</td><td>Chief Financial Officer</td></tr></table>"""
 NOT_THE_SENTENCE = (
     f"As the instructions require, the report closes: {SENTENCE}",
     f"“{SENTENCE}”",
@@ -47,6 +54,15 @@ class SigningSentenceTest(unittest.TestCase):
         self.assertIn(("signatures", "CATERPILLAR INC."), passage_keys(result))
         plain = extract_narrative([unstructured], form="unsupported")
         self.assertEqual([(p.narrative_id, p.text) for p in result.blocks], [(p.narrative_id, p.text) for p in plain.blocks])
+        self.assertEqual({k: v for k, v in all_problems(result, [unstructured]).items() if v}, {})
+
+    def test_pge_shape(self):
+        result, unstructured = narrative(PGE)
+        note = next(b for b in unstructured.blocks if b.text == SENTENCE)
+        self.assertEqual((note.block_type, note.signals.get("table_note")), ("footnote", True))
+        self.assertEqual(keys(result), ["front_matter", "item_9_01", "signatures"])
+        self.assertEqual(result.sections[-1].title, SENTENCE)
+        self.assertEqual(passage_keys(result)[-2:], [("signatures", SENTENCE[:30]), ("signatures", "")])
         self.assertEqual({k: v for k, v in all_problems(result, [unstructured]).items() if v}, {})
 
     def test_wording_variants(self):
