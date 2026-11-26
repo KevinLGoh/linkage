@@ -46,7 +46,6 @@ __all__ = [
     "FACT_COLUMNS",
     "parse_inline_xbrl",
     "parse_xbrl_instance",
-    "filing_facts",
     "find_instance_document",
     "instance_candidates",
     "apply_transform",
@@ -1057,20 +1056,14 @@ def find_instance_document(cik: str, accession: str, filing: dict[str, Any] | No
     raise LinkgraphError(f"No XBRL instance or Inline XBRL document found in {accession}")
 
 
-def filing_facts(cik: str, accession: str, filing: dict[str, Any] | None = None,
-                 entity: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    """Extract every XBRL fact from one filing, with full provenance attached."""
-    return filing_facts_with_source(cik, accession, filing, entity)[0]
-
-
 def filing_facts_with_source(cik: str, accession: str, filing: dict[str, Any] | None = None,
                              entity: dict[str, Any] | None = None
                              ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """
-    Stage 3: filing_facts, also returning the identity of the one document that
-    was parsed to produce the facts: {role, name, url, sha256, bytes}. `role` is
-    "instance" for the extracted or submitted instance and "inline" for the
-    primary Inline XBRL document. filing_facts keeps its frozen contract.
+    A filing's facts, with the identity of the one document that was parsed to
+    produce them: {role, name, url, sha256, bytes}. `role` is "instance" for the
+    extracted or submitted instance and "inline" for the primary Inline XBRL
+    document.
     """
     doc = find_instance_document(cik, accession, filing)
     raw = http_get(doc["url"])
