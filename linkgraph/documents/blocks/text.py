@@ -269,9 +269,11 @@ def _runs_on(previous: SourceLine, line: SourceLine) -> bool:
 
 
 def _column_spans(body: list[SourceLine]) -> list[tuple[int, int]]:
-    """The columns of a table: the stretches that some line uses, between gutters of two or more columns no line uses."""
-    width = max((line.end_column for line in body), default=0)
-    used = [any(c < line.end_column and line.text[c] not in " \t" for line in body) for c in range(width)]
+    """The columns of a table: the stretches that some line uses, between gutters of two or more columns no line uses. A dot
+    leader is gutter, since it often runs straight into the next column's figure."""
+    texts = [_without_leaders(line.text).rstrip() for line in body]
+    width = max((len(text) for text in texts), default=0)
+    used = [any(c < len(text) and text[c] not in " \t" for text in texts) for c in range(width)]
     spans: list[tuple[int, int]] = []
     c = 0
     while c < width:
@@ -306,12 +308,12 @@ def _without_leaders(text: str) -> str:
 
 def _cells(line: SourceLine, spans: list[tuple[int, int]]) -> list[str]:
     cells = [""] * len(spans)
-    for match in _FIELD.finditer(line.text):
+    for match in _FIELD.finditer(_without_leaders(line.text)):
         a, b = match.span()
         overlap = [min(b, e) - max(a, s) for s, e in spans]
         best = max(range(len(spans)), key=lambda k: (overlap[k], -abs(spans[k][0] - a)))
         cells[best] = f"{cells[best]} {match.group(0)}".strip()
-    return [" ".join(_without_leaders(cell).split()) for cell in cells]
+    return cells
 
 
 @dataclass(frozen=True)

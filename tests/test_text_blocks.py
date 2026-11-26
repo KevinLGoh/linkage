@@ -178,6 +178,19 @@ class BlockRulesTest(unittest.TestCase):
         self.assertEqual(rows, (("Acme Japan Inc.", "Japan"), ("Acme Anvils Limited", "England"), ("Acme Rockets Inc.", "Nevada"),
                                 ("Acme Canada Co.", "Ontario")))
 
+    def test_a_leader_running_into_a_page_number_is_a_gutter(self):
+        raw = (b"<TABLE>\n"
+               b"                                        Page\n"
+               b"1. EMPLOYMENT..............................5\n"
+               b"2. PERIOD OF EMPLOYMENT....................5\n"
+               b"         2.1 RENEWAL......................12\n"
+               b"</TABLE>\n")
+        document = read(raw)
+        self.assertEqual((document.blocks[0].block_type, document.blocks[0].table.columns), ("table", 2))
+        rows = table_rows([line for line in source_lines(raw, "utf-8") if line.stripped and not line.tags]).rows
+        self.assertEqual(rows, (("", "Page"), ("1. EMPLOYMENT", "5"), ("2. PERIOD OF EMPLOYMENT", "5"), ("2.1 RENEWAL", "12")))
+        self.assertEqual(clean(document, raw), {})
+
     def test_aligned_columns_are_a_table_and_sentence_spacing_is_not(self):
         document = read(ALIGNED)
         self.assertEqual([(b.block_type, dict(b.signals).get("aligned_columns")) for b in document.blocks],
