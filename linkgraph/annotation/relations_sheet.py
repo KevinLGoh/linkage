@@ -1,0 +1,275 @@
+"""Draw the relationship labelling sheet for the semiconductor corpus (ANNOTATION.md).
+
+    python3 -m linkgraph.annotation.relations_sheet          # writes labels/relations_dev.csv; refuses to overwrite labels
+    python3 -m linkgraph.annotation.relations_sheet --add-rules-frame    # appends the rules_v2 frame and the pool sizes
+    python3 -m linkgraph.annotation.relations_sheet --add-tables-frame   # appends the tables frame and recounts the pools
+
+The holdout businesses are drawn from the business list and HOLDOUT_SEED alone, before any passage is read, and no row comes
+from them. Offline: it reads only the bytes pinned in semis_manifest.json."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import random
+import re
+import sys
+from pathlib import Path
+from typing import Any, Iterable
+
+from ..core import refs
+from ..documents import blocks, passages
+from ..extract import rules
+from ..extract.tables import customer_tables
+from ..sources.sec import delivery
+from .check_truth import squeeze
+from .fetch_semis import ANCHORS, MANIFEST_NAME
+from .measure_semis import CUSTOMER, PERCENT, REVENUE, _named
+
+HOLDOUT_SEED = 20261127
+SAMPLE_SEED = 20261128
+HOLDOUT_BUSINESSES = 5
+SHEET = Path("labels") / "relations_dev.csv"
+POOLS = Path("labels") / "relations_dev_pools.json"
+# Drawn after the first five frames, from passages where only the extractor in extract/rules.py finds a candidate.
+RULES_FRAME, RULES_FRAME_SIZE, RULES_SEED = "rules_v2", 20, 20261129
+# Customer tables, whose passages carry no text: the introducing sentence and the rows, joined by ROW_SEPARATOR.
+TABLES_FRAME, TABLES_FRAME_SIZE, TABLES_SEED = "tables", 10, 20261130
+ROW_SEPARATOR = " || "
+COLUMNS = ("row_id", "frame", "slot", "filing_date", "issuer", "document", "section", "heading", "narrative_id", "text",
+           "relationships", "notes")
+FRAME_SIZES = {"rule_named": 40, "rule_unnamed": 25, "hard": 30, "random": 40, "ex21": 10}
+PER_FILING = 2                   # rows a frame may take from one filing, so no single filing dominates
+MAX_TEXT = 3000
+RANDOM_SECTIONS = {"item_1", "item_1a", "item_7", "item_8"}
+# Registrants of one business, kept on the same side of the holdout split.
+BUSINESS = {"avago": "broadcom", "broadcom_ltd": "broadcom", "marvell_group": "marvell"}
+HARD = (
+    re.compile(r"\bterminat|\bno longer\b|\bceased\b|\bpreviously\b|\bformerly\b|\bexpired?\b", re.IGNORECASE),
+    re.compile(r"\bpropos|definitive agreement|letter of intent|memorandum of understanding|pending (?:acquisition|merger)",
+               re.IGNORECASE),
+    re.compile(r"no (?:single |other )?customer accounted|did not have any customer|not (?:a|our) (?:customer|supplier)",
+               re.IGNORECASE),
+    re.compile(r"\bfoundr(?:y|ies)\b|\bsole[- ]source|\bsingle[- ]source|\bsubcontract|\bwe rely on\b|\bdepend on\b",
+               re.IGNORECASE),
+)
+
+
+def business(anchor: str) -> str:
+    return BUSINESS.get(anchor, anchor)
+
+
+def holdout_businesses() -> set[str]:
+    return set(random.Random(HOLDOUT_SEED).sample(sorted({business(a.key) for a in ANCHORS}), HOLDOUT_BUSINESSES))
+
+
+def _flat(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def filing_passages(root: Path, entry: dict[str, Any]) -> list[dict[str, Any]]:
+    primary = entry["documents"][0]
+    raw = (root / primary["path"]).read_bytes()
+    filing_id = refs.FilingId(entry["cik"], entry["accession"])
+    document = blocks.extract(refs.Document.of(primary["url"], primary["name"], raw, filing_id), role="primary_html")
+    narrative = passages.extract_narrative([document], form="10-K")
+    return [{"slot": entry["slot"], "filing_date": entry["filing_date"], "issuer": entry["company"],
+             "document": p.document, "section": p.section_key or "", "heading": " > ".join(p.heading_path),
+             "narrative_id": p.narrative_id, "text": _flat(p.text)}
+            for p in narrative.blocks if p.kind != "heading" and 0 < len(p.text) <= MAX_TEXT]
+
+
+def ex21_row(root: Path, entry: dict[str, Any]) -> dict[str, Any] | None:
+    if len(entry["documents"]) < 2:
+        return None
+    exhibit = entry["documents"][1]
+    raw = (root / exhibit["path"]).read_bytes()
+    filing_id = refs.FilingId(entry["cik"], entry["accession"])
+    document = blocks.extract(refs.Document.of(exhibit["url"], exhibit["name"], raw, filing_id), role="exhibit")
+    lines = [_flat(b.text) for b in document.blocks if b.block_type != "page_artifact" and b.text.strip()]
+    return {"slot": entry["slot"], "filing_date": entry["filing_date"], "issuer": entry["company"],
+            "document": exhibit["name"], "section": exhibit["type"], "heading": "", "narrative_id": "",
+            "text": " / ".join(lines)}
+
+
+def concentration(text: str) -> bool:
+    return bool(PERCENT.search(text) and CUSTOMER.search(text) and REVENUE.search(text))
+
+
+def frame_of(row: dict[str, Any]) -> str | None:
+    """The first frame a passage belongs to; random is decided separately."""
+    if concentration(row["text"]):
+        return "rule_named" if _named(row["text"]) else "rule_unnamed"
+    if any(p.search(row["text"]) for p in HARD):
+        return "hard"
+    return None
+
+
+def _take(pool: Iterable[dict[str, Any]], size: int, rng: random.Random, seen: set[str]) -> list[dict[str, Any]]:
+    """Up to `size` rows, at most PER_FILING per filing, skipping text already taken (boilerplate repeats across years)."""
+    pool = list(pool)
+    rng.shuffle(pool)
+    taken: list[dict[str, Any]] = []
+    per_filing: dict[str, int] = {}
+    for row in pool:
+        key = squeeze(row["text"]).lower()
+        if key in seen or per_filing.get(row["slot"], 0) >= PER_FILING:
+            continue
+        seen.add(key)
+        per_filing[row["slot"]] = per_filing.get(row["slot"], 0) + 1
+        taken.append(row)
+        if len(taken) == size:
+            break
+    return taken
+
+
+def draw(root: Path) -> list[dict[str, Any]]:
+    manifest = json.loads((root / MANIFEST_NAME).read_text(encoding="utf-8"))
+    held = holdout_businesses()
+    entries = [e for _, e in sorted(manifest["slots"].items()) if e.get("status") == "ok" and business(e["anchor"]) not in held]
+    pools: dict[str, list[dict[str, Any]]] = {name: [] for name in FRAME_SIZES}
+    for entry in entries:
+        for row in filing_passages(root, entry):
+            frame = frame_of(row)
+            if frame:
+                pools[frame].append(row)
+            elif row["section"] in RANDOM_SECTIONS and len(row["text"]) >= 80:
+                pools["random"].append(row)
+        exhibit = ex21_row(root, entry)
+        if exhibit:
+            pools["ex21"].append(exhibit)
+    rng = random.Random(SAMPLE_SEED)
+    seen: set[str] = set()
+    rows = []
+    for frame, size in FRAME_SIZES.items():
+        rows += [{**row, "frame": frame} for row in _take(pools[frame], size, rng, seen)]
+    rng.shuffle(rows)
+    return [{**row, "row_id": f"r{i:03d}", "relationships": "", "notes": ""} for i, row in enumerate(rows, 1)]
+
+
+def stratum(row: dict[str, Any]) -> str | None:
+    """The population a passage row belongs to for weighting: the first frame's filters, else whether the current rules find
+    a candidate, else the random remainder of Items 1, 1A, 7 and 8. None for a passage no frame could draw."""
+    if row.get("frame") == TABLES_FRAME:
+        return TABLES_FRAME
+    frame = frame_of(row)
+    if frame:
+        return frame
+    if rules.extract(row["text"], row["issuer"]):
+        return RULES_FRAME
+    return "random" if row["section"] in RANDOM_SECTIONS and len(row["text"]) >= 80 else None
+
+
+def rules_sha256() -> str:
+    return hashlib.sha256(Path(rules.__file__).read_bytes()).hexdigest()
+
+
+def table_rows(root: Path, entry: dict[str, Any]) -> list[dict[str, Any]]:
+    """The filing's customer tables as sheet rows: the sentence that introduces each, then its rows."""
+    primary = entry["documents"][0]
+    raw = (root / primary["path"]).read_bytes()
+    document = blocks.extract(refs.Document.of(primary["url"], primary["name"], raw, refs.FilingId(entry["cik"], entry["accession"])),
+                              role="primary_html")
+    narrative = passages.extract_narrative([document], form="10-K")
+    content, _ = delivery.without_delivery_script(raw)
+    return [{"slot": entry["slot"], "filing_date": entry["filing_date"], "issuer": entry["company"], "document": t.passage.document,
+             "section": t.passage.section_key or "", "heading": " > ".join(t.passage.heading_path), "narrative_id": t.passage.narrative_id,
+             "text": ROW_SEPARATOR.join([rules.table_intro(t.context) or "", *t.rows])}
+            for t in customer_tables(narrative, content, document.encoding)]
+
+
+def strata(root: Path) -> dict[str, list[dict[str, Any]]]:
+    manifest = json.loads((root / MANIFEST_NAME).read_text(encoding="utf-8"))
+    held = holdout_businesses()
+    pools: dict[str, list[dict[str, Any]]] = {}
+    for _, entry in sorted(manifest["slots"].items()):
+        if entry.get("status") != "ok" or business(entry["anchor"]) in held:
+            continue
+        for row in filing_passages(root, entry):
+            name = stratum(row)
+            if name:
+                pools.setdefault(name, []).append(row)
+        if ex21_row(root, entry):
+            pools.setdefault("ex21", []).append({})
+        pools.setdefault(TABLES_FRAME, []).extend(table_rows(root, entry))
+    return pools
+
+
+def _write(path: Path, rows: list[dict[str, Any]]) -> None:
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=COLUMNS)
+        writer.writeheader()
+        writer.writerows({column: row.get(column, "") for column in COLUMNS} for row in rows)
+
+
+def _write_pools(root: Path, pools: dict[str, list[dict[str, Any]]]) -> dict[str, int]:
+    sizes = {name: len(pool) for name, pool in sorted(pools.items())}
+    (root / POOLS).write_text(json.dumps({"rules_sha256": rules_sha256(), "pool_sizes": sizes}, indent=1) + "\n", encoding="utf-8")
+    return sizes
+
+
+def add_tables_frame(root: Path) -> int:
+    path = root / SHEET
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    if any(r["frame"] == TABLES_FRAME for r in rows):
+        raise SystemExit(f"{path} already has the {TABLES_FRAME} frame")
+    pools = strata(root)
+    added = _take(pools[TABLES_FRAME], TABLES_FRAME_SIZE, random.Random(TABLES_SEED), {squeeze(r["text"]).lower() for r in rows})
+    rows += [{**row, "frame": TABLES_FRAME, "row_id": f"r{i:03d}", "relationships": "", "notes": ""}
+             for i, row in enumerate(added, len(rows) + 1)]
+    _write(path, rows)
+    print(f"Added {len(added)} {TABLES_FRAME} rows. Pool sizes: {_write_pools(root, pools)}")
+    return 0
+
+
+def add_rules_frame(root: Path) -> int:
+    path = root / SHEET
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    if any(r["frame"] == RULES_FRAME for r in rows):
+        raise SystemExit(f"{path} already has the {RULES_FRAME} frame")
+    pools = strata(root)
+    seen = {squeeze(r["text"]).lower() for r in rows}
+    added = _take(pools.get(RULES_FRAME, []), RULES_FRAME_SIZE, random.Random(RULES_SEED), seen)
+    start = len(rows) + 1
+    rows += [{**{c: row.get(c, "") for c in COLUMNS}, "frame": RULES_FRAME, "row_id": f"r{i:03d}", "relationships": "", "notes": ""}
+             for i, row in enumerate(added, start)]
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=COLUMNS)
+        writer.writeheader()
+        writer.writerows({column: row[column] for column in COLUMNS} for row in rows)
+    sizes = {name: len(pool) for name, pool in sorted(pools.items())}
+    (root / POOLS).write_text(json.dumps({"rules_sha256": rules_sha256(), "pool_sizes": sizes}, indent=1) + "\n", encoding="utf-8")
+    print(f"Added {len(added)} {RULES_FRAME} rows. Pool sizes: {sizes}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent)
+    parser.add_argument("--add-rules-frame", action="store_true", help="append the rules_v2 frame and write the pool sizes")
+    parser.add_argument("--add-tables-frame", action="store_true", help="append the tables frame and recount the pool sizes")
+    args = parser.parse_args(argv)
+    if args.add_rules_frame:
+        return add_rules_frame(args.root)
+    if args.add_tables_frame:
+        return add_tables_frame(args.root)
+    path = args.root / SHEET
+    if path.exists():
+        raise SystemExit(f"{path} exists and may hold labels; move it away to draw again")
+    rows = draw(args.root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=COLUMNS)
+        writer.writeheader()
+        writer.writerows({column: row[column] for column in COLUMNS} for row in rows)
+    counts = {frame: sum(1 for r in rows if r["frame"] == frame) for frame in FRAME_SIZES}
+    print(f"{len(rows)} rows to {path}: {counts}. Holdout businesses: {sorted(holdout_businesses())}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
