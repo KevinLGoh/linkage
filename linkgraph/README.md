@@ -15,6 +15,8 @@ from linkgraph import filing
 loaded = filing.load("0000104169-17-000021", "WMT", None)          # entity, filing record, passages
 filing.verify_citations(accession="0000104169-17-000021", ticker="WMT",
                         citations=[{"narrative_id": "...", "quote": "..."}])
+listed = filing.exhibits("0000104169-17-000021", "WMT", None)     # EX-21 and EX-10, on request
+filing.read_table(accession="0000104169-17-000021", ticker="WMT", narrative_id="...", exhibit="...")
 ```
 
 ## Layout
@@ -25,12 +27,12 @@ filing.verify_citations(accession="0000104169-17-000021", ticker="WMT",
 | `sources/sec/` | Data sources | Fetch from sec.gov only: throttle, retries, cache, filing lists with `acceptance_datetime` |
 | `documents/blocks/` | Parse and chunk | HTML to ordered blocks with byte spans; invariants that no text is lost or duplicated |
 | `documents/passages/` | Parse and chunk | Blocks to 10-K, 10-Q and 8-K items, headings and passages |
-| `documents/loader.py` | Parse and chunk | Load one filing: primary document and EX-13 |
+| `documents/loader.py` | Parse and chunk | Load one filing: primary document and EX-13; on request, each EX-21 and EX-10 on its own |
 | `search/` | Extract links | Find candidate passages: BM25, and optional search by meaning |
 | `tables/` | Extract links | Read a table passage as the filing shows it (subsidiary lists, major-customer tables) |
 | `xbrl/` | Extract links | A filing's own XBRL facts with dimensions, for quantified exposure |
 | `checks/` | Verify assertions | Check 1 of 4, the source check: a quote is in the named passage or table row |
-| `filing.py` | Verify assertions | One filing end to end: `load`, `read_table`, `verify_citations` |
+| `filing.py` | Verify assertions | One filing end to end: `load`, `exhibits`, and `read_table` and `verify_citations` on the filing or one exhibit |
 | `llm/` | Extract links | One interface to a hosted or local model; cost per request |
 | `annotation/` | Phase 0 annotation | Label file checkers and the corpus fetcher |
 | `benchmarks/parsing/` | Parse and chunk | Run other parsers' trees through the same block rules; add Docling here |
@@ -61,7 +63,8 @@ digests and stored identifiers.
 ## Gaps for Phase 0
 
 - Entity resolution reads today's `company_tickers.json`: no delisted firms, ticker history or former names.
-- Exhibits 21 and 10 can be listed and parsed, but `documents/loader.py` selects only the primary document and EX-13.
+- Exhibits 21 and 10 load only on request and carry no items: every passage is in `front_matter`. Most subsidiary lists are
+  text passages, not table passages, and `read_table` reads them only with `exhibit`, as rows without column labels.
 - 8-K items are labelled, but `documents/loader.py` does not load an 8-K's exhibits, such as the EX-99.1 press release most
   items point to.
 - `sources/` has SEC only. GLEIF, OpenFIGI and market data need their own clients.
