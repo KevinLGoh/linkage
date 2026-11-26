@@ -99,10 +99,21 @@ def exhibit_13_names(raw: bytes) -> list[str]:
 
 def _exhibits(cik: str, accession: str, base: str, filing: FilingId, notes: list[str]) -> list[UnstructuredDocument]:
     try:
-        names = exhibit_13_names(_transport.http_get(f"{base}/{accession}-index.htm"))
+        raw = _transport.http_get(f"{base}/{accession}-index.htm")
     except LinkgraphError as exc:
         notes.append(f"the filing index could not be read, so exhibits were not searched: {exc}")
         return []
+    if _has_document_table(raw):
+        names = exhibit_13_names(raw)
+    else:
+        try:
+            headers = _transport.http_get(f"{base}/{accession}-index-headers.html")
+        except LinkgraphError as exc:
+            notes.append(f"the filing index lists no documents, and its header page could not be read, so exhibits were not searched: {exc}")
+            return []
+        notes.append(HEADERS_NOTE)
+        ex13 = _type_pattern(("EX-13",))
+        names = [name for listed_type, name in header_page_names(headers) if ex13.match(listed_type) and _HTML_NAME.fullmatch(name)]
     documents = []
     for name in names:
         try:
@@ -151,7 +162,8 @@ def section_gaps(result: NarrativeDocument) -> list[str]:
 
 
 def load(filing: Mapping[str, Any]) -> FilingNarrative:
-    """`filing` is a record from filings.index, which identifies the primary document."""
+    """`filing` is a record from filings.index, which identifies the primary document. Its EX-13s are found on the filing's index
+    page, or, if that page has no document table, as when SEC builds it with JavaScript, on the filing's header page, with a note."""
     cik, accession = filing["cik"], filing["accession"]
     key = (cik, accession, RULESET)
     with _lock:

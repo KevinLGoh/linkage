@@ -87,8 +87,8 @@ digests and stored identifiers.
   with no number links only when the filing lists one exhibit, or one EX-99. The front matter links nothing. `item_link_bases`
   gives the rule behind each link. When the index lists several exhibits as a bare EX-99, or numbers one differently from the
   8-K, a number cannot pick one, so it is not linked.
-- An index page whose document table SEC builds with JavaScript lists no documents. The exhibit path then lists exhibits from the
-  filing's header page, with a note; `load` does not, so it would miss an EX-13 there.
+- An index page whose document table SEC builds with JavaScript lists no documents. The exhibit path and `load`, for an EX-13,
+  then list documents from the filing's header page, with a note.
 - Plain-text exhibits (`.txt`, common before 2001) are read on request by the rules of `docs/foundation/PLAINTEXT.md`, never
   by `load`. Their tables are read into columns from the gaps between fields and the dot leaders, with a name wrapped onto
   more lines joined into one row, and with no scales. PDF exhibits are still not read:

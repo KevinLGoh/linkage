@@ -1,11 +1,12 @@
 """An index page whose document table SEC builds with JavaScript lists no documents, so the exhibit path lists them from the
-filing's header page instead. Nothing is fetched: every SEC response comes from the pages below."""
+filing's header page instead, and so does `load` for an EX-13. Nothing is fetched: every SEC response comes from the pages below."""
 
 import unittest
 from unittest import mock
 
 from linkgraph import filing
 from linkgraph.documents import loader
+from tests import test_exhibits
 from tests.test_exhibits import ENTITY, FakeSec
 from tests.test_exhibits_8k import ACCESSION, BASE, FILING, PRESENTATION, PRESS_RELEASE, PRIMARY
 
@@ -113,12 +114,60 @@ class ListingFallbackTest(Case):
         self.assertEqual((loaded.exhibits, loaded.notes), ((), ()))
         self.assertNotIn(f"{BASE}/{ACCESSION}-index-headers.html", self.sec.asked)
 
-    def test_load_does_not_read_the_header_page(self):
+    def test_load_lists_documents_from_the_header_page_with_a_note(self):
         loaded = loader.load(FILING)
-        self.assertEqual([d.source.name for d in loaded.documents], ["acme-8k.htm"])
-        self.assertNotIn(f"{BASE}/{ACCESSION}-index-headers.html", self.sec.asked)
+        self.assertEqual([d.source.name for d in loaded.documents], ["acme-8k.htm"])      # an 8-K's EX-99s are not read by load
+        self.assertEqual(loaded.notes[0], loader.HEADERS_NOTE)
+        self.assertIn(f"{BASE}/{ACCESSION}-index-headers.html", self.sec.asked)
         self.assertEqual(loader.exhibit_13_names(SCRIPTED_INDEX), [])
 
+
+ANNUAL = dict(test_exhibits.FILING)
+ANNUAL_BASE, ANNUAL_ACCESSION = test_exhibits.BASE, test_exhibits.ACCESSION
+ANNUAL_HEADERS = ("<html><body><pre>&lt;DOCUMENT&gt;\n&lt;TYPE&gt;10-K\n&lt;FILENAME&gt;acme-20251231.htm\n&lt;/DOCUMENT&gt;\n"
+                  "&lt;DOCUMENT&gt;\n&lt;TYPE&gt;EX-13\n&lt;FILENAME&gt;<a href='x'>ex13.htm</a>\n&lt;/DOCUMENT&gt;\n"
+                  "&lt;DOCUMENT&gt;\n&lt;TYPE&gt;EX-13.1\n&lt;FILENAME&gt;ex13-1.txt\n&lt;/DOCUMENT&gt;\n"
+                  "&lt;DOCUMENT&gt;\n&lt;TYPE&gt;EX-21\n&lt;FILENAME&gt;ex21.htm\n&lt;/DOCUMENT&gt;\n</pre></body></html>").encode()
+
+
+class LoadFallbackTest(unittest.TestCase):
+    """`load` on a 10-K whose index page SEC builds with JavaScript: its EX-13 is found on the header page."""
+
+    def setUp(self):
+        loader.clear_cache()
+        pages = dict(test_exhibits.PAGES)
+        pages[f"{ANNUAL_BASE}/{ANNUAL_ACCESSION}-index.htm"] = SCRIPTED_INDEX
+        pages[f"{ANNUAL_BASE}/{ANNUAL_ACCESSION}-index-headers.html"] = ANNUAL_HEADERS
+        self.sec = FakeSec(pages)
+        patcher = mock.patch("linkgraph.sources.sec.transport.http_get", self.sec)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(loader.clear_cache)
+
+    def from_table_index(self):
+        self.sec.pages[f"{ANNUAL_BASE}/{ANNUAL_ACCESSION}-index.htm"] = test_exhibits.INDEX
+        loader.clear_cache()
+        return loader.load(ANNUAL)
+
+    def test_the_ex13_is_read_from_the_header_page_listing(self):
+        loaded = loader.load(ANNUAL)
+        self.assertEqual([d.source.name for d in loaded.documents], ["acme-20251231.htm", "ex13.htm"])    # HTML EX-13 only
+        self.assertEqual(loaded.notes[0], loader.HEADERS_NOTE)
+        listed = self.from_table_index()
+        self.assertEqual((loaded.result, loaded.notes[1:]), (listed.result, listed.notes))      # the same, but for the note
+
+    def test_an_unreadable_header_page_leaves_the_primary_document(self):
+        del self.sec.pages[f"{ANNUAL_BASE}/{ANNUAL_ACCESSION}-index-headers.html"]
+        loaded = loader.load(ANNUAL)
+        self.assertEqual([d.source.name for d in loaded.documents], ["acme-20251231.htm"])
+        self.assertIn("header page could not be read, so exhibits were not searched", loaded.notes[0])
+        self.assertFalse(any("header page" in note for note in loaded.notes[1:]))
+
+    def test_an_index_page_with_a_document_table_is_read_as_before(self):
+        loaded = self.from_table_index()
+        self.assertEqual([d.source.name for d in loaded.documents], ["acme-20251231.htm", "ex13.htm"])
+        self.assertNotIn(loader.HEADERS_NOTE, loaded.notes)
+        self.assertNotIn(f"{ANNUAL_BASE}/{ANNUAL_ACCESSION}-index-headers.html", self.sec.asked)
 
 if __name__ == "__main__":
     unittest.main()
