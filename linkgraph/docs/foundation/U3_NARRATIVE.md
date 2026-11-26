@@ -152,8 +152,13 @@ appears as a passage with empty text, so prose keeps its place around it.
 8. **8-K:** labels are decimal, such as `Item 2.02` or `ITEM 9.01.`, and only numbers in Form 8-K's item list count. A
    sub-item such as `Item 9.01(d)` is read as its item. A label may run into its first paragraph, or leave its caption to the
    next block. There are no parts, and the longest run in
-   ascending order is kept, as above. A label with no prose whose item comes again later is a list of items, not a start. This
-   takes the place of step 2, because several short 8-K items in a row would look like a contents page. Every item is
+   ascending order is kept, as above. A label with no prose whose item comes again, before or after it, is a list of items, not
+   a start. This takes the place of step 2, because several short 8-K items in a row would look like a contents page. Form 8-K
+   asks for numerical order, but some filings put an item elsewhere, such as Item 8.01 before Item 7.01, or Item 9.01 before
+   the last item. A label outside the ascending run is also a start when its item is not already one, it has a caption, it has
+   at least 40 characters of prose of its own outside table cells, the label just before it has text of its own, so the two are
+   not a list, and it comes before the signatures. Otherwise its text stays in the section before it, and a note names the
+   item. Every item is
    `content`: most name an exhibit, which this ruleset does not search, so steps 4 to 7 do not apply. Passages and their
    `narrative_id`s are the same as when 8-K was unsupported; only `status` and the sections changed.
 9. **8-K before 23 August 2004:** items were numbered 1 to 12, such as `Item 5. Other Events` or `Item 7(c). Exhibits`. The
@@ -204,12 +209,20 @@ heading is broken across two lines.
   and 32 of the 33 sections found are in SEC's list. Both differences are in SEC's list: JPMorgan's 0000950123-04-008604
   lists Item 9, which its document does not have, and Pfizer's 0000078003-03-000014 has an `Item 7. Exhibits` that the list
   leaves out. By reading, every item the documents have was found, and none was false.
-- **8-K items must ascend.** Form 8-K asks for numerical order, and every sample follows it, but an item out of order, such as
-  Item 7 after Item 12, is not found: its text stays in the item before it, and no note says so.
+- **An 8-K item out of order needs prose.** No sample has an item out of order, so this rule was checked on hand-made shapes
+  only, and it changed no sample's sections. An out-of-order item whose only content is a table, such as an Item 9.01 or old
+  Item 7 that lists exhibits after a higher item, is not placed: its text stays in the item before it, or in `front_matter`,
+  and a note names it. A label after the signatures is never placed this way.
 - **An old 8-K label needs a caption.** `Item 5.` alone, with the prose below it, is not a label: its text stays in the section
   before it. Only a filing whose labels are all missed gets the gap for no item section.
-- **Old 8-Ks were measured on HTML from 2003 and 2004 only,** which use Items 2, 5, 7, 9 and 12. The captions of the other
-  items are checked against Form 8-K's wording only. No old-style 8-K/A was in the samples.
+- **Old 8-Ks with rarer items** were measured on 10 HTML 8-Ks from 1999 to 2004 that SEC lists under Items 1, 3, 4, 6, 10 or
+  11. 13 of SEC's 17 items were found, and 13 of the 20 sections found are in SEC's list. GE wrote Item 4 as "Changes in
+  Registrant's Certifying Auditors", which is now accepted. Every other difference is in SEC's list: three Pfizer 8-Ks that
+  SEC lists under Item 1 or 3, and Bank of America's 0000895527-03-000090 under Item 11, label their text `Item 5. Other
+  Events`, and Item 7 exhibits that SEC leaves out are found in GE's 0000040545-04-000031 and Pfizer's
+  0000078003-01-500008 and 0000078003-99-000034. Items 1, 2, 4, 5, 6, 7 and 10 were seen labelled. Items 3, 8 and 11 were never
+  seen labelled, so their captions are checked against Form 8-K's wording only.
+- **Old 8-K/As** were measured on 6 filed 2002 to 2004: 10 of 10 items matched both ways.
 - **Labels are mine and unreviewed.** There are 78 section labels across the supported filings here.
 
 ## How the holdout was set up

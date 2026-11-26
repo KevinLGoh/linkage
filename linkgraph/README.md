@@ -68,8 +68,10 @@ digests and stored identifiers.
   takes a first row such as "Name | Jurisdiction" as the column labels, but not a header row that sits below a title row.
 - `exhibits` returns at most 200 passages and 60,000 characters of passage text per call. The rest of an exhibit comes from
   further calls with `exhibit` and `start`.
-- 8-Ks filed before 23 August 2004 are read by their 1 to 12 numbering. A label needs a caption that names its item, items
-  must ascend, and an 8-K whose labels are all missed gets the gap for no item section.
+- 8-Ks filed before 23 August 2004 are read by their 1 to 12 numbering. A label needs a caption that names its item, and an
+  8-K whose labels are all missed gets the gap for no item section.
+- An 8-K item labelled out of order is placed only if it has prose of its own outside a table. An Item 9.01 that only lists
+  exhibits, out of order, stays in the item before it, and the result's notes name it.
 - An 8-K's EX-99 exhibits, such as the EX-99.1 press release, load with `types=("EX-99",)`, but nothing links them to the items
   that point to them. Exhibits that are not HTML, such as PDF or plain-text files, are not read.
 - `sources/` has SEC only. GLEIF, OpenFIGI and market data need their own clients.
