@@ -437,6 +437,6 @@ def extract_tables(html: str, source: dict[str, Any] | None = None,
         if not matrix or len(matrix[0]) < 2:
             continue
         table = Table(f"table_{i:03d}", matrix, source, found.get("preceding_text", ""))
-        if table.numeric_cell_count() >= min_numeric_cells:
+        if min_numeric_cells <= 0 or table.numeric_cell_count() >= min_numeric_cells:
             tables.append(table)
     return tables
