@@ -15,8 +15,9 @@ import json
 import re
 import sys
 import time
-from pathlib import Path
 from collections import Counter, defaultdict
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from ..checks import check_citations
@@ -28,7 +29,7 @@ from ..extract.subsidiaries import subsidiaries
 from ..extract.tables import customer_tables
 from .check_truth import document_text, squeeze
 from ..sources.sec import delivery
-from ..store.temporal import available_from_acceptance
+from ..store.temporal import EASTERN, available_from_acceptance
 from .fetch_semis import MANIFEST_NAME
 from .measure_semis import named_member, xbrl_customers
 from .relations_sheet import business, frame_of, holdout_businesses
@@ -65,7 +66,10 @@ def filing_links(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
         result = check_citations([{"narrative_id": p.narrative_id, "quote": c.quote} for p, c, _ in batch], passages=by_id, facts={},
                                  tables=table_rows)
         verified += [r["verified"] for r in result["citations"]]
-    available = available_from_acceptance(entry["acceptance_datetime"]).isoformat()
+    # Without an acceptance time, assume the end of the filing date: never earlier than the filing could have been seen.
+    accepted = entry.get("acceptance_datetime")
+    available = (available_from_acceptance(accepted) if accepted
+                 else datetime.fromisoformat(entry["filing_date"]).replace(hour=23, minute=59, tzinfo=EASTERN)).isoformat()
     common = {"slot": entry["slot"], "anchor": entry["anchor"], "business": business(entry["anchor"]), "issuer": entry["company"],
               "issuer_cik": entry["cik"], "filing_date": entry["filing_date"], "available_at": available}
     links = [{**common, **vars(c), "narrative_id": p.narrative_id, "source": source, "source_check": ok}
@@ -118,7 +122,7 @@ def coverage(filings: dict[str, Any]) -> dict[str, Any]:
     degrees = sorted(by_filing.values())
     years = defaultdict(list)
     for slot, degree in by_filing.items():
-        years[slot.rsplit("_", 1)[1]].append(degree)
+        years[re.search(r"_(\d{4})[a-z]?$", slot).group(1)].append(degree)
     return {"filings": len(degrees), "with_a_link": sum(d > 0 for d in degrees), "median_degree": degrees[len(degrees) // 2],
             "isolated_share": round(sum(d == 0 for d in degrees) / len(degrees), 3),
             "by_year": {y: f"{sum(d > 0 for d in ds)}/{len(ds)} linked, median {sorted(ds)[len(ds) // 2]}" for y, ds in sorted(years.items())},
