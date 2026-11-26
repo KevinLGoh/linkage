@@ -9,9 +9,11 @@ from typing import Any, Mapping, Sequence
 from . import checks as _analysis
 from .xbrl import loader as _evidence
 from .documents import loader as _narrative
+from .documents.blocks.text import TEXT_RULESET
 from .documents.passages import RULESET
 from .documents.passages.sections import CURRENT_REPORTS
 from .tables import reader as _table_reader
+from .tables import text_reader as _text_table_reader
 from .core.errors import LinkgraphError
 from .sources.sec import transport as _transport
 from .sources.sec.delivery import content_sha256 as _content_hash, without_delivery_script
@@ -79,6 +81,8 @@ def _content_of(loaded: Any, name: str) -> tuple[bytes, Any]:
 def _read_table_of(loaded: Any, passage: Any, find_header: bool = True) -> Any:
     """Read the table holding one passage from the bytes the narrative was built from."""
     content, document = _content_of(loaded, passage.document)
+    if document.ruleset == TEXT_RULESET:
+        return _read_text_table(content, document, passage, find_header)
     return _table_reader.read_table(content, passage.start, passage.end, document.encoding, find_header=find_header)
 
 
@@ -86,15 +90,24 @@ def _exhibit_table_of(loaded: Any, passage: Any) -> Any:
     """Read a table of an exhibit read alone. A layout table, whose rows are text passages, is read without a header, and a data
     table the parser found no header for, with its first row as the labels if that row reads as them."""
     view = _read_table_of(loaded, passage, find_header=passage.kind == "table")
-    if view is None:
-        return None
+    if view is None or loaded.documents[0].ruleset == TEXT_RULESET:
+        return view
     return _table_reader.first_row_as_data_labels(view) if passage.kind == "table" else _table_reader.first_row_as_labels(view)
+
+
+def _read_text_table(content: bytes, document: Any, passage: Any, find_header: bool) -> Any:
+    """Only a table block of a plain-text document has rows; its other passages are prose, with no table around them."""
+    if passage.kind != "table":
+        return None
+    return _text_table_reader.read_text_table(content, passage.start, passage.end, document.encoding, find_header=find_header)
 
 
 def _table_starts(loaded: Any) -> list[str]:
     """For each table in a one-document narrative that `read_table` can read, the first passage inside it. The block rules read a
     table of names without figures, as most subsidiary lists are, as layout, so its rows are text passages; `read_table` with
     `exhibit` reads such a table from any of them. A table of one column, such as a box around a title, has no rows to read."""
+    if loaded.documents[0].ruleset == TEXT_RULESET:
+        return [p.narrative_id for p in loaded.result.blocks if p.kind == "table" and _read_table_of(loaded, p) is not None]
     content, document = _content_of(loaded, loaded.documents[0].source.name)
     intervals = _table_reader.table_intervals(content)
     first: dict[tuple[int, int], Any] = {}
@@ -116,7 +129,7 @@ def exhibits(
     exhibit: str | None = None,
     start: int = 0,
 ) -> dict[str, Any]:
-    """The filing's HTML exhibits of `types` (by default EX-21 and EX-10; EX-99 for an 8-K's press releases), at most `limit` of
+    """The filing's HTML and plain-text exhibits of `types` (by default EX-21 and EX-10; EX-99 for an 8-K's press releases), at most `limit` of
     each type (by default 20, None for all), each read on its own, so each has its own status, digest, sources and notes and its
     passages carry no item. Pass an exhibit's `name` as `exhibit` to `read_table` or `verify_citations`; `tables` names, for each
     table in it that `read_table` can read, a passage to start from.

@@ -1,0 +1,299 @@
+"""Plain-text exhibits under ruleset plaintext_v1: the block rules, their invariants, and the opt-in exhibit path that reads them.
+Nothing is fetched: every SEC response comes from the pages below."""
+
+import unittest
+from unittest import mock
+
+from linkgraph import filing
+from linkgraph.core.errors import LinkgraphError
+from linkgraph.core.refs import Document, FilingId
+from linkgraph.documents import loader
+from linkgraph.documents.blocks import RULESET, extract
+from linkgraph.documents.blocks.invariants import all_problems
+from linkgraph.documents.blocks.models import block_id
+from linkgraph.documents.blocks.rules import normalise
+from linkgraph.documents.blocks.text import TEXT_RULESET, extract_text, source_lines, table_rows
+from linkgraph.documents.passages.invariants import all_problems as passage_problems
+
+CIK, ACCESSION = "0000000001", "0000000001-00-000001"
+BASE = "https://www.sec.gov/Archives/edgar/data/1/000000000100000001"
+FILING = {"cik": CIK, "accession": ACCESSION, "form": "10-K", "primary_document": "acme-10k.htm",
+          "filing_date": "2000-03-30", "report_date": "1999-12-31"}
+ENTITY = {"cik": CIK, "ticker": "ACME", "company_name": "Acme Corp"}
+
+EX21 = b"""<DOCUMENT>
+<TYPE>EX-21
+<SEQUENCE>5
+<FILENAME>ex21.txt
+<DESCRIPTION>SUBSIDIARIES OF THE REGISTRANT
+<TEXT>
+<PAGE>
+
+                                                                      EXHIBIT 21
+
+                           SUBSIDIARIES OF ACME CORP
+
+<TABLE>
+<CAPTION>
+                                                    JURISDICTION OF
+NAME                                                INCORPORATION         OWNED
+----                                                ---------------       -----
+<S>                                                 <C>                   <C>
+Acme Holdings LLC.................................  Delaware               100%
+Acme Europe B.V...................................  Netherlands            100%
+Acme Japan K.K....................................  Japan                   60%
+</TABLE>
+
+*   Other subsidiaries are omitted because, considered in the aggregate, they
+    would not constitute a significant subsidiary.
+</TEXT>
+</DOCUMENT>
+"""
+
+ALIGNED = b"""SUBSIDIARIES
+
+Acme Anvils Ltd.            England          100%
+Acme Canada Inc.            Ontario          100%
+Acme Brasil Ltda.           Brazil            75%
+
+The Company owns each subsidiary directly.  None of them is a bank.  Each of them
+files its own accounts.  The Company guarantees none of their debts.  This note
+is given for the year.  It is not a part of the consolidated statements at all.
+"""
+
+EX10 = b"""<DOCUMENT>
+<TYPE>EX-10.1
+<SEQUENCE>2
+<FILENAME>ex10-1.txt
+<DESCRIPTION>EMPLOYMENT AGREEMENT
+<TEXT>
+<PAGE>
+                              EMPLOYMENT AGREEMENT
+
+    This Employment Agreement is made between Acme Corp and Jane Roe, effective
+January 1, 2000, and sets out the terms on which the Executive serves Acme.
+
+ARTICLE I
+
+DUTIES
+------
+
+    1.1  Position.  The Executive shall serve as Chief Financial Officer of the
+Company and shall report to the Chief Executive Officer of the Company, with such
+duties as the Board may assign to the Executive from time to time, so long as
+
+                                       1
+<PAGE>
+they are consistent with the position of a chief financial officer.
+
+SECTION 2. COMPENSATION.
+
+    The Company shall pay the Executive a base salary of $500,000 per year,
+payable in equal installments, and shall review it each year.
+\x0c
+                                       2
+</TEXT>
+</DOCUMENT>
+"""
+
+LATIN1 = "EXHIBIT 21\n\nSociété Générale Acme S.A.\nAcme München GmbH\nAcme España S.L.\n".encode("latin-1")
+
+INDEX = b"""<html><body>
+<table class="tableFile" summary="Document Format Files">
+  <tr><th>Seq</th><th>Description</th><th>Document</th><th>Type</th><th>Size</th></tr>
+  <tr><td>1</td><td>10-K</td><td>acme-10k.htm</td><td>10-K</td><td>1 MB</td></tr>
+  <tr><td>2</td><td>EMPLOYMENT AGREEMENT</td><td>ex10-1.txt</td><td>EX-10.1</td><td>9 KB</td></tr>
+  <tr><td>3</td><td>SCANNED CONTRACT</td><td>ex10-2.pdf</td><td>EX-10.2</td><td>9 KB</td></tr>
+  <tr><td>4</td><td>ANNUAL REPORT</td><td>ex13.txt</td><td>EX-13</td><td>2 MB</td></tr>
+  <tr><td>5</td><td>SUBSIDIARIES</td><td>ex21.txt</td><td>EX-21</td><td>9 KB</td></tr>
+</table></body></html>"""
+
+PRIMARY = b"""<html><body><p><b>Item 1. Business</b></p><p>Acme Corp makes anvils and sells them in North America and Europe.</p>
+<p><b>Item 7. Management's Discussion and Analysis</b></p><p>Revenue grew because anvil prices rose during the year.</p></body></html>"""
+
+PAGES = {f"{BASE}/{ACCESSION}-index.htm": INDEX, f"{BASE}/acme-10k.htm": PRIMARY, f"{BASE}/ex10-1.txt": EX10,
+         f"{BASE}/ex13.txt": b"ANNUAL REPORT\n\nAcme had a good year.\n", f"{BASE}/ex21.txt": EX21}
+
+
+def read(raw: bytes, name: str = "ex21.txt"):
+    return extract_text(Document.of(f"{BASE}/{name}", name, raw, FilingId(CIK, ACCESSION)), role="exhibit")
+
+
+def clean(document, raw):
+    return {k: v for k, v in all_problems(document, raw).items() if v}
+
+
+class BlockRulesTest(unittest.TestCase):
+    def test_sgml_wrapper_is_excluded_and_the_edgar_table_is_one_block(self):
+        document = read(EX21)
+        self.assertEqual((document.ruleset, document.encoding), (TEXT_RULESET, "utf-8"))
+        self.assertEqual([b.block_type for b in document.blocks], ["heading", "heading", "table", "footnote"])
+        self.assertEqual(document.blocks[1].text, "SUBSIDIARIES OF ACME CORP")
+        table = document.blocks[2]
+        self.assertEqual((table.table.rows, table.table.columns, dict(table.signals)), (5, 3, {"edgar_table": True}))
+        self.assertTrue(table.text.startswith("JURISDICTION OF NAME INCORPORATION OWNED Acme Holdings LLC..."))
+        self.assertTrue(table.text.endswith("... Japan 60%"))
+        excluded = [EX21[e.start:e.end].decode() for e in document.excluded]
+        for marker in ("<DOCUMENT>", "<TYPE>EX-21", "<DESCRIPTION>SUBSIDIARIES OF THE REGISTRANT", "<TEXT>", "<PAGE>", "<TABLE>",
+                       "<CAPTION>", "<S>", "<C>", "----", "</TABLE>", "</TEXT>", "</DOCUMENT>"):
+            self.assertIn(marker, excluded)
+        self.assertEqual({e.reason for e in document.excluded}, {"non_content"})
+        self.assertEqual(clean(document, EX21), {})
+
+    def test_spans_are_exact(self):
+        for raw in (EX21, EX10, ALIGNED, LATIN1):
+            document = read(raw)
+            inside = [(e.start, e.end) for e in document.excluded]
+            for block in document.blocks:
+                with self.subTest(block=block.text[:30]):
+                    if not any(block.span.start <= a and b <= block.span.end for a, b in inside):
+                        self.assertEqual(normalise(raw[block.span.start:block.span.end].decode(document.encoding)), block.text)
+                    self.assertFalse(raw[block.span.start:block.span.start + 1].isspace())
+                    self.assertFalse(raw[block.span.end - 1:block.span.end].isspace())
+
+    def test_table_rows_and_labels(self):
+        document = read(EX21)
+        table = document.blocks[2]
+        lines = [line for line in source_lines(EX21, "utf-8")
+                 if line.stripped and table.span.start <= line.byte(line.indent) and line.byte(line.end_column) <= table.span.end]
+        read_back = table_rows(lines)
+        self.assertEqual(read_back.column_labels, ("NAME", "JURISDICTION OF INCORPORATION", "OWNED"))
+        self.assertEqual(read_back.rows, (("Acme Holdings LLC", "Delaware", "100%"), ("Acme Europe B.V", "Netherlands", "100%"),
+                                          ("Acme Japan K.K", "Japan", "60%")))
+        self.assertEqual(table_rows(lines, find_header=False).column_labels, ())
+
+    def test_aligned_columns_are_a_table_and_sentence_spacing_is_not(self):
+        document = read(ALIGNED)
+        self.assertEqual([(b.block_type, dict(b.signals).get("aligned_columns")) for b in document.blocks],
+                         [("heading", None), ("table", True), ("paragraph", None)])
+        self.assertEqual((document.blocks[1].table.rows, document.blocks[1].table.columns), (3, 3))
+        self.assertEqual(clean(document, ALIGNED), {})
+
+    def test_contract_headings_paragraphs_and_page_breaks(self):
+        document = read(EX10, "ex10-1.txt")
+        self.assertEqual([(b.block_type, b.text[:24]) for b in document.blocks], [
+            ("heading", "EMPLOYMENT AGREEMENT"), ("paragraph", "This Employment Agreemen"), ("heading", "ARTICLE I"),
+            ("heading", "DUTIES"), ("paragraph", "1.1 Position. The Execut"), ("page_artifact", "1"),
+            ("paragraph", "they are consistent with"), ("heading", "SECTION 2. COMPENSATION."),
+            ("paragraph", "The Company shall pay th"), ("page_artifact", "2")])
+        self.assertEqual(dict(document.blocks[3].signals), {"underline": True})
+        self.assertEqual(dict(document.blocks[4].signals), {"printed_lines": 3})
+        self.assertEqual(clean(document, EX10), {})
+        narrative = loader.exhibit_narrative(Document.of(f"{BASE}/ex10-1.txt", "ex10-1.txt", EX10, FilingId(CIK, ACCESSION)), "EX-10.1")
+        self.assertEqual(passage_problems(narrative.result, narrative.documents), {k: [] for k in ("coverage", "text", "provenance", "structure")})
+        joined = next(p for p in narrative.result.blocks if p.text.startswith("1.1"))
+        self.assertTrue(joined.text.endswith("so long as they are consistent with the position of a chief financial officer."))
+        self.assertEqual(narrative.result.page_artifacts, 2)
+        self.assertEqual(narrative.notes, ())
+
+    def test_crlf_gives_the_same_blocks_at_shifted_spans(self):
+        lf, crlf = read(EX10), read(EX10.replace(b"\n", b"\r\n"))
+        self.assertEqual([(b.block_type, b.text) for b in lf.blocks], [(b.block_type, b.text) for b in crlf.blocks])
+        self.assertEqual(clean(crlf, EX10.replace(b"\n", b"\r\n")), {})
+        self.assertNotEqual([b.span.start for b in lf.blocks], [b.span.start for b in crlf.blocks])
+
+    def test_latin1_bytes(self):
+        document = read(LATIN1)
+        self.assertEqual(document.encoding, "cp1252")
+        self.assertEqual([b.text for b in document.blocks], ["EXHIBIT 21", "Société Générale Acme S.A.",
+                                                             "Acme München GmbH", "Acme España S.L."])
+        self.assertEqual(clean(document, LATIN1), {})
+
+    def test_identifiers_are_deterministic_and_carry_the_ruleset(self):
+        first, second = read(EX21), read(EX21)
+        self.assertEqual(first.digest, second.digest)
+        self.assertEqual([b.block_id for b in first.blocks], [b.block_id for b in second.blocks])
+        for block in first.blocks:
+            self.assertEqual(block.block_id, block_id(first.content_sha256, TEXT_RULESET, block.span.start, block.span.end))
+            self.assertNotEqual(block.block_id, block_id(first.content_sha256, RULESET, block.span.start, block.span.end))
+
+    def test_invariants_catch_a_lost_block(self):
+        document = read(EX21)
+        broken = document.__class__(document.source, document.content_sha256, document.delivery_script_removed, document.ruleset,
+                                    document.encoding, document.blocks[:-1], document.excluded, document.digest)
+        self.assertTrue(all_problems(broken, EX21)["conservation"])
+
+    def test_pdf_and_bad_role_are_refused(self):
+        with self.assertRaises(LinkgraphError):
+            read(b"%PDF-1.4 ...", "ex10-2.pdf")
+        with self.assertRaises(LinkgraphError):
+            extract_text(Document.of(f"{BASE}/ex21.txt", "ex21.txt", EX21, FilingId(CIK, ACCESSION)), role="primary_text")
+
+    def test_html_path_is_unchanged(self):
+        html = b"<html><body><p><b>EXHIBIT 21</b></p><p>Acme Holdings LLC, a Delaware company.</p></body></html>"
+        document = extract(Document.of(f"{BASE}/ex21.htm", "ex21.htm", html, FilingId(CIK, ACCESSION)), role="exhibit")
+        self.assertEqual(document.ruleset, "unstructured_v3")
+        self.assertEqual(clean(document, html), {})
+        with self.assertRaises(LinkgraphError):
+            extract(Document.of(f"{BASE}/x.htm", "x.htm", b"Plain text with no markup.", FilingId(CIK, ACCESSION)), role="exhibit")
+
+
+class FakeSec:
+    def __init__(self):
+        self.asked: list[str] = []
+
+    def __call__(self, url, **_):
+        self.asked.append(url)
+        if url not in PAGES:
+            raise LinkgraphError(f"HTTP 404 for {url}")
+        return PAGES[url]
+
+
+class ExhibitPathTest(unittest.TestCase):
+    def setUp(self):
+        loader.clear_cache()
+        self.sec = FakeSec()
+        patches = [mock.patch("linkgraph.sources.sec.transport.http_get", self.sec)]
+        patches += [mock.patch(f"linkgraph.filing.{target}", return_value=dict(value)) for target, value in
+                    (("resolve_entity", ENTITY), ("_filing", FILING))]
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(loader.clear_cache)
+
+    def test_names(self):
+        self.assertEqual(loader.exhibit_names(INDEX, ("EX-10", "EX-21")), [("EX-10.1", "ex10-1.txt"), ("EX-21", "ex21.txt")])
+        self.assertEqual(loader.exhibit_13_names(INDEX), [])
+
+    def test_text_exhibits_load_and_a_pdf_is_named(self):
+        loaded = loader.load_exhibits(FILING)
+        self.assertEqual([(e.name, e.narrative.documents[0].ruleset) for e in loaded.exhibits],
+                         [("ex21.txt", TEXT_RULESET), ("ex10-1.txt", TEXT_RULESET)])
+        self.assertEqual(loaded.notes, ("exhibit ex10-2.pdf is a PDF document, which is not read: only HTML and plain-text exhibits are",))
+        with self.assertRaisesRegex(LinkgraphError, "PDF document"):
+            loader.load_exhibit(FILING, "ex10-2.pdf")
+
+    def test_filing_load_never_reads_text(self):
+        narrative = loader.load(FILING)
+        self.assertEqual([d.source.name for d in narrative.documents], ["acme-10k.htm"])
+        self.assertNotIn(f"{BASE}/ex13.txt", self.sec.asked)
+
+    def test_tables_rows_and_citations(self):
+        out = filing.exhibits(ACCESSION, "ACME", None, types=("EX-21",))
+        ex21 = out["exhibits"][0]
+        table = next(p for p in ex21["passages"] if p["kind"] == "table")
+        self.assertEqual(ex21["tables"], [table["narrative_id"]])
+        rows = filing.read_table(accession=ACCESSION, ticker="ACME", exhibit="ex21.txt", narrative_id=table["narrative_id"])
+        self.assertEqual((rows["column_labels"], rows["rows"][0]), (["NAME", "JURISDICTION OF INCORPORATION", "OWNED"],
+                                                                   ["Acme Holdings LLC", "Delaware", "100%"]))
+        heading = ex21["passages"][1]["narrative_id"]
+        with self.assertRaises(LinkgraphError):
+            filing.read_table(accession=ACCESSION, ticker="ACME", exhibit="ex21.txt", narrative_id=heading)
+        checked = filing.verify_citations(accession=ACCESSION, ticker="ACME", exhibit="ex21.txt", citations=[
+            {"narrative_id": table["narrative_id"], "quote": "Acme Japan K.K"},
+            {"narrative_id": table["narrative_id"], "quote": "Netherlands 100%"},
+            {"narrative_id": ex21["passages"][-1]["narrative_id"], "quote": "considered in the aggregate, they would not constitute"},
+            {"narrative_id": table["narrative_id"], "quote": "Acme Japan K.K. Delaware"}])
+        self.assertEqual([c["verified"] for c in checked["citations"]], [True, True, True, False])
+
+    def test_a_quote_across_a_page_break(self):
+        contract = next(e for e in filing.exhibits(ACCESSION, "ACME", None, types=("EX-10",))["exhibits"])
+        passage = next(p for p in contract["passages"] if p["text"].startswith("1.1"))
+        checked = filing.verify_citations(accession=ACCESSION, ticker="ACME", exhibit="ex10-1.txt", citations=[
+            {"narrative_id": passage["narrative_id"], "quote": "from time to time, so long as they are consistent with the position"}])
+        self.assertTrue(checked["all_verified"])
+        self.assertEqual(contract["tables"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

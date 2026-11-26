@@ -61,7 +61,8 @@ def _check_passage(citation: Mapping[str, Any], passages: Mapping[str, Any], tab
         return {"verified": False, "reason": "no such passage in this filing under this ruleset"}
     if not isinstance(quote, str) or not any(c.isalnum() for c in quote):
         return {"verified": False, "reason": "a passage citation needs a quote containing words"}
-    if passage.kind == "table":
+    # A plain-text table keeps its words in the passage, so it is checked as text; an HTML table's passage has none.
+    if passage.kind == "table" and not passage.text:
         rows = tables.get(narrative_id)
         if rows is None:
             return {"verified": False, "reason": "this table could not be read, so nothing can be verified against it"}
