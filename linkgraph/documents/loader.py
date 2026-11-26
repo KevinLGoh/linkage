@@ -537,9 +537,6 @@ def item_links(result: NarrativeDocument, listing: Sequence[tuple[str, str]],
             bases[list_item].setdefault(name, BASIS_EXHIBIT_INDEX)
         else:
             outside.setdefault(name, []).append("exhibit_index")
-    if indexed and list_item is None:
-        notes.append(f"the exhibit index after the signatures names {', '.join(n for n in order if n in indexed)}, but the filing has "
-                     "no Item 9.01 (Item 7 before August 2004) for that list to belong to, so the index ties them to no item")
 
     for passage in result.blocks:
         if passage.section_key not in bases or passage.kind == "table":
@@ -566,6 +563,10 @@ def item_links(result: NarrativeDocument, listing: Sequence[tuple[str, str]],
                              f"is the one {only_kind} the filing lists")
 
     linked = {name for found in bases.values() for name in found}
+    unindexed = [name for name in order if name in indexed and name not in linked]
+    if unindexed and list_item is None:
+        notes.append(f"the exhibit index after the signatures names {', '.join(unindexed)}, but the filing has no Item 9.01 (Item 7 "
+                     "before August 2004) for that list to belong to, so the index ties them to no item")
     front = [name for name in order if "front_matter" in outside.get(name, ()) and name not in linked]
     if front:
         notes.append(f"the front matter names {', '.join(front)}, but not under an item, so it ties them to no item")

@@ -42,6 +42,11 @@ class ExhibitIndexTest(unittest.TestCase):
         self.assertEqual(found.items, {"item_9": ()})
         self.assertEqual(found.outside_items, {"ex99-1.htm": ("exhibit_index",)})
         self.assertIn("no Item 9.01", found.notes[0])
+        attached = links("<p><b>Item 9. Regulation FD Disclosure.</b></p><p>Attached as an exhibit to this report is Acme's press release.</p>"
+                         + SIGNED + INDEX)
+        self.assertEqual((attached.items, attached.outside_items), ({"item_9": ("ex99-1.htm",)}, {"ex99-1.htm": ("exhibit_index",)}))
+        self.assertEqual(len(attached.notes), 1)        # the single-exhibit note only, since the exhibit is linked
+        self.assertIn("without giving its number", attached.notes[0])
 
     def test_rows_stop_at_the_first_passage_that_is_not_one(self):
         listing = [*RELEASE, ("EX-10.1", "ex10-1.htm")]
