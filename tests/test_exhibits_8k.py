@@ -144,6 +144,13 @@ class ItemLinksTest(Case):
         self.assertIn("not linked to its items", out["notes"][0])
         self.assertEqual(len(out["exhibits"][0]["passages"]), len(loader.load_exhibit(FILING, "ex99-1.htm", None).narrative.result.blocks))
 
+    def test_a_filing_without_a_primary_document_leaves_the_links_unknown(self):
+        with mock.patch("linkgraph.filing._filing", mock.Mock(return_value={**FILING, "primary_document": None})):
+            out = filing.exhibits(ACCESSION, "ACME", None, types=("EX-99",))
+        self.assertIsNone(out["item_exhibits"])
+        self.assertIn("index page could not be read", out["notes"][0])
+        self.assertEqual(len(out["exhibits"]), 2)
+
 
 class FilingExhibitsTest(Case):
     def test_listing(self):

@@ -124,8 +124,8 @@ def exhibits(
     The primary document of a 10-K or 10-Q is not read. That of an 8-K or 8-K/A is, from the cache `load` uses, since it is small
     and is what says which item an exhibit belongs to: `item_exhibits` maps each item section, such as item_2_02, to the HTML
     exhibits of any type that its text names by number ("furnished as Exhibit 99.1", or the row "99.1 Press release" of the
-    Item 9.01 list), and each exhibit's `cited_by_items` lists those items. Both are None, with a note, if the primary document
-    cannot be read. `load` is unchanged by this.
+    Item 9.01 list), and each exhibit's `cited_by_items` lists those items. Both are None, with a note, if the primary document or
+    the index page cannot be read. `load` is unchanged by this.
 
     One call returns at most EXHIBIT_PASSAGE_LIMIT (200) passages and NARRATIVE_CHARACTER_LIMIT (60,000) characters of passage
     text, and at least one passage. Exhibits come in the order of `types`, then in page order, so the EX-21 comes before the
@@ -184,7 +184,7 @@ def _item_links(filing: dict[str, Any]) -> tuple[dict[str, tuple[str, ...]] | No
     try:
         return _narrative.load_item_exhibits(filing), []
     except LinkgraphError as exc:
-        return None, [f"the 8-K's own document could not be read, so its exhibits are not linked to its items: {exc}"]
+        return None, [f"the 8-K's own document or its index page could not be read, so its exhibits are not linked to its items: {exc}"]
 
 
 def verify_citations(
