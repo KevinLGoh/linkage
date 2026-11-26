@@ -39,33 +39,12 @@ from ..core import evidence_ids as _ev
 from . import warning_registry as _wr
 
 __all__ = [
-    "CELL_COLUMNS",
     "Table",
     "extract_tables",
     "clean_cell",
     "detect_scale",
     "locale_evidence",
     "row_kind",
-]
-
-CELL_COLUMNS = [
-    # filing identity, duplicated onto every row so a facts CSV stays
-    # self-describing if it is copied away from its manifest
-    "cik", "company_name", "ticker", "form", "accession", "filing_date", "report_date",
-    # position
-    "table_id", "table_title", "row_index", "col_index",
-    "row_label", "row_section", "row_kind", "col_label",
-    # value
-    "raw_text", "display_value", "normalized_value", "value_type", "unit",
-    "currency_symbol", "currency_source",
-    "scale", "scale_source", "normalization_status", "footnote", "flags",
-    # provenance
-    "source_document", "source_url", "source_sha256",
-    "extraction_route", "source_type", "confidence",
-    # v2.32, Stage 1b: additive four-state assurance, see status.py
-    "status",
-    # Stage 3: route-specific evidence identity (html_cell_v1), see evidence.py
-    "evidence_id",
 ]
 
 SCALE_WORDS = {"thousands": 1_000, "millions": 1_000_000, "billions": 1_000_000_000}
@@ -1206,7 +1185,7 @@ def _tagged_percentage(cell: dict[str, Any]) -> bool:
 
     Hundredths alone are not enough. BP gives its dividends in pence per share and its earnings in cents per share,
     each tagged in hundredths of a pound or a dollar per share, and all 43 were read as percentages. So the unit is
-    looked up where the filing defines it (unit_kinds). An exhibit is a document of its own and leaves its units to
+    looked up where the filing defines it. An exhibit is a document of its own and leaves its units to
     the main one: there the unit is not known, and the figure is taken for a percentage unless its unit's name says
     it is money or per share, as every such figure in the corpus is (Wells Fargo's yields, 405 of them).
     """
@@ -1284,11 +1263,6 @@ def unit_definitions(html: str) -> dict[str, tuple[str, str]]:
         else:
             found[unit] = ("shares" if local == "shares" else "other", "")
     return found
-
-
-def unit_kinds(html: str) -> dict[str, str]:
-    """The kind of each unit a document defines, by the unit's id (unit_definitions)."""
-    return {unit: kind for unit, (kind, _) in unit_definitions(html).items()}
 
 
 def detect_scale(text: str) -> list[tuple[str, int]]:
@@ -1876,21 +1850,6 @@ class Table:
                 self.local_header_rows.update(rows)
                 self.period_block_rows.update(rows)
         return out
-
-    def _period_cells(self, row: list[dict[str, Any]]) -> list[tuple[int, int, str]] | None:
-        """The cells of a row beside its label, as (first column, columns spanned, text), if each names one period and
-        nothing else: "December 31, 2024", "2024", "Years ended December 31,". None for any other row."""
-        found = []
-        for c, cell in enumerate(row):
-            text = (cell["text"] or "").strip() if cell["origin"] else ""
-            if not c or not text:
-                continue
-            if len(text) > self.MAX_PERIOD_HEADING or self._is_value_cell(cell) and not YEAR_TOKEN_RE.fullmatch(text):
-                return None
-            if not (YEAR_TOKEN_RE.fullmatch(text) or PERIOD_LABEL_RE.search(text)) or len(YEAR_TOKEN_RE.findall(text)) > 1:
-                return None
-            found.append((c, cell.get("colspan", 1), text))
-        return found or None
 
     def _label_column_blocks(self) -> list[tuple[list[int], list[str]]]:
         """
@@ -3338,11 +3297,6 @@ class Table:
 
     # -- outputs --------------------------------------------------------
 
-    def display_grid(self) -> tuple[list[str], list[list[str]]]:
-        """Faithful human-readable view: raw text exactly as rendered."""
-        rows = [[cell["text"] for cell in row] for row in self.body_rows]
-        return self.column_labels, [r for r in rows if any(r)]
-
     def cell_facts(self) -> list[dict[str, Any]]:
         """
         One record per non-empty cell, with value semantics preserved.
@@ -4754,52 +4708,6 @@ class Table:
         the code is kept in the parallel list."""
         self.warnings.append(_wr.render(code, **params))
         self.warning_codes.append(code)
-
-    def _section_warnings(self) -> tuple[list[str], list[str]]:
-        # Raw labels; the registry owns the sort and dedupe of the rendering.
-        labels = [
-            f["row_label"] for f in self.cell_facts()
-            if f["normalization_status"] == "ambiguous_section_unit"
-        ]
-        if not labels:
-            return [], []
-        return ([_wr.render("TABLE_SECTION_ROW_UNRECOGNISED", labels=labels)],
-                ["TABLE_SECTION_ROW_UNRECOGNISED"])
-
-    def all_warning_codes(self) -> list[str]:
-        """Codes parallel to the parse_warnings string, section warning last."""
-        return self.warning_codes + self._section_warnings()[1]
-
-    def manifest_entry(self) -> dict[str, Any]:
-        header, rows = self.display_grid()
-        return {
-            "table_id": self.table_id,
-            "title": self.title or self.preceding_text[-120:],
-            "row_count": len(rows),
-            "column_count": len(header),
-            "header_rows": self.header_rows,
-            "scale_notes": "; ".join(
-                [f"{s}:{v}" for s, v in self.scales]
-                + [f"column:{s}:{v}" for s, v in self.column_scoped_scales]),
-            "scale_source": self.scale_source,
-            "table_currency": self.table_currency,
-            "currency_symbol": self.currency_symbol,
-            "currency_source": self.currency_source,
-            "number_locale": self.number_locale,
-            "locale_source": self.locale_source,
-            "numeric_cells": self.numeric_cell_count(),
-            # Counted here so an unfamiliar layout is visible in the manifest,
-            # not only in a flag on a row somebody may never read.
-            "ambiguous_section_cells": sum(
-                1 for f in self.cell_facts()
-                if f["normalization_status"] == "ambiguous_section_unit"
-            ),
-            "parse_warnings": ";".join(self.warnings + self._section_warnings()[0]),
-            "source_document": self.source.get("source_document", ""),
-            "source_url": self.source.get("source_url", ""),
-            "source_sha256": self.source.get("source_sha256", ""),
-            "extraction_route": self.source.get("extraction_route", "html_table"),
-        }
 
 
 def extract_tables(html: str, source: dict[str, Any] | None = None,
