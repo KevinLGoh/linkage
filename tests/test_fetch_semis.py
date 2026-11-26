@@ -28,6 +28,19 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual([f["filing_date"] for f in chosen], ["2009-01-05", "2017-03-01", "2024-02-01", "2025-12-31"])
 
 
+class TransitionReportTest(unittest.TestCase):
+    def test_only_the_all_years_mode_asks_for_10kt(self):
+        with mock.patch.object(fetch_semis.index, "list_filings", return_value=[]) as listed:
+            fetch_semis._ten_ks("0000000001")
+            fetch_semis._ten_ks("0000000001", transition=True)
+        self.assertEqual([c.kwargs["forms"] for c in listed.call_args_list], [["10-K"], ["10-K", "10-KT"]])
+
+    def test_a_transition_report_takes_the_years_next_slot(self):
+        filings = [{"accession": "a", "filing_date": "2016-03-01", "form": "10-K"},
+                   {"accession": "t", "filing_date": "2016-11-01", "form": "10-KT"}]
+        self.assertEqual(fetch_semis.assign_slots("x", filings, {}), {"a": "x_2016", "t": "x_2016b"})
+
+
 class SlotTest(unittest.TestCase):
     def test_one_filing_a_year(self):
         filings = [filing("2014-02-18", "a"), filing("2015-02-17", "b")]

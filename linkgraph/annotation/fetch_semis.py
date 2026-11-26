@@ -38,7 +38,7 @@ TEXT_NAME = re.compile(r".*\.txt", re.IGNORECASE)
 # a firm that stopped filing also takes its last 10-K, so exits are in the corpus.
 TARGET_YEARS = (2014, 2019, 2024)
 YEAR_SLACK = 1
-# The all-years mode: every original 10-K filed in these calendar years, inclusive.
+# The all-years mode: every original 10-K and 10-KT filed in these calendar years, inclusive.
 ALL_YEARS = (2009, 2025)
 
 
@@ -129,8 +129,10 @@ def _entity(anchor: Anchor) -> dict[str, str]:
     return index.resolve_entity(ticker=anchor.identifier)
 
 
-def _ten_ks(cik: str) -> list[dict[str, Any]]:
-    return [f for f in index.list_filings(cik, forms=["10-K"], limit=0) if not f["is_amendment"]]
+def _ten_ks(cik: str, transition: bool = False) -> list[dict[str, Any]]:
+    """Original 10-Ks, and with `transition` also 10-KT reports, which cover the short year a fiscal-year change leaves."""
+    forms = ["10-K", "10-KT"] if transition else ["10-K"]
+    return [f for f in index.list_filings(cik, forms=forms, limit=0) if not f["is_amendment"]]
 
 
 def survey_anchor(anchor: Anchor) -> dict[str, Any]:
@@ -292,7 +294,7 @@ def fetch(root: Path) -> int:
 
 
 def fetch_all_years(root: Path, anchors: tuple[Anchor, ...] = ANCHORS) -> int:
-    """Every 10-K of ALL_YEARS for each anchor, pinned in ALL_MANIFEST_NAME. Each run lists the anchor's filings again, so a
+    """Every 10-K and 10-KT of ALL_YEARS for each anchor, pinned in ALL_MANIFEST_NAME. Each run lists the anchor's filings again, so a
     filing that failed, or one filed since, is picked up; a filing pinned in either manifest keeps its slot and its pins."""
     sampled = {e["accession"]: e for e in _load_manifest(root)["slots"].values() if e.get("status") == "ok"}
     manifest = _load_manifest(root, ALL_MANIFEST_NAME)
@@ -302,7 +304,7 @@ def fetch_all_years(root: Path, anchors: tuple[Anchor, ...] = ANCHORS) -> int:
             entity = _entity(anchor)
             if anchor.expected_name.lower() not in entity["company_name"].lower():
                 raise LinkgraphError(f"EDGAR name {entity['company_name']!r} does not contain {anchor.expected_name!r}")
-            filings = select_all_years(_ten_ks(entity["cik"]))
+            filings = select_all_years(_ten_ks(entity["cik"], transition=True))
         except LinkgraphError as exc:
             failed += 1
             print(f"FAILED  {anchor.key:18} {exc}", flush=True)
