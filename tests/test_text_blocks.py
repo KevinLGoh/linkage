@@ -165,9 +165,18 @@ class BlockRulesTest(unittest.TestCase):
                  if line.stripped and table.span.start <= line.byte(line.indent) and line.byte(line.end_column) <= table.span.end]
         read_back = table_rows(lines)
         self.assertEqual(read_back.column_labels, ("NAME", "JURISDICTION OF INCORPORATION", "OWNED"))
-        self.assertEqual(read_back.rows, (("Acme Holdings LLC", "Delaware", "100%"), ("Acme Europe B.V", "Netherlands", "100%"),
-                                          ("Acme Japan K.K", "Japan", "60%")))
+        self.assertEqual(read_back.rows, (("Acme Holdings LLC", "Delaware", "100%"), ("Acme Europe B.V.", "Netherlands", "100%"),
+                                          ("Acme Japan K.K.", "Japan", "60%")))
         self.assertEqual(table_rows(lines, find_header=False).column_labels, ())
+
+    def test_leaders_are_dropped_and_a_word_keeps_its_period(self):
+        raw = (b"Acme Japan Inc..............  Japan\n"
+               b"Acme Anvils Limited.........  England\n"
+               b"Acme Rockets Inc. . . . . .   Nevada\n"
+               b"Acme Canada Co. ............  Ontario\n")
+        rows = table_rows([line for line in source_lines(raw, "utf-8") if line.stripped]).rows
+        self.assertEqual(rows, (("Acme Japan Inc.", "Japan"), ("Acme Anvils Limited", "England"), ("Acme Rockets Inc.", "Nevada"),
+                                ("Acme Canada Co.", "Ontario")))
 
     def test_aligned_columns_are_a_table_and_sentence_spacing_is_not(self):
         document = read(ALIGNED)

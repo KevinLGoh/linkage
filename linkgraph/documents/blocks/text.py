@@ -289,7 +289,19 @@ def _column_spans(body: list[SourceLine]) -> list[tuple[int, int]]:
 
 
 _FIELD = re.compile(r"\S+(?: \S+)*")
-_LEADER = re.compile(r"\s*\.{4,}$")
+_LEADER = re.compile(r"\.{2,}|(?:\. ){2,}\.?")
+# A leader typed straight after one of these keeps its first dot, as the word's own period.
+_ABBREVIATED = re.compile(r"(?:\b(?:inc|ltd|ltda|co|cos|corp|bros|pty|pte|bhd|sdn|cia|mfg|assn|etc|jr|sr|no|nos|st)"
+                          r"|[A-Za-z]\.[A-Za-z]{1,3})$", re.IGNORECASE)
+
+
+def _without_leaders(text: str) -> str:
+    """Dot leaders, runs of two or more dots or of dots and spaces, blanked to spaces column for column. A single period after
+    a word is not a leader; when a leader runs on from an abbreviation such as "Inc" or "B.V", its first dot is kept."""
+    def blank(match: re.Match) -> str:
+        keep = 1 if _ABBREVIATED.search(text, 0, match.start()) else 0
+        return match.group(0)[:keep] + " " * (len(match.group(0)) - keep)
+    return _LEADER.sub(blank, text)
 
 
 def _cells(line: SourceLine, spans: list[tuple[int, int]]) -> list[str]:
@@ -299,7 +311,7 @@ def _cells(line: SourceLine, spans: list[tuple[int, int]]) -> list[str]:
         overlap = [min(b, e) - max(a, s) for s, e in spans]
         best = max(range(len(spans)), key=lambda k: (overlap[k], -abs(spans[k][0] - a)))
         cells[best] = f"{cells[best]} {match.group(0)}".strip()
-    return [_LEADER.sub("", cell) for cell in cells]
+    return [" ".join(_without_leaders(cell).split()) for cell in cells]
 
 
 @dataclass(frozen=True)
