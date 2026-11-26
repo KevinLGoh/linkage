@@ -42,12 +42,14 @@ class Subsidiary:
 
 NUMBERING = re.compile(r"^\(?\d{1,3}[.)]\s+")
 FOOTNOTE = re.compile(r"\s*\(\d\)|\s*\*+")
+# A footnote mark before a name, as the table reader now shows it: "i Applied Materials 2 LLC", "(a) Atmel Sarl".
+LEADING_MARK = re.compile(r"^(?:[ivx]{1,4}|[a-z]|\([a-z0-9]{1,3}\)|\*+|[\u2020\u2021\u00a7])\s+(?=[A-Z0-9])")
 # "UCT Thermal Solutions, Inc. (a Delaware corporation)"
 ASIDE = re.compile(r"\s*\(an? ([A-Z][\w.' ]+?) (?:company|corporation|limited liability company|partnership|limited company)\)", re.IGNORECASE)
 
 
 def _split(line: str) -> tuple[str, str]:
-    line = FOOTNOTE.sub("", NUMBERING.sub("", line))
+    line = FOOTNOTE.sub("", NUMBERING.sub("", LEADING_MARK.sub("", line)))
     aside = ASIDE.search(line)
     if aside:
         return line[:aside.start()].strip(" ,."), aside.group(1)

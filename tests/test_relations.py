@@ -181,6 +181,8 @@ class TablesAndListsTest(unittest.TestCase):
         self.assertEqual(_split("UCT Thermal Solutions, Inc. (a Delaware corporation)"), ("UCT Thermal Solutions, Inc", "Delaware"))
         self.assertEqual(_split("NVIDIA International, Inc. Delaware, U.S."), ("NVIDIA International, Inc", "Delaware, U.S."))
         self.assertEqual(_split("Broadcom Singapore Pte Ltd Singapore"), ("Broadcom Singapore Pte Ltd", "Singapore"))
+        self.assertEqual(_split("i Applied Materials 2 LLC Luxembourg"), ("Applied Materials 2 LLC", "Luxembourg"))
+        self.assertEqual(_split("(a) Atmel Sarl Switzerland"), ("Atmel Sarl", "Switzerland"))
 
 
 class PatternTest(unittest.TestCase):
