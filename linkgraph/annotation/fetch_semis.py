@@ -3,14 +3,19 @@
     python3 -m linkgraph.annotation.fetch_semis --survey     # each anchor's 10-K history; writes semis_survey.json
     python3 -m linkgraph.annotation.fetch_semis              # fetch or resume; pins in semis_manifest.json
     python3 -m linkgraph.annotation.fetch_semis --verify     # re-hash local bytes, no network
+    python3 -m linkgraph.annotation.fetch_semis --all-years [--set prototype]   # every 10-K of 2009-2025; semis_all_manifest.json
+    python3 -m linkgraph.annotation.fetch_semis --verify --all-years
+    python3 -m linkgraph.annotation.fetch_semis --survey --set prototype       # writes semis_prototype_survey.json
 
 Filings go to annotation/filings/semis/, apart from the development split that tests/output_baseline.py reads. Pins work as
-in fetch_corpus: a pinned document never moves, and different content on a later fetch is an error. Output names filings
-and sizes only."""
+in fetch_corpus: a pinned document never moves, and different content on a later fetch is an error. The all-years manifest
+takes a filing already pinned in semis_manifest.json with its slot and pins, so its bytes are read from disk, not fetched
+again; semis_manifest.json itself is only written by the default mode. Output names filings and sizes only."""
 
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import re
 import sys
@@ -23,7 +28,9 @@ from ..sources.sec import filings as index
 from .fetch_corpus import HTML_NAME, SAFE_NAME, _fetch_documents, _listed_documents, _write_atomically
 
 MANIFEST_NAME = "semis_manifest.json"
+ALL_MANIFEST_NAME = "semis_all_manifest.json"
 SURVEY_NAME = "semis_survey.json"
+PROTOTYPE_SURVEY_NAME = "semis_prototype_survey.json"
 SPLIT = "semis"
 EXHIBIT_21 = re.compile(r"EX-21(\.|$)", re.IGNORECASE)
 TEXT_NAME = re.compile(r".*\.txt", re.IGNORECASE)
@@ -31,6 +38,8 @@ TEXT_NAME = re.compile(r".*\.txt", re.IGNORECASE)
 # a firm that stopped filing also takes its last 10-K, so exits are in the corpus.
 TARGET_YEARS = (2014, 2019, 2024)
 YEAR_SLACK = 1
+# The all-years mode: every original 10-K filed in these calendar years, inclusive.
+ALL_YEARS = (2009, 2025)
 
 
 @dataclass(frozen=True)
@@ -74,6 +83,45 @@ ANCHORS = (
     Anchor("marvell_group", "predecessor", "1058057", "MARVELL TECHNOLOGY GROUP"),
 )
 
+# The 50-company prototype (PLAN.md, Data and universe): with ANCHORS, about 50 businesses. Kept apart from ANCHORS, whose
+# business list fixes the relations holdout. None of these identifiers has been checked against EDGAR yet: the CIKs of
+# acquired firms are from memory, and a ticker may now belong to a newer registrant with a short history. Run
+# `--survey --set prototype` and read name_matches and first_year before fetching. Chosen for firms that tend to name
+# customers or suppliers.
+PROTOTYPE_ANCHORS = (
+    Anchor("lattice", "designer", "LSCC", "LATTICE SEMICONDUCTOR"),
+    Anchor("silicon_labs", "designer", "SLAB", "SILICON LABORATORIES"),
+    Anchor("synaptics", "designer", "SYNA", "SYNAPTICS"),
+    Anchor("rambus", "designer", "RMBS", "RAMBUS"),
+    Anchor("maxlinear", "designer", "MXL", "MAXLINEAR"),
+    Anchor("semtech", "designer", "SMTC", "SEMTECH"),
+    Anchor("monolithic_power", "designer", "MPWR", "MONOLITHIC POWER"),
+    Anchor("macom", "designer", "MTSI", "MACOM"),
+    Anchor("analog_devices", "manufacturer", "ADI", "ANALOG DEVICES"),
+    Anchor("onsemi", "manufacturer", "ON", "ON SEMICONDUCTOR"),
+    Anchor("diodes", "manufacturer", "DIOD", "DIODES"),
+    # By CIK: Cree renamed itself Wolfspeed in 2021 and was restructured in 2025.
+    Anchor("wolfspeed", "manufacturer", "895419", "Wolfspeed"),
+    Anchor("entegris", "materials", "ENTG", "ENTEGRIS"),
+    Anchor("photronics", "materials", "PLAB", "PHOTRONICS"),
+    Anchor("teradyne", "equipment", "TER", "TERADYNE"),
+    Anchor("mks", "equipment", "MKSI", "MKS"),
+    Anchor("onto", "equipment", "ONTO", "Onto Innovation"),
+    Anchor("formfactor", "equipment", "FORM", "FORMFACTOR"),
+    Anchor("axcelis", "equipment", "ACLS", "AXCELIS"),
+    Anchor("western_digital", "memory_storage", "WDC", "WESTERN DIGITAL"),
+    # By CIK: SNDK now belongs to the Sandisk spun out of Western Digital in 2025, a different registrant.
+    Anchor("sandisk", "acquired", "1000180", "SANDISK"),
+    Anchor("altera", "acquired", "768251", "ALTERA"),
+    Anchor("atmel", "acquired", "872448", "ATMEL"),
+    Anchor("fairchild", "acquired", "1036960", "FAIRCHILD SEMICONDUCTOR"),
+    Anchor("microsemi", "acquired", "310568", "MICROSEMI"),
+    Anchor("idt", "acquired", "703361", "INTEGRATED DEVICE TECHNOLOGY"),
+    Anchor("cavium", "acquired", "1175609", "CAVIUM"),
+)
+ANCHOR_SETS = {"core": ANCHORS, "prototype": PROTOTYPE_ANCHORS}
+SURVEY_NAMES = {"core": SURVEY_NAME, "prototype": PROTOTYPE_SURVEY_NAME}
+
 
 def _entity(anchor: Anchor) -> dict[str, str]:
     if anchor.identifier.isdigit():
@@ -100,9 +148,9 @@ def survey_anchor(anchor: Anchor) -> dict[str, Any]:
     }
 
 
-def survey(root: Path) -> int:
+def survey(root: Path, anchors: tuple[Anchor, ...] = ANCHORS, name: str = SURVEY_NAME) -> int:
     rows, failed = [], 0
-    for anchor in ANCHORS:
+    for anchor in anchors:
         try:
             row = survey_anchor(anchor)
         except LinkgraphError as exc:
@@ -114,8 +162,8 @@ def survey(root: Path) -> int:
             print(f"ok      {anchor.key:18} {row['cik']} {row['ten_k_count']:3} 10-Ks "
                   f"{row['first_year']}-{row['last_year']} {row['edgar_name']}{flag}", flush=True)
         rows.append(row)
-    _write_atomically(root / SURVEY_NAME, (json.dumps(rows, indent=1) + "\n").encode())
-    print(f"\n{len(rows) - failed} of {len(rows)} anchors surveyed. Survey: {root / SURVEY_NAME}")
+    _write_atomically(root / name, (json.dumps(rows, indent=1) + "\n").encode())
+    print(f"\n{len(rows) - failed} of {len(rows)} anchors surveyed. Survey: {root / name}")
     return 1 if failed else 0
 
 
@@ -139,33 +187,76 @@ def choose_filings(ten_ks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(chosen.values(), key=lambda f: f["filing_date"])
 
 
+def select_all_years(ten_ks: list[dict[str, Any]], years: tuple[int, int] = ALL_YEARS) -> list[dict[str, Any]]:
+    """Every original 10-K with an HTML primary document filed in the years, oldest first."""
+    return sorted((f for f in ten_ks if not f.get("is_amendment") and HTML_NAME.fullmatch(f["primary_document"])
+                   and years[0] <= int(f["filing_date"][:4]) <= years[1]),
+                  key=lambda f: (f["filing_date"], f["accession"]))
+
+
+def assign_slots(key: str, filings: list[dict[str, Any]], pinned: dict[str, str]) -> dict[str, str]:
+    """Accession to slot. A pinned accession keeps its slot; the rest take `<key>_<filing year>`, and a second 10-K filed in
+    the same calendar year (a fiscal-year change, or a late filing) takes `<key>_<year>b`, then `c`, in filing order."""
+    if len(set(pinned.values())) != len(pinned):
+        raise LinkgraphError(f"{key}: two pinned filings share a slot")
+    out = {f["accession"]: pinned[f["accession"]] for f in filings if f["accession"] in pinned}
+    taken = set(pinned.values())
+    for filing in filings:
+        if filing["accession"] in out:
+            continue
+        base = f"{key}_{filing['filing_date'][:4]}"
+        slot = next(base + suffix for suffix in ("", *"bcdefghij") if base + suffix not in taken)
+        out[filing["accession"]] = slot
+        taken.add(slot)
+    return out
+
+
 def _exhibit_21(cik: str, accession: str) -> list[dict[str, str]]:
     return [d for d in _listed_documents(cik, accession)
             if EXHIBIT_21.match(d["type"]) and (HTML_NAME.fullmatch(d["name"]) or TEXT_NAME.fullmatch(d["name"]))]
 
 
+def _entry(anchor: Anchor, entity: dict[str, str], filing: dict[str, Any], slot: str) -> dict[str, Any]:
+    documents = [{"name": filing["primary_document"], "type": filing["form"]}, *_exhibit_21(entity["cik"], filing["accession"])]
+    return {
+        "slot": slot, "anchor": anchor.key, "role": anchor.role, "split": SPLIT,
+        "identifier": anchor.identifier, "cik": entity["cik"], "company": entity["company_name"],
+        "accession": filing["accession"], "form": filing["form"], "filing_date": filing["filing_date"],
+        "report_date": filing["report_date"], "acceptance_datetime": filing.get("acceptance_datetime"),
+        "is_inline_xbrl": filing["is_inline_xbrl"], "documents": documents,
+    }
+
+
 def _entries(anchor: Anchor) -> list[dict[str, Any]]:
     entity = _entity(anchor)
-    out = []
-    for filing in choose_filings(_ten_ks(entity["cik"])):
-        documents = [{"name": filing["primary_document"], "type": filing["form"]}, *_exhibit_21(entity["cik"], filing["accession"])]
-        out.append({
-            "slot": f"{anchor.key}_{filing['filing_date'][:4]}", "anchor": anchor.key, "role": anchor.role, "split": SPLIT,
-            "identifier": anchor.identifier, "cik": entity["cik"], "company": entity["company_name"],
-            "accession": filing["accession"], "form": filing["form"], "filing_date": filing["filing_date"],
-            "report_date": filing["report_date"], "acceptance_datetime": filing.get("acceptance_datetime"),
-            "is_inline_xbrl": filing["is_inline_xbrl"], "documents": documents,
-        })
-    return out
+    return [_entry(anchor, entity, filing, f"{anchor.key}_{filing['filing_date'][:4]}")
+            for filing in choose_filings(_ten_ks(entity["cik"]))]
 
 
-def _load_manifest(root: Path) -> dict[str, Any]:
-    path = root / MANIFEST_NAME
+def _load_manifest(root: Path, name: str = MANIFEST_NAME) -> dict[str, Any]:
+    path = root / name
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"schema": 1, "slots": {}}
 
 
-def _save_manifest(root: Path, manifest: dict[str, Any]) -> None:
-    _write_atomically(root / MANIFEST_NAME, (json.dumps(manifest, indent=1, sort_keys=True) + "\n").encode())
+def _save_manifest(root: Path, manifest: dict[str, Any], name: str = MANIFEST_NAME) -> None:
+    _write_atomically(root / name, (json.dumps(manifest, indent=1, sort_keys=True) + "\n").encode())
+
+
+def _fetch_entry(root: Path, entry: dict[str, Any]) -> bool:
+    if not all(SAFE_NAME.fullmatch(d["name"]) for d in entry["documents"]):
+        raise LinkgraphError(f"Unsafe document name in {entry['slot']}")
+    try:
+        _fetch_documents(root, entry)
+    except LinkgraphError as exc:
+        entry["status"] = "failed"
+        entry["reason"] = str(exc)
+        print(f"FAILED  {entry['slot']:24} {exc}", flush=True)
+        return False
+    entry["status"] = "ok"
+    entry.pop("reason", None)
+    size = sum(d["size"] for d in entry["documents"])
+    print(f"ok      {entry['slot']:24} {entry['filing_date']} {len(entry['documents'])} doc(s) {size / 1e6:6.1f} MB", flush=True)
+    return True
 
 
 def fetch(root: Path) -> int:
@@ -200,9 +291,52 @@ def fetch(root: Path) -> int:
     return 1 if failed else 0
 
 
-def verify(root: Path) -> int:
+def fetch_all_years(root: Path, anchors: tuple[Anchor, ...] = ANCHORS) -> int:
+    """Every 10-K of ALL_YEARS for each anchor, pinned in ALL_MANIFEST_NAME. Each run lists the anchor's filings again, so a
+    filing that failed, or one filed since, is picked up; a filing pinned in either manifest keeps its slot and its pins."""
+    sampled = {e["accession"]: e for e in _load_manifest(root)["slots"].values() if e.get("status") == "ok"}
+    manifest = _load_manifest(root, ALL_MANIFEST_NAME)
+    failed = total = 0
+    for anchor in anchors:
+        try:
+            entity = _entity(anchor)
+            if anchor.expected_name.lower() not in entity["company_name"].lower():
+                raise LinkgraphError(f"EDGAR name {entity['company_name']!r} does not contain {anchor.expected_name!r}")
+            filings = select_all_years(_ten_ks(entity["cik"]))
+        except LinkgraphError as exc:
+            failed += 1
+            print(f"FAILED  {anchor.key:18} {exc}", flush=True)
+            continue
+        known = {e["accession"]: e for e in manifest["slots"].values() if e.get("anchor") == anchor.key}
+        reused = {a: e for a, e in sampled.items() if e.get("anchor") == anchor.key}
+        pinned = {a: e["slot"] for a, e in reused.items()} | {a: e["slot"] for a, e in known.items()}
+        if any(reused[a]["slot"] != known[a]["slot"] for a in reused.keys() & known.keys()):
+            raise LinkgraphError(f"{anchor.key}: a filing has different slots in {MANIFEST_NAME} and {ALL_MANIFEST_NAME}")
+        slots = assign_slots(anchor.key, filings, pinned)
+        for filing in filings:
+            accession = filing["accession"]
+            total += 1
+            try:
+                if accession in known and known[accession].get("status") == "ok":
+                    entry = known[accession]
+                elif accession in reused:
+                    entry = copy.deepcopy(reused[accession])
+                else:
+                    entry = _entry(anchor, entity, filing, slots[accession])
+            except LinkgraphError as exc:
+                failed += 1
+                print(f"FAILED  {slots[accession]:24} {exc}", flush=True)
+                continue
+            failed += not _fetch_entry(root, entry)
+            manifest["slots"][entry["slot"]] = entry
+            _save_manifest(root, manifest, ALL_MANIFEST_NAME)
+    print(f"\n{total - failed} of {total} filings ok. Manifest: {root / ALL_MANIFEST_NAME}")
+    return 1 if failed else 0
+
+
+def verify(root: Path, name: str = MANIFEST_NAME) -> int:
     from ..sources.sec.delivery import content_sha256
-    manifest = _load_manifest(root)
+    manifest = _load_manifest(root, name)
     bad = checked = 0
     for entry in manifest["slots"].values():
         for document in entry.get("documents", []):
@@ -220,11 +354,23 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--survey", action="store_true", help="list each anchor's 10-K history; fetches no documents")
     mode.add_argument("--verify", action="store_true", help="re-hash local bytes against the manifest; no network")
+    parser.add_argument("--all-years", action="store_true",
+                        help=f"every 10-K filed {ALL_YEARS[0]}-{ALL_YEARS[1]}, in {ALL_MANIFEST_NAME}; with --verify, check that manifest")
+    parser.add_argument("--set", choices=sorted(ANCHOR_SETS), default="core",
+                        help="anchor set for --survey and --all-years; prototype is unverified until surveyed")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent)
     args = parser.parse_args(argv)
     if args.survey:
-        return survey(args.root)
-    return verify(args.root) if args.verify else fetch(args.root)
+        if args.set == "prototype":
+            print("The prototype anchors are unverified: check name_matches and first_year before fetching.\n", flush=True)
+        return survey(args.root, ANCHOR_SETS[args.set], SURVEY_NAMES[args.set])
+    if args.verify:
+        return verify(args.root, ALL_MANIFEST_NAME if args.all_years else MANIFEST_NAME)
+    if args.all_years:
+        return fetch_all_years(args.root, ANCHOR_SETS[args.set])
+    if args.set != "core":
+        parser.error(f"{MANIFEST_NAME} holds the core set only; use --all-years for --set {args.set}")
+    return fetch(args.root)
 
 
 if __name__ == "__main__":
