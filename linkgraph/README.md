@@ -65,6 +65,8 @@ digests and stored identifiers.
 - Entity resolution reads today's `company_tickers.json`: no delisted firms, ticker history or former names.
 - Exhibits 21 and 10 load only on request and carry no items: every passage is in `front_matter`. Most subsidiary lists are
   text passages, not table passages, and `read_table` reads them only with `exhibit`, as rows without column labels.
+- 8-Ks filed before 23 August 2004 are read by their 1 to 12 numbering. A label needs a caption that names its item, items
+  must ascend, and an 8-K whose labels are all missed gets the gap for no item section.
 - 8-K items are labelled, but `documents/loader.py` does not load an 8-K's exhibits, such as the EX-99.1 press release most
   items point to.
 - `sources/` has SEC only. GLEIF, OpenFIGI and market data need their own clients.

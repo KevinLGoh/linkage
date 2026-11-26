@@ -124,7 +124,7 @@ readable passages. A filing is the unit, because the content an item describes c
 
 | Output | Meaning |
 |---|---|
-| `Section` | `key` such as `item_7`, `part_ii_item_1a` or, in an 8-K, `item_2_02`; `role`, `method`, title, and where it starts |
+| `Section` | `key` such as `item_7`, `part_ii_item_1a` or, in an 8-K, `item_2_02` (`item_5` before August 2004); `role`, `method`, title, and where it starts |
 | `role` | `content`, or `pointer` when the text only says where the content is |
 | `method` | `item_heading`, `pointer_resolved`, `title_fallback` or `structural` |
 | `NarrativeBlock` | a passage: text, kind, section, `heading_path`, source block IDs and byte span |
@@ -156,6 +156,13 @@ appears as a passage with empty text, so prose keeps its place around it.
    takes the place of step 2, because several short 8-K items in a row would look like a contents page. Every item is
    `content`: most name an exhibit, which this ruleset does not search, so steps 4 to 7 do not apply. Passages and their
    `narrative_id`s are the same as when 8-K was unsupported; only `status` and the sections changed.
+9. **8-K before 23 August 2004:** items were numbered 1 to 12, such as `Item 5. Other Events` or `Item 7(c). Exhibits`. The
+   rules have no filing date, so the document decides: any decimal label means step 8 alone, exactly as before, and a document
+   with none is read by the old numbering. A whole number is common in other text, so an old label also needs a caption that
+   names its item, such as "exhibits" or "financial statements" for Item 7; an annual report's `Item 7. Management's
+   Discussion` recast into an 8-K is not a label. Keys are `item_5` and `item_12`, which no decimal item can have, and
+   `Section.item` is the filing's own number. 10-K keys look the same, but keys are read per form. The rest of step 8 applies
+   unchanged.
 
 Heading paths come from styling alone: a style first seen below the current heading nests, and a style already on the stack closes
 what is beneath it. Pieces are joined only across page furniture, with an open sentence and a lower-case continuation, or when a
@@ -192,8 +199,15 @@ heading is broken across two lines.
 - **Section ends are simply the next section's start.** A resolved section runs until the next section starts in that document.
 - **20-F is unsupported,** by design.
 - **8-K items come from the primary document.** On 48 recent 8-Ks from twelve large issuers, every item in SEC's list was
-  found (94 of 94). Three more were found: an Item 9.01 that the filing has and SEC's list leaves out. No 8-K/A or pre-2004
-  8-K, whose items are whole numbers, was measured; the old numbering is not recognised.
+  found (94 of 94). Three more were found: an Item 9.01 that the filing has and SEC's list leaves out. On 11 8-K/As, filed
+  2012 to 2026 and all decimal, 20 of 20 matched both ways. On 20 8-Ks filed 2003 to 2004, 32 of SEC's 33 items were found,
+  and 32 of the 33 sections found are in SEC's list. Both differences are in SEC's list: JPMorgan's 0000950123-04-008604
+  lists Item 9, which its document does not have, and Pfizer's 0000078003-03-000014 has an `Item 7. Exhibits` that the list
+  leaves out. By reading, every item the documents have was found, and none was false.
+- **8-K items must ascend.** Form 8-K asks for numerical order, and every sample follows it, but an item out of order, such as
+  Item 7 after Item 12, is not found: its text stays in the item before it, and no note says so.
+- **An old 8-K label needs a caption.** `Item 5.` alone, with the prose below it, is not a label, so that filing gets the gap
+  for no item section.
 - **Labels are mine and unreviewed.** There are 78 section labels across the supported filings here.
 
 ## How the holdout was set up
