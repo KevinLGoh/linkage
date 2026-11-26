@@ -1,29 +1,15 @@
-"""Facts and passages as one body of evidence, and a check that a citation says what the filing says.
-
-A fact's evidence_id hashes the raw response, which SEC's delivery script changes on every fetch, so it cannot identify a fact
-between fetches. fact_id hashes the document's content hash instead. evidence_id stays on each row, as accepted output."""
+"""Facts and passages as one body of evidence, and a check that a citation says what the filing says."""
 
 from __future__ import annotations
 
-import hashlib
-import json
 from decimal import Decimal, InvalidOperation
 from typing import Any, Mapping, Sequence
 
 from ..core.errors import LinkgraphError
 
-FACT_SCHEME = "fact_v1"
 MAX_CITATIONS = 100
 VERIFICATION_NOTICE = ("A verified citation means the quote or number is in the filing. It does not mean a claim drawn from it is right, "
                        "so the reasoning remains yours to check.")
-
-
-def fact_id(content_sha256: str, row: Mapping[str, Any]) -> str:
-    """Stable across fetches of the same document: the content hash, and the same occurrence core/evidence_ids.py uses."""
-    element = str(row.get("source_element_id") or "")
-    occurrence: dict[str, Any] = {"element_id": element} if element else {"source_order": int(row["source_order"])}
-    canonical = json.dumps({"content_sha256": content_sha256, "occurrence": occurrence}, sort_keys=True, separators=(",", ":"))
-    return f"{FACT_SCHEME}:{hashlib.sha256(canonical.encode()).hexdigest()}"
 
 
 def _squeezed(text: str) -> str:

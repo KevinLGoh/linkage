@@ -9,8 +9,8 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..checks.source import fact_id
 from ..core.errors import LinkgraphError
+from ..core.evidence_ids import fact_id
 from ..sources.sec.delivery import content_sha256
 from ..core.refs import sha256
 from . import facts as ixbrl
