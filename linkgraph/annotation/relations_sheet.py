@@ -3,6 +3,7 @@
     python3 -m linkgraph.annotation.relations_sheet          # writes labels/relations_dev.csv; refuses to overwrite labels
     python3 -m linkgraph.annotation.relations_sheet --add-rules-frame    # appends the rules_v2 frame and the pool sizes
     python3 -m linkgraph.annotation.relations_sheet --add-tables-frame   # appends the tables frame and recounts the pools
+    python3 -m linkgraph.annotation.relations_sheet --draw-holdout       # the holdout sheet, once the rules are frozen
 
 The holdout businesses are drawn from the business list and HOLDOUT_SEED alone, before any passage is read, and no row comes
 from them. Offline: it reads only the bytes pinned in semis_manifest.json."""
@@ -35,6 +36,12 @@ SHEET = Path("labels") / "relations_dev.csv"
 POOLS = Path("labels") / "relations_dev_pools.json"
 # Drawn after the first five frames, from passages where only the extractor in extract/rules.py finds a candidate.
 RULES_FRAME, RULES_FRAME_SIZE, RULES_SEED = "rules_v2", 20, 20261129
+# The holdout sheet: the same frames from the five held-out businesses, drawn once the rules were frozen. Its filings are
+# fewer, so its frames are smaller.
+HOLDOUT_SHEET = Path("labels") / "relations_holdout.csv"
+HOLDOUT_POOLS = Path("labels") / "relations_holdout_pools.json"
+HOLDOUT_SAMPLE_SEED = 20261201
+HOLDOUT_FRAME_SIZES = {"rule_named": 25, "rule_unnamed": 15, "hard": 20, "random": 30, "ex21": 5, "rules_v2": 10, "tables": 8}
 # Customer tables, whose passages carry no text: the introducing sentence and the rows, joined by ROW_SEPARATOR.
 TABLES_FRAME, TABLES_FRAME_SIZE, TABLES_SEED = "tables", 10, 20261130
 ROW_SEPARATOR = " || "
@@ -180,19 +187,21 @@ def table_rows(root: Path, entry: dict[str, Any]) -> list[dict[str, Any]]:
             for t in customer_tables(narrative, content, document.encoding)]
 
 
-def strata(root: Path) -> dict[str, list[dict[str, Any]]]:
+def strata(root: Path, held_out: bool = False) -> dict[str, list[dict[str, Any]]]:
+    """Every row each frame could draw, from the development filings, or with `held_out` from the holdout businesses'."""
     manifest = json.loads((root / MANIFEST_NAME).read_text(encoding="utf-8"))
     held = holdout_businesses()
     pools: dict[str, list[dict[str, Any]]] = {}
     for _, entry in sorted(manifest["slots"].items()):
-        if entry.get("status") != "ok" or business(entry["anchor"]) in held:
+        if entry.get("status") != "ok" or (business(entry["anchor"]) in held) != held_out:
             continue
         for row in filing_passages(root, entry):
             name = stratum(row)
             if name:
                 pools.setdefault(name, []).append(row)
-        if ex21_row(root, entry):
-            pools.setdefault("ex21", []).append({})
+        exhibit = ex21_row(root, entry)
+        if exhibit:
+            pools.setdefault("ex21", []).append(exhibit)
         pools.setdefault(TABLES_FRAME, []).extend(table_rows(root, entry))
     return pools
 
@@ -208,6 +217,25 @@ def _write_pools(root: Path, pools: dict[str, list[dict[str, Any]]]) -> dict[str
     sizes = {name: len(pool) for name, pool in sorted(pools.items())}
     (root / POOLS).write_text(json.dumps({"rules_sha256": rules_sha256(), "pool_sizes": sizes}, indent=1) + "\n", encoding="utf-8")
     return sizes
+
+
+def draw_holdout(root: Path) -> int:
+    """Write the holdout sheet. It prints counts only, so drawing it does not show its passages."""
+    path = root / HOLDOUT_SHEET
+    if path.exists():
+        raise SystemExit(f"{path} exists and may hold labels; move it away to draw again")
+    pools = strata(root, held_out=True)
+    rng = random.Random(HOLDOUT_SAMPLE_SEED)
+    seen: set[str] = set()
+    rows = [{**row, "frame": frame} for frame, size in HOLDOUT_FRAME_SIZES.items() for row in _take(pools.get(frame, []), size, rng, seen)]
+    rng.shuffle(rows)
+    _write(path, [{**row, "row_id": f"h{i:03d}", "relationships": "", "notes": ""} for i, row in enumerate(rows, 1)])
+    sizes = {name: len(pool) for name, pool in sorted(pools.items())}
+    (root / HOLDOUT_POOLS).write_text(json.dumps({"rules_sha256": rules_sha256(), "pool_sizes": sizes}, indent=1) + "\n",
+                                      encoding="utf-8")
+    counts = {frame: sum(1 for r in rows if r["frame"] == frame) for frame in HOLDOUT_FRAME_SIZES}
+    print(f"{len(rows)} rows to {path}: {counts}. Pool sizes: {sizes}")
+    return 0
 
 
 def add_tables_frame(root: Path) -> int:
@@ -252,7 +280,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent)
     parser.add_argument("--add-rules-frame", action="store_true", help="append the rules_v2 frame and write the pool sizes")
     parser.add_argument("--add-tables-frame", action="store_true", help="append the tables frame and recount the pool sizes")
+    parser.add_argument("--draw-holdout", action="store_true", help="write the holdout sheet; prints counts only")
     args = parser.parse_args(argv)
+    if args.draw_holdout:
+        return draw_holdout(args.root)
     if args.add_rules_frame:
         return add_rules_frame(args.root)
     if args.add_tables_frame:
