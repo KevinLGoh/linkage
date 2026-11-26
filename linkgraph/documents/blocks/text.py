@@ -493,11 +493,13 @@ def _near_breaks(lines: list[SourceLine]) -> set[int]:
     return {content[i].number for b in breaks for i in range(b - 2, b + 2) if 0 <= i < len(content)}
 
 
-def _exclusions(lines: list[SourceLine]) -> list[Exclusion]:
+def _exclusions(lines: list[SourceLine], page_numbers: list[SourceLine]) -> list[Exclusion]:
+    """SEC's tags, ruling lines, and the page numbers inside a block joined across them."""
+    inside = {id(line) for line in page_numbers}
     found: list[Exclusion] = []
     for line in lines:
         ranges = list(line.tags)
-        if line.rule:
+        if line.rule or id(line) in inside:
             ranges += [m.span() for m in re.finditer(r"\S+", line.text)]
         for a, b in sorted(ranges):
             characters = visible_characters(line.raw[a:b])
@@ -549,6 +551,23 @@ def _continuation(raw: _Raw, group: list[SourceLine], lines: list[SourceLine], i
     return "across_blank_line"
 
 
+def _page_numbers_crossed(raws: list[_Raw], group: list[SourceLine], lines: list[SourceLine], index: dict[int, int]) -> int:
+    """How many page numbers, such as a footer and the next page's header, stand between a list entry left open and a chunk
+    taking it up in lower case after the break, or 0. Passages join only paragraphs and short lines across a page number, so
+    the entry is one block here, with the page numbers left out of its text."""
+    count = 0
+    while count < len(raws) and raws[-1 - count].signals.get("page_number"):
+        count += 1
+    if not count or count == len(raws) or raws[-1 - count].type != "list_item":
+        return 0
+    numbers = {id(line) for raw in raws[-count:] for line in raw.lines}
+    between = lines[index[id(raws[-1 - count].lines[-1])] + 1:index[id(group[0])]]
+    before, after = _block_text(raws[-1 - count].lines), _block_text(group)
+    crossed = any(line.page_break for line in between) and all(not line.stripped or id(line) in numbers for line in between)
+    taken_up = after[:1].islower() and not _BULLET.match(after) and not _ENUMERATOR.match(after)
+    return count if crossed and taken_up and before[-1] not in _CLOSED else 0
+
+
 _OPEN_WORD = re.compile(r"\b[a-z]+$")
 
 
@@ -572,6 +591,7 @@ def text_blocks(content: bytes, encoding: str) -> tuple[list[_Raw], list[Exclusi
     pages = 1 + sum(line.page_break for line in lines)
     context = _Context(_measure(prose), _near_breaks(lines), pages, Counter(_shape(line.stripped) for line in prose))
     raws: list[_Raw] = []
+    page_numbers: list[SourceLine] = []
     for unit in units:
         if unit.kind == "table":
             body = [line for line in unit.lines if not line.rule]
@@ -592,6 +612,12 @@ def text_blocks(content: bytes, encoding: str) -> tuple[list[_Raw], list[Exclusi
             if kind in {"paragraph", "text"} and text[:1].islower() and group[0].number not in centred:
                 _uncentre(raws)
             across = _continuation(raws[-1], group, lines, index) if position == 0 and raws else None
+            crossed = position == 0 and kind in {"paragraph", "text"} and not across and _page_numbers_crossed(
+                raws, group, lines, index)
+            if crossed:
+                page_numbers += [line for raw in raws[-crossed:] for line in raw.lines]
+                del raws[-crossed:]
+                across = "across_page_number"
             if across:
                 joined = raws[-1].lines + group
                 kind, signals = _classify(joined, _block_text(joined), False, listing, False, context)
@@ -600,7 +626,7 @@ def text_blocks(content: bytes, encoding: str) -> tuple[list[_Raw], list[Exclusi
             if kind in {"paragraph", "text"} and raws and raws[-1].type in {"table", "footnote"} and _TABLE_NOTE.match(text):
                 kind = "footnote"           # numbered notes straight under a table
             raws.append(_Raw(kind, group, signals))
-    return raws, _exclusions(lines)
+    return raws, _exclusions(lines, page_numbers)
 
 
 def extract_text(document: Document, *, role: str) -> UnstructuredDocument:

@@ -389,6 +389,28 @@ class BlockRulesTest(unittest.TestCase):
         self.assertEqual(passage_problems(narrative.result, narrative.documents), {k: [] for k in ("coverage", "text", "provenance", "structure")})
         self.assertIn("from time to time. The Executive", narrative.result.blocks[0].text)
 
+    def test_a_list_entry_split_by_page_numbers_is_one_block_without_them(self):
+        raw = (b"Key provisions of these agreements, which the parties will sign at closing, will include:\n\n"
+               b"         -        Acme will lease the aircraft from the Owner at a fair market rental\n"
+               b"                  rate based on 1% of the purchase price per month, with\n\n\n"
+               b"                                     - 2 -\n<PAGE>   3\n\n"
+               b"                  certain costs passed through on a shared basis, subject to a\n"
+               b"                  minimum required rent equal to 50% usage by Acme.\n\n"
+               b"         -        Acme will pay applicable sales and use taxes attributable to\n"
+               b"                  its usage of the aircraft.\n")
+        document = read(raw, "ex10-1.txt")
+        self.assertEqual([(b.block_type, b.text[-12:], dict(b.signals)) for b in document.blocks], [
+            ("paragraph", "ill include:", {}), ("list_item", "age by Acme.", {"printed_lines": 4, "across_page_number": True}),
+            ("list_item", "he aircraft.", {"printed_lines": 2})])
+        self.assertEqual(clean(document, raw), {})
+        self.assertEqual(sorted(raw[e.start:e.end] for e in document.excluded), [b"-", b"-", b"2", b"3", b"<PAGE>"])
+        narrative = loader.exhibit_narrative(Document.of(f"{BASE}/ex10-1.txt", "ex10-1.txt", raw, FilingId(CIK, ACCESSION)), "EX-10.1")
+        self.assertEqual(passage_problems(narrative.result, narrative.documents), {k: [] for k in ("coverage", "text", "provenance", "structure")})
+        self.assertIn("per month, with certain costs passed through", narrative.result.blocks[1].text)
+        capital = raw.replace(b"certain costs", b"Certain costs")
+        self.assertEqual([b.block_type for b in read(capital, "ex10-1.txt").blocks],
+                         ["paragraph", "list_item", "page_artifact", "page_artifact", "paragraph", "list_item"])
+
     def test_a_roman_page_number_with_a_period_or_dashes_is_a_page_artifact_where_page_numbers_sit(self):
         contents = (b"                          TABLE OF CONTENTS\n\n<TABLE>\n"
                     b"      1.1  Defined Terms..............................................     1\n"
