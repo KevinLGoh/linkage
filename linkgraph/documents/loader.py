@@ -27,10 +27,13 @@ CACHE_SIZE = 4
 EXHIBIT_TYPES = ("EX-21", "EX-10")
 EXHIBIT_LIMIT = 20
 EXHIBIT_CACHE_SIZE = 64
+LISTING_CACHE_SIZE = 64
 _EXHIBIT_TYPE = re.compile(r"EX-\d+", re.IGNORECASE)
+_ANY_EXHIBIT = re.compile(r"EX-\d+(\.|$)", re.IGNORECASE)
 _HTML_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.html?", re.IGNORECASE)
 _cache: "OrderedDict[tuple[str, str, str], FilingNarrative]" = OrderedDict()
 _exhibit_cache: "OrderedDict[tuple[str, str, str, str], Exhibit]" = OrderedDict()
+_listing_cache: "OrderedDict[tuple[str, str], tuple[tuple[str, str], ...]]" = OrderedDict()
 _lock = threading.Lock()
 
 
@@ -64,7 +67,10 @@ def _type_pattern(types: Sequence[str]) -> re.Pattern[str]:
 def exhibit_names(raw: bytes, types: Sequence[str]) -> list[tuple[str, str]]:
     """(type, name) of each HTML document an index page lists under one of `types` or a numbered part of one, in page order:
     EX-10 takes EX-10 and EX-10.1 but not EX-101. Names that are not plain file names are ignored."""
-    pattern = _type_pattern(types)
+    return _names(raw, _type_pattern(types))
+
+
+def _names(raw: bytes, pattern: re.Pattern[str]) -> list[tuple[str, str]]:
     found: list[tuple[str, str]] = []
     header: list[str] | None = None
     for row in _index.index_page_rows(raw):
@@ -189,12 +195,31 @@ def _exhibit_types(types: Sequence[str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(t.upper() for t in types))
 
 
+def _listing(filing: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
+    """Every HTML exhibit on the filing's index page, as `exhibit_names` gives them. The page is read once per filing; a page that
+    could not be read is not kept, so the next call tries again."""
+    key = (filing["cik"], filing["accession"])
+    with _lock:
+        if key in _listing_cache:
+            _listing_cache.move_to_end(key)
+            return _listing_cache[key]
+    raw = _transport.http_get(f"{_index.filing_base_url(filing['cik'], filing['accession'])}/{filing['accession']}-index.htm")
+    listing = tuple(_names(raw, _ANY_EXHIBIT))
+    with _lock:
+        _listing_cache[key] = listing
+        _listing_cache.move_to_end(key)
+        while len(_listing_cache) > LISTING_CACHE_SIZE:
+            _listing_cache.popitem(last=False)
+    return listing
+
+
 def _listed(filing: Mapping[str, Any], types: tuple[str, ...]) -> list[tuple[str, str]]:
     """The exhibits of `types` on the filing's index page, each name once."""
-    raw = _transport.http_get(f"{_index.filing_base_url(filing['cik'], filing['accession'])}/{filing['accession']}-index.htm")
+    pattern = _type_pattern(types)
     first: dict[str, str] = {}
-    for exhibit_type, name in exhibit_names(raw, types):
-        first.setdefault(name, exhibit_type)
+    for exhibit_type, name in _listing(filing):
+        if pattern.match(exhibit_type):
+            first.setdefault(name, exhibit_type)
     return [(exhibit_type, name) for name, exhibit_type in first.items()]
 
 
@@ -258,3 +283,4 @@ def clear_cache() -> None:
     with _lock:
         _cache.clear()
         _exhibit_cache.clear()
+        _listing_cache.clear()

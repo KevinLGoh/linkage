@@ -204,6 +204,31 @@ class LoadExhibitsTest(Case):
         self.assertNotIn(f"{BASE}/ex21.htm", self.sec.asked)
         self.assertIs(loader.load_exhibit(FILING, "ex21-1.htm"), first.exhibits[1])
 
+    def test_the_index_page_is_read_once_per_filing(self):
+        index = f"{BASE}/{ACCESSION}-index.htm"
+        loader.load_exhibits(FILING, ("EX-21",))
+        loader.load_exhibits(FILING)
+        loader.load_exhibit(FILING, "ex10-2.htm")
+        with self.assertRaises(LinkgraphError):
+            loader.load_exhibit(FILING, "ex13.htm")
+        self.assertEqual(self.sec.asked.count(index), 1)
+        loader.clear_cache()
+        loader.load_exhibits(FILING, ("EX-21",))
+        self.assertEqual(self.sec.asked.count(index), 2)
+
+    def test_an_unreadable_index_page_is_tried_again(self):
+        self.sec.pages = {k: v for k, v in PAGES.items() if not k.endswith("-index.htm")}
+        self.assertEqual(loader.load_exhibits(FILING).exhibits, ())
+        self.sec.pages = PAGES
+        self.assertEqual(len(loader.load_exhibits(FILING).exhibits), 4)
+
+    def test_the_listing_cache_is_bounded(self):
+        for n in range(loader.LISTING_CACHE_SIZE + 3):
+            accession = f"0000000001-25-{n:06d}"
+            self.sec.pages = {**PAGES, f"https://www.sec.gov/Archives/edgar/data/1/{accession.replace('-', '')}/{accession}-index.htm": INDEX}
+            self.assertEqual(len(loader._listed({**FILING, "accession": accession}, ("EX-21",))), 2)
+        self.assertEqual(len(loader._listing_cache), loader.LISTING_CACHE_SIZE)
+
     def test_load_exhibit_by_name(self):
         self.assertEqual(loader.load_exhibit(FILING, "ex10-2.htm").type, "EX-10.2")
         for name in ("ex13.htm", "ex10-3.pdf", "nothing.htm", "outside.htm"):
