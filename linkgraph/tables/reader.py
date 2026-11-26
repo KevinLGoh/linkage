@@ -123,17 +123,34 @@ def _reads_as_header(cell: str) -> bool:
     return allowed and any(token in _HEADER_WORDS or token == "%" for token in tokens)
 
 
+# A row naming the whole list, "Subsidiaries of The Coca-Cola Company As of December 31, 2025", rather than a group within it,
+# such as "U.S. Subsidiaries:", which belongs with the rows below it.
+_LIST_TITLE = re.compile(r"\bexhibit\s+\d|\bsubsidiaries\s+of\b|\blist\s+of\b|\bas\s+of\b", re.IGNORECASE)
+
+
+def _header_row(row: tuple[str, ...]) -> bool:
+    filled = [i for i, cell in enumerate(row) if cell]
+    return bool(filled) and filled != [0] and all(_reads_as_header(row[i]) for i in filled)
+
+
 def first_row_as_labels(view: TableView) -> TableView:
     """A table read without a header (`find_header` False), with its first row as the column labels if it reads as a header row
     over a list such as a subsidiary list: "Name | Jurisdiction". Each filled cell must read as a column header, a lone filled cell
-    must not be the first (that is a title), and at least one row must follow. Any other table is returned as it is."""
+    must not be the first (that is a title), and at least one row must follow. The header row may instead be the second, below
+    one row with only its first cell filled, as a title spanning the table reads: that row leaves the rows for `header_lines` if it
+    names the whole list, as "Subsidiaries of ..." or "... as of December 31, 2025" does, and otherwise stays the first row, since
+    it may head a group. Any other table is returned as it is."""
     if any(view.column_labels) or view.header_lines or len(view.rows) < 2 or len(view.column_labels) < 2:
         return view
     first = view.rows[0]
-    filled = [i for i, cell in enumerate(first) if cell]
-    if not filled or filled == [0] or not all(_reads_as_header(first[i]) for i in filled):
+    if _header_row(first):
+        return replace(view, column_labels=tuple(first), rows=view.rows[1:], header_lines=(row_text(first),))
+    title, header = first, view.rows[1]
+    if len(view.rows) < 3 or [i for i, cell in enumerate(title) if cell] != [0] or not _header_row(header):
         return view
-    return replace(view, column_labels=tuple(first), rows=view.rows[1:], header_lines=(row_text(first),))
+    if _LIST_TITLE.search(title[0]):
+        return replace(view, column_labels=tuple(header), rows=view.rows[2:], header_lines=(row_text(title), row_text(header)))
+    return replace(view, column_labels=tuple(header), rows=(title, *view.rows[2:]), header_lines=(row_text(header),))
 
 
 def _label_blocks(table: Any, groups: list[list[int]], kept: list[int]) -> tuple[tuple[int, tuple[str, ...]], ...]:

@@ -278,6 +278,25 @@ class HeaderRowTest(unittest.TestCase):
                 view = self.view(first, ("Acme Europe B.V.", "Netherlands"))
                 self.assertIs(table_reader.first_row_as_labels(view), view)
 
+    def test_a_header_row_below_a_title_row(self):
+        title = ("Subsidiaries of The Coca-Cola Company As of December 31, 2025", "")
+        view = table_reader.first_row_as_labels(self.view(title, ("", "Organized Under Laws of:"), ("The Coca-Cola Company", "Delaware"),
+                                                          ("Coca-Cola Ltd.", "Canada")))
+        self.assertEqual((view.column_labels, view.rows), (("", "Organized Under Laws of:"), (("The Coca-Cola Company", "Delaware"), ("Coca-Cola Ltd.", "Canada"))))
+        self.assertEqual(view.header_lines, (title[0], "Organized Under Laws of:"))
+        group = table_reader.first_row_as_labels(self.view(("U.S. Subsidiaries:", ""), ("Name", "Jurisdiction"), ("Acme Holdings LLC", "Delaware")))
+        self.assertEqual((group.column_labels, group.rows), (("Name", "Jurisdiction"), (("U.S. Subsidiaries:", ""), ("Acme Holdings LLC", "Delaware"))))
+        self.assertEqual(group.header_lines, ("Name Jurisdiction",))
+
+    def test_other_rows_below_a_title_row_are_rows(self):
+        for rows in ((("EXHIBIT 21", ""), ("Subsidiaries of Acme Corp", ""), ("Name", "Jurisdiction"), ("Acme Holdings LLC", "Delaware")),
+                     (("Majority-Owned Subsidiaries", ""), ("Name of Company", "Where Organized")),
+                     (("EXHIBIT 21", ""), ("Acme Holdings LLC", "Delaware"), ("Acme Europe B.V.", "Netherlands")),
+                     (("Subsidiaries of Acme Corp", "Delaware"), ("Name", "Jurisdiction"), ("Acme Holdings LLC", "Delaware"))):
+            with self.subTest(rows=rows):
+                view = self.view(*rows)
+                self.assertIs(table_reader.first_row_as_labels(view), view)
+
     def test_a_header_row_alone_or_a_table_with_labels_is_left_alone(self):
         alone = self.view(("Name", "Jurisdiction"))
         self.assertIs(table_reader.first_row_as_labels(alone), alone)
