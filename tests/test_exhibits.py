@@ -304,6 +304,8 @@ class HeaderRowTest(unittest.TestCase):
         self.assertEqual((below.rows, below.header_lines), ((group, exhibit, ("Acme Holdings LLC", "Delaware")), ("Name of Company Where Organized",)))
         alone = table_reader.first_row_as_labels(self.view(("Majority-Owned Subsidiaries", ""), header))
         self.assertEqual((alone.column_labels, alone.rows, alone.header_lines), (header, (("Majority-Owned Subsidiaries", ""),), ("Name of Company Where Organized",)))
+        bare = table_reader.first_row_as_labels(self.view(("Subsidiaries of Acme Corp", ""), ("Name", "Jurisdiction")))    # a header and nothing more
+        self.assertEqual((bare.column_labels, bare.rows, bare.header_lines), (("Name", "Jurisdiction"), (), ("Subsidiaries of Acme Corp", "Name Jurisdiction")))
 
     def test_a_header_row_below_four_title_rows_is_not_looked_for(self):
         view = self.view(("EXHIBIT 21", ""), ("Acme Corp", ""), ("Subsidiaries of Acme Corp", ""), ("As of December 31, 2025", ""),
