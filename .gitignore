@@ -7,3 +7,4 @@ tests/baseline/
 .env
 linkgraph/annotation/llm_cache/
 linkgraph/annotation/sec_names/
+linkgraph/annotation/graph/
