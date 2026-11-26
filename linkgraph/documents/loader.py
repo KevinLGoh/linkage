@@ -388,7 +388,9 @@ _LIST_ROW = re.compile(rf"\s*(?:exhibit\s+(?:no\.?\s*)?|ex-)?({_NUMBER})(?:\s|$)
 # EX-4.01: a filer that numbers its exhibits 1.01 and 4.01 lists them that way.
 _ITEM_NUMBER = re.compile(r"[1-9]\.0\d")
 # "Exhibit 4.1 to the Registration Statement" or "to Pfizer's Current Report" is another filing's exhibit; "to this report" is not.
-_ELSEWHERE = re.compile(r"\s*(?:to|of|in)\s+(?:the|our|its|their|[a-z][\w&.-]*['’]s)\b", re.IGNORECASE)
+# So is "Exhibit 4(i) to ExxonMobil Holdings Corporation's Form 8-K", with a lettered part and a name of several capitalised words.
+_ELSEWHERE = re.compile(r"(?:\s*\((?:[ivx]{1,4}|[a-z])\))?\s*(?:to|of|in)\s+(?:the|our|its|their|[a-z][\w&.-]*['’]s"
+                        r"|(?-i:(?:[A-Z][\w&.,-]*\s+){1,5}[A-Z][\w&.-]*)['’]s)\b", re.IGNORECASE)
 
 
 def exhibit_number(exhibit_type: str) -> tuple[int, str | None]:

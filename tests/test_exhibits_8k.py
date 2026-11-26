@@ -108,9 +108,19 @@ class ItemLinksTest(Case):
         for text in ("The Indenture is filed as Exhibit 4.1 to the Registration Statement.",
                      "a copy of which was filed as Exhibit 2.1 to Pfizer’s Current Report on Form 8-K filed in 2023",
                      "including the Exhibit attached hereto", "9.01 Financial Statements and Exhibits.", "2.02 Results of Operations",
-                     "Item 7. Financial Statements and Exhibits", "In 2026, revenue rose."):
+                     "Item 7. Financial Statements and Exhibits", "In 2026, revenue rose.",
+                     "incorporated by reference to Exhibit 4.1 to Exxon Mobil Corporation’s Report on Form 8-K of March 20, 2014",
+                     "incorporated by reference to Exhibit 4(i) to ExxonMobil Holdings Corporation’s Registration Statement",
+                     "incorporated by reference to Exhibit 10(t) of the Form 10-K of St. Paul Travelers"):
             with self.subTest(text=text):
                 self.assertEqual(self.numbers(text), [])
+
+    def test_a_number_with_a_lettered_part_or_a_named_report_of_this_filing(self):
+        for text, expected in (("filed as Exhibit 3(i) hereto", [((3, None), True)]),
+                               ("furnished as Exhibit 99.1 to this Current Report on Form 8-K", [((99, "1"), True)]),
+                               ("attached as Exhibit 99.1 to this Report. Acme’s release", [((99, "1"), True)])):
+            with self.subTest(text=text):
+                self.assertEqual(self.numbers(text), expected)
 
     def test_matching_listed_exhibits(self):
         listed = [((99, "2"), "ex99-2.htm"), ((10, "1"), "ex10-1.htm")]
