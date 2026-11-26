@@ -92,7 +92,7 @@ hash are in `labels/relations_holdout_pools.json`. The frozen rules' predictions
 `labels/predictions_rules_frozen.json`. Nobody had read its passages before it was labelled. Label it exactly like the
 development sheet, then score it once. A rule changed after that needs a new holdout. While the rules were being finished, extraction output from the whole corpus, holdout filings included, was
 inspected for faults. No rule was changed on what only holdout filings showed; those faults are listed in `FEASIBILITY.md`
-and wait until the holdout has been scored.
+and wait until the holdout has been scored. It was scored once on 27 November 2026, with the owner's labels; it is now used.
 
 The text rules in `measure_semis.py` were written while reading candidate strings from all 69 filings, the holdout ones
 included. So was one change to `extract/rules.py`: dropping "revenue from", after a count of candidates over the whole
