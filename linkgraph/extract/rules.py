@@ -16,7 +16,7 @@ LIST = rf"{NAME}(?:\s*[;,]\s*(?:and\s+)?{NAME})*(?:,?\s+and\s+{NAME})?"
 # What may stand between a list of names and its verb: a dash, an adverb, a relative pronoun.
 BEFORE_VERB = (r"(?:\s*[\u2014\u2013]\s*|,?\s+)(?:(?:worldwide|together|collectively|individually|each|alone|in the aggregate)\s+)?"
                r"(?:(?:who|which|that)\s+)?")
-SHARE_VERB = (r"(?:accounted|represented|comprised|constituted)\s+(?:for\s+)?"
+SHARE_VERB = (r"(?:accounted|accounting|represented|representing|comprised|comprising|constituted)\s+(?:for\s+)?"
               r"(?:approximately\s+|about\s+|more than\s+|over\s+|greater than\s+)?(?:\d|ten\b)")
 # An aside in parentheses can separate the names of a list; patterns also read the sentence without them.
 ASIDE = re.compile(r"\s*\([^()]{0,300}\)")
@@ -32,7 +32,12 @@ CUSTOMER_PATTERNS = (
     re.compile(rf"\b(?i:revenues?|sales)\s+(?:generated\s+|made\s+)?through\s+({LIST})"),
     re.compile(rf"\b(?i:distributors?|customers?)\s+(?:is|was|are|were)\s+({LIST})"),
     # "Customers accounting for greater than 10% of total revenues in fiscal year 2019 included Micron Technology, Inc.; ..."
-    re.compile(rf"\b(?i:customers?)\b[^.;]{{0,120}}?\b(?:included|includes|were|are)\s+({LIST})"),
+    re.compile(rf"\b(?i:customers?)\b[^.;]{{0,120}}?\b(?:included|includes|include|were|are):?\s+({LIST})"),
+    # "our largest end customer (Apple)", "our largest end customer, Apple Inc. ("Apple"), through ..."
+    re.compile(rf"\b(?:end\s+)?customers?\s+\(({NAME})\)"),
+    re.compile(rf"\b(?:largest|major|significant|primary)\s+(?:end\s+)?customers?,\s+({NAME})(?:\s*\([^)]{{0,30}}\))?,"),
+    # "revenues from Apple, Samsung and Xiaomi each comprised 10% or more": with "each", the names are buyers, not product lines.
+    re.compile(rf"\b(?i:revenues?|sales)\s+from\s+({LIST}),?\s+each\s+(?:comprised|accounted|represented|constituted)"),
     re.compile(rf"\b(?:largest|major|significant|top)\s+(?:OEM\s+)?customers?,?\s+(?:including|such as)\s+({LIST})"),
 )
 SUPPLIER_PATTERNS = (
@@ -41,7 +46,8 @@ SUPPLIER_PATTERNS = (
     re.compile(rf"({NAME})(?:\s*\([^)]{{0,60}}\))?,?\s+(?:manufactures|fabricates|produces|supplies|assembles)\s+"
                r"(?:all|substantially all|most|the majority|a significant portion|a substantial portion)\s+of\s+our"),
     re.compile(rf"\b(?:foundr(?:y|ies)|wafer suppliers?|suppliers?|subcontractors?),?\s+(?:including|such as)\s+({LIST})"),
-    re.compile(rf"\b(?:foundry|wafer|supply|manufacturing|assembly|test|purchase|sourcing)\s+"
+    # Not "supply agreement with": it does not say who supplies whom.
+    re.compile(rf"\b(?:foundry|wafer|purchase|sourcing)\s+"
                rf"(?:arrangements?|agreements?|contracts?|relationships?)\s+with\s+({LIST})"),
     re.compile(rf"\b(?:purchased?|purchases|bought|procured?)\b[^.;]{{0,80}}?\bfrom\s+({NAME})"),
     re.compile(rf"\bsupply\s+(?:of\s+[^.;]{{0,40}}?\s+)?from\s+({NAME})"),
@@ -72,6 +78,9 @@ NEGATED = re.compile(r"\bno (?:single |other )?customer\b|\bdid not have any\b|\
 PROPOSED = re.compile(r"\bpropos|\bpending\b|\bdefinitive agreement\b|\bexpect(?:s|ed)? to (?:acquire|enter)\b", re.IGNORECASE)
 
 
+TRANSPOSED = re.compile(r"^(?:(?:fiscal\s+)?(?:19|20)\d\d\s*){2,}$|^year ended\b", re.IGNORECASE)
+# Sentences about rivals or joint ventures name firms that are not suppliers, even beside supply words.
+NOT_SUPPLY = re.compile(r"\bcompet\w*|\bjoint venture\b|\brivals?\b", re.IGNORECASE)
 # A table of customers is recognised by the sentence that introduces it, which names customers and a share of sales.
 TABLE_SUBJECT = re.compile(r"\b(?:customers?|distributors?)\b", re.IGNORECASE)
 TABLE_SHARE = re.compile(r"\b10\s?%|\bten percent\b|\b10 percent\b|\baccounted for\b|\bas a percentage of\b|\bgreater than\b",
@@ -79,7 +88,8 @@ TABLE_SHARE = re.compile(r"\b10\s?%|\bten percent\b|\b10 percent\b|\baccounted f
 # A row's firm is everything before its first figure, less a footnote mark: "Applied Materials, Inc. (1) 35 % 38 %".
 ROW_NAME = re.compile(r"^(.*?)(?:\s*\(\d\)|\s*\*+)*(?=\s+(?:\$|\*|\u2014|\u2013|--|\(?\d)|$)")
 # Anonymous rows ("Customer A"), totals, labels ending in a colon, and footnotes below the table ("* Less than 10%").
-ANONYMOUS_ROW = re.compile(r"^(?:(?:customer|company|distributor|oem|end customer)s?\s+[A-Z0-9]\b|total\b|\*|\(\d\)|\(\w\)\s)|:$",
+ANONYMOUS_ROW = re.compile(r"^(?:(?:customer|company|distributor|oem|end customer|licensee)s?(?:/\w+)?\s+(?:[A-Z0-9]\b|\([a-z0-9]\))"
+                           r"|total\b|\*|\(\d\)|\(\w\)\s)|:$",
                            re.IGNORECASE)
 
 
@@ -98,7 +108,7 @@ def _names(capture: str) -> list[str]:
     for part in parts:
         name = re.sub(r"^and\s+|\s+(?:of|and|&)$", "", part.strip(" .,;'"))
         words = name.lower().split()
-        if len(name) < 2 or not words or words[0].rstrip(".,'") in NOT_A_NAME or all(w in LEGAL_ONLY for w in words) \
+        if len(name) < 2 or not words or words[0].rstrip(".,'") in NOT_A_NAME or words[-1].endswith("-based") or all(w in LEGAL_ONLY for w in words) \
                 or all(w.rstrip(".,'") in PLACES | {"and"} for w in words):
             continue
         out.append(name)
@@ -117,7 +127,9 @@ def _merge_suffixes(names: list[str]) -> list[str]:
 
 
 def _key_words(name: str) -> tuple[str, ...]:
-    return tuple(w for w in re.sub(r"[^a-z0-9& ]", " ", name.lower()).split() if w not in LEGAL_ONLY)
+    # A trailing plural "s" is ignored: one filing writes both "Applied Material" and "Applied Materials".
+    return tuple(w[:-1] if len(w) > 3 and w.endswith("s") else w
+                 for w in re.sub(r"[^a-z0-9& ]", " ", name.lower()).split() if w not in LEGAL_ONLY)
 
 
 def _without_tails(candidates: list[Candidate]) -> list[Candidate]:
@@ -165,7 +177,8 @@ def extract_table(rows: list[str], context: str, issuer: str = "") -> list[Candi
     row, as the table reader gives it, so the source check can find it in one row. Anonymous rows ("Customer A") and totals
     give nothing."""
     intro = table_intro(context)
-    if intro is None:
+    # A table with its firms under year columns ("2019 2018 2017", then a row of names per rank) cannot be read row by row.
+    if intro is None or any(TRANSPOSED.match(row.strip()) for row in rows):
         return []
     base = "receivables" if re.search(r"receivable", intro, re.IGNORECASE) and not re.search(r"revenue|sales", intro, re.IGNORECASE) \
         else "revenue"
@@ -193,6 +206,8 @@ def extract(text: str, issuer: str = "") -> list[Candidate]:
         if not sentence:
             continue
         for role, patterns in (("customer", CUSTOMER_PATTERNS), ("supplier", SUPPLIER_PATTERNS)):
+            if role == "supplier" and NOT_SUPPLY.search(sentence):
+                continue
             for pattern in patterns:
                 for match in (m for variant in dict.fromkeys((sentence, ASIDE.sub("", sentence))) for m in pattern.finditer(variant)):
                     for name in _merge_suffixes(_names(match.group(1))):

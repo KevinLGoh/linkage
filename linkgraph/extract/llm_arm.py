@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -52,7 +53,14 @@ MAX_OUTPUT = 1200
 OUTPUT_GUESS = 150
 CHARS_PER_TOKEN = 4
 CACHE = ROOT / "llm_cache"
-PREDICTIONS = ROOT / "labels"
+PREDICTIONS = ROOT / "labels" / "runs"
+
+
+def run_path(sheet: Path, arm: str) -> Path:
+    """Where a run's predictions go: one folder per sheet, so runs on different sheets never overwrite each other."""
+    folder = PREDICTIONS / sheet.stem
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / (re.sub(r"[^A-Za-z0-9._-]", "_", arm) + ".json")
 
 
 def estimate_tokens(text: str) -> int:
@@ -161,7 +169,7 @@ def main(argv: list[str] | None = None) -> int:
     if price is None:
         raise SystemExit(f"{args.model}: no prices known; pass --price-as, such as claude-haiku-5-5")
     result = run(rows, client, model, price, args.budget)
-    out = PREDICTIONS / f"llm_{PROMPT_VERSION}_{model.replace('/', '_').replace(':', '_')}.json"
+    out = run_path(args.sheet, f"llm_{PROMPT_VERSION}_{model}")
     out.write_text(json.dumps(result["predictions"], indent=1) + "\n", encoding="utf-8")
     print(f"{result['requests']} request(s), ${result['spent_usd']}, {result['dropped_quotes']} unsupported quote(s) dropped, {result['failed']} failed reply(ies), not cached. "
           f"Predictions: {out}\nScore them with: python3 -m linkgraph.annotation.score_relations --predictions {out}")

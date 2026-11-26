@@ -65,6 +65,7 @@ class ScoreTest(unittest.TestCase):
         self.assertTrue(same_firm("SK", "SK hynix Inc."))
         self.assertTrue(same_firm("Apple Inc", "Apple Inc."))
         self.assertFalse(same_firm("Apple", "Applied Materials"))
+        self.assertTrue(same_firm("Applied Material", "Applied Materials Inc."))
 
     def test_precision_and_recall(self):
         rows = [row(relationships="Apple Inc. | customer | current | 25% revenue | Apple Inc. accounted ;; "
@@ -152,6 +153,14 @@ class LlmArmTest(unittest.TestCase):
         result = llm_arm.run([row()], FakeClient([]), model, llm_arm.PROFILES["claude-haiku-5-5"], budget=1.0, cache=self.cache)
         self.assertEqual((result["requests"], result["failed"]), (1, 0))
 
+    def test_runs_are_kept_apart_by_sheet(self):
+        from unittest import mock
+        with mock.patch.object(llm_arm, "PREDICTIONS", self.cache):
+            dev = llm_arm.run_path(Path("labels/relations_dev.csv"), "hybrid_v1_openrouter:vendor/model")
+            held = llm_arm.run_path(Path("labels/relations_holdout.csv"), "hybrid_v1_openrouter:vendor/model")
+        self.assertNotEqual(dev, held)
+        self.assertEqual((dev.parent.name, dev.name), ("relations_dev", "hybrid_v1_openrouter_vendor_model.json"))
+
     def test_dry_run_counts_passages_not_lists(self):
         estimate = llm_arm.dry_run([row(), row("r002", frame="ex21")])
         self.assertEqual(estimate["passages"], 1)
@@ -223,6 +232,30 @@ class PatternTest(unittest.TestCase):
         self.assertEqual(self.found("For 2014, we purchased $2.68 billion of DRAM products from Inotera and our supply from Inotera "
                                     "accounted for 38% of our DRAM production."), {("Inotera", "supplier")})
 
+    def test_holdout_patterns(self):
+        self.assertIn(("Apple", "customer"), self.found("We provide products to our largest end customer (Apple) through sales to "
+                                                        "contract manufacturers, which accounted for 46% of total revenue."))
+        self.assertIn(("Apple Inc", "customer"), self.found('Our largest end customer, Apple Inc. ("Apple"), through sales to contract '
+                                                            "manufacturers, accounted for 46% of revenue."))
+        self.assertEqual(self.found("In fiscal 2024, revenues from Apple, Samsung and Xiaomi each comprised 10% or more of revenues."),
+                         {("Apple", "customer"), ("Samsung", "customer"), ("Xiaomi", "customer")})
+        self.assertIn(("Dell", "customer"), self.found("Our three largest customers accounted for 44% of revenue, with Dell accounting "
+                                                       "for 15% of our net revenue."))
+        self.assertIn(("Toshiba Corporation", "customer"),
+                      self.found("Our IDM customers include: Intel Corporation; Texas Instruments Incorporated and Toshiba Corporation."))
+        self.assertEqual(self.found("We also compete with contract foundries, such as Taiwan Semiconductor Manufacturing Company."), set())
+        self.assertEqual(self.found("In April 2019, we entered into a new multi-year chipset supply agreement with Apple."), set())
+        self.assertEqual(self.found("Our top customers were Lam Research, Applied Material, and ASML, with Lam Research and Applied "
+                                    "Materials accounting for 56% and 32% of sales."),
+                         {("Lam Research", "customer"), ("Applied Materials", "customer"), ("ASML", "customer")})
+
+    def test_tables_that_cannot_be_read_by_row(self):
+        intro = "The following customers each accounted for more than 10% of total revenues for the indicated periods:"
+        self.assertEqual(rules.extract_table(["2019 2018 2017", "Taiwan Semiconductor Manufacturing Company Limited Samsung "
+                                              "Electronics Co., Ltd."], intro), [])
+        self.assertEqual(rules.extract_table(["Customer/licensee (x) 22 % 27 %", "Customer/licensee (y) 19 21"],
+                                             "Revenues from each customer/licensee that were 10% or greater were as follows:"), [])
+
     def test_a_reporting_period_is_not_a_termination(self):
         [link] = rules.extract("Sales to Microsoft accounted for 12% of net revenue for the year ended December 29, 2018.")
         self.assertEqual(link.status, "current")
@@ -253,6 +286,9 @@ class HybridTest(unittest.TestCase):
         supply = "Our wafers are made by Tower Semiconductor Ltd. under a foundry agreement."
         self.assertTrue(hybrid.routed(supply, rules.extract(supply)))
         self.assertFalse(hybrid.routed("Our Wireless Products group grew.", []))
+        unread = row("r050", frame="tables", text="Customers above 10% of revenue: || 2019 2018 || Acme Corp Beta Corp")
+        self.assertEqual([r["row_id"] for r in hybrid.split([unread, row("r051", frame="tables",
+                         text="Customers above 10% of revenue were as follows: || Acme Corp 12 %")])[0]], ["r050"])
 
     def test_batches_number_their_passages(self):
         from linkgraph.extract import hybrid
@@ -292,6 +328,26 @@ class ResolveTest(unittest.TestCase):
             rows = {r["mention"]: (r["cik"], r["basis"]) for r in resolve_semis.resolve(found, candidates)}
         self.assertEqual(rows, {"Apple": ("", "several candidates"), "Foxconn": ("", "no candidate"),
                                 "Old Name": ("", "name not in use on the filing date"), "Acme": ("0000000003", "unique name")})
+
+
+class SupplyScoresTest(unittest.TestCase):
+    def test_named_customers_and_suppliers_only(self):
+        from linkgraph.annotation.score_relations import supply_scores
+        rows = [row(relationships="Apple Inc. | customer | current | 25% revenue | Apple Inc. accounted ;; "
+                                  "TSMC | supplier | past | | TSMC ;; Acme | partner | current | | Acme ;; unnamed | customer | current | | one"),
+                row("r002", relationships="none"), row("r003", frame="ex21", relationships="subsidiaries | subsidiary | current | | 4"),
+                row("r004")]
+        predicted = {"r001": [rules.Candidate("Apple", "customer", "current", "25%", "q"), rules.Candidate("Apple Inc", "customer", "current", "", "q"),
+                              rules.Candidate("TSMC", "supplier", "current", "", "q"), rules.Candidate("Acme", "partner", "current", "", "q")],
+                     "r002": [rules.Candidate("Dell", "customer", "current", "", "q")], "r004": [rules.Candidate("Sony", "customer", "current", "", "q")]}
+        result = supply_scores(rows, lambda r: predicted.get(r["row_id"], []), {"r001": 1.0, "r002": 3.0})
+        plain, weighted = result["unweighted"], result["weighted"]
+        # The second Apple and Dell are false positives; the partner counts only toward all roles; r004 is unlabelled.
+        self.assertEqual((plain["true_positive"], plain["predicted"], plain["found"], plain["gold"]), (2, 4, 2, 2))
+        self.assertEqual((plain["status"], plain["exposure"], plain["all_roles_recall"]), (0.5, 1.0, 1.0))
+        self.assertEqual((weighted["precision"], weighted["recall"]), (2 / 6, 1.0))
+        self.assertNotIn("weighted", supply_scores(rows, lambda r: [], None))
+        self.assertIsNone(supply_scores(rows, lambda r: [])["unweighted"]["precision"])
 
 
 if __name__ == "__main__":

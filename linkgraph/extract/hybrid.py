@@ -5,7 +5,7 @@
 
 A passage goes to the model when it mentions a customer, distributor, supplier or foundry, gives a share or a status word,
 and either the rules found no name in it or it has a status word the rules may misread ("terminated", "previously",
-"proposed"). It also goes when a sentence names firms the rules did not claim, either beside ones they did (a list read in
+"proposed"). A customer table the rules found no firm in goes too. It also goes when a sentence names firms the rules did not claim, either beside ones they did (a list read in
 part) or in a sentence about foundries, wafers, subcontractors or purchases. For such a passage the model's answer replaces the rules'; everywhere else the rules' answer stands. Routed
 passages are sent BATCH_SIZE at a time, so the fixed instructions are paid once per batch rather than once per passage.
 Answers are cached per batch, and quotes are checked against their own passage, as in llm_arm."""
@@ -79,7 +79,9 @@ def routed(text: str, candidates: list[Any], issuer: str = "") -> bool:
 def split(rows: list[dict[str, str]]) -> tuple[list[dict[str, str]], dict[str, list[Any]]]:
     """The rows to send to the model, and the rules' predictions for every row. Tables are left to the rules."""
     predictions = {r["row_id"]: rules_predictor(r) for r in rows if r["frame"] != "ex21"}
-    to_model = [r for r in rows if r["frame"] not in ("ex21", "tables") and routed(r["text"], predictions[r["row_id"]], r["issuer"])]
+    # A customer table the rules could not read row by row (firms under year columns, say) goes to the model whole.
+    to_model = [r for r in rows if r["frame"] != "ex21" and (not predictions[r["row_id"]] if r["frame"] == "tables"
+                                                             else routed(r["text"], predictions[r["row_id"]], r["issuer"]))]
     return to_model, predictions
 
 
@@ -165,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
     if price is None:
         raise SystemExit(f"{args.model}: no prices known; pass --price-as, such as claude-haiku-5-5")
     result = run(rows, client, model, price, args.budget)
-    out = llm_arm.PREDICTIONS / f"hybrid_{PROMPT_VERSION}_{model.replace('/', '_').replace(':', '_')}.json"
+    out = llm_arm.run_path(args.sheet, f"hybrid_{PROMPT_VERSION}_{model}")
     out.write_text(json.dumps(result["predictions"], indent=1) + "\n", encoding="utf-8")
     print(f"{result['routed']} passage(s) routed, {result['requests']} request(s), ${result['spent_usd']}, {result['failed']} failed, "
           f"{result['dropped_quotes']} unsupported quote(s) dropped. Predictions: {out}\n"
