@@ -205,6 +205,11 @@ class BlockRulesTest(unittest.TestCase):
         self.assertEqual([row[0] for row in rows], [
             "Acme Intl., Ltd.", "Acme Trading Intl.", "Acme Ind. and Trading Co.", "Acme Ind.", "Acme India PVT.",
             "Acme Exports PVT.", "Acme Holdings LLC", "Taxes and Fees.", "Fees", "Act"])
+        contents = (b"2.1  Loans.  Notes....................  12\n"
+                    b"2.2  Repayment of Loans...............  14\n"
+                    b"2.3  Interest.........................  15\n")
+        rows = table_rows([line for line in source_lines(contents, "utf-8") if line.stripped]).rows
+        self.assertEqual([row[1] for row in rows], ["Loans. Notes", "Repayment of Loans", "Interest"])
 
     def test_a_leader_running_into_a_page_number_is_a_gutter(self):
         raw = (b"<TABLE>\n"

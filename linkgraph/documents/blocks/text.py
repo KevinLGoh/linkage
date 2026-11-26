@@ -311,7 +311,8 @@ _LEADER = re.compile(r"\.{2,}|(?:\. ){2,}\.?")
 _ABBREVIATED = re.compile(r"(?:\b(?i:inc|ltd|ltda|co|cos|corp|bros|pty|pte|bhd|sdn|cia|mfg|assn|etc|jr|sr|no|nos|st)"
                           r"|[A-Za-z]\.[A-Za-z]{1,3}|\b[B-DF-HJ-NP-TV-Z][b-df-hj-np-tv-xz]{1,3})$")
 # A period that cannot end a sentence: before a comma or semicolon, a word in lower case, or a gutter and the next column.
-_INNER_PERIOD = re.compile(r"\b([A-Za-z]{2,})\.(?=[,;]| [a-z]|[ \t]{2,}[^\s.])")
+# Two spaces after a period are a sentence's spacing, as in `_gaps`.
+_INNER_PERIOD = re.compile(r"\b([A-Za-z]{2,})\.(?=[,;]| [a-z]|[ \t]{3,}[^\s.])")
 _LAST_WORD = re.compile(r"[A-Za-z]+$")
 
 
