@@ -503,15 +503,27 @@ class _Raw:
 _CLOSED = '.:;?!)"”’'           # as for joining passages across a printed page number
 
 
-def _continues_across_page(raw: _Raw, group: list[SourceLine], lines: list[SourceLine], index: dict[int, int]) -> bool:
-    """A paragraph the source split at a page break with no page number or header printed at it: nothing visible between the
-    two pieces but SEC's tags, a sentence left open before the break, and one taken up in lower case after it."""
+# Visibly open: a comma, a blank to fill in or a word in lower case. A lettered list entry such as "d." or "iv)" starts anew.
+_OPEN_BEFORE_BLANK = re.compile(r"(?:[,_]|\b[a-z]+)$")
+_ENUMERATOR = re.compile(r"^[a-z]{1,4}[.)]\s")
+
+
+def _continuation(raw: _Raw, group: list[SourceLine], lines: list[SourceLine], index: dict[int, int]) -> str | None:
+    """The signal of a paragraph the source split with nothing visible between the two pieces, a sentence left open before
+    the split and one taken up in lower case after it, or None. At a page break with no page number or header printed at it,
+    any open sentence goes on ("across_page_break"); on one page, across blank lines only, one visibly open, as before a
+    line left blank to fill in ("across_blank_line")."""
     if raw.type not in {"paragraph", "text", "list_item"} or group[0].page_break:
-        return False
+        return None
     between = lines[index[id(raw.lines[-1])] + 1:index[id(group[0])]]
-    if not any(line.page_break for line in between) or any(line.stripped for line in between):
-        return False
-    return _block_text(raw.lines)[-1] not in _CLOSED and _block_text(group)[:1].islower()
+    before, after = _block_text(raw.lines), _block_text(group)
+    if not between or any(line.stripped for line in between) or not after[:1].islower():
+        return None
+    if any(line.page_break for line in between):
+        return "across_page_break" if before[-1] not in _CLOSED else None
+    if any(line.tags for line in between) or not _OPEN_BEFORE_BLANK.search(before) or _ENUMERATOR.match(after):
+        return None
+    return "across_blank_line"
 
 
 def text_blocks(content: bytes, encoding: str) -> tuple[list[_Raw], list[Exclusion]]:
@@ -538,10 +550,11 @@ def text_blocks(content: bytes, encoding: str) -> tuple[list[_Raw], list[Exclusi
             text = _block_text(group)
             if not text:
                 continue                    # invisible characters only, such as a byte-order mark
-            if position == 0 and raws and _continues_across_page(raws[-1], group, lines, index):
+            across = _continuation(raws[-1], group, lines, index) if position == 0 and raws else None
+            if across:
                 joined = raws[-1].lines + group
                 kind, signals = _classify(joined, _block_text(joined), False, listing, False, context)
-                raws[-1] = _Raw(kind, joined, {**signals, "across_page_break": True})
+                raws[-1] = _Raw(kind, joined, {**signals, across: True})
                 continue
             kind, signals = _classify(group, text, position == 0, listing, group[0].number in centred, context)
             if kind in {"paragraph", "text"} and raws and raws[-1].type in {"table", "footnote"} and _TABLE_NOTE.match(text):

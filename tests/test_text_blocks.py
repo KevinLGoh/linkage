@@ -339,6 +339,28 @@ class BlockRulesTest(unittest.TestCase):
         self.assertEqual(passage_problems(narrative.result, narrative.documents), {k: [] for k in ("coverage", "text", "provenance", "structure")})
         self.assertIn("from time to time. The Executive", narrative.result.blocks[0].text)
 
+    def test_a_sentence_left_visibly_open_across_a_blank_line_is_one_block(self):
+        raw = (b"   THIS AGREEMENT made and entered into effective the __________________________\n\n"
+               b"day of ________________ , 20__, by and between Acme Corp and the Owner.\n\n"
+               b"          (d) impose conditions for stock awards which do not extend the\n"
+               b"          rights of the recipient,\n\n"
+               b"to take into consideration the requirements of foreign laws.\n\n"
+               b"c. The right to borrow against the Policy as provided in paragraphs 6(b) and\n"
+               b"   6(c) below; and\n\n"
+               b"d. The right to recover its net premium outlay as provided in paragraph 7.\n\n"
+               b"         Acme Corp\n"
+               b"         100 Acme Road\n"
+               b"         Springfield, Illinois  60064\n\n"
+               b"or to the Executive at the address on file.\n")
+        document = read(raw, "ex10-1.txt")
+        self.assertEqual([(b.text[:12], dict(b.signals).get("across_blank_line")) for b in document.blocks], [
+            ("THIS AGREEME", True), ("(d) impose c", True), ("c. The right", None), ("d. The right", None), ("Acme Corp", None),
+            ("100 Acme Roa", None), ("Springfield,", None), ("or to the Ex", None)])
+        self.assertEqual(clean(document, raw), {})
+        narrative = loader.exhibit_narrative(Document.of(f"{BASE}/ex10-1.txt", "ex10-1.txt", raw, FilingId(CIK, ACCESSION)), "EX-10.1")
+        self.assertEqual(passage_problems(narrative.result, narrative.documents), {k: [] for k in ("coverage", "text", "provenance", "structure")})
+        self.assertIn("effective the __________________________ day of", narrative.result.blocks[0].text)
+
     def test_crlf_gives_the_same_blocks_at_shifted_spans(self):
         lf, crlf = read(EX10), read(EX10.replace(b"\n", b"\r\n"))
         self.assertEqual([(b.block_type, b.text) for b in lf.blocks], [(b.block_type, b.text) for b in crlf.blocks])
