@@ -30,7 +30,7 @@ PRIMARY = b"""<html><body><p>UNITED STATES SECURITIES AND EXCHANGE COMMISSION</p
 <p><b>Item 9.01 Financial Statements and Exhibits.</b></p><p>(d) Exhibits. 99.1 Press release dated April 30, 2026.</p>
 <p><b>SIGNATURES</b></p><p>Acme Corp, by Jane Roe, Chief Financial Officer</p></body></html>"""
 
-PRESS_RELEASE = b"""<html><body><p><b>Acme Reports First Quarter Results</b></p>
+PRESS_RELEASE = b"""<html><body><table><tr><td><b>Acme Corp News</b></td></tr></table><p><b>Acme Reports First Quarter Results</b></p>
 <p>SPRINGFIELD, April 30, 2026 -- Acme Corp today reported revenue of $1.3 billion for the quarter, up 8 percent.</p>
 <p>Iron Works Inc. remained the largest supplier of steel for anvils.</p>
 <p>ACME CORP CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS (In millions, except per share amounts)</p>
@@ -91,7 +91,13 @@ class FilingExhibitsTest(Case):
                          [("EX-99.1", "ex99-1.htm", "unsupported_form"), ("EX-99.2", "ex99-2.htm", "unsupported_form")])
         self.assertEqual(out["filing"]["form"], "8-K")
         self.assertNotIn(f"{BASE}/acme-8k.htm", self.sec.asked)
-        self.assertEqual(len(self.press_release()["tables"]), 2)
+        release = self.press_release()
+        self.assertEqual(len(release["tables"]), 2)
+        box = next(p for p in release["passages"] if p["text"] == "Acme Corp News")
+        self.assertNotIn(box["narrative_id"], release["tables"])
+        with self.assertRaises(LinkgraphError) as caught:
+            filing.read_table(accession=ACCESSION, narrative_id=box["narrative_id"], ticker="ACME", exhibit="ex99-1.htm")
+        self.assertIn("not inside a table with rows", str(caught.exception))
 
     def test_read_table_on_the_press_release_statement(self):
         statement = self.press_release()["tables"][0]

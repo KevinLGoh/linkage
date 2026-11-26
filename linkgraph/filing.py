@@ -82,16 +82,18 @@ def _read_table_of(loaded: Any, passage: Any, find_header: bool = True) -> Any:
 
 
 def _table_starts(loaded: Any) -> list[str]:
-    """For each table in a one-document narrative, the first passage inside it. The block rules read a table of names without figures,
-    as most subsidiary lists are, as layout, so its rows are text passages; `read_table` with `exhibit` reads such a table from any of them."""
-    content, _ = _content_of(loaded, loaded.documents[0].source.name)
+    """For each table in a one-document narrative that `read_table` can read, the first passage inside it. The block rules read a
+    table of names without figures, as most subsidiary lists are, as layout, so its rows are text passages; `read_table` with
+    `exhibit` reads such a table from any of them. A table of one column, such as a box around a title, has no rows to read."""
+    content, document = _content_of(loaded, loaded.documents[0].source.name)
     intervals = _table_reader.table_intervals(content)
-    first: dict[tuple[int, int], str] = {}
+    first: dict[tuple[int, int], Any] = {}
     for passage in loaded.result.blocks:
         around = _table_reader.enclosing(intervals, passage.start, passage.end)
         if around is not None:
-            first.setdefault(around, passage.narrative_id)
-    return list(first.values())
+            first.setdefault(around, passage)
+    return [p.narrative_id for p in first.values()
+            if _table_reader.read_table(content, p.start, p.end, document.encoding, find_header=p.kind == "table") is not None]
 
 
 def exhibits(
