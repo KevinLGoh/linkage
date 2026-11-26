@@ -34,7 +34,6 @@ class WarningSpec:
     surface: str                 # A: table _manifest.csv, B: extract manifest, C: timeseries manifest
     template: str                # frozen prose with {name} placeholders
     render_params: tuple[str, ...] = ()
-    metadata_keys: tuple[str, ...] = ()   # structured fields, never rendered
     # how each render parameter is turned into the text the frozen code wrote
     formatters: dict[str, Callable[[Any], str]] = field(default_factory=dict)
 
@@ -76,7 +75,7 @@ _ENTRIES: tuple[WarningSpec, ...] = (
     WarningSpec("XBRL_EXTRACTION_FAILED", "B", "XBRL extraction failed: {exc}", ("exc",)),
     WarningSpec("FILING_NO_PRIMARY_DOCUMENT", "B", "Filing has no primary document to scrape."),
     WarningSpec("TABLE_WARNINGS_RELAYED", "B", "{table_id}: {parse_warnings}",
-                ("table_id", "parse_warnings"), metadata_keys=("codes",)),
+                ("table_id", "parse_warnings")),
     # ---- surface C: timeseries manifest sentences (companyfacts.py) -----
     WarningSpec("TIMESERIES_SHARE_BASIS_CHANGES", "C",
                 "share_basis_changes_across_series: {seams}. Values are correct as filed; periods either side "
