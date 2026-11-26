@@ -4,6 +4,10 @@
 project owner signs it off, and only after the WRDS checks under item 1 have filled the fields marked **WRDS**. Once
 frozen, a change is a new version with its reason, made before any Phase 2 test result is seen.
 
+**Data access changed after this draft:** there is no WRDS, Bloomberg or LSEG access (`FEASIBILITY.md`, item 1). Every
+field marked **WRDS** below needs a free or low-cost replacement, and the E2 benchmark must change. The owner chose to build
+the graph first and settle these before Phase 2, so this specification stays a draft until then.
+
 Everything here follows [`PLAN.md`](PLAN.md), Research method. Where the plan leaves a choice, this draft proposes one and
 says why.
 

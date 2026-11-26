@@ -10,8 +10,8 @@ Status: **measured**, **in progress**, **not started**, or **needs a decision** 
 
 | # | Checklist item | Gate 0 row | Status |
 | --- | --- | --- | --- |
-| 1 | Confirm market data access | Suitable data is actually accessible | Needs the owner: WRDS queries below |
-| 2 | Confirm the conventional relationship benchmark | Research method defined | Needs the owner: WRDS query below |
+| 1 | Confirm market data access | Suitable data is actually accessible | No premium access; deferred to before Phase 2 |
+| 2 | Confirm the conventional relationship benchmark | Research method defined | Compustat unavailable; deferred to before Phase 2 |
 | 3 | Select initial companies | Enough usable relationship disclosures exist | Measured |
 | 4 | Collect historical filings | Enough usable relationship disclosures exist | Measured (rules-only first pass) |
 | 5 | Annotate evaluation examples | Extraction tested | Measured: 167 development rows labelled by the owner |
@@ -21,45 +21,41 @@ Status: **measured**, **in progress**, **not started**, or **needs a decision** 
 | 9 | Measure graph coverage | Enough tradable relationships to justify expanding | Measured for links; tradability needs item 1 |
 | 10 | Measure extraction economics | The project fits the available budget | Measured, except cost per verified link |
 | 11 | Freeze the research specification | Research method defined | Drafted in RESEARCH.md; not frozen |
-| 12 | Make the feasibility decision | All | Provisional: see section 12 |
+| 12 | Make the feasibility decision | All | Decided: graph first; Phase 2 data later |
 
 ## 1. Market data access
 
 Needed: daily returns, delisted and bankrupt firms, historical ticker and identifier maps, splits and dividends, and volumes.
 The plan says to check university WRDS access (CRSP, Compustat, I/B/E/S) before paying a vendor.
 
-Access route: WRDS through the university (owner, 27 November 2026). Still to confirm, by query rather than by
-subscription list: CRSP daily stock file with delisting returns, CRSP–Compustat link history, Compustat Customer Segments,
-and the earliest usable date of each.
+**No premium access** (owner, 27 November 2026, correcting an earlier answer). There is no WRDS (CRSP, Compustat),
+Bloomberg, LSEG Workspace or other paid terminal. The free sources cover most of the need, but not all:
 
-**Checks to run on WRDS** (the owner's login; nothing here can reach WRDS). CRSP moved its stock files to a new format
-(CIZ) in 2022–2024, so the library and table names below are the ones to look for first, not a guarantee. If one is
-missing, the WRDS library list gives its current name.
+| Need | Free source | Gap |
+| --- | --- | --- |
+| Market and industry returns, factors | Kenneth French Data Library: daily factors and 49 industry portfolios | None for the market and industry adjustment |
+| Identities, filing history, delistings as events | SEC EDGAR: submissions, former names, filing forms | No prices |
+| Fundamentals for the controls | SEC XBRL company facts, from about 2009 | Coverage thins before 2011 |
+| Daily prices and volumes of listed stocks | Free price APIs, such as Stooq or the free tiers of Tiingo and EODHD | Delisted firms are often missing, so the sample has survivorship bias |
+| Delisting returns | None | Must be assumed, such as −30% for a performance delisting |
+| Bid–ask spreads | None | Can be estimated from daily highs and lows (Corwin–Schultz) |
 
-```sql
--- 1. Daily returns and delisting returns: date range and row count
-SELECT MIN(date), MAX(date), COUNT(*) FROM crsp.dsf;                  -- or crsp.dsf_v2 in the CIZ format
-SELECT MIN(dlstdt), MAX(dlstdt), COUNT(*) FROM crsp.dsedelist;         -- or crsp.stkdelists
--- 2. The CRSP–Compustat link with its history, for our anchors by CIK
-SELECT c.gvkey, c.conm, c.cik, l.lpermno, l.linkdt, l.linkenddt
-FROM comp.company c JOIN crsp.ccmxpf_lnkhist l ON l.gvkey = c.gvkey
-WHERE c.cik IN ('0001045810', '0000743988', '0001054374', '0001441634')    -- try without leading zeros if none match
-  AND l.linktype IN ('LU', 'LC');
--- 3. Compustat Customer Segments, for E2 (item 2): coverage by year
-SELECT EXTRACT(YEAR FROM srcdate) AS year, COUNT(*), COUNT(DISTINCT gvkey)
-FROM compseg.seg_customer GROUP BY 1 ORDER BY 1;                     -- also listed as comp_segments_hist_daily
--- 4. Bid and ask for the cost model
-SELECT MIN(date), MAX(date) FROM crsp.dsf WHERE bid IS NOT NULL;
-```
+The missing piece is a survivorship-free history of daily prices with delisted firms. Without it, the plan's backtest
+cannot meet its own rule on survivorship bias. The graph (Phase 1) needs no market data at all.
 
-Item 1 passes when query 1 covers 2013 to 2025 with delisting returns, and query 2 links all four test CIKs, among them the
-acquired Xilinx and Broadcom Corp.
+**Decision (owner, 27 November 2026): graph first, decide later.** Phase 1 goes ahead. The price source and the E2
+benchmark for Phase 2 are chosen before Phase 2 starts, from a supervisor's or co-author's access, a later library
+subscription, a low-cost purchase, or free data with its bias stated.
 
 ## 2. Conventional relationship benchmark
 
-E2 needs conventionally identified customer-supplier links. Candidates are Compustat Customer Segments (through WRDS), a
-commercial supply chain dataset, or a narrower rule-extracted benchmark. The choice follows item 1. Query 3 under item 1 decides it.
-`RESEARCH.md` proposes Customer Segments, and states the narrower fallback and its limit.
+E2 needs conventionally identified customer-supplier links. Compustat Customer Segments and commercial supply chain data
+are not available. The free candidates are:
+
+- **Filer-tagged XBRL customers**: the named `MajorCustomersAxis` members filers tag themselves. They are independent of our
+  text extraction, but thin: 9 of 25 Inline XBRL filings in the corpus name a customer, and only from about 2019.
+- **Rule-extracted 10% customer sentences**: wider, but built from the same disclosures as our extraction, so E5 against E2
+  would only test what the model and table reading add beyond those sentences.
 
 ## 3. Initial companies
 
@@ -329,33 +325,35 @@ Drafted in `RESEARCH.md`, **not frozen**. It proposes:
 - a train, Phase 2 test and Phase 3 test split of 2014–2020, 2021–2023 and 2024–2025
 - the stopping rules, and the bounded GNN experiment
 
-Fields that need WRDS are marked, among them the universe per month and the power figure. It freezes on the owner's sign-off
+Fields that needed WRDS are marked, among them the universe per month and the power figure; they now need free sources. It freezes on the owner's sign-off
 after item 1.
 
 ## 12. Feasibility decision
 
-**Provisional: proceed to Phase 1 for semiconductors, conditional on the WRDS checks.** The decision is the owner's. The
+**Proceed to Phase 1 for semiconductors, which needs no market data (owner's decision: graph first, decide later). Phase 2
+waits for a survivorship-free price source, or runs as an exploratory test with its bias stated.** The decision is the owner's. The
 evidence row by row:
 
 | Gate 0 requires | Evidence | Verdict |
 | --- | --- | --- |
-| Suitable data is actually accessible | WRDS access named; no query run yet | **Open**: queries under item 1 |
+| Suitable data is actually accessible | No WRDS or terminal access. Free sources cover factors, industries, identities and fundamentals, but not delisted prices | **Not met** for Phase 2 as planned; not needed for Phase 1 |
 | Enough usable relationship disclosures exist | Every 10-K parses; at least 41 of 69 name a major customer; 24 of 26 registrants name one in some year; 57 of 69 subsidiary lists have 10 or more entities | **Met** |
 | Accuracy looks achievable at reasonable cost | Rules on labelled development rows: 99% precision, 50% weighted recall of customers and suppliers (72% unweighted); customer tables 28 of 28; EX-21 counts within 6%. The hybrid costs about $6 per 4,000 filings | **Partly met**: precision met; recall needs the hybrid, measured on the holdout |
 | Historical identities resolve reliably | The resolver and its rules are built; registrant chains and name changes found; precision not yet measured | **Open**: fetch and verdicts (item 7) |
 | Critical point-in-time tests pass | 13 of 13, including the plan's example and every update rule | **Met** |
 | Enough tradable relationships to justify expanding | 86% of filings linked, median 3 counterparties; tradable share not yet known | **Partly met**: needs items 1 and 7 |
 | The project fits the available budget | Extraction about $6 per 4,000 filings with the hybrid on Haiku 5.5, and $30–740 for a model on every passage; rules are free. No budget has been stated, and data subscriptions are not counted | **Likely met**: needs the owner's budget |
-| A credible experiment is possible with the data available | Specification drafted; power depends on linked stocks per month | **Open**: WRDS fields, then sign-off |
+| A credible experiment is possible with the data available | Specification drafted; power depends on linked stocks per month | **Open**: a price source and an E2 benchmark without premium data, then sign-off |
 
 Nothing found so far says the project cannot work. Each open row has a concrete check. Precision, the risk the plan weighs
-most, is met by the rules alone. If the WRDS checks pass, the recommendation becomes an unconditional proceed, with recall
-work (the hybrid, then the holdout sheet) as Phase 1's first task. If CRSP delisting returns or the CCM link are missing, stop and price a vendor before Phase 1.
+most, is met by the rules alone. The graph can proceed now, with recall work (the hybrid, then the holdout sheet) as Phase
+1's first task. The signal test needs a decision on prices first: without premium data, choose the price source for Phase 2
+before it starts.
 
 ### What the owner does next
 
 1. Done: the 167 development rows are labelled and scored.
-2. Run the four WRDS queries under item 1, and record the results here.
+2. Before Phase 2: choose how it gets prices with delisted firms (item 1), and the E2 benchmark (item 2).
 3. Run `resolve_semis --fetch`, then fill the verdict column in `resolution_dev.csv`.
 4. Choose the model and budget, and run `hybrid` (and `llm_arm` for comparison) on the labelled sheet.
-5. Review `RESEARCH.md`, fill its WRDS fields, and sign it off.
+5. Review `RESEARCH.md`, replace its WRDS fields with the chosen sources, and sign it off.
