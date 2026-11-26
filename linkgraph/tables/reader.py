@@ -135,7 +135,9 @@ def _header_row(row: tuple[str, ...]) -> bool:
     return bool(filled) and filled != [0] and all(_reads_as_header(row[i]) for i in filled)
 
 
-TITLE_ROWS = 3     # the most title rows looked past for a header row; CAT sets three over its list
+# The most title rows looked past for a header row; CAT sets three over its list. The header row's own words keep a data row from
+# being taken for one; the bound keeps a header far down a run of one-cell rows, as a later list's, from labelling the whole table.
+TITLE_ROWS = 6
 
 
 def _title_row(row: tuple[str, ...]) -> bool:
@@ -146,7 +148,7 @@ def _title_row(row: tuple[str, ...]) -> bool:
 def first_row_as_labels(view: TableView) -> TableView:
     """A table read without a header (`find_header` False), with its first row as the column labels if it reads as a header row
     over a list such as a subsidiary list: "Name | Jurisdiction". Each filled cell must read as a column header, a lone filled cell
-    must not be the first (that is a title), and at least one row must follow. The header row may instead sit below one to three
+    must not be the first (that is a title), and at least one row must follow. The header row may instead sit below one to six
     title rows (`_title_row`), and nothing need follow it then, since such a table is often only the header of a list continued in
     the tables after it. The title rows that open the table and name the whole list, as "Exhibit 21", "Subsidiaries of ..." or
     "... as of December 31, 2025" does, leave the rows for `header_lines`; any after them stay as rows, above the header's rows,
