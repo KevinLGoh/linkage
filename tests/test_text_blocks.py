@@ -14,6 +14,7 @@ from linkgraph.documents.blocks.models import block_id
 from linkgraph.documents.blocks.rules import normalise
 from linkgraph.documents.blocks.text import TEXT_RULESET, extract_text, source_lines, table_rows
 from linkgraph.documents.passages.invariants import all_problems as passage_problems
+from linkgraph.tables.text_reader import read_text_table
 
 CIK, ACCESSION = "0000000001", "0000000001-00-000001"
 BASE = "https://www.sec.gov/Archives/edgar/data/1/000000000100000001"
@@ -209,6 +210,11 @@ class BlockRulesTest(unittest.TestCase):
             ("Acme Home Services of New York, Inc.", "New York", "100"), ("Acme Laboratories (Malaysia) Sdn. Bhd.", "Malaysia", "60"),
             ("Acme Holdings Corporation", "Delaware", "100"), ("Acme Leasing Corporation", "Delaware", "100"),
             ("Acme Trade Services, Ltd.", "", ""), ("Acme Trust Company", "Nevada", "100")))
+        wrapped = b"<TABLE>\n" + raw + b"</TABLE>\n"
+        table = read(wrapped).blocks[0]
+        self.assertEqual((table.block_type, table.table.rows, table.table.columns), ("table", 11, 3))
+        view = read_text_table(wrapped, table.span.start, table.span.end, "utf-8")
+        self.assertEqual(len(view.rows), 8)
 
     def test_aligned_columns_are_a_table_and_sentence_spacing_is_not(self):
         document = read(ALIGNED)
