@@ -46,7 +46,9 @@ class SpacedSignaturesTest(unittest.TestCase):
         for heading in NOT_SIGNATURES:
             with self.subTest(heading):
                 result, _ = narrative(PLAIN.format(heading))
-                self.assertEqual(keys(result), ["front_matter", "item_8_01"])
+                # With no heading, the signing sentence below it starts the section.
+                self.assertEqual(keys(result), ["front_matter", "item_8_01", "signatures"])
+                self.assertTrue(result.sections[-1].title.startswith("Pursuant"))
 
     def test_10k(self):
         result, _ = narrative(TEN_K.replace("<b>SIGNATURE</b>", "<b>S IGNATURES</b>"), form="10-K")

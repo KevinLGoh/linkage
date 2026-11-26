@@ -11,7 +11,9 @@ first. A label with no prose is a list of items and is dropped when its item com
 with prose. A label outside that run is then kept too when it is a real one: its item is not already kept, it has a caption
 and prose of its own, it is not in a list of labels, and it comes before the signatures. An Item 9.01, or old Item 7, whose only
 content is a list of exhibits needs no prose when its caption names exhibits and a table row starting with an exhibit number
-follows it directly. Every 8-K item is content, and neither pointers nor the title fallback apply.
+follows it directly. Every 8-K item is content, and neither pointers nor the title fallback apply. With no signatures heading
+after its items, the signatures start at a short block that opens with Form 8-K's signing sentence, "Pursuant to the
+requirements of the Securities Exchange Act of 1934, the registrant has duly caused this report to be signed".
 
 An 8-K filed before 23 August 2004 numbers its items 1 to 12, and nothing in the document gives its filing date. So a document
 with any decimal label is read only by the decimal numbering, as before, and one with none is read by the old numbering. A
@@ -56,6 +58,12 @@ _PART = re.compile(r"^part\s+(i{1,3}|iv|[1-4])\b(?:\s*[.:—–-].*)?$", re.IGNO
 # Typesetting can set the first letter apart, as in "S IGNATURES", even in a block of its own, or space every letter. No other
 # split is accepted.
 _SIGNATURES = re.compile(r"^(?:s\s?ignatures?|s\si\sg\sn\sa\st\su\sr\se(?:\ss)?)\.?$", re.IGNORECASE)
+# Form 8-K's signing sentence, which starts the signatures when no heading is printed. Only a short block that opens with it
+# counts, so prose quoting it is not the start.
+_SIGNING = re.compile(r"^pursuant to the requirements of (?:section\s+\d[\w() ]{0,15}?\s+(?:of\s+)?)?the securities exchange act "
+                      r"of 1934,?(?:\s+as amended,?)?\s+[^;]{1,80}?\s(?:has|have)\s+(?:duly\s+)?caused\s+this\s+[^;]{1,80}?\s+"
+                      r"to\s+be\s+signed\b", re.IGNORECASE)
+SIGNING_MAX_CHARACTERS = 400
 _CONTINUED = re.compile(r"[–—(-]\s*continued\)?\s*$", re.IGNORECASE)
 # Words that name another place. These decide nothing alone: the section must also be short and hold no table.
 _NAMES_ELSEWHERE = re.compile(r"\bsee\b|\brefer|\breference\b|\bpages?\s+[a-z]?-?\d|\bnotes?\s+\d|\bitems?\s+\d|\bcaptions?\b|"
@@ -365,6 +373,9 @@ def _current_report_sections(form: str, primary: UnstructuredDocument) -> tuple[
     chain = [label for label, _, _ in _longest_canonical_chain(labels, form, order)]
     signature = _signatures(blocks, chain[-1].position if chain else -1)
     kept, missed = _out_of_order(chain, labels, found, blocks, pattern, len(blocks) if signature is None else signature[0])
+    if signature is None:
+        # Looked for only after the items are placed, so a sentence quoted inside an item cannot cut one off.
+        signature = _signing_sentence(blocks, kept[-1].position if kept else -1)
     sections = []
     for label in kept:
         block = blocks[label.position]
@@ -391,6 +402,12 @@ def _signatures(blocks: tuple[UnstructuredBlock, ...], after: int) -> tuple[int,
                 and _SIGNATURES.match(block.text + following.text):
             return position, block.text + following.text
     return None
+
+
+def _signing_sentence(blocks: tuple[UnstructuredBlock, ...], after: int) -> tuple[int, str] | None:
+    """The first block after `after` that opens with the signing sentence, and its text."""
+    return next(((position, block.text) for position, block in enumerate(blocks) if position > after
+                 and block.block_type in _PROSE and len(block.text) <= SIGNING_MAX_CHARACTERS and _SIGNING.match(block.text)), None)
 
 
 def _out_of_order(chain: list[_Label], labels: list[_Label], found: list[_Label], blocks: tuple[UnstructuredBlock, ...],
