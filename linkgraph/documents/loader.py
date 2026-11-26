@@ -9,6 +9,7 @@ issuer's: it is returned as data, and nothing here acts on it."""
 
 from __future__ import annotations
 
+import html
 import re
 import threading
 from collections import OrderedDict
@@ -38,7 +39,7 @@ _READ_NAME = re.compile(rf"{_HTML_NAME.pattern}|{_TEXT_NAME.pattern}", re.IGNORE
 _FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.[A-Za-z0-9]+")
 _cache: "OrderedDict[tuple[str, str, str], FilingNarrative]" = OrderedDict()
 _exhibit_cache: "OrderedDict[tuple[str, str, str, str], Exhibit]" = OrderedDict()
-_listing_cache: "OrderedDict[tuple[str, str], tuple[tuple[str, str], ...]]" = OrderedDict()
+_listing_cache: "OrderedDict[tuple[str, str], _Listing]" = OrderedDict()
 _lock = threading.Lock()
 
 
@@ -215,23 +216,75 @@ def _exhibit_types(types: Sequence[str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(t.upper() for t in types))
 
 
-def _listing(filing: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
+# SEC's header page for a filing: its SGML header, with each document's <TYPE> and <FILENAME>, shown as text, so the tags may be
+# written as entities. Only the HTML tags that page is made of are dropped before reading, so SGML tags written raw survive.
+_HEADER_PAGE_TAGS = re.compile(r"</?(?:html|head|title|body|pre|a|b|i|p|br|hr|div|span|font)\b[^>]*>", re.IGNORECASE)
+_HEADER_DOCUMENT = re.compile(r"<DOCUMENT>(.*?)(?=<DOCUMENT>|\Z)", re.IGNORECASE | re.DOTALL)
+_HEADER_FIELD = {field: re.compile(rf"<{field}>[ \t]*([^\s<]+)", re.IGNORECASE) for field in ("TYPE", "FILENAME")}
+HEADERS_NOTE = ("the filing's index page lists no documents, as when SEC builds its table with JavaScript, so its exhibits were "
+                "listed from the filing's header page instead")
+
+
+def header_page_names(raw: bytes) -> list[tuple[str, str]]:
+    """(type, name) of each exhibit with a plain file name on a filing's -index-headers.html page, in page order."""
+    text = html.unescape(_HEADER_PAGE_TAGS.sub("", raw.decode("utf-8", "replace")))
+    found = []
+    for document in _HEADER_DOCUMENT.finditer(text):
+        fields = {field: pattern.search(document.group(1)) for field, pattern in _HEADER_FIELD.items()}
+        if fields["TYPE"] and fields["FILENAME"]:
+            listed_type, name = fields["TYPE"].group(1), fields["FILENAME"].group(1)
+            if _ANY_EXHIBIT.match(listed_type) and _FILE_NAME.fullmatch(name):
+                found.append((listed_type, name))
+    return found
+
+
+def _has_document_table(raw: bytes) -> bool:
+    return any("document" in lowered and "type" in lowered for lowered in ([cell.lower() for cell in row] for row in _index.index_page_rows(raw)))
+
+
+@dataclass(frozen=True)
+class _Listing:
+    exhibits: tuple[tuple[str, str], ...]
+    notes: tuple[str, ...]
+
+
+def _listing_of(filing: Mapping[str, Any]) -> _Listing:
     """Every exhibit with a plain file name on the filing's index page, in page order, including those not read, such as PDFs, so
-    that they can be named. The page is read once per filing; a page that could not be read is not kept, so the next call tries
-    again."""
+    that they can be named. An index page with no document table is read from the filing's header page instead, with a note.
+    The pages are read once per filing; a page that could not be read is not kept, so the next call tries again."""
     key = (filing["cik"], filing["accession"])
     with _lock:
         if key in _listing_cache:
             _listing_cache.move_to_end(key)
             return _listing_cache[key]
-    raw = _transport.http_get(f"{_index.filing_base_url(filing['cik'], filing['accession'])}/{filing['accession']}-index.htm")
-    listing = tuple(_names(raw, _ANY_EXHIBIT, _FILE_NAME))
+    base = f"{_index.filing_base_url(filing['cik'], filing['accession'])}/{filing['accession']}"
+    raw = _transport.http_get(f"{base}-index.htm")
+    if _has_document_table(raw):
+        listing = _Listing(tuple(_names(raw, _ANY_EXHIBIT, _FILE_NAME)), ())
+    else:
+        try:
+            headers = _transport.http_get(f"{base}-index-headers.html")
+        except LinkgraphError as exc:
+            raise LinkgraphError(f"the index page lists no documents, and the filing's header page could not be read: {exc}") from exc
+        listing = _Listing(tuple(header_page_names(headers)), (HEADERS_NOTE,))
     with _lock:
         _listing_cache[key] = listing
         _listing_cache.move_to_end(key)
         while len(_listing_cache) > LISTING_CACHE_SIZE:
             _listing_cache.popitem(last=False)
     return listing
+
+
+def _listing(filing: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
+    return _listing_of(filing).exhibits
+
+
+def listing_notes(filing: Mapping[str, Any]) -> tuple[str, ...]:
+    """What to say about where the filing's exhibits were listed from; nothing if the index page could not be read."""
+    try:
+        return _listing_of(filing).notes
+    except LinkgraphError:
+        return ()
 
 
 def _listed(filing: Mapping[str, Any], types: tuple[str, ...] | None) -> list[tuple[str, str]]:
@@ -276,7 +329,7 @@ def load_exhibits(filing: Mapping[str, Any], types: Sequence[str] = EXHIBIT_TYPE
     patterns = {t: _type_pattern((t,)) for t in wanted}
     by_type: dict[str, list[tuple[str, str]]] = {t: [] for t in wanted}
     exhibits: list[Exhibit] = []
-    notes: list[str] = []
+    notes: list[str] = list(listing_notes(filing))
     for exhibit_type, name in listed:
         if not _READ_NAME.fullmatch(name):
             notes.append(_unread_note(name))

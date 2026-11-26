@@ -153,7 +153,7 @@ def exhibits(
         loaded = _narrative.load_exhibits(filing, types, limit)
         chosen, notes = loaded.exhibits, list(loaded.notes)
     else:
-        chosen, notes = (_narrative.load_exhibit(filing, exhibit, None),), []
+        chosen, notes = (_narrative.load_exhibit(filing, exhibit, None),), list(_narrative.listing_notes(filing))
         if start > len(chosen[0].narrative.result.blocks):
             raise LinkgraphError(f"start: {start} is past the {len(chosen[0].narrative.result.blocks)} passages of {exhibit}")
     links, link_notes = _item_links(filing)
