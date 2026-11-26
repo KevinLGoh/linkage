@@ -69,7 +69,9 @@ block and passage invariant holds. Under `plaintext_v1` they gave 6,635: 76 sign
 "By:") were left out as page headers and are now passages, and the 2 paragraphs split by a page break with no page number are
 now one each. Of the 31,098 printed lines, 749 lie in page numbers and repeated page headers (825 before), and every other line
 is found whole in the passage that holds it. Of 23,989 pairs of adjacent lines, 910 fall in two passages: nearly all are two
-entries of a list, an address or a signature block. No sentence is left split at a page break.
+entries of a list, an address or a signature block. Of 9 pairs of adjacent blocks that leave a sentence open and go on in
+lower case, all are on one page, as under `plaintext_v1`: 5 are a sentence split in two, the rest list entries, an address and
+a blank to fill in.
 
 `read_table` gives rows for 73 of the 74 tables (72 before): a contents table whose leaders run into the page numbers is now
 two columns. The last is a notice address set in `<TABLE>` markup, whose "Attention:  General Counsel" covers the gap between
@@ -91,3 +93,5 @@ EX-99.
   with nothing printed is joined in its block. A short footer that is not repeated enough to be a page header, with a sentence
   taken up in lower case after the break, would be joined to it.
 - A signature label set in the middle of the page is a centred heading, as any other centred line is.
+- A sentence the source splits within a page, at a line short of column 50 or across a blank line, stays two blocks and two
+  passages.
