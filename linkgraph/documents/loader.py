@@ -9,6 +9,7 @@ issuer's: it is returned as data, and nothing here acts on it."""
 
 from __future__ import annotations
 
+import calendar
 import html
 import re
 import threading
@@ -526,16 +527,53 @@ def own_exhibit_number(exhibit: Exhibit) -> Number | None:
 _RELEASE = re.compile(r"\b(?:press|news)\s+release\b", re.IGNORECASE)
 _RELEASE_MARK = re.compile(r"(?:press|news)\s+release|for\s+immediate\s+release", re.IGNORECASE)
 _HTML_TITLE = re.compile(rb"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+# An HTML title is not shown with the text, so a release that says so there alone must also carry a date its 8-K's list gives it,
+# "News Release disseminated on October 16, 2003". A release often sets contacts above its dateline, so its first DATE_PASSAGES
+# passages are searched: in the saved releases whose list gives a date, 55 of 68 carry it there, 34 in the first five.
+DATE_PASSAGES = 10
+_DATE = re.compile(r"\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?"
+                   r"|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2}),?\s+((?:19|20)\d\d)\b", re.IGNORECASE)
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+Date = tuple[int, int, int]
+
+
+def dates_in(text: str) -> frozenset[Date]:
+    """(year, month, day) of each date written "October 16, 2003" or "Oct. 16, 2003" in `text`."""
+    return frozenset((int(m.group(3)), _MONTHS.index(m.group(1)[:3].lower()) + 1, int(m.group(2))) for m in _DATE.finditer(text))
+
+
+def _top_texts(exhibit: Exhibit) -> list[str]:
+    """Its passages' text, past SEC's lines of its type and file name."""
+    top = (" ".join(passage.text.split()) for passage in exhibit.narrative.result.blocks)
+    return [text for text in top if text.upper() != exhibit.type.upper() and text != exhibit.name]
+
+
+def _marks_release(text: str) -> bool:
+    return bool(_RELEASE_MARK.fullmatch(" ".join(text.split()).strip(" .:")))
+
+
+def _title_says_release(exhibit: Exhibit, content: bytes) -> bool:
+    title = _HTML_TITLE.search(content)
+    return bool(title) and _marks_release(html.unescape(title.group(1).decode(exhibit.narrative.documents[0].encoding, "replace")))
 
 
 def says_it_is_a_release(exhibit: Exhibit, content: bytes) -> bool:
     """Whether an exhibit's HTML title, or one of its first HEADING_PASSAGES passages past SEC's lines of its type and file name,
     is only "Press Release", "News Release" or "For Immediate Release". `content` is the exhibit's bytes."""
-    title = _HTML_TITLE.search(content)
-    texts = [html.unescape(title.group(1).decode(exhibit.narrative.documents[0].encoding, "replace"))] if title else []
-    top = (" ".join(passage.text.split()) for passage in exhibit.narrative.result.blocks)
-    texts += [text for text in top if text.upper() != exhibit.type.upper() and text != exhibit.name][:HEADING_PASSAGES]
-    return any(_RELEASE_MARK.fullmatch(" ".join(text.split()).strip(" .:")) for text in texts)
+    return _title_says_release(exhibit, content) or any(map(_marks_release, _top_texts(exhibit)[:HEADING_PASSAGES]))
+
+
+def title_release_dates(exhibit: Exhibit, content: bytes) -> frozenset[Date] | None:
+    """For an exhibit that says it is a release in its HTML title alone (`says_it_is_a_release`), the dates its first
+    DATE_PASSAGES passages carry, past SEC's lines; None for any other exhibit."""
+    top = _top_texts(exhibit)
+    if any(map(_marks_release, top[:HEADING_PASSAGES])) or not _title_says_release(exhibit, content):
+        return None
+    return frozenset().union(*map(dates_in, top[:DATE_PASSAGES]))
+
+
+def _shown_date(date: Date) -> str:
+    return f"{calendar.month_name[date[1]]} {date[2]}, {date[0]}"
 
 
 @dataclass(frozen=True)
@@ -616,12 +654,14 @@ def _exhibit_index(blocks: Sequence[NarrativeBlock], table_rows: Callable[[Narra
 def item_links(result: NarrativeDocument, listing: Sequence[tuple[str, str]],
                table_rows: Callable[[NarrativeBlock], Rows | None] | None = None,
                own_number: Callable[[str], Number | None] | None = None,
-               is_release: Callable[[str], bool] | None = None) -> ItemLinks:
+               is_release: Callable[[str], bool] | None = None,
+               title_dates: Callable[[str], frozenset[Date] | None] | None = None) -> ItemLinks:
     """Link an 8-K's item sections to the listed exhibits they name. `listing` is (type, name) pairs as `exhibit_names` gives
     them. `table_rows` gives a table passage's rows, so a data table laid out as an exhibit list counts as the list; without it a
     table names nothing. `own_number` gives the number a listed exhibit prints for itself (`own_exhibit_number`), or None; it is
     asked only about the exhibits a number could mean when the index page's types cannot place it, and so is `is_release`, which
-    says whether a listed exhibit says at its top that it is a press release (`says_it_is_a_release`). The rules, each
+    says whether a listed exhibit says at its top that it is a press release (`says_it_is_a_release`), and `title_dates`, which
+    gives the dates near the top of one that says so in its HTML title alone, or None (`title_release_dates`). The rules, each
     deterministic, and none links to an item the filing does not have:
 
     - number: an item's passages name the exhibit's number, "furnished as Exhibit 99.1", or open a row of its list with it,
@@ -633,8 +673,9 @@ def item_links(result: NarrativeDocument, listing: Sequence[tuple[str, str]],
       when that number differs from the index page's. No exhibit is linked by its position.
     - description: as exhibit_heading, where no exhibit prints the number: the 8-K's exhibit list describes that number, and no
       other of its base, as a press or news release, "99.2 News Release disseminated on ...", and exactly one exhibit of that
-      base says at its top that it is one, is listed with no part, as a bare EX-99, and prints no number. A note says so. When
-      a number stays unplaced so, a note names the bare exhibits that print none.
+      base says at its top that it is one, is listed with no part, as a bare EX-99, and prints no number. One that says so in its
+      HTML title alone must also carry, among its first DATE_PASSAGES passages, a date the list gives that number. A note says
+      so. When a number stays unplaced so, a note names the bare exhibits that print none.
     - exhibit_index: an exhibit index after the signatures names it, tied to Item 9.01 (Item 7 before August 2004). A filing
       without that item ties the index to nothing, and `outside_items` says the index names it.
     - other_item: a passage of one item says it is furnished "pursuant to both Item 2.02 and Item 7.01", and both items are in
@@ -661,6 +702,8 @@ def item_links(result: NarrativeDocument, listing: Sequence[tuple[str, str]],
     by_own_number: set[str] = set()
     released: dict[str, bool] = {}
     by_description: dict[str, Number] = {}
+    dated: dict[str, Date] = {}                 # a release marked in its title alone: the date it shares with the list
+    undated: dict[str, Number] = {}
     unplaced: list[Number] = []
     descriptions = _descriptions(result.blocks, table_rows, written) if is_release is not None else {}
 
@@ -683,6 +726,13 @@ def item_links(result: NarrativeDocument, listing: Sequence[tuple[str, str]],
         marked = [name for name in candidates if released[name]]
         if len(marked) != 1 or listed_as[marked[0]][1] is not None or printed_number(marked[0]) is not None:
             return []
+        carried = title_dates(marked[0]) if title_dates is not None else None
+        if carried is not None:
+            shared = sorted(carried & frozenset().union(*(dates_in(text) for text in descriptions[cited] if _RELEASE.search(text))))
+            if not shared:
+                undated[marked[0]] = cited
+                return []
+            dated[marked[0]] = shared[0]
         by_description[marked[0]] = cited
         return marked
 
@@ -767,9 +817,14 @@ def item_links(result: NarrativeDocument, listing: Sequence[tuple[str, str]],
             notes.append(f"{name} prints its own number, Exhibit {_shown(own)}, where the index page lists it as EX-{_shown(listed)}; "
                          "it is matched by the number it prints")
     for name, cited in by_description.items():
+        where = f"says in its HTML title that it is one, and is dated {_shown_date(dated[name])}, as the list says" if name in dated \
+            else "says at its top that it is one"
         notes.append(f"{name} prints no number of its own; it is matched to Exhibit {_shown(cited)} because the 8-K's exhibit list "
                      f"describes only that EX-{cited[0]} as a press or news release, and {name} alone of the filing's EX-{cited[0]}s "
-                     "says at its top that it is one")
+                     f"{where}")
+    for name, cited in undated.items():
+        notes.append(f"{name} says it is a press or news release in its HTML title alone, and none of its first {DATE_PASSAGES} passages "
+                     f"carries a date the 8-K's exhibit list gives Exhibit {_shown(cited)}, so it is not matched to that exhibit")
     for cited in dict.fromkeys(unplaced) if own_number is not None else ():
         bare = [name for name in order if listed_as[name] == (cited[0], None) and name not in linked and printed.get(name, 0) is None]
         if cited[1] is not None and bare:
@@ -824,7 +879,14 @@ def load_item_links(filing: Mapping[str, Any], table_rows: Callable[[FilingNarra
             return says_it_is_a_release(exhibit, _transport.http_get(exhibit.narrative.documents[0].source.document.url))
         except LinkgraphError:
             return False
-    return item_links(loaded.result, listing, rows, printed, release)
+
+    def dates(name: str) -> frozenset[Date] | None:
+        try:
+            exhibit = _exhibit(filing, types[name], name)
+            return title_release_dates(exhibit, _transport.http_get(exhibit.narrative.documents[0].source.document.url))
+        except LinkgraphError:
+            return frozenset()      # a mark that cannot be checked again does not stand
+    return item_links(loaded.result, listing, rows, printed, release, dates)
 
 
 def load_item_exhibits(filing: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:

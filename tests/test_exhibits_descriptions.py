@@ -83,6 +83,15 @@ class SaysItIsAReleaseTest(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.assertTrue(loader.says_it_is_a_release(exhibit("press.htm", raw), raw))
 
+    def test_the_dates_of_a_release_marked_in_its_title_alone(self):
+        titled = b"<html><head><title>Press Release</title></head><body><p>Acme Prices Notes</p><p>October 16, 2003</p></body></html>"
+        self.assertEqual(loader.title_release_dates(exhibit("press.htm", titled), titled), {(2003, 10, 16)})
+        topped = titled.replace(b"<p>Acme", b"<p>News Release</p><p>Acme")
+        self.assertIsNone(loader.title_release_dates(exhibit("press.htm", topped), topped))
+        plain = titled.replace(b"Press Release", b"Notes")
+        self.assertIsNone(loader.title_release_dates(exhibit("res.htm", plain), plain))
+        self.assertEqual(loader.dates_in("dated Sept. 3, 2026 and January 30 2013, not 2026 or Mayor 3, 2026"), {(2026, 9, 3), (2013, 1, 30)})
+
     def test_other_tops(self):
         five = b"".join(b"<p><b>Heading %d</b></p>" % n for n in range(5))
         for raw in (b"<html><head><title>WRITTEN CONSENT TO ACTION</title></head><body><p>RESOLVED, that</p></body></html>",
@@ -99,7 +108,7 @@ INDEX = b"""<table class="tableFile"><tr><th>Seq</th><th>Description</th><th>Doc
 <tr><td>3</td><td></td><td>press.htm</td><td>EX-99</td></tr></table>"""
 PAGES = {f"{BASE}/{ACCESSION}-index.htm": INDEX, f"{BASE}/acme-8k.htm": PRIMARY,
          f"{BASE}/res.htm": b"<html><head><title>WRITTEN CONSENT</title></head><body><p><b>WRITTEN CONSENT</b></p></body></html>",
-         f"{BASE}/press.htm": b"<html><head><title>Press Release</title></head><body><p>Acme Prices Notes</p></body></html>"}
+         f"{BASE}/press.htm": b"<html><head><title>Press Release</title></head><body><p>Acme Prices Notes</p><p>October 16, 2003</p></body></html>"}
 
 
 class OutputTest(unittest.TestCase):
@@ -125,6 +134,24 @@ class OutputTest(unittest.TestCase):
         notes = loader.load_item_links(FILING).notes
         self.assertIn("lists res.htm, slides.pdf as bare EX-99s, no number of its own was read from any of them", notes[-1])
         self.assertNotIn(f"{BASE}/slides.pdf", self.sec.asked)
+
+    def test_a_release_marked_in_its_title_alone_needs_the_date_of_the_list(self):
+        for body, linked in ((b"<p>Acme Prices Notes</p><p>Oct. 16, 2003</p>", True), (b"<p>Acme Prices Notes</p>", False),
+                             (b"<p>Acme Prices Notes</p><p>October 17, 2003</p>", False),
+                             (b"<p><b>Press Release</b></p><p>Acme Prices Notes</p>", True)):       # a top line needs no date
+            with self.subTest(body=body):
+                loader.clear_cache()
+                self.sec.pages[f"{BASE}/press.htm"] = b"<html><head><title>Press Release</title></head><body>" + body + b"</body></html>"
+                links = loader.load_item_links(FILING)
+                self.assertEqual(links.bases["item_7"], {"press.htm": loader.BASIS_DESCRIPTION} if linked else {})
+                undated = [note for note in links.notes if "HTML title alone" in note]
+                self.assertEqual(undated, [] if linked else [
+                    "press.htm says it is a press or news release in its HTML title alone, and none of its first 10 passages carries "
+                    "a date the 8-K's exhibit list gives Exhibit 99.2, so it is not matched to that exhibit"])
+        loader.clear_cache()
+        self.sec.pages[f"{BASE}/press.htm"] = PAGES[f"{BASE}/press.htm"]
+        self.assertIn("press.htm alone of the filing's EX-99s says in its HTML title that it is one, and is dated October 16, 2003, "
+                      "as the list says", loader.load_item_links(FILING).notes[0])
 
     def test_an_exhibit_that_cannot_be_read_says_nothing(self):
         del self.sec.pages[f"{BASE}/press.htm"]

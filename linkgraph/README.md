@@ -95,7 +95,9 @@ digests and stored identifiers.
   when SEC's copy shows the filer's description of an EX-99 as "EX-99.1". Where no exhibit prints the number, one that the
   list alone describes as a press or news release goes to the one bare EX-99 whose title or top line is only "Press Release",
   "News Release" or "For Immediate Release" (`description`), with a note. A statement sent "For Immediate Release" carries
-  such a line too, so the rule needs one exhibit alone to carry it. Any other exhibit that gives no number stays unlinked,
+  such a line too, so the rule needs one exhibit alone to carry it. One that says so in its HTML title alone must also carry,
+  among its first ten passages, a date the list gives that number, "disseminated on October 16, 2003"; the date does not tell
+  apart exhibits filed the same day, so it only backs the title. Any other exhibit that gives no number stays unlinked,
   with a note naming it. A bare "Exhibit 100" is not linked to lettered parts such as EX-100.INS, which are data
   files. "Exhibit 4(i) to the ..." or "to Exxon Mobil Corporation's Report" names another filing's exhibit and links nothing.
   So does one "to Form 8-K" with no owner where that form is dated or filed ("to Form 8-K dated May 1, 2003"), is "a" Current
