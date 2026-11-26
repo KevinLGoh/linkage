@@ -53,7 +53,8 @@ _ITEM_8K = re.compile(r"^item\s*(\d\.\d\d)(?!\d)(?:\s*\([a-z]\))?\s*[.:—–-]*
 _ITEM_8K_BEFORE_2004 = re.compile(r"^item\s*(\d{1,2})(?!\w|\.\d)(?:\s*\([a-z]\))?\s*[.:—–-]*\s*(.*)$",
                                   re.IGNORECASE | re.DOTALL)
 _PART = re.compile(r"^part\s+(i{1,3}|iv|[1-4])\b(?:\s*[.:—–-].*)?$", re.IGNORECASE)
-_SIGNATURES = re.compile(r"^signatures?\.?$", re.IGNORECASE)
+# Typesetting can set the first letter apart, as in "S IGNATURES", or space every letter. No other split is accepted.
+_SIGNATURES = re.compile(r"^(?:s\s?ignatures?|s\si\sg\sn\sa\st\su\sr\se(?:\ss)?)\.?$", re.IGNORECASE)
 _CONTINUED = re.compile(r"[–—(-]\s*continued\)?\s*$", re.IGNORECASE)
 # Words that name another place. These decide nothing alone: the section must also be short and hold no table.
 _NAMES_ELSEWHERE = re.compile(r"\bsee\b|\brefer|\breference\b|\bpages?\s+[a-z]?-?\d|\bnotes?\s+\d|\bitems?\s+\d|\bcaptions?\b|"
