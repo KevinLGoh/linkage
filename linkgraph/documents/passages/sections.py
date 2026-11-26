@@ -30,13 +30,14 @@ PARTS_10Q = {"I": ("1", "2", "3", "4"), "II": ("1", "1A", "2", "3", "4", "5", "5
 ITEMS_8K = ("1.01", "1.02", "1.03", "1.04", "1.05", "2.01", "2.02", "2.03", "2.04", "2.05", "2.06", "3.01", "3.02", "3.03",
             "4.01", "4.02", "5.01", "5.02", "5.03", "5.04", "5.05", "5.06", "5.07", "5.08", "6.01", "6.02", "6.03", "6.04",
             "6.05", "6.06", "6.10", "7.01", "8.01", "9.01")
-# Form 8-K's items before 23 August 2004, each with words its caption must contain.
+# Form 8-K's items before 23 August 2004, each with words its caption must contain. Before Regulation FD, Item 9 was
+# sales of equity securities under Regulation S.
 ITEMS_8K_BEFORE_2004 = {
     "1": re.compile(r"control", re.IGNORECASE), "2": re.compile(r"acqui|dispos", re.IGNORECASE),
     "3": re.compile(r"bankrupt|receiver", re.IGNORECASE), "4": re.compile(r"accountant", re.IGNORECASE),
     "5": re.compile(r"other events|\bfd\b", re.IGNORECASE), "6": re.compile(r"resign|director", re.IGNORECASE),
     "7": re.compile(r"exhibits|financial statements|pro forma", re.IGNORECASE), "8": re.compile(r"fiscal year", re.IGNORECASE),
-    "9": re.compile(r"\bfd\b", re.IGNORECASE), "10": re.compile(r"ethics", re.IGNORECASE),
+    "9": re.compile(r"\bfd\b|regulation s(?![\w-])", re.IGNORECASE), "10": re.compile(r"ethics", re.IGNORECASE),
     "11": re.compile(r"suspension|benefit plan", re.IGNORECASE), "12": re.compile(r"results of operations", re.IGNORECASE)}
 FORMS = {"10-K": PARTS_10K, "10-K/A": PARTS_10K, "10-K405": PARTS_10K, "10-Q": PARTS_10Q, "10-Q/A": PARTS_10Q,
          "8-K": {None: ITEMS_8K}, "8-K/A": {None: ITEMS_8K}}
