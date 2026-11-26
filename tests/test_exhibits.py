@@ -290,10 +290,30 @@ class HeaderRowTest(unittest.TestCase):
         self.assertEqual((group.column_labels, group.rows), (("Name", "Jurisdiction"), (("U.S. Subsidiaries:", ""), ("Acme Holdings LLC", "Delaware"))))
         self.assertEqual(group.header_lines, ("Name Jurisdiction",))
 
+    def test_a_header_row_below_up_to_three_title_rows(self):
+        exhibit, listed, group = ("EXHIBIT 21", ""), ("CATERPILLAR INC. List of Subsidiaries (as of December 31, 2025)", ""), ("Direct and Indirect Wholly-Owned Subsidiaries", "")
+        header = ("Name of Company", "Where Organized")
+        view = table_reader.first_row_as_labels(self.view(exhibit, listed, group, header))      # CAT's first table: no rows below its header
+        self.assertEqual((view.column_labels, view.rows), (header, (group,)))
+        self.assertEqual(view.header_lines, ("EXHIBIT 21", listed[0], "Name of Company Where Organized"))
+        two = table_reader.first_row_as_labels(self.view(exhibit, ("Subsidiaries of Acme Corp", ""), ("Name", "Jurisdiction"), ("Acme Holdings LLC", "Delaware")))
+        self.assertEqual((two.column_labels, two.rows), (("Name", "Jurisdiction"), (("Acme Holdings LLC", "Delaware"),)))
+        self.assertEqual(two.header_lines, ("EXHIBIT 21", "Subsidiaries of Acme Corp", "Name Jurisdiction"))
+        # Only the titles that open the table leave the rows: one below a group heading stays, as that heading does.
+        below = table_reader.first_row_as_labels(self.view(group, exhibit, header, ("Acme Holdings LLC", "Delaware")))
+        self.assertEqual((below.rows, below.header_lines), ((group, exhibit, ("Acme Holdings LLC", "Delaware")), ("Name of Company Where Organized",)))
+        alone = table_reader.first_row_as_labels(self.view(("Majority-Owned Subsidiaries", ""), header))
+        self.assertEqual((alone.column_labels, alone.rows, alone.header_lines), (header, (("Majority-Owned Subsidiaries", ""),), ("Name of Company Where Organized",)))
+
+    def test_a_header_row_below_four_title_rows_is_not_looked_for(self):
+        view = self.view(("EXHIBIT 21", ""), ("Acme Corp", ""), ("Subsidiaries of Acme Corp", ""), ("As of December 31, 2025", ""),
+                         ("Name", "Jurisdiction"), ("Acme Holdings LLC", "Delaware"))
+        self.assertIs(table_reader.first_row_as_labels(view), view)
+
     def test_other_rows_below_a_title_row_are_rows(self):
-        for rows in ((("EXHIBIT 21", ""), ("Subsidiaries of Acme Corp", ""), ("Name", "Jurisdiction"), ("Acme Holdings LLC", "Delaware")),
-                     (("Majority-Owned Subsidiaries", ""), ("Name of Company", "Where Organized")),
-                     (("EXHIBIT 21", ""), ("Acme Holdings LLC", "Delaware"), ("Acme Europe B.V.", "Netherlands")),
+        for rows in ((("EXHIBIT 21", ""), ("Acme Holdings LLC", "Delaware"), ("Acme Europe B.V.", "Netherlands")),
+                     (("EXHIBIT 21", ""), ("Subsidiaries of Acme Corp", ""), ("Acme Holdings LLC", "Delaware"), ("Name", "Jurisdiction")),
+                     (("EXHIBIT 21", ""), ("Subsidiaries of Acme Corp", "")),
                      (("Subsidiaries of Acme Corp", "Delaware"), ("Name", "Jurisdiction"), ("Acme Holdings LLC", "Delaware"))):
             with self.subTest(rows=rows):
                 view = self.view(*rows)

@@ -87,6 +87,17 @@ class ContinuedTableTest(Case):
                 self.assertFalse(any(last["column_labels"]), last["column_labels"])
                 self.assertIsNone(last["column_labels_carried_from"])
 
+    def test_a_header_table_under_title_rows_labels_the_tables_after_it(self):
+        # As CAT sets its list: a table of title rows and the header row alone, then the entries in tables of their own.
+        titles = ("<tr><td colspan='2'>EXHIBIT 21</td></tr><tr><td colspan='2'>List of Subsidiaries (as of December 31, 2025)</td></tr>"
+                  "<tr><td colspan='2'>Wholly-Owned Subsidiaries</td></tr><tr><td>Name of Company</td><td>Where Organized</td></tr>")
+        self.serve(exhibit(f"<table>{titles}</table>", f"<table>{EUROPE}</table>", f"<table>{ASIA}</table>"))
+        first, second, third = self.tables()
+        self.assertEqual((first["column_labels"], first["rows"]), (["Name of Company", "Where Organized"], [["Wholly-Owned Subsidiaries", ""]]))
+        self.assertEqual(first["header_lines"], ["EXHIBIT 21", "List of Subsidiaries (as of December 31, 2025)", "Name of Company Where Organized"])
+        for table in (second, third):
+            self.assertEqual((table["column_labels"], table["column_labels_carried_from"]), (["Name of Company", "Where Organized"], first["narrative_id"]))
+
     def test_tables_of_the_filing_itself_have_no_such_field(self):
         _, _, loaded = filing.load(ACCESSION, "ACME", None)
         table = next(p for p in loaded.result.blocks if p.kind == "table")

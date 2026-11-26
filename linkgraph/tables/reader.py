@@ -135,24 +135,34 @@ def _header_row(row: tuple[str, ...]) -> bool:
     return bool(filled) and filled != [0] and all(_reads_as_header(row[i]) for i in filled)
 
 
+TITLE_ROWS = 3     # the most title rows looked past for a header row; CAT sets three over its list
+
+
+def _title_row(row: tuple[str, ...]) -> bool:
+    """Only the first cell filled, as a title in one cell spanning the table reads."""
+    return [i for i, cell in enumerate(row) if cell] == [0]
+
+
 def first_row_as_labels(view: TableView) -> TableView:
     """A table read without a header (`find_header` False), with its first row as the column labels if it reads as a header row
     over a list such as a subsidiary list: "Name | Jurisdiction". Each filled cell must read as a column header, a lone filled cell
-    must not be the first (that is a title), and at least one row must follow. The header row may instead be the second, below
-    one row with only its first cell filled, as a title spanning the table reads: that row leaves the rows for `header_lines` if it
-    names the whole list, as "Subsidiaries of ..." or "... as of December 31, 2025" does, and otherwise stays the first row, since
-    it may head a group. Any other table is returned as it is."""
+    must not be the first (that is a title), and at least one row must follow. The header row may instead sit below one to three
+    title rows (`_title_row`), and nothing need follow it then, since such a table is often only the header of a list continued in
+    the tables after it. The title rows that open the table and name the whole list, as "Exhibit 21", "Subsidiaries of ..." or
+    "... as of December 31, 2025" does, leave the rows for `header_lines`; any after them stay as rows, above the header's rows,
+    since such a row may head a group. Any other table is returned as it is."""
     if any(view.column_labels) or view.header_lines or len(view.rows) < 2 or len(view.column_labels) < 2:
         return view
     first = view.rows[0]
     if _header_row(first):
         return replace(view, column_labels=tuple(first), rows=view.rows[1:], header_lines=(row_text(first),))
-    title, header = first, view.rows[1]
-    if len(view.rows) < 3 or [i for i, cell in enumerate(title) if cell] != [0] or not _header_row(header):
+    at = next((i for i, row in enumerate(view.rows[1:TITLE_ROWS + 1], 1) if not _title_row(row)), None)
+    if not _title_row(first) or at is None or not _header_row(view.rows[at]):
         return view
-    if _LIST_TITLE.search(title[0]):
-        return replace(view, column_labels=tuple(header), rows=view.rows[2:], header_lines=(row_text(title), row_text(header)))
-    return replace(view, column_labels=tuple(header), rows=(title, *view.rows[2:]), header_lines=(row_text(header),))
+    titles, header = view.rows[:at], view.rows[at]
+    named = next((i for i, title in enumerate(titles) if not _LIST_TITLE.search(title[0])), at)
+    return replace(view, column_labels=tuple(header), rows=(*titles[named:], *view.rows[at + 1:]),
+                   header_lines=(*(row_text(title) for title in titles[:named]), row_text(header)))
 
 
 def carry_labels(view: TableView, previous: TableView) -> TableView | None:
