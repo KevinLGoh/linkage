@@ -135,10 +135,15 @@ def exhibits(
     table in it that `read_table` can read, a passage to start from.
 
     The primary document of a 10-K or 10-Q is not read. That of an 8-K or 8-K/A is, from the cache `load` uses, since it is small
-    and is what says which item an exhibit belongs to: `item_exhibits` maps each item section, such as item_2_02, to the HTML
-    exhibits of any type that its text names by number ("furnished as Exhibit 99.1", or the row "99.1 Press release" of the
-    Item 9.01 list), and each exhibit's `cited_by_items` lists those items. Both are None, with a note, if the primary document or
-    the index page cannot be read. `load` is unchanged by this.
+    and is what says which item an exhibit belongs to: `item_exhibits` maps each item section, such as item_2_02, to the listed
+    exhibits of any type linked to it by the rules of `documents.loader.item_links`, and each exhibit's `cited_by_items` lists those
+    items. `item_link_bases` says how each link was made: "number" (the item names it, "furnished as Exhibit 99.1", or opens a row
+    of its list with it, in text or a data table), "exhibit_index" (the exhibit index after the signatures, tied to Item 9.01),
+    "other_item" (an item naming it says it answers this item too) or "only_exhibit" (the item says "attached as an exhibit" with
+    no number, and the filing lists one exhibit; a note says so). `named_outside_items` gives, for an exhibit the filing names
+    without tying it to an item, where: "exhibit_index" (an index after the signatures in a filing with no Item 9.01) or
+    "front_matter". Each exhibit carries its own `item_link_bases` and `named_outside_items`. All are None, with a note, if the
+    primary document or the index page cannot be read. `load` is unchanged by this.
 
     One call returns at most EXHIBIT_PASSAGE_LIMIT (200) passages and NARRATIVE_CHARACTER_LIMIT (60,000) characters of passage
     text, and at least one passage. Exhibits come in the order of `types`, then in page order, so the EX-21 comes before the
@@ -178,7 +183,9 @@ def exhibits(
                        "tables": _table_starts(narrative), "total_passages": len(blocks), "truncated": after < len(blocks),
                        "next_start": after if after < len(blocks) else None})
         if filing["form"] in CURRENT_REPORTS:
-            listed[-1]["cited_by_items"] = None if links is None else [key for key, names in links.items() if item.name in names]
+            listed[-1]["cited_by_items"] = None if links is None else [key for key, names in links.items.items() if item.name in names]
+            listed[-1]["item_link_bases"] = None if links is None else {key: found[item.name] for key, found in links.bases.items() if item.name in found}
+            listed[-1]["named_outside_items"] = None if links is None else list(links.outside_items.get(item.name, ()))
     truncated = any(entry["truncated"] for entry in listed)
     if truncated:
         notes.append(f"one call returns at most {EXHIBIT_PASSAGE_LIMIT} passages and {NARRATIVE_CHARACTER_LIMIT:,} characters, so some are left "
@@ -186,16 +193,24 @@ def exhibits(
     out = {"entity": entity, "filing": _filing_fields(filing), "ruleset": RULESET, "notes": notes, "content_notice": CONTENT_NOTICE,
            "truncated": truncated, "exhibits": listed}
     if filing["form"] in CURRENT_REPORTS:
-        out["item_exhibits"] = None if links is None else {key: list(names) for key, names in links.items()}
+        out["item_exhibits"] = None if links is None else {key: list(names) for key, names in links.items.items()}
+        out["item_link_bases"] = None if links is None else {key: dict(found) for key, found in links.bases.items()}
+        out["named_outside_items"] = None if links is None else {name: list(places) for name, places in links.outside_items.items()}
     return out
 
 
-def _item_links(filing: dict[str, Any]) -> tuple[dict[str, tuple[str, ...]] | None, list[str]]:
-    """An 8-K's items and the exhibits each names, or None and why. Any other form has no such links."""
+def _table_rows(loaded: Any, passage: Any) -> Any:
+    view = _read_table_of(loaded, passage, find_header=False)
+    return None if view is None else view.rows
+
+
+def _item_links(filing: dict[str, Any]) -> tuple[Any, list[str]]:
+    """An 8-K's items and the exhibits linked to each, or None and why. Any other form has no such links."""
     if filing["form"] not in CURRENT_REPORTS:
         return None, []
     try:
-        return _narrative.load_item_exhibits(filing), []
+        links = _narrative.load_item_links(filing, _table_rows)
+        return links, list(links.notes)
     except LinkgraphError as exc:
         return None, [f"the 8-K's own document or its index page could not be read, so its exhibits are not linked to its items: {exc}"]
 

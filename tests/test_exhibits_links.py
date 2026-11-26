@@ -1,11 +1,14 @@
 """The wider rules that link an 8-K's items to its exhibits: the exhibit index after the signatures, an exhibit list laid out
 as a data table, an exhibit attached without its number, an item that answers another item too, and the front matter. Nothing is
-fetched."""
+fetched: every SEC response comes from the pages below."""
 
 import unittest
+from unittest import mock
 
+from linkgraph import filing
 from linkgraph.documents import loader
-from tests.test_exhibits import direct_narrative
+from tests.test_exhibits import ENTITY, FakeSec, direct_narrative
+from tests.test_exhibits_8k import ACCESSION, BASE, FILING, PAGES
 
 COVER = "<p>UNITED STATES SECURITIES AND EXCHANGE COMMISSION</p><p>FORM 8-K</p><p>ACME CORP</p><p>270 Park Avenue, New York</p>"
 SIGNED = "<p><b>SIGNATURES</b></p><p>Acme Corp</p><p>By: /s/ Jane Roe</p><p>Chief Financial Officer</p>"
@@ -75,6 +78,15 @@ class DataTableTest(unittest.TestCase):
             with self.subTest(rows=rows):
                 self.assertEqual(loader.item_links(result(TABLE_LIST), LISTING, self.rows_of(rows)).items, {"item_9_01": ()})
 
+    def test_filing_exhibits_reads_the_table(self):
+        sec = FakeSec({**PAGES, f"{BASE}/acme-8k.htm": f"<html><body>{COVER}{TABLE_LIST}</body></html>".encode()})
+        with mock.patch("linkgraph.sources.sec.transport.http_get", sec), mock.patch("linkgraph.filing.resolve_entity", mock.Mock(return_value=ENTITY)), \
+                mock.patch("linkgraph.filing._filing", mock.Mock(return_value=dict(FILING))):
+            loader.clear_cache()
+            self.addCleanup(loader.clear_cache)
+            out = filing.exhibits(ACCESSION, "ACME", None, types=("EX-99",))
+        self.assertEqual(out["item_exhibits"], {"item_9_01": ["ex99-1.htm", "ex99-2.htm"]})
+
 
 ATTACHED = "<p><b>Item 9. Regulation FD Disclosure.</b></p><p>{}</p>" + SIGNED
 
@@ -143,6 +155,24 @@ class FrontMatterTest(unittest.TestCase):
     def test_a_street_number_is_not_an_exhibit(self):
         found = links("<p><b>Item 8.01 Other Events.</b></p><p>Acme moved its offices.</p>" + SIGNED, [("EX-270", "ex270.htm")])
         self.assertEqual((found.items, found.outside_items), ({"item_8_01": ()}, {}))
+
+
+class OutputTest(unittest.TestCase):
+    def setUp(self):
+        loader.clear_cache()
+        self.addCleanup(loader.clear_cache)
+        for target, value in (("linkgraph.sources.sec.transport.http_get", FakeSec(PAGES)), ("linkgraph.filing.resolve_entity", mock.Mock(return_value=ENTITY)),
+                              ("linkgraph.filing._filing", mock.Mock(return_value=dict(FILING)))):
+            patcher = mock.patch(target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_bases_and_places_in_the_output(self):
+        out = filing.exhibits(ACCESSION, "ACME", None, types=("EX-99",))
+        self.assertEqual(out["item_link_bases"], {"item_2_02": {"ex99-1.htm": "number"}, "item_9_01": {"ex99-1.htm": "number", "ex99-2.htm": "number"}})
+        self.assertEqual(out["named_outside_items"], {})
+        self.assertEqual({e["name"]: (e["item_link_bases"], e["named_outside_items"]) for e in out["exhibits"]},
+                         {"ex99-1.htm": ({"item_2_02": "number", "item_9_01": "number"}, []), "ex99-2.htm": ({"item_9_01": "number"}, [])})
 
 
 if __name__ == "__main__":
