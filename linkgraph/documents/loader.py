@@ -391,6 +391,28 @@ _ITEM_NUMBER = re.compile(r"[1-9]\.0\d")
 # So is "Exhibit 4(i) to ExxonMobil Holdings Corporation's Form 8-K", with a lettered part and a name of several capitalised words.
 _ELSEWHERE = re.compile(r"(?:\s*\((?:[ivx]{1,4}|[a-z])\))?\s*(?:to|of|in)\s+(?:the|our|its|their|[a-z][\w&.-]*['’]s"
                         r"|(?-i:(?:[A-Z][\w&.,-]*\s+){1,5}[A-Z][\w&.-]*)['’]s)\b", re.IGNORECASE)
+# With no owner, "Exhibit 99.1 to Form 8-K" is this filing's, as in "filed herewith as Exhibit 99.1 to Form 8-K". It is another's
+# when the form is another than 8-K, "to Form 10-Q", or is "a" Form 8-K, or is dated or filed, "to Form 8-K dated May 1, 2003",
+# or when the words just before say the exhibit was filed before: "previously filed as" or "incorporated by reference to".
+_OWNERLESS_FORM = re.compile(r"(?:\s*\((?:[ivx]{1,4}|[a-z])\))?\s*(?:to|of|in)\s+(an?\s+)?(?:(?:current|annual|quarterly)\s+report\s+on\s+"
+                             r"|registration\s+statement\s+on\s+)?form\s+([a-z0-9]+-[a-z0-9]+(?:/a)?)\b", re.IGNORECASE)
+_THIS_FORM = re.compile(r"8-k(?:/a)?", re.IGNORECASE)
+_DATED = re.compile(r",?\s*(?:dated\b|(?:filed|furnished|submitted)\b(?!\s+here)|(?:of|on)\s+(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|"
+                    r"oct|nov|dec)[a-z]*\.?\s+)?\d)", re.IGNORECASE)
+_FILED_BEFORE = re.compile(r"\b(?:previously|heretofore|earlier)\s+(?:been\s+)?(?:filed|furnished|included|attached|submitted)\b[^.;]*$"
+                           r"|\bincorporated\s+(?:herein\s+)?by\s+reference\s+(?:to|from)\s+$", re.IGNORECASE)
+
+
+def _another_filings(text: str, start: int, end: int) -> bool:
+    """Whether the mention of an exhibit at text[start:end] names another filing's exhibit, by what follows it or, where it is
+    followed by an ownerless Form 8-K, by what comes just before."""
+    if _ELSEWHERE.match(text, end):
+        return True
+    form = _OWNERLESS_FORM.match(text, end)
+    if form is None:
+        return False
+    return bool(form.group(1)) or not _THIS_FORM.fullmatch(form.group(2)) or bool(_DATED.match(text, form.end())) \
+        or bool(_FILED_BEFORE.search(text[:start]))
 
 
 def exhibit_number(exhibit_type: str) -> tuple[int, str | None]:
@@ -414,7 +436,7 @@ def _cited_numbers(text: str, written: frozenset[str] = frozenset()) -> list[tup
     """The exhibit numbers a passage names, each with whether the word "Exhibit" stands before it."""
     found: list[tuple[tuple[int, str | None], bool]] = []
     for match in _MENTION.finditer(text):
-        if _ELSEWHERE.match(text, match.end()):
+        if _another_filings(text, match.start(), match.end()):
             continue
         numbers = re.findall(rf"(through\s+)?({_NUMBER})", match.group(1), re.IGNORECASE)
         for index, (through, number) in enumerate(numbers):

@@ -122,6 +122,26 @@ class ItemLinksTest(Case):
             with self.subTest(text=text):
                 self.assertEqual(self.numbers(text), expected)
 
+    def test_an_ownerless_form_8k(self):
+        # With no owner it is this filing, unless the form is dated or filed, is "a" Form 8-K or another form, or the exhibit was
+        # filed before.
+        for text in ("filed herewith as Exhibit 99.1 to Form 8-K", "attached as Exhibit 99.1 to Form 8-K and incorporated herein",
+                     "furnished as Exhibit 99.1 to Form 8-K filed herewith", "filed herewith as Exhibit 99.1 to this Form 8-K",
+                     "furnished as Exhibit 99.1 to Form 8-K/A",
+                     "As previously announced, the release is attached as Exhibit 99.1 to Form 8-K."):
+            with self.subTest(text=text):
+                self.assertEqual(self.numbers(text), [((99, "1"), True)])
+        for text in ("incorporated by reference to Exhibit 99.1 to the Company’s Current Report on Form 8-K filed on May 1, 2003",
+                     "incorporated by reference to Exhibit 99.1 to Form 8-K dated May 1, 2003",
+                     "as set out in Exhibit 99.1 to Form 8-K, filed May 1, 2003", "filed as Exhibit 4.1 to Form 8-K of March 20, 2014",
+                     "filed as Exhibit 4.1 to Form 8-K on 5/1/2003", "previously filed as Exhibit 99.1 to Form 8-K",
+                     "previously filed with the SEC as Exhibit 99.1 to Form 8-K",
+                     "incorporated herein by reference to Exhibit 10.1 to Form 8-K",
+                     "filed as Exhibit 99.1 to a Current Report on Form 8-K", "filed as Exhibit 10.1 to Form 10-Q",
+                     "filed as Exhibit 4(i) to Form 8-K12B", "filed as Exhibit 4.1 to Registration Statement on Form S-3"):
+            with self.subTest(text=text):
+                self.assertEqual(self.numbers(text), [])
+
     def test_matching_listed_exhibits(self):
         listed = [((99, "2"), "ex99-2.htm"), ((10, "1"), "ex10-1.htm")]
         self.assertEqual(loader._matching((99, "2"), False, listed), ["ex99-2.htm"])

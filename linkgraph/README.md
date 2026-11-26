@@ -97,8 +97,10 @@ digests and stored identifiers.
   "News Release" or "For Immediate Release" (`description`), with a note. A statement sent "For Immediate Release" carries
   such a line too, so the rule needs one exhibit alone to carry it. Any other exhibit that gives no number stays unlinked,
   with a note naming it. A bare "Exhibit 100" is not linked to lettered parts such as EX-100.INS, which are data
-  files. "Exhibit 4(i) to the ..." or "to Exxon Mobil Corporation's Report" names another filing's exhibit and links nothing;
-  one followed by "to Form 8-K", with no owner, is still read as this filing's.
+  files. "Exhibit 4(i) to the ..." or "to Exxon Mobil Corporation's Report" names another filing's exhibit and links nothing.
+  So does one "to Form 8-K" with no owner where that form is dated or filed ("to Form 8-K dated May 1, 2003"), is "a" Current
+  Report, or is another form ("to Form 10-Q"), or where the words before say it was filed before ("previously filed as",
+  "incorporated by reference to"). Otherwise "Exhibit 99.1 to Form 8-K" is read as this filing's.
 - An index page whose document table SEC builds with JavaScript lists no documents. The exhibit path and `load`, for an EX-13,
   then list documents from the filing's header page, with a note.
 - Plain-text exhibits (`.txt`, common before 2001) are read on request by the rules of `docs/foundation/PLAINTEXT.md`, never
