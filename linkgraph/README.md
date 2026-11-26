@@ -21,7 +21,7 @@ filing.verify_citations(accession="0000104169-17-000021", ticker="WMT",
 
 | Directory | Plan step | What it does |
 | --- | --- | --- |
-| `core/` | All | Error types, document and filing identities (`refs.py`), evidence identities and the spreadsheet escape |
+| `core/` | All | Error types, document and filing identities (`refs.py`) and evidence identities |
 | `sources/sec/` | Data sources | Fetch from sec.gov only: throttle, retries, cache, filing lists with `acceptance_datetime` |
 | `documents/blocks/` | Parse and chunk | HTML to ordered blocks with byte spans; invariants that no text is lost or duplicated |
 | `documents/passages/` | Parse and chunk | Blocks to 10-K and 10-Q items, headings and passages |
