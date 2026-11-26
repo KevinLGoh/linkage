@@ -1,4 +1,5 @@
-"""Load one filing's narrative for the tools: fetch its primary document and any EX-13, then run the frozen pipelines.
+"""Load one filing's narrative for the tools: fetch its primary document and any EX-13, then run the frozen pipelines. Exhibits
+21 and 10 are loaded only on request, each read on its own, so they never change what `load` returns.
 
 Documents come only from the filing's own index, never from a caller's URL or path. An exhibit that cannot be listed or read
 leaves the pointer unresolved and says so, because the primary document alone is still worth reading. Results are kept in a
@@ -11,7 +12,7 @@ import re
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from ..core.errors import LinkgraphError
 from ..sources.sec import filings as _index
@@ -23,9 +24,13 @@ from .blocks import UnstructuredDocument, extract
 from .blocks.invariants import order_problems, overlap_problems
 
 CACHE_SIZE = 4
-_EXHIBIT_13 = re.compile(r"EX-13(\.|$)", re.IGNORECASE)
+EXHIBIT_TYPES = ("EX-21", "EX-10")
+EXHIBIT_LIMIT = 20
+EXHIBIT_CACHE_SIZE = 64
+_EXHIBIT_TYPE = re.compile(r"EX-\d+", re.IGNORECASE)
 _HTML_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.html?", re.IGNORECASE)
 _cache: "OrderedDict[tuple[str, str, str], FilingNarrative]" = OrderedDict()
+_exhibit_cache: "OrderedDict[tuple[str, str, str, str], Exhibit]" = OrderedDict()
 _lock = threading.Lock()
 
 
@@ -37,9 +42,29 @@ class FilingNarrative:
     by_id: Mapping[str, NarrativeBlock]
 
 
-def exhibit_13_names(raw: bytes) -> list[str]:
-    """HTML EX-13 documents listed on an index page, in page order. Names that are not plain file names are ignored."""
-    names: list[str] = []
+@dataclass(frozen=True)
+class Exhibit:
+    """One exhibit read as a filing of its own form, so `narrative.result` has status `unsupported_form`: every passage, no items."""
+    type: str       # as the index lists it, such as EX-10.1
+    name: str
+    narrative: FilingNarrative
+
+
+@dataclass(frozen=True)
+class FilingExhibits:
+    exhibits: tuple[Exhibit, ...]       # in index page order
+    notes: tuple[str, ...]              # about listing and fetching; each exhibit's own notes are on its narrative
+
+
+def _type_pattern(types: Sequence[str]) -> re.Pattern[str]:
+    return re.compile("(?:" + "|".join(re.escape(t) for t in types) + r")(\.|$)", re.IGNORECASE)
+
+
+def exhibit_names(raw: bytes, types: Sequence[str]) -> list[tuple[str, str]]:
+    """(type, name) of each HTML document an index page lists under one of `types` or a numbered part of one, in page order:
+    EX-10 takes EX-10 and EX-10.1 but not EX-101. Names that are not plain file names are ignored."""
+    pattern = _type_pattern(types)
+    found: list[tuple[str, str]] = []
     header: list[str] | None = None
     for row in _index.index_page_rows(raw):
         lowered = [cell.lower() for cell in row]
@@ -47,9 +72,15 @@ def exhibit_13_names(raw: bytes) -> list[str]:
             header = lowered
         elif header is not None and len(row) == len(header):
             name = (row[header.index("document")].split() or [""])[0]
-            if _EXHIBIT_13.match(row[header.index("type")]) and _HTML_NAME.fullmatch(name):
-                names.append(name)
-    return names
+            listed_type = row[header.index("type")]
+            if pattern.match(listed_type) and _HTML_NAME.fullmatch(name):
+                found.append((listed_type, name))
+    return found
+
+
+def exhibit_13_names(raw: bytes) -> list[str]:
+    """HTML EX-13 documents listed on an index page, in page order. Names that are not plain file names are ignored."""
+    return [name for _, name in exhibit_names(raw, ("EX-13",))]
 
 
 def _exhibits(cik: str, accession: str, base: str, filing: FilingId, notes: list[str]) -> list[UnstructuredDocument]:
@@ -70,6 +101,16 @@ def _exhibits(cik: str, accession: str, base: str, filing: FilingId, notes: list
 EXPECTED_SECTIONS = {"10-K": ("item_1", "item_7", "item_8"), "10-Q": ("part_i_item_1", "part_i_item_2")}
 EMPTY_SECTION_CHARACTERS = 500
 LONG_SIGNATURES_CHARACTERS = 20_000
+
+
+def _document_notes(documents: Sequence[UnstructuredDocument]) -> list[str]:
+    notes = [f"{d.source.name}: SEC's usual delivery script was not recognised, so nothing was removed; if its bytes vary "
+             "between fetches, its passage identifiers will too" for d in documents if not d.delivery_script_removed]
+    # Damaged table markup can put blocks out of source order. No filing has shown it, and fixing it would need a new ruleset, so it is
+    # reported wherever it appears: the text and its spans are still right, but passage order may not follow the document.
+    notes += [f"{d.source.name}: some passages are out of source order, probably from damaged table markup, so do not rely on their order"
+              for d in documents if order_problems(d) or overlap_problems(d)]
+    return notes
 
 
 def section_gaps(result: NarrativeDocument) -> list[str]:
@@ -114,12 +155,7 @@ def load(filing: Mapping[str, Any]) -> FilingNarrative:
                       role="primary_html")
     notes: list[str] = []
     documents = (primary, *_exhibits(cik, accession, base, identity, notes))
-    notes += [f"{d.source.name}: SEC's usual delivery script was not recognised, so nothing was removed; if its bytes vary "
-              "between fetches, its passage identifiers will too" for d in documents if not d.delivery_script_removed]
-    # Damaged table markup can put blocks out of source order. No filing has shown it, and fixing it would need a new ruleset, so it is
-    # reported wherever it appears: the text and its spans are still right, but passage order may not follow the document.
-    notes += [f"{d.source.name}: some passages are out of source order, probably from damaged table markup, so do not rely on their order"
-              for d in documents if order_problems(d) or overlap_problems(d)]
+    notes += _document_notes(documents)
     result = extract_narrative(documents, form=filing["form"])
     notes += section_gaps(result)
     loaded = FilingNarrative(result, documents, tuple(notes), {p.narrative_id: p for p in result.blocks})
@@ -131,6 +167,85 @@ def load(filing: Mapping[str, Any]) -> FilingNarrative:
     return loaded
 
 
+def exhibit_narrative(document: Document, exhibit_type: str) -> FilingNarrative:
+    """One exhibit's passages from its bytes, as `load_exhibits` builds them. A document that is not HTML raises LinkgraphError."""
+    extracted = extract(document, role="exhibit")
+    result = extract_narrative([extracted], form=exhibit_type)
+    return FilingNarrative(result, (extracted,), tuple(_document_notes((extracted,))), {p.narrative_id: p for p in result.blocks})
+
+
+def _exhibit_types(types: Sequence[str]) -> tuple[str, ...]:
+    if isinstance(types, str) or not types or not all(isinstance(t, str) and _EXHIBIT_TYPE.fullmatch(t) for t in types):
+        raise LinkgraphError(f"types: {types!r} is not a list of exhibit types such as {list(EXHIBIT_TYPES)}")
+    return tuple(dict.fromkeys(t.upper() for t in types))
+
+
+def _listed(filing: Mapping[str, Any], types: tuple[str, ...]) -> list[tuple[str, str]]:
+    """The exhibits of `types` on the filing's index page, each name once."""
+    raw = _transport.http_get(f"{_index.filing_base_url(filing['cik'], filing['accession'])}/{filing['accession']}-index.htm")
+    first: dict[str, str] = {}
+    for exhibit_type, name in exhibit_names(raw, types):
+        first.setdefault(name, exhibit_type)
+    return [(exhibit_type, name) for name, exhibit_type in first.items()]
+
+
+def _exhibit(filing: Mapping[str, Any], exhibit_type: str, name: str) -> Exhibit:
+    # Keyed by document, not by the types asked for, so every selection and a later read of one exhibit share the parse.
+    key = (filing["cik"], filing["accession"], RULESET, name)
+    with _lock:
+        if key in _exhibit_cache:
+            _exhibit_cache.move_to_end(key)
+            return _exhibit_cache[key]
+    url = f"{_index.filing_base_url(filing['cik'], filing['accession'])}/{name}"
+    identity = FilingId(filing["cik"], filing["accession"])
+    exhibit = Exhibit(exhibit_type, name, exhibit_narrative(Document.of(url, name, _transport.http_get(url), identity), exhibit_type))
+    with _lock:
+        _exhibit_cache[key] = exhibit
+        _exhibit_cache.move_to_end(key)
+        while len(_exhibit_cache) > EXHIBIT_CACHE_SIZE:
+            _exhibit_cache.popitem(last=False)
+    return exhibit
+
+
+def load_exhibits(filing: Mapping[str, Any], types: Sequence[str] = EXHIBIT_TYPES, limit: int | None = EXHIBIT_LIMIT) -> FilingExhibits:
+    """The HTML exhibits of `types` that the filing's index lists, such as EX-21.1 for EX-21. `limit` caps each type, in page order,
+    since a 10-K can list dozens of EX-10s; None loads them all. An exhibit that cannot be listed or read is left out with a note."""
+    wanted = _exhibit_types(types)
+    if limit is not None and (type(limit) is not int or limit < 1):
+        raise LinkgraphError(f"limit: {limit!r} is not a whole number of at least 1, or None")
+    try:
+        listed = _listed(filing, wanted)
+    except LinkgraphError as exc:
+        return FilingExhibits((), (f"the filing index could not be read, so no exhibits were listed: {exc}",))
+    patterns = {t: _type_pattern((t,)) for t in wanted}
+    counts = dict.fromkeys(wanted, 0)
+    exhibits: list[Exhibit] = []
+    notes: list[str] = []
+    for exhibit_type, name in listed:
+        asked = next(t for t, pattern in patterns.items() if pattern.match(exhibit_type))
+        counts[asked] += 1
+        if limit is not None and counts[asked] > limit:
+            continue
+        try:
+            exhibits.append(_exhibit(filing, exhibit_type, name))
+        except LinkgraphError as exc:
+            notes.append(f"exhibit {name} could not be read: {exc}")
+    notes += [f"{count - limit} more {t} exhibits are listed but were not loaded, because the limit is {limit} per type"
+              for t, count in counts.items() if limit is not None and count > limit]
+    return FilingExhibits(tuple(exhibits), tuple(notes))
+
+
+def load_exhibit(filing: Mapping[str, Any], name: str, types: Sequence[str] = EXHIBIT_TYPES) -> Exhibit:
+    """The exhibit named `name`, which the filing's index must list under one of `types`."""
+    wanted = _exhibit_types(types)
+    found = next((exhibit_type for exhibit_type, listed in _listed(filing, wanted) if listed == name), None)
+    if found is None:
+        raise LinkgraphError(f"exhibit: {name!r} is not an HTML exhibit of type {', '.join(wanted)} in filing {filing['accession']}. "
+                             "List the filing's exhibits to see their names.")
+    return _exhibit(filing, found, name)
+
+
 def clear_cache() -> None:
     with _lock:
         _cache.clear()
+        _exhibit_cache.clear()

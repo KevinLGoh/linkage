@@ -107,5 +107,94 @@ class FilingLoadTest(Case):
         self.assertEqual(set(loaded.by_id), {p.narrative_id for p in expected.blocks})
 
 
+class ExhibitNamesTest(unittest.TestCase):
+    def test_types_take_their_numbered_parts_in_page_order(self):
+        self.assertEqual(loader.exhibit_names(INDEX, ("EX-21", "EX-10")), [
+            ("EX-10.1", "ex10-1.htm"), ("EX-10.2", "ex10-2.htm"), ("EX-10.4", "ex10-4.htm"),
+            ("EX-21", "ex21.htm"), ("ex-21.1", "ex21-1.htm"), ("EX-21", "ex21.htm")])
+
+    def test_a_row_holding_a_nested_table_is_skipped_and_later_rows_still_read(self):
+        # The index reader keeps only the inner table's row there, as it does for the corpus fetcher.
+        self.assertEqual(loader.exhibit_names(INDEX, ("EX-99",)), [])
+        self.assertEqual(loader.exhibit_names(INDEX, ("EX-21",))[-1], ("EX-21", "ex21.htm"))
+
+    def test_no_document_table(self):
+        self.assertEqual(loader.exhibit_names(b"<html><p>nothing</p></html>", ("EX-21",)), [])
+
+
+class LoadExhibitsTest(Case):
+    def test_default_types(self):
+        loaded = loader.load_exhibits(FILING)
+        self.assertEqual([(e.type, e.name) for e in loaded.exhibits],
+                         [("EX-10.1", "ex10-1.htm"), ("EX-10.2", "ex10-2.htm"), ("EX-21", "ex21.htm"), ("ex-21.1", "ex21-1.htm")])
+        self.assertEqual(len(loaded.notes), 1)
+        self.assertIn("exhibit ex10-4.htm could not be read", loaded.notes[0])
+        for exhibit in loaded.exhibits:
+            result = exhibit.narrative.result
+            self.assertEqual((result.status, result.form), ("unsupported_form", exhibit.type))
+            self.assertEqual([(d.source.name, d.source.role) for d in exhibit.narrative.documents], [(exhibit.name, "exhibit")])
+            self.assertTrue(result.blocks)
+            self.assertEqual(set(exhibit.narrative.by_id), {p.narrative_id for p in result.blocks})
+
+    def test_passages_are_those_of_the_exhibit_read_alone(self):
+        ex21 = next(e for e in loader.load_exhibits(FILING, ("EX-21",)).exhibits if e.name == "ex21.htm")
+        expected = direct_narrative([("ex21.htm", EX21, "exhibit")], "EX-21")
+        self.assertEqual(ex21.narrative.result.digest, expected.digest)
+        self.assertEqual([p.kind for p in ex21.narrative.result.blocks], ["heading", "heading", "table"])
+
+    def test_limit_applies_to_each_type(self):
+        loaded = loader.load_exhibits(FILING, ("EX-10", "EX-21"), limit=1)
+        self.assertEqual([e.name for e in loaded.exhibits], ["ex10-1.htm", "ex21.htm"])
+        self.assertEqual(loaded.notes, ("2 more EX-10 exhibits are listed but were not loaded, because the limit is 1 per type",
+                                        "1 more EX-21 exhibits are listed but were not loaded, because the limit is 1 per type"))
+        self.assertNotIn(f"{BASE}/ex10-2.htm", self.sec.asked)
+
+    def test_one_type(self):
+        self.assertEqual([e.name for e in loader.load_exhibits(FILING, ["ex-21"]).exhibits], ["ex21.htm", "ex21-1.htm"])
+
+    def test_bad_arguments(self):
+        for types in ("EX-21", (), ("21",), ("EX-21", 10), ("EX-10.1",)):
+            with self.subTest(types=types), self.assertRaises(LinkgraphError):
+                loader.load_exhibits(FILING, types)
+        for limit in (0, -1, 1.5, True):
+            with self.subTest(limit=limit), self.assertRaises(LinkgraphError):
+                loader.load_exhibits(FILING, limit=limit)
+
+    def test_unreadable_index(self):
+        self.sec.pages = {k: v for k, v in PAGES.items() if not k.endswith("-index.htm")}
+        loaded = loader.load_exhibits(FILING)
+        self.assertEqual(loaded.exhibits, ())
+        self.assertIn("the filing index could not be read", loaded.notes[0])
+
+    def test_exhibits_are_cached_by_document(self):
+        first = loader.load_exhibits(FILING, ("EX-21",))
+        self.sec.asked.clear()
+        again = loader.load_exhibits(FILING)
+        self.assertIs(again.exhibits[2], first.exhibits[0])
+        self.assertNotIn(f"{BASE}/ex21.htm", self.sec.asked)
+        self.assertIs(loader.load_exhibit(FILING, "ex21-1.htm"), first.exhibits[1])
+
+    def test_load_exhibit_by_name(self):
+        self.assertEqual(loader.load_exhibit(FILING, "ex10-2.htm").type, "EX-10.2")
+        for name in ("ex13.htm", "ex10-3.pdf", "nothing.htm", "outside.htm"):
+            with self.subTest(name=name), self.assertRaises(LinkgraphError):
+                loader.load_exhibit(FILING, name)
+        with self.assertRaises(LinkgraphError):
+            loader.load_exhibit(FILING, "ex10-4.htm")
+
+    def test_filing_load_is_unchanged(self):
+        before = loader.load(FILING)
+        loader.clear_cache()
+        loader.load_exhibits(FILING)
+        after_exhibits = loader.load(FILING)
+        loader.load_exhibits(FILING, limit=None)
+        cached = loader.load(FILING)
+        for loaded in (after_exhibits, cached):
+            self.assertEqual(loaded.result.digest, before.result.digest)
+            self.assertEqual(loaded.notes, before.notes)
+            self.assertEqual([d.digest for d in loaded.documents], [d.digest for d in before.documents])
+        self.assertIs(cached, after_exhibits)
+
+
 if __name__ == "__main__":
     unittest.main()
