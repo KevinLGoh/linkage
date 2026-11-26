@@ -41,7 +41,7 @@ ITEMS_8K_BEFORE_2004 = {
     "5": re.compile(r"other events|\bfd\b", re.IGNORECASE), "6": re.compile(r"resign|director", re.IGNORECASE),
     "7": re.compile(r"exhibits|financial statements|pro forma", re.IGNORECASE), "8": re.compile(r"fiscal year", re.IGNORECASE),
     "9": re.compile(r"\bfd\b|regulation s(?![\w-])", re.IGNORECASE), "10": re.compile(r"ethics", re.IGNORECASE),
-    "11": re.compile(r"suspension|benefit plan", re.IGNORECASE), "12": re.compile(r"results of operations", re.IGNORECASE)}
+    "11": re.compile(r"suspension|benefits? plan", re.IGNORECASE), "12": re.compile(r"results of operations", re.IGNORECASE)}
 FORMS = {"10-K": PARTS_10K, "10-K/A": PARTS_10K, "10-K405": PARTS_10K, "10-Q": PARTS_10Q, "10-Q/A": PARTS_10Q,
          "8-K": {None: ITEMS_8K}, "8-K/A": {None: ITEMS_8K}}
 PART_SCOPED = {"10-Q", "10-Q/A"}
