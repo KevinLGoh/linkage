@@ -5,92 +5,25 @@ between fetches. fact_id hashes the document's content hash instead. evidence_id
 
 from __future__ import annotations
 
-import difflib
 import hashlib
 import json
-from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Mapping, Sequence
 
 from ..core.errors import LinkgraphError
 
 FACT_SCHEME = "fact_v1"
-FACT_FIELDS = ("concept", "qname", "is_custom", "normalized_value", "display_value", "raw_text", "sign", "presentation_observed", "unit", "decimals", "period_type", "period_start",
-               "period_end", "dimensions", "duplicate_status", "transformation_status", "source_document",
-               "source_element_id", "evidence_id")
-NEAR_CONCEPTS = 5
 MAX_CITATIONS = 100
 VERIFICATION_NOTICE = ("A verified citation means the quote or number is in the filing. It does not mean a claim drawn from it is right, "
                        "so the reasoning remains yours to check.")
 
 
 def fact_id(content_sha256: str, row: Mapping[str, Any]) -> str:
-    """Stable across fetches of the same document: the content hash, and the same occurrence evidence.py uses."""
+    """Stable across fetches of the same document: the content hash, and the same occurrence core/evidence_ids.py uses."""
     element = str(row.get("source_element_id") or "")
     occurrence: dict[str, Any] = {"element_id": element} if element else {"source_order": int(row["source_order"])}
     canonical = json.dumps({"content_sha256": content_sha256, "occurrence": occurrence}, sort_keys=True, separators=(",", ":"))
     return f"{FACT_SCHEME}:{hashlib.sha256(canonical.encode()).hexdigest()}"
-
-
-def fact_record(row: Mapping[str, Any], content_sha256: str) -> dict[str, Any]:
-    """Numbers as exact decimal strings, as evidence.py renders them, so that a record is plain JSON and loses no precision."""
-    def plain(value: Any) -> Any:
-        return format(value, "f") if isinstance(value, Decimal) else value
-    return {"fact_id": fact_id(content_sha256, row), **{name: plain(row.get(name, "")) for name in FACT_FIELDS}}
-
-
-@dataclass(frozen=True)
-class Selection:
-    rows: tuple[Mapping[str, Any], ...]
-    total: int                                  # before the limit, after leaving out repeats
-    unmatched: Mapping[str, tuple[str, ...]]    # a requested name that matched nothing, with similar names in this filing
-    dimensional_only: tuple[str, ...] = ()      # a requested name that exists only for segments and other dimensions
-    repeats: int = 0                            # the same fact tagged again elsewhere in the filing, left out
-
-
-def _sort_key(row: Mapping[str, Any]) -> tuple:
-    return (str(row.get("concept", "")).lower(), str(row.get("period_end", "")), str(row.get("period_start", "")),
-            str(row.get("dimensions", "")), int(row.get("source_order") or 0))
-
-
-def select_facts(rows: Iterable[Mapping[str, Any]], concepts: Sequence[str], *, dimensional: bool = False, limit: int = 100) -> Selection:
-    """Facts for the named concepts, by concept then newest period first within it. A name that finds nothing is reported, not dropped."""
-    rows = list(rows)
-    names = {str(r.get("concept", "")) for r in rows} | {str(r.get("qname", "")) for r in rows}
-    lowered = {name.lower() for name in names}
-    wanted = {str(c).lower() for c in concepts}
-    chosen = [r for r in rows if (str(r.get("concept", "")).lower() in wanted or str(r.get("qname", "")).lower() in wanted)
-              and (dimensional or not r.get("n_dimensions"))]
-    chosen.sort(key=_sort_key)
-    chosen.sort(key=lambda r: str(r.get("period_end", "")), reverse=True)
-    chosen.sort(key=lambda r: str(r.get("concept", "")).lower())
-    # A filing often tags one number at several places. Equal facts are one fact here, and every occurrence still verifies.
-    seen: set[tuple] = set()
-    distinct = []
-    for r in chosen:
-        key = (str(r.get("concept", "")), str(r.get("period_start", "")), str(r.get("period_end", "")), str(r.get("dimensions", "")),
-               r.get("n_dimensions"), str(r.get("unit", "")), str(r.get("normalized_value", "")))
-        if key not in seen:
-            seen.add(key)
-            distinct.append(r)
-    repeats = len(chosen) - len(distinct)
-    chosen = distinct
-    undimensioned = {str(r.get(k, "")).lower() for r in rows if not r.get("n_dimensions") for k in ("concept", "qname")}
-    hidden = () if dimensional else tuple(str(c) for c in concepts if str(c).lower() in lowered and str(c).lower() not in undimensioned)
-    plain = sorted({str(r.get("concept", "")) for r in rows})
-    by_lower: dict[str, str] = {}
-    for name in plain:
-        by_lower.setdefault(name.lower(), name)
-    unmatched = {}
-    for concept in concepts:
-        if str(concept).lower() not in lowered:
-            needle = str(concept).lower().split(":")[-1]
-            # Names containing the request first, since real names run long: "Revenue" means RevenueFromContractWithCustomer...
-            containing = sorted((name for name in by_lower if needle and needle in name), key=lambda name: (len(name), name))
-            spelled = difflib.get_close_matches(needle, list(by_lower), n=NEAR_CONCEPTS, cutoff=0.5)
-            close = list(dict.fromkeys([*containing, *spelled]))[:NEAR_CONCEPTS]
-            unmatched[str(concept)] = tuple(by_lower[c] for c in close)
-    return Selection(tuple(chosen[:limit]), len(chosen), unmatched, hidden, repeats)
 
 
 def _squeezed(text: str) -> str:
