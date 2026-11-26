@@ -88,8 +88,8 @@ digests and stored identifiers.
   with no number links only when the filing lists one exhibit, or one EX-99. The front matter links nothing. `item_link_bases`
   gives the rule behind each link. When the index lists several exhibits as a bare EX-99, or numbers one differently from the
   8-K, the exhibit that prints the 8-K's number at its top, "Exhibit 99.2", is linked (`exhibit_heading`), with a note if the
-  index numbers it otherwise. Only the word "Exhibit" spelled out counts, so an exhibit that prints no number, or only "EX-99.1",
-  stays unlinked. A bare "Exhibit 100" is not linked to lettered parts such as EX-100.INS, which are data files.
+  index numbers it otherwise. A line that is only "EX-99.2" counts too where the index page lists that exhibit otherwise, as
+  when SEC's copy shows the filer's description of an EX-99 as "EX-99.1"; an exhibit that gives no number stays unlinked. A bare "Exhibit 100" is not linked to lettered parts such as EX-100.INS, which are data files.
 - An index page whose document table SEC builds with JavaScript lists no documents. The exhibit path and `load`, for an EX-13,
   then list documents from the filing's header page, with a note.
 - Plain-text exhibits (`.txt`, common before 2001) are read on request by the rules of `docs/foundation/PLAINTEXT.md`, never

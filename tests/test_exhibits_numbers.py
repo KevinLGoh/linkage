@@ -78,11 +78,28 @@ class OwnNumberTest(unittest.TestCase):
     def test_no_number_of_its_own(self):
         five = "".join(f"<p><b>Heading {n}</b></p>" for n in range(5))
         for body in ("<p>EX-99</p><p>dex991.htm</p><p><b>Bank of America Prices Euro Offering</b></p><p>October 16, 2003</p>",
-                     "<p><b>EX-99.2</b></p><p>News release.</p>",            # SEC's form of a type, not the exhibit's own words
                      "<p><b>Exhibit 99.1 to Form 8-K</b></p><p>News release.</p>",
-                     five + "<p><b>Exhibit 99.2</b></p>"):
+                     "<p><b>EX-99.2 Press release</b></p><p>News release.</p>",
+                     five + "<p><b>Exhibit 99.2</b></p>", five + "<p>EX-99.2</p>"):
             with self.subTest(body=body):
                 self.assertIsNone(loader.own_exhibit_number(exhibit("EX-99", "dex991.htm", body)))
+
+    def test_a_label_written_as_a_type(self):
+        # As SEC's copy shows a description the filer wrote as a type, below the type and file name, or as an exhibit prints it.
+        for exhibit_type, body, number in (("EX-99", "<p>EX-99</p><p>pr.htm</p><p>EX-99.1</p><p>Walmart</p>", (99, "1")),
+                                           ("EX-99", "<p><b>EX-99.2</b></p><p>News release.</p>", (99, "2")),
+                                           ("EX-99.1", "<p>EX-99.1</p><p>pr.htm</p><p>Ex-99.2:</p>", (99, "2")),
+                                           # The spelled-out word wins wherever it is in the first passages.
+                                           ("EX-99", "<p>EX-99.1</p><p>Title</p><p><b>Exhibit 99.3</b></p>", (99, "3"))):
+            with self.subTest(body=body):
+                self.assertEqual(loader.own_exhibit_number(exhibit(exhibit_type, "pr.htm", body)), number)
+
+    def test_a_label_of_the_listed_type_says_nothing(self):
+        # It reads as SEC's type line, so it cannot tell an exhibit from the others of its type.
+        for exhibit_type, body in (("EX-99.1", "<p>EX-99.1</p><p>pr.htm</p><p>EX-99.1</p><p>NVIDIA Announces</p>"),
+                                   ("EX-99.1", "<p>EX-99.01</p><p>Text.</p>"), ("EX-99", "<p>EX-99</p><p>Text.</p>")):
+            with self.subTest(body=body):
+                self.assertIsNone(loader.own_exhibit_number(exhibit(exhibit_type, "pr.htm", body)))
 
 
 PRIMARY = f"<html><body><p>FORM 8-K</p><p>ACME CORP</p>{OLD_ITEMS}</body></html>".encode()
@@ -110,6 +127,14 @@ class OutputTest(unittest.TestCase):
         self.assertEqual(out["item_exhibits"], {"item_5": ["d2.htm", "d3.htm"], "item_7": ["d2.htm", "d3.htm"]})
         self.assertEqual(out["exhibits"][1]["item_link_bases"], {"item_5": "exhibit_heading", "item_7": "exhibit_heading"})
         self.assertNotIn(f"{BASE}/d4.pdf", self.sec.asked)
+
+    def test_descriptions_written_as_types_tell_bare_ex99s_apart(self):
+        for name, number in (("d2.htm", "1"), ("d3.htm", "2")):
+            self.sec.pages[f"{BASE}/{name}"] = (f"<DOCUMENT>\n<TYPE>EX-99\n<SEQUENCE>2\n<FILENAME>{name}\n<DESCRIPTION>EX-99.{number}\n<TEXT>\n"
+                                                f"<html><body><p><b>Acme Corp</b></p><p>Acme news {number}.</p></body></html>").encode()
+        links = loader.load_item_links(FILING)
+        self.assertEqual(links.items, {"item_5": ("d2.htm", "d3.htm"), "item_7": ("d2.htm", "d3.htm")})
+        self.assertEqual(links.notes, ())
 
     def test_an_exhibit_that_cannot_be_read_prints_no_number(self):
         del self.sec.pages[f"{BASE}/d3.htm"]

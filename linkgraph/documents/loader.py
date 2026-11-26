@@ -463,16 +463,21 @@ _BOTH_ITEMS = re.compile(r"\b(?:pursuant\s+to|under)\s+(?:both\s+)?items?\s+(\d{
 
 Rows = Sequence[Sequence[str]]
 Number = tuple[int, str | None]
-# An exhibit prints its own number at its top, "EXHIBIT 99.2". SEC's copy of an older filing opens with the document's type and file
-# name from its header, "EX-99.1" and "dex991.htm", which are the index page's, so they are passed over, and only the word
-# "Exhibit" spelled out counts.
+# An exhibit prints its own number at its top, "EXHIBIT 99.2". SEC's copy of a filing opens with the document's type and file name
+# from its header, "EX-99" and "dex991.htm", which are the index page's, so they are passed over. Below them it may show the
+# description the filer gave the document, which some write as a type, "EX-99.1"; that form counts only where its number is not
+# the listed type's, since it then cannot be SEC's type line. No saved exhibit prints that form in its own text.
 _OWN_NUMBER = re.compile(rf"exhibit\s+(?:no\.?\s*)?({_NUMBER})\W*", re.IGNORECASE)
+_OWN_TYPE = re.compile(rf"ex-({_NUMBER})\W*", re.IGNORECASE)
 HEADING_PASSAGES = 5
 
 
 def own_exhibit_number(exhibit: Exhibit) -> Number | None:
-    """The number an exhibit prints for itself, as `exhibit_number` gives it: a passage that is only "Exhibit 99.2" among its first
-    HEADING_PASSAGES passages, not counting SEC's lines of its type and file name. None if it prints none there."""
+    """The number an exhibit gives itself, as `exhibit_number` gives it: a passage that is only "Exhibit 99.2" among its first
+    HEADING_PASSAGES passages, not counting SEC's lines of its type and file name, or else one that is only "EX-99.2" there, if
+    that number is not the listed type's. None if it gives none there."""
+    listed = exhibit_number(exhibit.type)
+    labelled: Number | None = None
     counted = 0
     for passage in exhibit.narrative.result.blocks:
         text = " ".join(passage.text.split())
@@ -481,10 +486,13 @@ def own_exhibit_number(exhibit: Exhibit) -> Number | None:
         match = _OWN_NUMBER.fullmatch(text)
         if match:
             return exhibit_number(f"EX-{match.group(1)}")
+        short = _OWN_TYPE.fullmatch(text)
+        if short and labelled is None and exhibit_number(f"EX-{short.group(1)}") != listed:
+            labelled = exhibit_number(f"EX-{short.group(1)}")
         counted += 1
         if counted >= HEADING_PASSAGES:
             break
-    return None
+    return labelled
 
 
 @dataclass(frozen=True)
@@ -552,7 +560,7 @@ def item_links(result: NarrativeDocument, listing: Sequence[tuple[str, str]],
       could be an item's caption, counts only if the index page lists an exhibit as EX-1.01.
     - exhibit_heading: as number, or as exhibit_index below, but the index page lists no exhibit of that number, only several of
       its base number, as two bare EX-99s, or one numbered otherwise, as EX-99.1 for the 8-K's "Exhibit 99.2". The exhibit of
-      that base number that prints the number itself at its top, "Exhibit 99.2", is linked, if exactly one does; a note says so
+      that base number that prints the number itself at its top, "Exhibit 99.2" (`own_exhibit_number`), is linked, if exactly one does; a note says so
       when that number differs from the index page's. No exhibit is linked by its position.
     - exhibit_index: an exhibit index after the signatures names it, tied to Item 9.01 (Item 7 before August 2004). A filing
       without that item ties the index to nothing, and `outside_items` says the index names it.
