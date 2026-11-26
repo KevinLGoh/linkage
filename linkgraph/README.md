@@ -91,8 +91,9 @@ digests and stored identifiers.
   index numbers it otherwise. A line that is only "EX-99.2" counts too where the index page lists that exhibit otherwise, as
   when SEC's copy shows the filer's description of an EX-99 as "EX-99.1". Where no exhibit prints the number, one that the
   list alone describes as a press or news release goes to the one bare EX-99 whose title or top line is only "Press Release",
-  "News Release" or "For Immediate Release" (`description`), with a note. Any other exhibit that gives no number stays
-  unlinked, with a note naming it. A bare "Exhibit 100" is not linked to lettered parts such as EX-100.INS, which are data
+  "News Release" or "For Immediate Release" (`description`), with a note. A statement sent "For Immediate Release" carries
+  such a line too, so the rule needs one exhibit alone to carry it. Any other exhibit that gives no number stays unlinked,
+  with a note naming it. A bare "Exhibit 100" is not linked to lettered parts such as EX-100.INS, which are data
   files. "Exhibit 4(i) to the ..." or "to Exxon Mobil Corporation's Report" names another filing's exhibit and links nothing;
   one followed by "to Form 8-K", with no owner, is still read as this filing's.
 - An index page whose document table SEC builds with JavaScript lists no documents. The exhibit path and `load`, for an EX-13,

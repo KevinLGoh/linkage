@@ -34,10 +34,10 @@ class ItemLinksTest(unittest.TestCase):
         found = loader.item_links(result(ITEMS), BARE, None, lambda name: None, is_release)
         self.assertEqual(found.bases, {"item_5": {}, "item_7": {"press.htm": loader.BASIS_DESCRIPTION}})
         self.assertEqual(found.notes, (
-            "press.htm prints no number of its own; it is linked as Exhibit 99.2 because the 8-K's exhibit list describes only that "
+            "press.htm prints no number of its own; it is matched to Exhibit 99.2 because the 8-K's exhibit list describes only that "
             "EX-99 as a press or news release, and press.htm alone of the filing's EX-99s says at its top that it is one",
-            "the 8-K names Exhibit 99.1, but the index page lists res.htm as a bare EX-99 that prints no number of its own, and "
-            "nothing else says which exhibit that is, so it is linked to none"))
+            "the 8-K names Exhibit 99.1, but the index page lists res.htm as a bare EX-99, no number of its own was read from it, and "
+            "nothing else says which exhibit that is, so it is matched to none"))
         self.assertEqual(sorted(set(asked)), ["press.htm", "res.htm"])
 
     def test_a_data_table_exhibit_list(self):
@@ -64,6 +64,9 @@ class ItemLinksTest(unittest.TestCase):
         is_release, asked = asking({"press.htm": True})
         found = loader.item_links(result(ITEMS), [("EX-99.1", "res.htm"), ("EX-99.2", "press.htm")], None, lambda name: None, is_release)
         self.assertEqual(found.bases["item_7"], {"res.htm": loader.BASIS_NUMBER, "press.htm": loader.BASIS_NUMBER})
+        self.assertEqual(asked, [])
+        # Nor are the exhibits of a number the list does not describe as a release.
+        loader.item_links(result(ITEMS.replace("News Release", "Presentation")), BARE, None, lambda name: None, is_release)
         self.assertEqual(asked, [])
 
 
@@ -114,7 +117,14 @@ class OutputTest(unittest.TestCase):
         out = filing.exhibits(ACCESSION, "ACME", None, types=("EX-99",))
         self.assertEqual(out["item_exhibits"], {"item_5": [], "item_7": ["press.htm"]})
         self.assertEqual([e["item_link_bases"] for e in out["exhibits"]], [{}, {"item_7": "description"}])
-        self.assertEqual(sum("linked to none" in note for note in out["notes"]), 1)
+        self.assertEqual(sum("matched to none" in note for note in out["notes"]), 1)
+
+    def test_a_pdf_beside_an_unplaced_number_is_named_as_not_read(self):
+        index = INDEX.replace(b"</table>", b"<tr><td>4</td><td></td><td>slides.pdf</td><td>EX-99</td></tr></table>")
+        self.sec.pages[f"{BASE}/{ACCESSION}-index.htm"] = index
+        notes = loader.load_item_links(FILING).notes
+        self.assertIn("lists res.htm, slides.pdf as bare EX-99s, no number of its own was read from any of them", notes[-1])
+        self.assertNotIn(f"{BASE}/slides.pdf", self.sec.asked)
 
     def test_an_exhibit_that_cannot_be_read_says_nothing(self):
         del self.sec.pages[f"{BASE}/press.htm"]

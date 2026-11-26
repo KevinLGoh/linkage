@@ -652,12 +652,14 @@ def item_links(result: NarrativeDocument, listing: Sequence[tuple[str, str]],
             return []
         described = {number for number, texts in descriptions.items()
                      if number[0] == cited[0] and any(_RELEASE.search(text) for text in texts)}
+        if described != {cited}:
+            return []
         candidates = list(dict.fromkeys(name for number, name in numbered if number[0] == cited[0]))
         for name in candidates:
             if name not in released:
                 released[name] = is_release(name)
         marked = [name for name in candidates if released[name]]
-        if described != {cited} or len(marked) != 1 or listed_as[marked[0]][1] is not None or printed_number(marked[0]) is not None:
+        if len(marked) != 1 or listed_as[marked[0]][1] is not None or printed_number(marked[0]) is not None:
             return []
         by_description[marked[0]] = cited
         return marked
@@ -743,14 +745,16 @@ def item_links(result: NarrativeDocument, listing: Sequence[tuple[str, str]],
             notes.append(f"{name} prints its own number, Exhibit {_shown(own)}, where the index page lists it as EX-{_shown(listed)}; "
                          "it is matched by the number it prints")
     for name, cited in by_description.items():
-        notes.append(f"{name} prints no number of its own; it is linked as Exhibit {_shown(cited)} because the 8-K's exhibit list "
+        notes.append(f"{name} prints no number of its own; it is matched to Exhibit {_shown(cited)} because the 8-K's exhibit list "
                      f"describes only that EX-{cited[0]} as a press or news release, and {name} alone of the filing's EX-{cited[0]}s "
                      "says at its top that it is one")
     for cited in dict.fromkeys(unplaced) if own_number is not None else ():
         bare = [name for name in order if listed_as[name] == (cited[0], None) and name not in linked and printed.get(name, 0) is None]
         if cited[1] is not None and bare:
-            notes.append(f"the 8-K names Exhibit {_shown(cited)}, but the index page lists {', '.join(bare)} as a bare EX-{cited[0]} "
-                         "that prints no number of its own, and nothing else says which exhibit that is, so it is linked to none")
+            which = f"{bare[0]} as a bare EX-{cited[0]}, no number of its own was read from it" if len(bare) == 1 else \
+                f"{', '.join(bare)} as bare EX-{cited[0]}s, no number of its own was read from any of them"
+            notes.append(f"the 8-K names Exhibit {_shown(cited)}, but the index page lists {which}, and nothing else says which "
+                         "exhibit that is, so it is matched to none")
     unindexed = [name for name in order if name in indexed and name not in linked]
     if unindexed and list_item is None:
         notes.append(f"the exhibit index after the signatures names {', '.join(unindexed)}, but the filing has no Item 9.01 (Item 7 "
