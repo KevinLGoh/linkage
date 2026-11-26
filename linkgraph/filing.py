@@ -156,7 +156,8 @@ def read_table(
 ) -> dict[str, Any]:
     """Return a table passage's rows as the filing displays them, with any scale and currency the parser found. With `exhibit`, the
     passage is looked up in that exhibit, and may be any passage inside a table, since a list of subsidiaries is usually text passages.
-    The block rules read such a table as layout, so it is read without a header: every row is a row and the column labels are empty."""
+    The block rules read such a table as layout, so it is read without a header: every row is a row and the column labels are empty,
+    unless the first row reads as a header over the list, such as "Name | Jurisdiction", which is then the column labels."""
     entity, filing, loaded = _load_one(accession, ticker, cik, exhibit)
     passage = loaded.by_id.get(narrative_id)
     if passage is None:
@@ -169,6 +170,8 @@ def read_table(
         raise LinkgraphError(f"narrative_id: {narrative_id!r} is a {passage.kind} that is not inside a table with rows.")
     if view is None:
         raise LinkgraphError(f"The table at {narrative_id!r} could not be read into rows. It has no usable columns, or its markup could not be matched.")
+    if passage.kind != "table":
+        view = _table_reader.first_row_as_labels(view)
     rows: list[list[str]] = []
     characters = sum(len(label) for label in view.column_labels)
     truncated = False

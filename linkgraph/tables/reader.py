@@ -5,7 +5,7 @@ keep empty text, so no digest or identifier changes."""
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from . import parser as _tables
@@ -96,6 +96,44 @@ def read_table(content: bytes, start: int, end: int, encoding: str = "utf-8", *,
                      tuple((str(text), int(multiplier)) for text, multiplier in table.scales), table.scale_source,
                      table.table_currency, tuple(table.warnings), tuple(sorted(exceptions)) if table.scales else (), blocks,
                      outside)
+
+
+# The words of a header row over a list of entities: what each column holds, how it is said, and the joining words between.
+# A company's own name is rarely all of these words, and a place name is none of them, so a row of names and places fails.
+_HEADER_WORDS = frozenset("""name names legal company companies entity entities subsidiary subsidiaries registrant affiliate affiliates
+    parent jurisdiction jurisdictions state states country countries place where incorporated incorporation organized organised
+    organization organisation formation formed domicile domiciled location laws law owned ownership owner percent percentage interest
+    equity voting securities held business""".split())
+_JOINING_WORDS = frozenset("""of or and the in which by under than other as all its a an s to at doing dba
+    january february march april may june july august september october november december""".split())
+_HEADER_TOKEN = re.compile(r"[a-z]+|\d+(?:\.\d+)?%|\d+|%|[^\sa-z\d]")
+_DATE_NUMBER = re.compile(r"\d{1,2}|(?:19|20)\d\d")
+_HEADER_PUNCTUATION = frozenset("()/,.:;'&-–—")
+HEADER_CELL_CHARACTERS = 100
+
+
+def _reads_as_header(cell: str) -> bool:
+    """A cell such as "Name", "State or Other Jurisdiction of Incorporation" or "% Owned": header words only, with dates and
+    percentages allowed, and at least one word that says what the column holds."""
+    tokens = _HEADER_TOKEN.findall(cell.lower().replace("’", "'"))
+    if len(cell) > HEADER_CELL_CHARACTERS or not tokens:
+        return False
+    allowed = all(token in _HEADER_WORDS or token in _JOINING_WORDS or token in _HEADER_PUNCTUATION or token.endswith("%")
+                  or _DATE_NUMBER.fullmatch(token) for token in tokens)
+    return allowed and any(token in _HEADER_WORDS or token == "%" for token in tokens)
+
+
+def first_row_as_labels(view: TableView) -> TableView:
+    """A table read without a header (`find_header` False), with its first row as the column labels if it reads as a header row
+    over a list such as a subsidiary list: "Name | Jurisdiction". Each filled cell must read as a column header, a lone filled cell
+    must not be the first (that is a title), and at least one row must follow. Any other table is returned as it is."""
+    if any(view.column_labels) or view.header_lines or len(view.rows) < 2 or len(view.column_labels) < 2:
+        return view
+    first = view.rows[0]
+    filled = [i for i, cell in enumerate(first) if cell]
+    if not filled or filled == [0] or not all(_reads_as_header(first[i]) for i in filled):
+        return view
+    return replace(view, column_labels=tuple(first), rows=view.rows[1:], header_lines=(row_text(first),))
 
 
 def _label_blocks(table: Any, groups: list[list[int]], kept: list[int]) -> tuple[tuple[int, tuple[str, ...]], ...]:

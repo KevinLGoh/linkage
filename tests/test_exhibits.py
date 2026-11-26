@@ -251,6 +251,38 @@ class LoadExhibitsTest(Case):
         self.assertIs(cached, after_exhibits)
 
 
+class HeaderRowTest(unittest.TestCase):
+    def view(self, *rows):
+        return table_reader.TableView("", ("",) * len(rows[0]), tuple(tuple(row) for row in rows))
+
+    def test_header_rows_of_subsidiary_lists(self):
+        for header in (("Name", "Jurisdiction"), ("Name of Subsidiary", "Jurisdiction"), ("", "Jurisdiction of Incorporation"),
+                       ("Subsidiaries of the Registrant", "State or Other Jurisdiction of Incorporation or Organization"),
+                       ("Subsidiaries of Registrant (All 100% owned)", "State or Other Jurisdiction of Incorporation"),
+                       ("December 31, 2025 Name", "Organized Under The Laws Of"), ("Company Name", "Where Incorporated or Organized"),
+                       ("Subsidiary", "Country", "% Owned"), ("Name Under Which Doing Business Other Than Subsidiary’s", "Percent of Equity Securities Owned")):
+            with self.subTest(header=header):
+                view = table_reader.first_row_as_labels(self.view(header, ("Acme Holdings LLC",) + ("Delaware",) * (len(header) - 1)))
+                self.assertEqual((view.column_labels, len(view.rows)), (header, 1))
+                self.assertEqual(view.header_lines, (" ".join(cell for cell in header if cell),))
+
+    def test_other_first_rows_are_rows(self):
+        for first in (("Acme Holdings LLC", "Delaware"), ("Subsidiaries of Acme Corp", ""), ("EXHIBIT 21", ""), ("Contact:", "Investor Relations"),
+                      ("Name", "Acme Holdings LLC"), ("Subsidiaries of The Coca-Cola Company As of December 31, 2025", ""),
+                      ("By:", "/s/ Jane Roe"), ("", "")):
+            with self.subTest(first=first):
+                view = self.view(first, ("Acme Europe B.V.", "Netherlands"))
+                self.assertIs(table_reader.first_row_as_labels(view), view)
+
+    def test_a_header_row_alone_or_a_table_with_labels_is_left_alone(self):
+        alone = self.view(("Name", "Jurisdiction"))
+        self.assertIs(table_reader.first_row_as_labels(alone), alone)
+        labelled = table_reader.TableView("", ("Name", "Place"), (("Name", "Jurisdiction"), ("Acme", "Delaware")))
+        self.assertIs(table_reader.first_row_as_labels(labelled), labelled)
+        narrow = self.view(("Subsidiaries",), ("Acme Holdings LLC",))
+        self.assertIs(table_reader.first_row_as_labels(narrow), narrow)
+
+
 class FilingExhibitsTest(Case):
     def setUp(self):
         super().setUp()
@@ -290,8 +322,8 @@ class FilingExhibitsTest(Case):
         self.assertEqual(ex21_1["tables"], [ex21_1["passages"][1]["narrative_id"]])
         for passage in ex21_1["passages"][1:]:
             out = filing.read_table(accession=ACCESSION, narrative_id=passage["narrative_id"], ticker="ACME", exhibit="ex21-1.htm")
-            self.assertEqual((out["column_labels"], out["header_lines"]), (["", ""], []))
-            self.assertEqual(out["rows"], [["Name", "Where Incorporated"], *SUBSIDIARIES])
+            self.assertEqual((out["column_labels"], out["header_lines"]), (["Name", "Where Incorporated"], ["Name Where Incorporated"]))
+            self.assertEqual((out["rows"], out["total_rows"], out["truncated"]), (SUBSIDIARIES, 8, False))
         start = EX21_1.index(b"Acme Nordic")
         self.assertEqual(len(table_reader.read_table(EX21_1, start, start + 5).rows), 3)
         with self.assertRaises(LinkgraphError):
