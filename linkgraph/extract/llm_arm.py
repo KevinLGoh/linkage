@@ -19,7 +19,7 @@ from typing import Any
 
 from ..annotation.check_relations import DEFAULT_SHEET, ROLES, ROOT, STATUSES, read_sheet
 from ..annotation.check_truth import squeeze
-from ..llm.model import END, PROFILES, Callbacks, ModelClient, Profile, Tokens, TurnRequest, cost_usd, resolve, user
+from ..llm.model import END, PROFILES, TOOL_CALLS, Callbacks, ModelClient, Profile, Tokens, TurnRequest, cost_usd, resolve, user
 from .rules import Candidate
 
 PROMPT_VERSION = "relations_v1"
@@ -128,7 +128,8 @@ def run(rows: list[dict[str, str]], client: ModelClient, model: str, price: Prof
             requests += 1
             # The adapter does not force the tool, so a reply without the call is a failure, not "no relationships". A
             # failure is not cached, so a later run asks again.
-            if call is None or call.input is None or turn.stop != END:
+            # The adapter reports a reply with a tool call as stopping for TOOL_CALLS; a reply cut off (LENGTH) is a failure.
+            if call is None or call.input is None or turn.stop not in (END, TOOL_CALLS):
                 failed += 1
                 predictions[row["row_id"]] = []
                 continue

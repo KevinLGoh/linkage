@@ -7,7 +7,7 @@ from pathlib import Path
 from linkgraph.annotation.check_relations import compare, parse
 from linkgraph.annotation.score_relations import same_firm, score
 from linkgraph.extract import llm_arm, rules
-from linkgraph.llm.model import END, ModelTurn, Tokens, ToolCall
+from linkgraph.llm.model import END, LENGTH, TOOL_CALLS, ModelTurn, Tokens, ToolCall
 
 PASSAGE = "In fiscal 2024, Apple Inc. accounted for 25% of net revenue. Sales to Dell Inc. were 11% of revenue."
 
@@ -105,7 +105,8 @@ class FakeClient:
     def turn(self, request, callbacks):
         self.calls += 1
         calls = [] if self.relationships is None else [ToolCall("1", "record_relationships", {"relationships": self.relationships})]
-        return ModelTurn("", calls, END, Tokens(input=500, output=80))
+        # As the real adapter does: a reply with a tool call stops for TOOL_CALLS.
+        return ModelTurn("", calls, TOOL_CALLS if calls else END, Tokens(input=500, output=80))
 
 
 class LlmArmTest(unittest.TestCase):
@@ -123,6 +124,14 @@ class LlmArmTest(unittest.TestCase):
         self.assertEqual(([c["counterparty"] for c in first["predictions"]["r001"]], first["dropped_quotes"]), (["Apple Inc."], 1))
         again = llm_arm.run([row()], client, "m", self.profile, budget=0.0, cache=self.cache)
         self.assertEqual((client.calls, again["requests"]), (1, 0))
+
+    def test_a_reply_cut_off_is_a_failure(self):
+        class CutOff(FakeClient):
+            def turn(self, request, callbacks):
+                self.calls += 1
+                return ModelTurn("", [ToolCall("1", "record_relationships", {"relationships": []})], LENGTH, Tokens(input=500, output=80))
+        result = llm_arm.run([row()], CutOff([]), "m", self.profile, budget=1.0, cache=self.cache)
+        self.assertEqual(result["failed"], 1)
 
     def test_budget_and_failed_replies_are_not_cached(self):
         client = FakeClient(None)

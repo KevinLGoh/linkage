@@ -23,7 +23,7 @@ from typing import Any
 from ..annotation.check_relations import DEFAULT_SHEET, read_sheet
 from ..annotation.measure_semis import PERCENT
 from ..annotation.score_relations import rules_predictor, same_firm
-from ..llm.model import END, PROFILES, Callbacks, ModelClient, Profile, Tokens, TurnRequest, cost_usd, user
+from ..llm.model import END, PROFILES, TOOL_CALLS, Callbacks, ModelClient, Profile, Tokens, TurnRequest, cost_usd, user
 from . import llm_arm, rules
 
 PROMPT_VERSION = "relations_batch_v1"
@@ -130,7 +130,8 @@ def run(rows: list[dict[str, str]], client: ModelClient, model: str, price: Prof
             spent += cost_usd(price, turn.tokens) or 0.0
             requests += 1
             call = next((c for c in turn.tool_calls if c.name == TOOL["name"]), None)
-            if call is None or call.input is None or turn.stop != END:
+            # The adapter reports a reply with a tool call as stopping for TOOL_CALLS; a reply cut off (LENGTH) is a failure.
+            if call is None or call.input is None or turn.stop not in (END, TOOL_CALLS):
                 failed += 1
                 continue        # the rules' answers stand for this batch, and the batch is asked again next run
             answer = {"prompt_version": PROMPT_VERSION, "model": model, "relationships": call.input.get("relationships"),
