@@ -149,8 +149,9 @@ appears as a passage with empty text, so prose keeps its place around it.
 6. **Nesting:** a market-risk or risk-factor section inside a resolved discussion stays there and is noted, so it does not cut the
    discussion short.
 7. **Fallback:** with fewer than three item labels, sections are read from titles, and the output says so.
-8. **8-K:** labels are decimal, such as `Item 2.02` or `ITEM 9.01.`, and only numbers in Form 8-K's item list count. A label
-   may run into its first paragraph, or leave its caption to the next block. There are no parts, and the longest run in
+8. **8-K:** labels are decimal, such as `Item 2.02` or `ITEM 9.01.`, and only numbers in Form 8-K's item list count. A
+   sub-item such as `Item 9.01(d)` is read as its item. A label may run into its first paragraph, or leave its caption to the
+   next block. There are no parts, and the longest run in
    ascending order is kept, as above. A label with no prose whose item comes again later is a list of items, not a start. This
    takes the place of step 2, because several short 8-K items in a row would look like a contents page. Every item is
    `content`: most name an exhibit, which this ruleset does not search, so steps 4 to 7 do not apply. Passages and their
