@@ -210,8 +210,8 @@ class _CapturedTables:
 
 
 def _table_record(table: Any) -> dict[str, Any]:
-    """What reader.py reads of a parsed table, and its cell facts. Cell facts first: extract_tables has already run
-    them once, so every other field is read from the state the reader also sees."""
+    """What reader.py reads of a parsed table, and its cell facts. Cell facts first, so every other field is read
+    after the full cell pass whether or not extract_tables ran it."""
     facts = table.cell_facts()
     missing = "<absent>"
     return {
