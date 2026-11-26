@@ -323,11 +323,44 @@ class TextTable:
     rows: tuple[tuple[str, ...], ...]
 
 
+_OPEN_END = re.compile(r"(?:[,&/(-]|\b(?:of|de|del|des|du|da|do|and|the|for|y|e|et|und|in|on|to|at|by|with|or))$",
+                       re.IGNORECASE)
+
+
+def _rows(body: list[SourceLine], spans: list[tuple[int, int]]) -> list[list[str]]:
+    """One row per entry: a name wrapped onto more lines is joined, cell by cell. A line with only its first column filled
+    goes on into the indented lines under it until one fills the other columns, or else ends the row above when it is
+    indented further than that row or the row's name is left open, as after "of" or a comma. A label such as "Subsidiaries:"
+    is a row of its own. A line filling any other column never joins one that does."""
+    rows: list[list[str]] = []
+    starts: list[SourceLine] = []
+    labels: list[bool] = []
+    open_head = False                   # the last row has only its first column so far
+    for i, line in enumerate(body):
+        cells = _cells(line, spans)
+        first_only = bool(cells[0]) and not any(cells[1:])
+        label = first_only and cells[0].endswith(":")
+        heads = i + 1 < len(body) and body[i + 1].indent > line.indent
+        joins = bool(rows) and not label and (
+            (open_head and line.indent > starts[-1].indent)
+            or (first_only and not heads and not labels[-1]
+                and (line.indent > starts[-1].indent or bool(_OPEN_END.search(rows[-1][0])) or cells[0][:1].islower())))
+        if joins:
+            rows[-1] = [" ".join(filter(None, pair)) for pair in zip(rows[-1], cells)]
+            open_head = open_head and first_only
+            continue
+        rows.append(cells)
+        starts.append(line)
+        labels.append(label)
+        open_head = first_only and not label
+    return rows
+
+
 def table_rows(lines: list[SourceLine], find_header: bool = True) -> TextTable | None:
     """Column labels and rows of a plain-text table. Lines above a ruling line near its top are the column labels, each column's
-    words read down; without one, or without `find_header`, there are no labels. Each other line is a row, split where the
-    columns' gutters are, so a name wrapped onto a second line is a row of its own, and dot leaders are dropped. None if the
-    lines have fewer than two columns."""
+    words read down; without one, or without `find_header`, there are no labels. The other lines are the rows, split where the
+    columns' gutters are, with a name wrapped onto more lines joined into one row (`_rows`), and dot leaders dropped. None if
+    the lines have fewer than two columns."""
     rules = [i for i, line in enumerate(lines) if line.rule]
     head = rules[0] if find_header and rules and rules[0] <= 6 and any(not line.rule for line in lines[rules[0]:]) else 0
     header = [line for line in lines[:head] if not line.rule]
@@ -337,7 +370,7 @@ def table_rows(lines: list[SourceLine], find_header: bool = True) -> TextTable |
         return None
     labels = [" ".join(" ".join(parts).split()) for parts in zip(*(_cells(line, spans) for line in header))]
     return TextTable(tuple(" ".join(line.text.split()) for line in header), tuple(labels),
-                     tuple(tuple(_cells(line, spans)) for line in body))
+                     tuple(tuple(row) for row in _rows(body, spans)))
 
 
 @dataclass(slots=True)

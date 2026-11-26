@@ -191,6 +191,25 @@ class BlockRulesTest(unittest.TestCase):
         self.assertEqual(rows, (("", "Page"), ("1. EMPLOYMENT", "5"), ("2. PERIOD OF EMPLOYMENT", "5"), ("2.1 RENEWAL", "12")))
         self.assertEqual(clean(document, raw), {})
 
+    def test_a_wrapped_name_is_one_row(self):
+        raw = (b"Subsidiaries:\n"
+               b"Acme Fermentation Products                Puerto Rico      100\n"
+               b" de Puerto Rico, Inc.\n"
+               b"Acme Home Services of                     New York         100\n"
+               b"New York, Inc.\n"
+               b"Acme Laboratories (Malaysia)\n"
+               b"  Sdn. Bhd.                               Malaysia          60\n"
+               b"Acme Holdings Corporation                 Delaware         100\n"
+               b"  Acme Leasing Corporation                Delaware         100\n"
+               b"Acme Trade Services, Ltd.\n"
+               b"Acme Trust Company                        Nevada           100\n")
+        lines = [line for line in source_lines(raw, "utf-8") if line.stripped]
+        self.assertEqual(table_rows(lines).rows, (
+            ("Subsidiaries:", "", ""), ("Acme Fermentation Products de Puerto Rico, Inc.", "Puerto Rico", "100"),
+            ("Acme Home Services of New York, Inc.", "New York", "100"), ("Acme Laboratories (Malaysia) Sdn. Bhd.", "Malaysia", "60"),
+            ("Acme Holdings Corporation", "Delaware", "100"), ("Acme Leasing Corporation", "Delaware", "100"),
+            ("Acme Trade Services, Ltd.", "", ""), ("Acme Trust Company", "Nevada", "100")))
+
     def test_aligned_columns_are_a_table_and_sentence_spacing_is_not(self):
         document = read(ALIGNED)
         self.assertEqual([(b.block_type, dict(b.signals).get("aligned_columns")) for b in document.blocks],
