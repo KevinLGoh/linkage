@@ -25,7 +25,7 @@ filing.read_table(accession="0000104169-17-000021", ticker="WMT", narrative_id="
 | --- | --- | --- |
 | `core/` | All | Error types, document and filing identities (`refs.py`) and evidence identities |
 | `sources/sec/` | Data sources | Fetch from sec.gov only: throttle, retries, cache, filing lists with `acceptance_datetime` |
-| `documents/blocks/` | Parse and chunk | HTML, and plain-text exhibits (`plaintext_v1`), to ordered blocks with byte spans; invariants that no text is lost or duplicated |
+| `documents/blocks/` | Parse and chunk | HTML, and plain-text exhibits (`plaintext_v2`), to ordered blocks with byte spans; invariants that no text is lost or duplicated |
 | `documents/passages/` | Parse and chunk | Blocks to 10-K, 10-Q and 8-K items, headings and passages |
 | `documents/loader.py` | Parse and chunk | Load one filing: primary document and EX-13; on request, each exhibit, such as EX-21, EX-10 or EX-99, on its own |
 | `search/` | Extract links | Find candidate passages: BM25, and optional search by meaning |
@@ -89,7 +89,8 @@ digests and stored identifiers.
 - An index page whose document table SEC builds with JavaScript lists no documents. The exhibit path then lists exhibits from the
   filing's header page, with a note; `load` does not, so it would miss an EX-13 there.
 - Plain-text exhibits (`.txt`, common before 2001) are read on request by the rules of `docs/foundation/PLAINTEXT.md`, never
-  by `load`. Their tables are read into columns from the gaps between fields, with no scales. PDF exhibits are still not read:
+  by `load`. Their tables are read into columns from the gaps between fields and the dot leaders, with a name wrapped onto
+  more lines joined into one row, and with no scales. PDF exhibits are still not read:
   `load_exhibits` names each one in a note.
 - `sources/` has SEC only. GLEIF, OpenFIGI and market data need their own clients.
 - `annotation/manifest.json` and the slots in `fetch_corpus.py` describe the corpus that `docs/foundation/` measured, not a
