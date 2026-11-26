@@ -585,7 +585,8 @@ def text_blocks(content: bytes, encoding: str) -> tuple[list[_Raw], list[Exclusi
             text = _block_text(group)
             if not text:
                 continue                    # invisible characters only, such as a byte-order mark
-            if text[:1].islower() and group[0].number not in centred:
+            kind, signals = _classify(group, text, position == 0, listing, group[0].number in centred, context)
+            if kind in {"paragraph", "text"} and text[:1].islower() and group[0].number not in centred:
                 _uncentre(raws)
             across = _continuation(raws[-1], group, lines, index) if position == 0 and raws else None
             if across:
@@ -593,7 +594,6 @@ def text_blocks(content: bytes, encoding: str) -> tuple[list[_Raw], list[Exclusi
                 kind, signals = _classify(joined, _block_text(joined), False, listing, False, context)
                 raws[-1] = _Raw(kind, joined, {**signals, across: True})
                 continue
-            kind, signals = _classify(group, text, position == 0, listing, group[0].number in centred, context)
             if kind in {"paragraph", "text"} and raws and raws[-1].type in {"table", "footnote"} and _TABLE_NOTE.match(text):
                 kind = "footnote"           # numbered notes straight under a table
             raws.append(_Raw(kind, group, signals))
