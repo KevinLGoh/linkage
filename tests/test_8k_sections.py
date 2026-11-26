@@ -126,8 +126,13 @@ class EightKSectionsTest(unittest.TestCase):
         self.assertEqual(result.sections[1].title, "Other Events.")
 
     def test_unknown_item_numbers_are_not_labels(self):
-        result, _ = narrative(PLAIN.replace("Item 2.02", "Item 6.08"))
+        result, _ = narrative(PLAIN.replace("Item 2.02", "Item 4.03"))
         self.assertEqual(keys(result), ["front_matter", "item_9_01", "signatures"])
+
+    def test_sub_item_after_the_number(self):
+        result, _ = narrative(PLAIN.replace("Item 9.01 Financial", "Item 9.01(d). Financial"))
+        self.assertEqual(keys(result), ["front_matter", "item_2_02", "item_9_01", "signatures"])
+        self.assertEqual(result.sections[2].title, "Financial Statements and Exhibits")
 
     def test_passages_and_their_ids_match_the_unsupported_reading(self):
         for name, body in SHAPES.items():

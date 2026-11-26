@@ -32,7 +32,7 @@ CURRENT_REPORTS = {"8-K", "8-K/A"}
 
 _ITEM = re.compile(r"^(?:part\s+(i{1,3}|iv|[1-4])\s*[,.:—–-]*\s*)?item\s*(\d{1,2}[a-c]?)\b\s*[.:—–-]*\s*(.*)$",
                    re.IGNORECASE | re.DOTALL)
-_ITEM_8K = re.compile(r"^item\s*(\d\.\d\d)(?!\d)\s*[.:—–-]*\s*(.*)$", re.IGNORECASE | re.DOTALL)
+_ITEM_8K = re.compile(r"^item\s*(\d\.\d\d)(?!\d)(?:\s*\([a-z]\))?\s*[.:—–-]*\s*(.*)$", re.IGNORECASE | re.DOTALL)
 _PART = re.compile(r"^part\s+(i{1,3}|iv|[1-4])\b(?:\s*[.:—–-].*)?$", re.IGNORECASE)
 _SIGNATURES = re.compile(r"^signatures?\.?$", re.IGNORECASE)
 _CONTINUED = re.compile(r"[–—(-]\s*continued\)?\s*$", re.IGNORECASE)
