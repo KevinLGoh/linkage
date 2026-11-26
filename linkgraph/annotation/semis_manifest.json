@@ -1,0 +1,2480 @@
+{
+ "schema": 1,
+ "slots": {
+  "amd_2014": {
+   "acceptance_datetime": "2014-02-18T21:56:49.000Z",
+   "accession": "0001193125-14-057240",
+   "anchor": "amd",
+   "cik": "0000002488",
+   "company": "ADVANCED MICRO DEVICES INC",
+   "documents": [
+    {
+     "content_sha256": "bd0d68bff9d82eb5a4a727d8b31666b9e384d2354ff6fd204e45aad73f6af97e",
+     "name": "d674550d10k.htm",
+     "path": "filings/semis/amd_2014/d674550d10k.htm",
+     "sha256": "60ba553c6fbba94850e98ce96924cf007023b3a90dd55b9c45a5f9514b618f44",
+     "size": 1745882,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/2488/000119312514057240/d674550d10k.htm"
+    },
+    {
+     "content_sha256": "a2049d903f877215bd03640a082ae4c5d1188bd6388ecbdb193f4923538842ad",
+     "name": "d674550dex21.htm",
+     "path": "filings/semis/amd_2014/d674550dex21.htm",
+     "sha256": "f901bd94b53316ff76585e51d08196673e640eb2a85a146ea7eba62030f5d119",
+     "size": 18667,
+     "type": "EX-21",
+     "url": "https://www.sec.gov/Archives/edgar/data/2488/000119312514057240/d674550dex21.htm"
+    }
+   ],
+   "filing_date": "2014-02-18",
+   "form": "10-K",
+   "identifier": "AMD",
+   "is_inline_xbrl": false,
+   "report_date": "2013-12-28",
+   "role": "designer",
+   "slot": "amd_2014",
+   "split": "semis",
+   "status": "ok"
+  },
+  "amd_2019": {
+   "acceptance_datetime": "2019-02-08T21:44:26.000Z",
+   "accession": "0000002488-19-000011",
+   "anchor": "amd",
+   "cik": "0000002488",
+   "company": "ADVANCED MICRO DEVICES INC",
+   "documents": [
+    {
+     "content_sha256": "da69ca671d31f3dfd551bd8ad72dfdd0c5c36aa9f3203b77de877424cfd2d62c",
+     "name": "amd-12292018x10k.htm",
+     "path": "filings/semis/amd_2019/amd-12292018x10k.htm",
+     "sha256": "107bb639ef32178645a92ee57e47d9b17166ec9b4b2cbae75cdaaac80d35381c",
+     "size": 2655089,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248819000011/amd-12292018x10k.htm"
+    },
+    {
+     "content_sha256": "b99fe03c992dc1ac259af89362345bff47f12d9a8740730672501e8be9678bc6",
+     "name": "ex21-10kfy18.htm",
+     "path": "filings/semis/amd_2019/ex21-10kfy18.htm",
+     "sha256": "8c35e64788f3a3d18dfb29495287e879daf0cf2de25b045ee35242aa9beab9fd",
+     "size": 36676,
+     "type": "EX-21",
+     "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248819000011/ex21-10kfy18.htm"
+    }
+   ],
+   "filing_date": "2019-02-08",
+   "form": "10-K",
+   "identifier": "AMD",
+   "is_inline_xbrl": false,
+   "report_date": "2018-12-29",
+   "role": "designer",
+   "slot": "amd_2019",
+   "split": "semis",
+   "status": "ok"
+  },
+  "amd_2024": {
+   "acceptance_datetime": "2024-01-31T22:16:39.000Z",
+   "accession": "0000002488-24-000012",
+   "anchor": "amd",
+   "cik": "0000002488",
+   "company": "ADVANCED MICRO DEVICES INC",
+   "documents": [
+    {
+     "content_sha256": "0e9d83bd98b81b70050a88635171e721488f783eada9686fe21d6919ee1b668e",
+     "name": "amd-20231230.htm",
+     "path": "filings/semis/amd_2024/amd-20231230.htm",
+     "sha256": "2edd799eb07322486b7b80579b9cd1f7ae45275407ea34f8033029102dc65d05",
+     "size": 2130421,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248824000012/amd-20231230.htm"
+    },
+    {
+     "content_sha256": "9158684549571689aed54bdfe5e68b3466c23b2ab9220ab867a034ac177cf82c",
+     "name": "ex21-10kfy23.htm",
+     "path": "filings/semis/amd_2024/ex21-10kfy23.htm",
+     "sha256": "e962ddfcbfaeb9d1e16cfd34096fcdac6e52679cb3796a484a12a9ae03de6b80",
+     "size": 69428,
+     "type": "EX-21",
+     "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248824000012/ex21-10kfy23.htm"
+    }
+   ],
+   "filing_date": "2024-01-31",
+   "form": "10-K",
+   "identifier": "AMD",
+   "is_inline_xbrl": true,
+   "report_date": "2023-12-30",
+   "role": "designer",
+   "slot": "amd_2024",
+   "split": "semis",
+   "status": "ok"
+  },
+  "amkor_2014": {
+   "acceptance_datetime": "2014-02-28T20:44:40.000Z",
+   "accession": "0001047127-14-000006",
+   "anchor": "amkor",
+   "cik": "0001047127",
+   "company": "AMKOR TECHNOLOGY, INC.",
+   "documents": [
+    {
+     "content_sha256": "d2545da7516752f44002dcfcdff87f213f0dfd88dbeeef8d9c13ba0818b91f5e",
+     "name": "amkr12311310k.htm",
+     "path": "filings/semis/amkor_2014/amkr12311310k.htm",
+     "sha256": "351970d1e58006cdc94b7ecab30cd9062c6c92c9afaa0ac59de0f04a4be2f107",
+     "size": 2583292,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1047127/000104712714000006/amkr12311310k.htm"
+    },
+    {
+     "content_sha256": "2284e3503ac772706dba99a4fec5c1276da9ec26dddb25bcadcd9b5e2d56f45d",
+     "name": "amkr123113ex211.htm",
+     "path": "filings/semis/amkor_2014/amkr123113ex211.htm",
+     "sha256": "5de1b72c0e60b789b22900bb2cae93424298895cc567c3639700baf8986d6219",
+     "size": 14836,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/1047127/000104712714000006/amkr123113ex211.htm"
+    }
+   ],
+   "filing_date": "2014-02-28",
+   "form": "10-K",
+   "identifier": "AMKR",
+   "is_inline_xbrl": false,
+   "report_date": "2013-12-31",
+   "role": "assembly_test",
+   "slot": "amkor_2014",
+   "split": "semis",
+   "status": "ok"
+  },
+  "amkor_2019": {
+   "acceptance_datetime": "2019-02-22T19:02:14.000Z",
+   "accession": "0001047127-19-000007",
+   "anchor": "amkor",
+   "cik": "0001047127",
+   "company": "AMKOR TECHNOLOGY, INC.",
+   "documents": [
+    {
+     "content_sha256": "d0cc4eab78760507d07fd69124bf07a294e144d88ca1c2b19fef2ab2d7936755",
+     "name": "amkr12311810k.htm",
+     "path": "filings/semis/amkor_2019/amkr12311810k.htm",
+     "sha256": "a3a5baa5f7e51efb350d9ee832ea0065e3f375ad75874fdc418bf3fe1129052a",
+     "size": 2418219,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1047127/000104712719000007/amkr12311810k.htm"
+    },
+    {
+     "content_sha256": "b05535077225629b34894223e0fac25b2837ddbab65ffea7c936c167f3813519",
+     "name": "amkr123118ex211.htm",
+     "path": "filings/semis/amkor_2019/amkr123118ex211.htm",
+     "sha256": "07433bbe6827dbad6269c2c68d50e2f1f41d8ba2c3c886de15c472c259423593",
+     "size": 14875,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/1047127/000104712719000007/amkr123118ex211.htm"
+    }
+   ],
+   "filing_date": "2019-02-22",
+   "form": "10-K",
+   "identifier": "AMKR",
+   "is_inline_xbrl": false,
+   "report_date": "2018-12-31",
+   "role": "assembly_test",
+   "slot": "amkor_2019",
+   "split": "semis",
+   "status": "ok"
+  },
+  "amkor_2024": {
+   "acceptance_datetime": "2024-02-16T20:59:56.000Z",
+   "accession": "0001047127-24-000019",
+   "anchor": "amkor",
+   "cik": "0001047127",
+   "company": "AMKOR TECHNOLOGY, INC.",
+   "documents": [
+    {
+     "content_sha256": "938c87e7cf7a0b2d90f432090d40476349b0aafffc16cfcbfac1155d4c5580eb",
+     "name": "amkr-20231231.htm",
+     "path": "filings/semis/amkor_2024/amkr-20231231.htm",
+     "sha256": "2c72d0d8392274a03811e2f59cfa62afe65720d2356dd69bbc1cd0f27136536f",
+     "size": 2558306,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1047127/000104712724000019/amkr-20231231.htm"
+    },
+    {
+     "content_sha256": "0b127b4c5560f100575415db7b99eaa9b5e409eeda126dd894c9452d99e44a0f",
+     "name": "amkr123123ex211.htm",
+     "path": "filings/semis/amkor_2024/amkr123123ex211.htm",
+     "sha256": "34ad8914b349a133808ab5a62005418ba9606062ab759d3f361068e330bd9e81",
+     "size": 12283,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/1047127/000104712724000019/amkr123123ex211.htm"
+    }
+   ],
+   "filing_date": "2024-02-16",
+   "form": "10-K",
+   "identifier": "AMKR",
+   "is_inline_xbrl": true,
+   "report_date": "2023-12-31",
+   "role": "assembly_test",
+   "slot": "amkor_2024",
+   "split": "semis",
+   "status": "ok"
+  },
+  "applied_materials_2014": {
+   "acceptance_datetime": "2014-12-17T21:38:24.000Z",
+   "accession": "0000006951-14-000037",
+   "anchor": "applied_materials",
+   "cik": "0000006951",
+   "company": "APPLIED MATERIALS INC /DE",
+   "documents": [
+    {
+     "content_sha256": "597d52cd46a8f9676a383a193c092ccf62e5de54fdde035db7f3d241ccde2e28",
+     "name": "amat10262014-10kdoc.htm",
+     "path": "filings/semis/applied_materials_2014/amat10262014-10kdoc.htm",
+     "sha256": "be3d49b28b50100ddb693bf7fefe68f1d2bf6041178135fcb2d73194d03995ce",
+     "size": 3657941,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/6951/000000695114000037/amat10262014-10kdoc.htm"
+    },
+    {
+     "content_sha256": "da26c5b74d51c516906656759cf1fc763f15bad10d614317fe75f1c75590094a",
+     "name": "ex21_subsidiariesofapplied.htm",
+     "path": "filings/semis/applied_materials_2014/ex21_subsidiariesofapplied.htm",
+     "sha256": "e04b26849562f050bddcb3c2e7bca852daf2b0676cd2eb3c5fca6ff862bc3561",
+     "size": 178832,
+     "type": "EX-21",
+     "url": "https://www.sec.gov/Archives/edgar/data/6951/000000695114000037/ex21_subsidiariesofapplied.htm"
+    }
+   ],
+   "filing_date": "2014-12-17",
+   "form": "10-K",
+   "identifier": "AMAT",
+   "is_inline_xbrl": false,
+   "report_date": "2014-10-26",
+   "role": "equipment",
+   "slot": "applied_materials_2014",
+   "split": "semis",
+   "status": "ok"
+  },
+  "applied_materials_2019": {
+   "acceptance_datetime": "2019-12-13T21:07:21.000Z",
+   "accession": "0000006951-19-000046",
+   "anchor": "applied_materials",
+   "cik": "0000006951",
+   "company": "APPLIED MATERIALS INC /DE",
+   "documents": [
+    {
+     "content_sha256": "d2ecc5b0f359b8f2dd52d1753475b1f97dce3f2dd0730bc50c2f0db38c8fa32b",
+     "name": "amat-20191027.htm",
+     "path": "filings/semis/applied_materials_2019/amat-20191027.htm",
+     "sha256": "c4abdbb41f7fd693d46bfb4ff7bbd16d262ca9a2fddc29cee68451e2d25e924d",
+     "size": 5171366,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/6951/000000695119000046/amat-20191027.htm"
+    },
+    {
+     "content_sha256": "a502331ee1baf71a63314e30dfe8124c93906aca17f338c7b3a9610d70d1c8a1",
+     "name": "ex21amatq4201910k.htm",
+     "path": "filings/semis/applied_materials_2019/ex21amatq4201910k.htm",
+     "sha256": "0b2bb61a239043808e14bbe47fce70dbb13d9f6ab670ee6e16090fa0ee1a3548",
+     "size": 135406,
+     "type": "EX-21",
+     "url": "https://www.sec.gov/Archives/edgar/data/6951/000000695119000046/ex21amatq4201910k.htm"
+    }
+   ],
+   "filing_date": "2019-12-13",
+   "form": "10-K",
+   "identifier": "AMAT",
+   "is_inline_xbrl": true,
+   "report_date": "2019-10-27",
+   "role": "equipment",
+   "slot": "applied_materials_2019",
+   "split": "semis",
+   "status": "ok"
+  },
+  "applied_materials_2024": {
+   "acceptance_datetime": "2024-12-13T21:01:17.000Z",
+   "accession": "0000006951-24-000044",
+   "anchor": "applied_materials",
+   "cik": "0000006951",
+   "company": "APPLIED MATERIALS INC /DE",
+   "documents": [
+    {
+     "content_sha256": "7b34a3e0aa704a30cd553a0502ababf28e077f38a7e0066ba8a96da6ffb6c180",
+     "name": "amat-20241027.htm",
+     "path": "filings/semis/applied_materials_2024/amat-20241027.htm",
+     "sha256": "b2887486edd800db484055529627b6f249633bd7823f3b0ab300b9ccb6645257",
+     "size": 2175624,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/6951/000000695124000044/amat-20241027.htm"
+    },
+    {
+     "content_sha256": "4e1211f83d5adf44fc389e8ea514169cd9993a7e3806bfbc4797b1de2956f928",
+     "name": "ex21_amatq42024q4.htm",
+     "path": "filings/semis/applied_materials_2024/ex21_amatq42024q4.htm",
+     "sha256": "ba7bb5d4392cbeba9be1eb653ffb3556e4c033a0e0cc983c2281d12bcd9077fb",
+     "size": 73479,
+     "type": "EX-21",
+     "url": "https://www.sec.gov/Archives/edgar/data/6951/000000695124000044/ex21_amatq42024q4.htm"
+    }
+   ],
+   "filing_date": "2024-12-13",
+   "form": "10-K",
+   "identifier": "AMAT",
+   "is_inline_xbrl": true,
+   "report_date": "2024-10-27",
+   "role": "equipment",
+   "slot": "applied_materials_2024",
+   "split": "semis",
+   "status": "ok"
+  },
+  "avago_2014": {
+   "acceptance_datetime": "2014-12-29T22:23:59.000Z",
+   "accession": "0001441634-14-000049",
+   "anchor": "avago",
+   "cik": "0001441634",
+   "company": "Avago Technologies LTD",
+   "documents": [
+    {
+     "content_sha256": "a49bc922e8bd28cc29130e7f0e601049fad77b4fee5a92d9f7f899a99b7989b8",
+     "name": "avgo-110214x10k.htm",
+     "path": "filings/semis/avago_2014/avgo-110214x10k.htm",
+     "sha256": "2d304b5eb8b02c794ab024fb33951361012f02ef2dd8572ab5559871e6bc01b1",
+     "size": 3286844,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1441634/000144163414000049/avgo-110214x10k.htm"
+    },
+    {
+     "content_sha256": "6e12d55e4817107d19d197208606ae6e9b66449865ce8133c160d09e1c053006",
+     "name": "ex211-listofsubsidiariesx1.htm",
+     "path": "filings/semis/avago_2014/ex211-listofsubsidiariesx1.htm",
+     "sha256": "c9812bc485e84b14a7816f504c909652bdadb70ba135ab91bcae3d0fefcfa4e9",
+     "size": 55328,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/1441634/000144163414000049/ex211-listofsubsidiariesx1.htm"
+    }
+   ],
+   "filing_date": "2014-12-29",
+   "form": "10-K",
+   "identifier": "1441634",
+   "is_inline_xbrl": false,
+   "report_date": "2014-11-02",
+   "role": "predecessor",
+   "slot": "avago_2014",
+   "split": "semis",
+   "status": "ok"
+  },
+  "avago_2015": {
+   "acceptance_datetime": "2015-12-17T21:25:23.000Z",
+   "accession": "0001441634-15-000089",
+   "anchor": "avago",
+   "cik": "0001441634",
+   "company": "Avago Technologies LTD",
+   "documents": [
+    {
+     "content_sha256": "7f781633d05818d9bedc2d14eef07f78524c1052cfd6038eb4afbbe4b4bd5b7d",
+     "name": "avgo-110115x10k.htm",
+     "path": "filings/semis/avago_2015/avgo-110115x10k.htm",
+     "sha256": "8312f0c4a7f32f02bed088aa67a3379c804004cbedae90987329dd945b422ec9",
+     "size": 3394880,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1441634/000144163415000089/avgo-110115x10k.htm"
+    },
+    {
+     "content_sha256": "056d432ec4bdaca5c7692fcb4506ddae0f63a0e555d0351c22268d94939c8c07",
+     "name": "ex211-listofsubsidiariesx1.htm",
+     "path": "filings/semis/avago_2015/ex211-listofsubsidiariesx1.htm",
+     "sha256": "af1eb96c7617c2de7951ef77a6555b6bb2f360cb4b51e6d2a2251606be45b939",
+     "size": 51894,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/1441634/000144163415000089/ex211-listofsubsidiariesx1.htm"
+    }
+   ],
+   "filing_date": "2015-12-17",
+   "form": "10-K",
+   "identifier": "1441634",
+   "is_inline_xbrl": false,
+   "report_date": "2015-11-01",
+   "role": "predecessor",
+   "slot": "avago_2015",
+   "split": "semis",
+   "status": "ok"
+  },
+  "broadcom_2019": {
+   "acceptance_datetime": "2019-12-20T21:10:06.000Z",
+   "accession": "0001730168-19-000144",
+   "anchor": "broadcom",
+   "cik": "0001730168",
+   "company": "Broadcom Inc.",
+   "documents": [
+    {
+     "content_sha256": "68e7d04b57237f94ea7dfaa4a10739692108636f4666aa7d9586b4533ce4825c",
+     "name": "avgo-11032019x10k.htm",
+     "path": "filings/semis/broadcom_2019/avgo-11032019x10k.htm",
+     "sha256": "bcccfdf0326d09a673500b337e909dbdd24c295b10264fed67f16aa4b120336e",
+     "size": 6395808,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016819000144/avgo-11032019x10k.htm"
+    },
+    {
+     "content_sha256": "d089be6ab0f6d7164da5aac7a5d98f7f7214158b3eac293466456d382c6f10ca",
+     "name": "ex211listofsubsidiarie.htm",
+     "path": "filings/semis/broadcom_2019/ex211listofsubsidiarie.htm",
+     "sha256": "966d7b7ff74f9c428b13eb6de321e054d1ec33374eefded38b35361324386023",
+     "size": 10488,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016819000144/ex211listofsubsidiarie.htm"
+    }
+   ],
+   "filing_date": "2019-12-20",
+   "form": "10-K",
+   "identifier": "AVGO",
+   "is_inline_xbrl": true,
+   "report_date": "2019-11-03",
+   "role": "designer",
+   "slot": "broadcom_2019",
+   "split": "semis",
+   "status": "ok"
+  },
+  "broadcom_2024": {
+   "acceptance_datetime": "2024-12-20T22:26:46.000Z",
+   "accession": "0001730168-24-000139",
+   "anchor": "broadcom",
+   "cik": "0001730168",
+   "company": "Broadcom Inc.",
+   "documents": [
+    {
+     "content_sha256": "eafa4762e1293da804c455f881b958fe55cf1d9f9a13fc8e2a3e59ce05397605",
+     "name": "avgo-20241103.htm",
+     "path": "filings/semis/broadcom_2024/avgo-20241103.htm",
+     "sha256": "c4b01ecf47a6f70884c9a94ab17019c26f4308784d8f1fb1cd6a3290b1a9a8a5",
+     "size": 2751452,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016824000139/avgo-20241103.htm"
+    },
+    {
+     "content_sha256": "671c739660e9412647c33c358986fa543e4775b826c32ab003a727050c0f8db2",
+     "name": "ex211listofsubsidiaries.htm",
+     "path": "filings/semis/broadcom_2024/ex211listofsubsidiaries.htm",
+     "sha256": "140ade4660382668bbf322e1a355265ed66c74f334263aff988727ed49fe24c8",
+     "size": 8633,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016824000139/ex211listofsubsidiaries.htm"
+    }
+   ],
+   "filing_date": "2024-12-20",
+   "form": "10-K",
+   "identifier": "AVGO",
+   "is_inline_xbrl": true,
+   "report_date": "2024-11-03",
+   "role": "designer",
+   "slot": "broadcom_2024",
+   "split": "semis",
+   "status": "ok"
+  },
+  "broadcom_corp_2014": {
+   "acceptance_datetime": "2014-01-30T22:11:32.000Z",
+   "accession": "0001054374-14-000012",
+   "anchor": "broadcom_corp",
+   "cik": "0001054374",
+   "company": "BROADCOM CORP",
+   "documents": [
+    {
+     "content_sha256": "7426c53c93d7c480beadb4d776cae09d4ed8fc21751ace430211f45adbb7db0a",
+     "name": "brcm-20131231x10k.htm",
+     "path": "filings/semis/broadcom_corp_2014/brcm-20131231x10k.htm",
+     "sha256": "9cb115d0da38008053cd053169abf46a46ad5d304fd970a5fdb2ebad3365b3ee",
+     "size": 3057908,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1054374/000105437414000012/brcm-20131231x10k.htm"
+    },
+    {
+     "content_sha256": "f8ac413fc83d046d81e81e32e3b0ade54c7e01a0246392cfb3e66d8e355cb493",
+     "name": "brcm-ex21_20131231x10k.htm",
+     "path": "filings/semis/broadcom_corp_2014/brcm-ex21_20131231x10k.htm",
+     "sha256": "a554493ad2324f278c3f67ed0c1ffccecc52f8f8998dd0f6c3d5bc1e3cefd8df",
+     "size": 5929,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/1054374/000105437414000012/brcm-ex21_20131231x10k.htm"
+    }
+   ],
+   "filing_date": "2014-01-30",
+   "form": "10-K",
+   "identifier": "1054374",
+   "is_inline_xbrl": false,
+   "report_date": "2013-12-31",
+   "role": "acquired",
+   "slot": "broadcom_corp_2014",
+   "split": "semis",
+   "status": "ok"
+  },
+  "broadcom_corp_2015": {
+   "acceptance_datetime": "2015-01-29T22:02:54.000Z",
+   "accession": "0001054374-15-000012",
+   "anchor": "broadcom_corp",
+   "cik": "0001054374",
+   "company": "BROADCOM CORP",
+   "documents": [
+    {
+     "content_sha256": "c89d724b49efc52023f479c1ab0f6e31566f8a18589ce5d86013b9eb608dd73d",
+     "name": "a20141231-10k.htm",
+     "path": "filings/semis/broadcom_corp_2015/a20141231-10k.htm",
+     "sha256": "a888f6f5be19d28056ac8e34cc71cced73c889cc8b715c5e405319b9ddff3a0e",
+     "size": 2721744,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1054374/000105437415000012/a20141231-10k.htm"
+    },
+    {
+     "content_sha256": "9221bc483d435e2b18ab4858d252d643da175bd7ed0eb093c6bde1b4a2060911",
+     "name": "a20141231-10k_ex21.htm",
+     "path": "filings/semis/broadcom_corp_2015/a20141231-10k_ex21.htm",
+     "sha256": "39079874ca3a154dfebf3fd006dbce9b6c95bc3aa5eead70fba27267bf3f8a36",
+     "size": 6091,
+     "type": "EX-21",
+     "url": "https://www.sec.gov/Archives/edgar/data/1054374/000105437415000012/a20141231-10k_ex21.htm"
+    }
+   ],
+   "filing_date": "2015-01-29",
+   "form": "10-K",
+   "identifier": "1054374",
+   "is_inline_xbrl": false,
+   "report_date": "2014-12-31",
+   "role": "acquired",
+   "slot": "broadcom_corp_2015",
+   "split": "semis",
+   "status": "ok"
+  },
+  "broadcom_ltd_2017": {
+   "acceptance_datetime": "2017-12-21T22:10:12.000Z",
+   "accession": "0001649338-17-000158",
+   "anchor": "broadcom_ltd",
+   "cik": "0001649338",
+   "company": "Broadcom Pte. Ltd.",
+   "documents": [
+    {
+     "content_sha256": "386829b50f62918b6a4080000bd9a407a06058601ec9dab84e507a5421a5ab6a",
+     "name": "avgo-10292017x10k.htm",
+     "path": "filings/semis/broadcom_ltd_2017/avgo-10292017x10k.htm",
+     "sha256": "13d08b05c36a8812e6ec5bb26c3f00573b0e61f72d0393c0fdf22fa77a2e0c95",
+     "size": 5393146,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1649338/000164933817000158/avgo-10292017x10k.htm"
+    },
+    {
+     "content_sha256": "d158d7cc89e6717211773e04887009437583ab0bbcd57823e1407718bf9e6f72",
+     "name": "ex211listofsubsidiaries2017.htm",
+     "path": "filings/semis/broadcom_ltd_2017/ex211listofsubsidiaries2017.htm",
+     "sha256": "4fa4c3946af25f61d3a235719d7dc19c2a1de4a78d538f0a4aa17a280e3cfa11",
+     "size": 31954,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/1649338/000164933817000158/ex211listofsubsidiaries2017.htm"
+    }
+   ],
+   "filing_date": "2017-12-21",
+   "form": "10-K",
+   "identifier": "1649338",
+   "is_inline_xbrl": false,
+   "report_date": "2017-10-29",
+   "role": "predecessor",
+   "slot": "broadcom_ltd_2017",
+   "split": "semis",
+   "status": "ok"
+  },
+  "cirrus_2014": {
+   "acceptance_datetime": "2014-05-28T20:12:26.000Z",
+   "accession": "0001193125-14-215076",
+   "anchor": "cirrus",
+   "cik": "0000772406",
+   "company": "CIRRUS LOGIC, INC.",
+   "documents": [
+    {
+     "content_sha256": "18d0721a87f32976a364f0ba58e1c4af4853e041a8d06d03237811b058c15e5d",
+     "name": "d721274d10k.htm",
+     "path": "filings/semis/cirrus_2014/d721274d10k.htm",
+     "sha256": "8074dd8a9957eddee58fe6a0f1c051488d2a302aec2cc45cf0fe26e5596783d3",
+     "size": 1100178,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/772406/000119312514215076/d721274d10k.htm"
+    }
+   ],
+   "filing_date": "2014-05-28",
+   "form": "10-K",
+   "identifier": "CRUS",
+   "is_inline_xbrl": false,
+   "report_date": "2014-03-29",
+   "role": "designer",
+   "slot": "cirrus_2014",
+   "split": "semis",
+   "status": "ok"
+  },
+  "cirrus_2019": {
+   "acceptance_datetime": "2019-05-24T20:37:24.000Z",
+   "accession": "0000772406-19-000008",
+   "anchor": "cirrus",
+   "cik": "0000772406",
+   "company": "CIRRUS LOGIC, INC.",
+   "documents": [
+    {
+     "content_sha256": "5248548d27fe4d43520e820baa4aebfea8cd4f29f70580256a70f3992a2a5fb0",
+     "name": "a10-kxcrus33019.htm",
+     "path": "filings/semis/cirrus_2019/a10-kxcrus33019.htm",
+     "sha256": "3cf89fead699569a10458e079f13be4dc5b0969755d54a83f12bb6cf2a2a29f9",
+     "size": 1917320,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/772406/000077240619000008/a10-kxcrus33019.htm"
+    },
+    {
+     "content_sha256": "771124bd59e8a35e35d8e58f4541cebae63af6343d38ec022c988a79df77fc36",
+     "name": "crusex21133019.htm",
+     "path": "filings/semis/cirrus_2019/crusex21133019.htm",
+     "sha256": "27549a5a9d3c3b487e703f7598e1656903ac0a385f186fecb1d8ed657a1ed661",
+     "size": 5916,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/772406/000077240619000008/crusex21133019.htm"
+    }
+   ],
+   "filing_date": "2019-05-24",
+   "form": "10-K",
+   "identifier": "CRUS",
+   "is_inline_xbrl": false,
+   "report_date": "2019-03-30",
+   "role": "designer",
+   "slot": "cirrus_2019",
+   "split": "semis",
+   "status": "ok"
+  },
+  "cirrus_2024": {
+   "acceptance_datetime": "2024-05-24T20:01:20.000Z",
+   "accession": "0000772406-24-000031",
+   "anchor": "cirrus",
+   "cik": "0000772406",
+   "company": "CIRRUS LOGIC, INC.",
+   "documents": [
+    {
+     "content_sha256": "3076d5074ba19d30c3968eebb9884020b4b942ae4491aa960eb8a86d12637483",
+     "name": "crus-20240330.htm",
+     "path": "filings/semis/cirrus_2024/crus-20240330.htm",
+     "sha256": "195d90d1f6ed4d257faad35a208dc5d6e472f742836b16f88a94007405fc1966",
+     "size": 1748366,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/772406/000077240624000031/crus-20240330.htm"
+    },
+    {
+     "content_sha256": "08ae815283b3f251f08d7c0ad94aadb4c16a1e78467c308e0fc06041ce274287",
+     "name": "crusex21133024.htm",
+     "path": "filings/semis/cirrus_2024/crusex21133024.htm",
+     "sha256": "ffd6324106f2b62ba2301a181da225a731f32a6ca67148ed1c9df1eea3a59546",
+     "size": 4891,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/772406/000077240624000031/crusex21133024.htm"
+    }
+   ],
+   "filing_date": "2024-05-24",
+   "form": "10-K",
+   "identifier": "CRUS",
+   "is_inline_xbrl": true,
+   "report_date": "2024-03-30",
+   "role": "designer",
+   "slot": "cirrus_2024",
+   "split": "semis",
+   "status": "ok"
+  },
+  "cypress_2014": {
+   "acceptance_datetime": "2014-02-27T22:25:09.000Z",
+   "accession": "0000791915-14-000010",
+   "anchor": "cypress",
+   "cik": "0000791915",
+   "company": "CYPRESS SEMICONDUCTOR CORP /DE/",
+   "documents": [
+    {
+     "content_sha256": "0382711786d54d159a6f16594736f2dfef2dcd0d10c12930a2eab10066e5ac85",
+     "name": "cy-20131229x10k.htm",
+     "path": "filings/semis/cypress_2014/cy-20131229x10k.htm",
+     "sha256": "657f651eb0a7b0d2ba9404496b1ca7599908e9c79de4ccb768c28c7e847d9b58",
+     "size": 2932670,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/791915/000079191514000010/cy-20131229x10k.htm"
+    },
+    {
+     "content_sha256": "32e2ded59fc759882b9472f76709663b2c1c2a784c34b95cdaad51d4f803c150",
+     "name": "exhibit211listofsubsidiari.htm",
+     "path": "filings/semis/cypress_2014/exhibit211listofsubsidiari.htm",
+     "sha256": "0e185bd768976a863ff818b0d26d8a77489fb07de8a5964d7b2914cd5a459802",
+     "size": 6936,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/791915/000079191514000010/exhibit211listofsubsidiari.htm"
+    }
+   ],
+   "filing_date": "2014-02-27",
+   "form": "10-K",
+   "identifier": "791915",
+   "is_inline_xbrl": false,
+   "report_date": "2013-12-29",
+   "role": "acquired",
+   "slot": "cypress_2014",
+   "split": "semis",
+   "status": "ok"
+  },
+  "cypress_2019": {
+   "acceptance_datetime": "2019-02-27T14:03:37.000Z",
+   "accession": "0000791915-19-000006",
+   "anchor": "cypress",
+   "cik": "0000791915",
+   "company": "CYPRESS SEMICONDUCTOR CORP /DE/",
+   "documents": [
+    {
+     "content_sha256": "fc6a6e1ab5282f04645e4ec52f93d4aa2dc94c46324beb4d88559fe235d6750f",
+     "name": "cy-12302018x10xk.htm",
+     "path": "filings/semis/cypress_2019/cy-12302018x10xk.htm",
+     "sha256": "f71a18a9ba3f608035125cd59989adaefa3edde84b58e87ecf4fdbcc1575ceff",
+     "size": 3316549,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/791915/000079191519000006/cy-12302018x10xk.htm"
+    },
+    {
+     "content_sha256": "39e5d3f005e6e7cefa2a1b5d11233cb7bbdb72661e9e653c1f2ffb48e18e3e34",
+     "name": "cy-12302018ex211.htm",
+     "path": "filings/semis/cypress_2019/cy-12302018ex211.htm",
+     "sha256": "9b2a8a007b373fa527522a50866e46f7b0d54dc0d60f2cb0d3384dedb55ed80a",
+     "size": 28765,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/791915/000079191519000006/cy-12302018ex211.htm"
+    }
+   ],
+   "filing_date": "2019-02-27",
+   "form": "10-K",
+   "identifier": "791915",
+   "is_inline_xbrl": false,
+   "report_date": "2018-12-30",
+   "role": "acquired",
+   "slot": "cypress_2019",
+   "split": "semis",
+   "status": "ok"
+  },
+  "cypress_2020": {
+   "acceptance_datetime": "2020-02-21T14:09:12.000Z",
+   "accession": "0000791915-20-000006",
+   "anchor": "cypress",
+   "cik": "0000791915",
+   "company": "CYPRESS SEMICONDUCTOR CORP /DE/",
+   "documents": [
+    {
+     "content_sha256": "2f5cb7a307298eeb03371dcc1b6509290ae3abc8e91ce75598cf50d8d7fccb1e",
+     "name": "cy-12292019x10xk.htm",
+     "path": "filings/semis/cypress_2020/cy-12292019x10xk.htm",
+     "sha256": "7c2ed800e83e7b9bc6c8f863ffd3fcd6ec40e917e66a09706d3d234c49873f7e",
+     "size": 4257749,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/791915/000079191520000006/cy-12292019x10xk.htm"
+    },
+    {
+     "content_sha256": "26bc2ccad9ce736c0753eaefbfce17cae8a078696a245751774e0b7641d5cccb",
+     "name": "cy-12292019ex211.htm",
+     "path": "filings/semis/cypress_2020/cy-12292019ex211.htm",
+     "sha256": "e0ddf3958e19d99a92dd745b7a1610e1a2280c8d766370e4da62afc908fbe49c",
+     "size": 29541,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/791915/000079191520000006/cy-12292019ex211.htm"
+    }
+   ],
+   "filing_date": "2020-02-21",
+   "form": "10-K",
+   "identifier": "791915",
+   "is_inline_xbrl": true,
+   "report_date": "2019-12-29",
+   "role": "acquired",
+   "slot": "cypress_2020",
+   "split": "semis",
+   "status": "ok"
+  },
+  "ichor_2019": {
+   "acceptance_datetime": "2019-03-08T21:01:57.000Z",
+   "accession": "0001564590-19-006988",
+   "anchor": "ichor",
+   "cik": "0001652535",
+   "company": "ICHOR HOLDINGS, LTD.",
+   "documents": [
+    {
+     "content_sha256": "8441b6c01f204ea5210104e7102d6cc64af2e5fca93f1d4e98aa24f3cd7b1ae9",
+     "name": "ichr-10k_20181228.htm",
+     "path": "filings/semis/ichor_2019/ichr-10k_20181228.htm",
+     "sha256": "197317e7be5767174479355d658f7746f0c6cd70e475690b6da3ac3839a61b84",
+     "size": 4768382,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1652535/000156459019006988/ichr-10k_20181228.htm"
+    },
+    {
+     "content_sha256": "3a8cd7f42c50adb3d3547699e8f209e25a7fafdb8700b5558009dedc80b413da",
+     "name": "ichr-ex211_13.htm",
+     "path": "filings/semis/ichor_2019/ichr-ex211_13.htm",
+     "sha256": "e9fad3a5ea7ddfd097bfec8ca4d389dc6e6645fc6aca5b496e34644f1b213597",
+     "size": 23134,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/1652535/000156459019006988/ichr-ex211_13.htm"
+    }
+   ],
+   "filing_date": "2019-03-08",
+   "form": "10-K",
+   "identifier": "ICHR",
+   "is_inline_xbrl": false,
+   "report_date": "2018-12-28",
+   "role": "equipment",
+   "slot": "ichor_2019",
+   "split": "semis",
+   "status": "ok"
+  },
+  "ichor_2024": {
+   "acceptance_datetime": "2024-02-23T14:21:23.000Z",
+   "accession": "0001628280-24-006527",
+   "anchor": "ichor",
+   "cik": "0001652535",
+   "company": "ICHOR HOLDINGS, LTD.",
+   "documents": [
+    {
+     "content_sha256": "4ec05919639cd3f79ffc85685b8c483a13e2973fc5738ecf1b663ebc443d502d",
+     "name": "ichr-20231229.htm",
+     "path": "filings/semis/ichor_2024/ichr-20231229.htm",
+     "sha256": "0b062d4e7161126d4d1f44690dff89f6075d6f523ec699b90efd24e0b7e31b68",
+     "size": 1419140,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1652535/000162828024006527/ichr-20231229.htm"
+    },
+    {
+     "content_sha256": "d2e6ae19c55a0737677d863bd04ab22974849ef1e7d8f5721fd823c1feedcc6b",
+     "name": "ichr-20231229xex211.htm",
+     "path": "filings/semis/ichor_2024/ichr-20231229xex211.htm",
+     "sha256": "8c43e0ccaf5917c1213fb6a601e73e78127abcde32e481c93ef45eba4e6a103a",
+     "size": 13312,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/1652535/000162828024006527/ichr-20231229xex211.htm"
+    }
+   ],
+   "filing_date": "2024-02-23",
+   "form": "10-K",
+   "identifier": "ICHR",
+   "is_inline_xbrl": true,
+   "report_date": "2023-12-29",
+   "role": "equipment",
+   "slot": "ichor_2024",
+   "split": "semis",
+   "status": "ok"
+  },
+  "intel_2014": {
+   "acceptance_datetime": "2014-02-14T14:08:47.000Z",
+   "accession": "0000050863-14-000020",
+   "anchor": "intel",
+   "cik": "0000050863",
+   "company": "INTEL CORP",
+   "documents": [
+    {
+     "content_sha256": "34f7e7c0b56681ced3f3f209dbe3fbbf3cdef22b454abbff603a0b0391f166d5",
+     "name": "a10kdocument12282013.htm",
+     "path": "filings/semis/intel_2014/a10kdocument12282013.htm",
+     "sha256": "e54206d93379fabff557184eb1a9c4d76c1eda5ff028307203e96b1be6008d26",
+     "size": 3887842,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/50863/000005086314000020/a10kdocument12282013.htm"
+    },
+    {
+     "content_sha256": "2e1ea5de1c9fc927c3f486e557d450df15d76c65b4bc623de0dd7cef8a00237a",
+     "name": "a10kex21112282013.htm",
+     "path": "filings/semis/intel_2014/a10kex21112282013.htm",
+     "sha256": "9185d7ecdbdfb2ee5688e2e9ff81ce1eb351a26f0226163aaf88efbbd3a01448",
+     "size": 27039,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/50863/000005086314000020/a10kex21112282013.htm"
+    }
+   ],
+   "filing_date": "2014-02-14",
+   "form": "10-K",
+   "identifier": "INTC",
+   "is_inline_xbrl": false,
+   "report_date": "2013-12-28",
+   "role": "manufacturer",
+   "slot": "intel_2014",
+   "split": "semis",
+   "status": "ok"
+  },
+  "intel_2019": {
+   "acceptance_datetime": "2019-02-01T14:00:50.000Z",
+   "accession": "0000050863-19-000007",
+   "anchor": "intel",
+   "cik": "0000050863",
+   "company": "INTEL CORP",
+   "documents": [
+    {
+     "content_sha256": "d910cfbd778ef922b5b398b7e18a101bb4fd8ad6afdccf07547c9d34b83e17d5",
+     "name": "a12292018q4-10kdocument.htm",
+     "path": "filings/semis/intel_2019/a12292018q4-10kdocument.htm",
+     "sha256": "cb8032c337f35f70dc54b3eeadab905e6da85b3da24f4c7a49b9b09e48d691bd",
+     "size": 3974975,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/50863/000005086319000007/a12292018q4-10kdocument.htm"
+    },
+    {
+     "content_sha256": "5b8fba7e946ba6102ab065e820c42c77cfb151de9455758638becfe0cea2a055",
+     "name": "a12292018q4-ex211.htm",
+     "path": "filings/semis/intel_2019/a12292018q4-ex211.htm",
+     "sha256": "591b74fdb01aa890bc06fc1e7c83333b748de413302dc0885e61f76e20a2dc66",
+     "size": 31856,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/50863/000005086319000007/a12292018q4-ex211.htm"
+    }
+   ],
+   "filing_date": "2019-02-01",
+   "form": "10-K",
+   "identifier": "INTC",
+   "is_inline_xbrl": false,
+   "report_date": "2018-12-29",
+   "role": "manufacturer",
+   "slot": "intel_2019",
+   "split": "semis",
+   "status": "ok"
+  },
+  "intel_2024": {
+   "acceptance_datetime": "2024-01-25T23:38:16.000Z",
+   "accession": "0000050863-24-000010",
+   "anchor": "intel",
+   "cik": "0000050863",
+   "company": "INTEL CORP",
+   "documents": [
+    {
+     "content_sha256": "3cbfebb819e981fdfaf9f4988a342aa048c924edb5c8cec2738b4883e534ee4e",
+     "name": "intc-20231230.htm",
+     "path": "filings/semis/intel_2024/intc-20231230.htm",
+     "sha256": "b2094ce9891b335acef887fc212c6b0e3de8a8a839c305fe41425cdd73fa5e5a",
+     "size": 3276189,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/50863/000005086324000010/intc-20231230.htm"
+    },
+    {
+     "content_sha256": "e54b2f3edd37237eaead5bb79c42cdc46f66798d4f73b110b6c6dd5fe13c8b6a",
+     "name": "a12302023-ex211.htm",
+     "path": "filings/semis/intel_2024/a12302023-ex211.htm",
+     "sha256": "09f9fea9fb515727b0066cca487071118206b02bec4e8ce124bb289406d5e704",
+     "size": 20547,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/50863/000005086324000010/a12302023-ex211.htm"
+    }
+   ],
+   "filing_date": "2024-01-26",
+   "form": "10-K",
+   "identifier": "INTC",
+   "is_inline_xbrl": true,
+   "report_date": "2023-12-30",
+   "role": "manufacturer",
+   "slot": "intel_2024",
+   "split": "semis",
+   "status": "ok"
+  },
+  "kla_2014": {
+   "acceptance_datetime": "2014-08-08T20:20:32.000Z",
+   "accession": "0000319201-14-000038",
+   "anchor": "kla",
+   "cik": "0000319201",
+   "company": "KLA CORP",
+   "documents": [
+    {
+     "content_sha256": "aebb073aa847e61f658ae04f3623a7305795bff428f505521d150647b24c04c0",
+     "name": "klac10k2014.htm",
+     "path": "filings/semis/kla_2014/klac10k2014.htm",
+     "sha256": "917f77a9f1ddc63d38e5376f26a55a7ea2fc69c100471b3d1650fc0e22985b9b",
+     "size": 2693616,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/319201/000031920114000038/klac10k2014.htm"
+    },
+    {
+     "content_sha256": "d8691d4cffa02756f3d2819cbaad07618016bcbe51bbd48bf19319a263e22cd3",
+     "name": "exhibit21106302014.htm",
+     "path": "filings/semis/kla_2014/exhibit21106302014.htm",
+     "sha256": "cb54c557ce623e78d4077e3e24e4dbc279c882c062e270dc85aeff742f12dfb5",
+     "size": 40442,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/319201/000031920114000038/exhibit21106302014.htm"
+    }
+   ],
+   "filing_date": "2014-08-08",
+   "form": "10-K",
+   "identifier": "KLAC",
+   "is_inline_xbrl": false,
+   "report_date": "2014-06-30",
+   "role": "equipment",
+   "slot": "kla_2014",
+   "split": "semis",
+   "status": "ok"
+  },
+  "kla_2019": {
+   "acceptance_datetime": "2019-08-16T20:58:19.000Z",
+   "accession": "0000319201-19-000031",
+   "anchor": "kla",
+   "cik": "0000319201",
+   "company": "KLA CORP",
+   "documents": [
+    {
+     "content_sha256": "fb1dd730d2a77ef5ed1721cc7dc5a79f8f3f44de82cb7239f0ff2d1777d4f463",
+     "name": "klac10k2019.htm",
+     "path": "filings/semis/kla_2019/klac10k2019.htm",
+     "sha256": "316e529ff2d6029ec260a2deaa1c629c1a7f944f4fd8eeb57a5b3ec97a6d8f89",
+     "size": 3370077,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/319201/000031920119000031/klac10k2019.htm"
+    },
+    {
+     "content_sha256": "8aced6cf958c77879fc4622f1d746667e9237985a553b355c992e3fd24908f2f",
+     "name": "exhibit21106302019.htm",
+     "path": "filings/semis/kla_2019/exhibit21106302019.htm",
+     "sha256": "5312bca1cd8420dfd337a2b51f21a4b25bdb67fbade2d3e262c16a6052a15cd3",
+     "size": 86194,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/319201/000031920119000031/exhibit21106302019.htm"
+    }
+   ],
+   "filing_date": "2019-08-16",
+   "form": "10-K",
+   "identifier": "KLAC",
+   "is_inline_xbrl": false,
+   "report_date": "2019-06-30",
+   "role": "equipment",
+   "slot": "kla_2019",
+   "split": "semis",
+   "status": "ok"
+  },
+  "kla_2024": {
+   "acceptance_datetime": "2024-08-05T20:07:58.000Z",
+   "accession": "0000319201-24-000021",
+   "anchor": "kla",
+   "cik": "0000319201",
+   "company": "KLA CORP",
+   "documents": [
+    {
+     "content_sha256": "7fb46c61bec689301ea23e344a9ee98d7f2961b9b7a9f02532d71b2b9548abbd",
+     "name": "klac-20240630.htm",
+     "path": "filings/semis/kla_2024/klac-20240630.htm",
+     "sha256": "45d4649e50dcd4dfe086149710e3c59db45b9f6643cece11575f766a02ed6a2a",
+     "size": 3202868,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/319201/000031920124000021/klac-20240630.htm"
+    },
+    {
+     "content_sha256": "5f5c9e62eca4f7196afcfa786e7f41f8b3b61f5d8cfcf19673a4d939846cd152",
+     "name": "exhibit21106302024.htm",
+     "path": "filings/semis/kla_2024/exhibit21106302024.htm",
+     "sha256": "78d61a9f178424c59b72893b2d6017656604a9248fb135ebed964883df1b0e8e",
+     "size": 60909,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/319201/000031920124000021/exhibit21106302024.htm"
+    }
+   ],
+   "filing_date": "2024-08-05",
+   "form": "10-K",
+   "identifier": "KLAC",
+   "is_inline_xbrl": true,
+   "report_date": "2024-06-30",
+   "role": "equipment",
+   "slot": "kla_2024",
+   "split": "semis",
+   "status": "ok"
+  },
+  "lam_2014": {
+   "acceptance_datetime": "2014-08-26T21:02:02.000Z",
+   "accession": "0001193125-14-321759",
+   "anchor": "lam",
+   "cik": "0000707549",
+   "company": "LAM RESEARCH CORP",
+   "documents": [
+    {
+     "content_sha256": "05c395042eae1d014c95f67e23656edaeeedde72957c84f2b5c8a5fbc1a7d1ee",
+     "name": "d741932d10k.htm",
+     "path": "filings/semis/lam_2014/d741932d10k.htm",
+     "sha256": "a7a141bbad893d9db4d7c98a434df32198ba3fcae58663686f09f1a0af72238a",
+     "size": 1757539,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/707549/000119312514321759/d741932d10k.htm"
+    },
+    {
+     "content_sha256": "c115e649b7f607fbd2e9ecf6f8b82df80fdbcee935900aa759616ab4c9431d08",
+     "name": "d741932dex21.htm",
+     "path": "filings/semis/lam_2014/d741932dex21.htm",
+     "sha256": "de5861d3c7309cd0510ac06f55decf54d8f1164a7e4b3d2f41c7ae28f28f2e62",
+     "size": 23094,
+     "type": "EX-21",
+     "url": "https://www.sec.gov/Archives/edgar/data/707549/000119312514321759/d741932dex21.htm"
+    }
+   ],
+   "filing_date": "2014-08-26",
+   "form": "10-K",
+   "identifier": "LRCX",
+   "is_inline_xbrl": false,
+   "report_date": "2014-06-29",
+   "role": "equipment",
+   "slot": "lam_2014",
+   "split": "semis",
+   "status": "ok"
+  },
+  "lam_2019": {
+   "acceptance_datetime": "2019-08-20T20:15:59.000Z",
+   "accession": "0000707549-19-000124",
+   "anchor": "lam",
+   "cik": "0000707549",
+   "company": "LAM RESEARCH CORP",
+   "documents": [
+    {
+     "content_sha256": "0f3f7330885c8f3865ff59d6af0156ead2cf4bb2c8ee179f2e315ca3a7840dc4",
+     "name": "lrcx10k2019document.htm",
+     "path": "filings/semis/lam_2019/lrcx10k2019document.htm",
+     "sha256": "668d00437ad2a6d5dd2c61044d3bd974d63f0aaefdc27277a2b3244ad69b6179",
+     "size": 4054934,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/707549/000070754919000124/lrcx10k2019document.htm"
+    },
+    {
+     "content_sha256": "7622e5c012eba1aebe13f12337fcd1010b712df6344646f999c1485001a471b9",
+     "name": "exhibit21june2019.htm",
+     "path": "filings/semis/lam_2019/exhibit21june2019.htm",
+     "sha256": "3ee91efec89e8dec3aabc8e60e78f71ca6d97bec14a5bc6a8c4311d995618084",
+     "size": 29362,
+     "type": "EX-21",
+     "url": "https://www.sec.gov/Archives/edgar/data/707549/000070754919000124/exhibit21june2019.htm"
+    }
+   ],
+   "filing_date": "2019-08-20",
+   "form": "10-K",
+   "identifier": "LRCX",
+   "is_inline_xbrl": true,
+   "report_date": "2019-06-30",
+   "role": "equipment",
+   "slot": "lam_2019",
+   "split": "semis",
+   "status": "ok"
+  },
+  "lam_2024": {
+   "acceptance_datetime": "2024-08-29T18:10:55.000Z",
+   "accession": "0000707549-24-000106",
+   "anchor": "lam",
+   "cik": "0000707549",
+   "company": "LAM RESEARCH CORP",
+   "documents": [
+    {
+     "content_sha256": "c098e4a91215fd03abd19bdbdb304c35554db1bb1ccec1cb6167cff12c9c8ea5",
+     "name": "lrcx-20240630.htm",
+     "path": "filings/semis/lam_2024/lrcx-20240630.htm",
+     "sha256": "e852482ce2bd5aacc1f6156613deae20b6dd7f838b9a3eee297a8ee3709d4838",
+     "size": 1970356,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/707549/000070754924000106/lrcx-20240630.htm"
+    },
+    {
+     "content_sha256": "0c8e2cc83028a3c107c92e485a70d5a3fd8632c8e22d9c9f7a1af820bc0db1f9",
+     "name": "exhibit21june2024.htm",
+     "path": "filings/semis/lam_2024/exhibit21june2024.htm",
+     "sha256": "d6292b72c7200faab27455ee77540684b2d0bea8de3fe6f5b8d1aa9e8da5c65d",
+     "size": 22756,
+     "type": "EX-21",
+     "url": "https://www.sec.gov/Archives/edgar/data/707549/000070754924000106/exhibit21june2024.htm"
+    }
+   ],
+   "filing_date": "2024-08-29",
+   "form": "10-K",
+   "identifier": "LRCX",
+   "is_inline_xbrl": true,
+   "report_date": "2024-06-30",
+   "role": "equipment",
+   "slot": "lam_2024",
+   "split": "semis",
+   "status": "ok"
+  },
+  "linear_2014": {
+   "acceptance_datetime": "2014-08-19T22:40:58.000Z",
+   "accession": "0000791907-14-000099",
+   "anchor": "linear",
+   "cik": "0000791907",
+   "company": "LINEAR TECHNOLOGY CORP /CA/",
+   "documents": [
+    {
+     "content_sha256": "b29a5893b7026fe8360ed09408898885dc2b35eff0a042247e1b372cf9f9f5e7",
+     "name": "lltc-20140629x10k.htm",
+     "path": "filings/semis/linear_2014/lltc-20140629x10k.htm",
+     "sha256": "9f279789ba17df01d633a5950d027f2450c67c58e3ef42da244fb367a12c6f42",
+     "size": 2651061,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/791907/000079190714000099/lltc-20140629x10k.htm"
+    },
+    {
+     "content_sha256": "0d8bf6abf96815526b7597d0cf5348b2240129446fba6f1f4f4537ed04436501",
+     "name": "lltc-20140629ex211e913fe.htm",
+     "path": "filings/semis/linear_2014/lltc-20140629ex211e913fe.htm",
+     "sha256": "a5f706a63cd1b50797a6739b873ec541df19c598f3c5be5dceab34714f458653",
+     "size": 24920,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/791907/000079190714000099/lltc-20140629ex211e913fe.htm"
+    }
+   ],
+   "filing_date": "2014-08-20",
+   "form": "10-K",
+   "identifier": "791907",
+   "is_inline_xbrl": false,
+   "report_date": "2014-06-29",
+   "role": "acquired",
+   "slot": "linear_2014",
+   "split": "semis",
+   "status": "ok"
+  },
+  "linear_2016": {
+   "acceptance_datetime": "2016-08-25T17:00:49.000Z",
+   "accession": "0000791907-16-000207",
+   "anchor": "linear",
+   "cik": "0000791907",
+   "company": "LINEAR TECHNOLOGY CORP /CA/",
+   "documents": [
+    {
+     "content_sha256": "3113773a513a2bbe833f0e050d22ec25e7a1eff66e377fcf803806cf01343f22",
+     "name": "lltc-20160703x10k.htm",
+     "path": "filings/semis/linear_2016/lltc-20160703x10k.htm",
+     "sha256": "1a06a03ef01f511e0f2373cfe73c9b08b64290c92c946e540c3c67c2d552f5fb",
+     "size": 2783695,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/791907/000079190716000207/lltc-20160703x10k.htm"
+    },
+    {
+     "content_sha256": "5fbcc9df590c22de445ca675917c5d73ff0ad015b2fe998d78bdc3e4ef23db67",
+     "name": "lltc-20160703xex21_1.htm",
+     "path": "filings/semis/linear_2016/lltc-20160703xex21_1.htm",
+     "sha256": "991af83c2e471fb2539da5a963f7fea6d41791deb2cf0a1aff0a9a7e9af3db26",
+     "size": 26313,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/791907/000079190716000207/lltc-20160703xex21_1.htm"
+    }
+   ],
+   "filing_date": "2016-08-25",
+   "form": "10-K",
+   "identifier": "791907",
+   "is_inline_xbrl": false,
+   "report_date": "2016-07-03",
+   "role": "acquired",
+   "slot": "linear_2016",
+   "split": "semis",
+   "status": "ok"
+  },
+  "marvell_2024": {
+   "acceptance_datetime": "2024-03-13T20:04:10.000Z",
+   "accession": "0001835632-24-000009",
+   "anchor": "marvell",
+   "cik": "0001835632",
+   "company": "Marvell Technology, Inc.",
+   "documents": [
+    {
+     "content_sha256": "d769c7845f49cbe348bfba2dcdd178a0573cf071e76a287c2d25555eece36add",
+     "name": "mrvl-20240203.htm",
+     "path": "filings/semis/marvell_2024/mrvl-20240203.htm",
+     "sha256": "1e8e8d7a07cc9255a9f462f19366a76ab06c350e08664deaf740376c7d72e5b0",
+     "size": 2771990,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1835632/000183563224000009/mrvl-20240203.htm"
+    },
+    {
+     "content_sha256": "454735a78b6ecd2ce1b59653fcbbc1908515b451842c582a197c11674dbfb7d9",
+     "name": "mrvl-232024exhibit211.htm",
+     "path": "filings/semis/marvell_2024/mrvl-232024exhibit211.htm",
+     "sha256": "b3355205e87948e37fd6cba3d1528800804b9da1736758fecc8e9b3db0ea3998",
+     "size": 30406,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/1835632/000183563224000009/mrvl-232024exhibit211.htm"
+    }
+   ],
+   "filing_date": "2024-03-13",
+   "form": "10-K",
+   "identifier": "MRVL",
+   "is_inline_xbrl": true,
+   "report_date": "2024-02-03",
+   "role": "designer",
+   "slot": "marvell_2024",
+   "split": "semis",
+   "status": "ok"
+  },
+  "marvell_group_2014": {
+   "acceptance_datetime": "2014-03-27T20:55:18.000Z",
+   "accession": "0001193125-14-118715",
+   "anchor": "marvell_group",
+   "cik": "0001058057",
+   "company": "MARVELL TECHNOLOGY GROUP LTD",
+   "documents": [
+    {
+     "content_sha256": "a214fc908434375947aefa7a5bd338db267455d762db94f9d5e1faaea1fbc839",
+     "name": "d658295d10k.htm",
+     "path": "filings/semis/marvell_group_2014/d658295d10k.htm",
+     "sha256": "406ddf02ab8f1270bead969d41729eda1c2e6aa9127b467a39518b00abd0af0a",
+     "size": 1640561,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1058057/000119312514118715/d658295d10k.htm"
+    },
+    {
+     "content_sha256": "f457f85c69502f4bce1e91cc45d5763bcc19b59f6d60bdbd87055676ecd18563",
+     "name": "d658295dex211.htm",
+     "path": "filings/semis/marvell_group_2014/d658295dex211.htm",
+     "sha256": "15ddb09ae0de65f3e728523d649824d5c2fcb5bee734bad79a123dd3950e93ac",
+     "size": 14110,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/1058057/000119312514118715/d658295dex211.htm"
+    }
+   ],
+   "filing_date": "2014-03-27",
+   "form": "10-K",
+   "identifier": "1058057",
+   "is_inline_xbrl": false,
+   "report_date": "2014-02-01",
+   "role": "predecessor",
+   "slot": "marvell_group_2014",
+   "split": "semis",
+   "status": "ok"
+  },
+  "marvell_group_2019": {
+   "acceptance_datetime": "2019-03-28T20:08:45.000Z",
+   "accession": "0001058057-19-000010",
+   "anchor": "marvell_group",
+   "cik": "0001058057",
+   "company": "MARVELL TECHNOLOGY GROUP LTD",
+   "documents": [
+    {
+     "content_sha256": "86329485c63846b556c31984c698317575f9a2e6b61059abc417e9bf0ce5c621",
+     "name": "mrvl-2022019x10k.htm",
+     "path": "filings/semis/marvell_group_2019/mrvl-2022019x10k.htm",
+     "sha256": "425276e2c0d87cf159f11888ecba50cf497d0a713dcfb6b9a8bfc9b0cefd7384",
+     "size": 3338620,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1058057/000105805719000010/mrvl-2022019x10k.htm"
+    },
+    {
+     "content_sha256": "ebb3e1a21a7dc7cc1231a969450b001f187d11bf460d3e6d30d4f76ed326b4dd",
+     "name": "mrvl-2022019x10kexhibit211.htm",
+     "path": "filings/semis/marvell_group_2019/mrvl-2022019x10kexhibit211.htm",
+     "sha256": "8cd9889ccaa18aed5fa188d34cc0f4b14a47b83c57adf95b36a975f543cdf608",
+     "size": 31634,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/1058057/000105805719000010/mrvl-2022019x10kexhibit211.htm"
+    }
+   ],
+   "filing_date": "2019-03-28",
+   "form": "10-K",
+   "identifier": "1058057",
+   "is_inline_xbrl": false,
+   "report_date": "2019-02-02",
+   "role": "predecessor",
+   "slot": "marvell_group_2019",
+   "split": "semis",
+   "status": "ok"
+  },
+  "marvell_group_2021": {
+   "acceptance_datetime": "2021-03-16T20:05:38.000Z",
+   "accession": "0001058057-21-000009",
+   "anchor": "marvell_group",
+   "cik": "0001058057",
+   "company": "MARVELL TECHNOLOGY GROUP LTD",
+   "documents": [
+    {
+     "content_sha256": "66efc12c99b7a0f99404519e3545d735191c5dc892259834d2e2e74da204f4f6",
+     "name": "mrvl-20210130.htm",
+     "path": "filings/semis/marvell_group_2021/mrvl-20210130.htm",
+     "sha256": "1c634a0c21925c4288c325a7b52ed4ebe31229ae4e0147e1ebbd5b1bff8844f7",
+     "size": 3442369,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1058057/000105805721000009/mrvl-20210130.htm"
+    },
+    {
+     "content_sha256": "ebb723493a40dca23b23f6b55b6e93c0e63ce519aef6836cff111a39b43b31ac",
+     "name": "mrvl-01302021exhibit211.htm",
+     "path": "filings/semis/marvell_group_2021/mrvl-01302021exhibit211.htm",
+     "sha256": "d259d1388b3a5528886325ff551c0b0b7e51a7b50c0078665f348f65d3f832b0",
+     "size": 32470,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/1058057/000105805721000009/mrvl-01302021exhibit211.htm"
+    }
+   ],
+   "filing_date": "2021-03-16",
+   "form": "10-K",
+   "identifier": "1058057",
+   "is_inline_xbrl": true,
+   "report_date": "2021-01-30",
+   "role": "predecessor",
+   "slot": "marvell_group_2021",
+   "split": "semis",
+   "status": "ok"
+  },
+  "maxim_2014": {
+   "acceptance_datetime": "2014-08-15T22:42:51.000Z",
+   "accession": "0000743316-14-000032",
+   "anchor": "maxim",
+   "cik": "0000743316",
+   "company": "MAXIM INTEGRATED PRODUCTS INC",
+   "documents": [
+    {
+     "content_sha256": "c97b3c6f155e1a2cc92523cf346b28880a7925805ae7279ff51df5ed651a6e8b",
+     "name": "maxim10-kfy2014.htm",
+     "path": "filings/semis/maxim_2014/maxim10-kfy2014.htm",
+     "sha256": "36d5da2c189b920eb9c74d50009c6d9d94333efdbf9298e5a135265732294b8a",
+     "size": 2514456,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/743316/000074331614000032/maxim10-kfy2014.htm"
+    },
+    {
+     "content_sha256": "482523043d5835715564285df1fa1b8ac02e32a83e271752bd5929289dcee53f",
+     "name": "ex-211062814.htm",
+     "path": "filings/semis/maxim_2014/ex-211062814.htm",
+     "sha256": "815fe7c6a915a7337fcf2b99f81d223418fef210a554e6dddcfe8d36ffefaf35",
+     "size": 56924,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/743316/000074331614000032/ex-211062814.htm"
+    }
+   ],
+   "filing_date": "2014-08-18",
+   "form": "10-K",
+   "identifier": "743316",
+   "is_inline_xbrl": false,
+   "report_date": "2014-06-28",
+   "role": "acquired",
+   "slot": "maxim_2014",
+   "split": "semis",
+   "status": "ok"
+  },
+  "maxim_2019": {
+   "acceptance_datetime": "2019-08-21T21:25:03.000Z",
+   "accession": "0000743316-19-000024",
+   "anchor": "maxim",
+   "cik": "0000743316",
+   "company": "MAXIM INTEGRATED PRODUCTS INC",
+   "documents": [
+    {
+     "content_sha256": "5a5f43dcf13cb60b06c7a576a9f176ae166e1bf5d74c03dae0e4cb59b1aac1bb",
+     "name": "maxim10-kfy2019.htm",
+     "path": "filings/semis/maxim_2019/maxim10-kfy2019.htm",
+     "sha256": "2d3de21f4caac9d017b64610c9a974921b9bfab186bcfe17a2a9ca503d9d4bd4",
+     "size": 2499314,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/743316/000074331619000024/maxim10-kfy2019.htm"
+    },
+    {
+     "content_sha256": "c04c42101da8d95cdf672b84b1dc448212823ddf539c5bb3d3b5882c002594c8",
+     "name": "ex-211q419.htm",
+     "path": "filings/semis/maxim_2019/ex-211q419.htm",
+     "sha256": "e393c6c67e69f843d68fdf52663644e9c03dcad419c6e01fa91eb981a045a09e",
+     "size": 57709,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/743316/000074331619000024/ex-211q419.htm"
+    }
+   ],
+   "filing_date": "2019-08-21",
+   "form": "10-K",
+   "identifier": "743316",
+   "is_inline_xbrl": false,
+   "report_date": "2019-06-29",
+   "role": "acquired",
+   "slot": "maxim_2019",
+   "split": "semis",
+   "status": "ok"
+  },
+  "maxim_2021": {
+   "acceptance_datetime": "2021-08-20T21:16:36.000Z",
+   "accession": "0000743316-21-000025",
+   "anchor": "maxim",
+   "cik": "0000743316",
+   "company": "MAXIM INTEGRATED PRODUCTS INC",
+   "documents": [
+    {
+     "content_sha256": "328b69b529fdcc4b16442d5ebfced6687e61dc6efbdf079e41aec13a9fb312ef",
+     "name": "mxim-20210626.htm",
+     "path": "filings/semis/maxim_2021/mxim-20210626.htm",
+     "sha256": "b3625399317d5b276a831a64c285e30aa51186b26d350c42e1e4f1b0b36c0c48",
+     "size": 2845084,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/743316/000074331621000025/mxim-20210626.htm"
+    },
+    {
+     "content_sha256": "97b1e71c8ddae2c919f1cf9d41d2617c99fe7e6196c224a9f9840a221b134a0f",
+     "name": "ex-211q421.htm",
+     "path": "filings/semis/maxim_2021/ex-211q421.htm",
+     "sha256": "6d5f9fdb3a5903e7dcaeab70a42c745ec8165fa027bf8563511b43fe95a0197d",
+     "size": 45410,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/743316/000074331621000025/ex-211q421.htm"
+    }
+   ],
+   "filing_date": "2021-08-20",
+   "form": "10-K",
+   "identifier": "743316",
+   "is_inline_xbrl": true,
+   "report_date": "2021-06-26",
+   "role": "acquired",
+   "slot": "maxim_2021",
+   "split": "semis",
+   "status": "ok"
+  },
+  "microchip_2014": {
+   "acceptance_datetime": "2014-05-30T20:17:14.000Z",
+   "accession": "0000827054-14-000140",
+   "anchor": "microchip",
+   "cik": "0000827054",
+   "company": "MICROCHIP TECHNOLOGY INC",
+   "documents": [
+    {
+     "content_sha256": "40cce8fbdee4d3f2001088ba5ccfbb0a09fd2b601f24ee6c4bc8c18e816d51ac",
+     "name": "a2014-03x3110k.htm",
+     "path": "filings/semis/microchip_2014/a2014-03x3110k.htm",
+     "sha256": "bf4e4569e301d4d832ebe5f603cd84bca4a1496ba9b1c198fa28eba961832180",
+     "size": 2482469,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/827054/000082705414000140/a2014-03x3110k.htm"
+    },
+    {
+     "content_sha256": "aaf5feae7d9d22640e321f64f7def6bb02fe741217ebeac4dc9cd7e8e623f2fb",
+     "name": "ex211.htm",
+     "path": "filings/semis/microchip_2014/ex211.htm",
+     "sha256": "419d15d68456a91ccca985b76355eeb0a6056d84030503052e9bab54e64a46d2",
+     "size": 4494,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/827054/000082705414000140/ex211.htm"
+    }
+   ],
+   "filing_date": "2014-05-30",
+   "form": "10-K",
+   "identifier": "MCHP",
+   "is_inline_xbrl": false,
+   "report_date": "2014-03-31",
+   "role": "manufacturer",
+   "slot": "microchip_2014",
+   "split": "semis",
+   "status": "ok"
+  },
+  "microchip_2019": {
+   "acceptance_datetime": "2019-05-30T21:10:35.000Z",
+   "accession": "0000827054-19-000143",
+   "anchor": "microchip",
+   "cik": "0000827054",
+   "company": "MICROCHIP TECHNOLOGY INC",
+   "documents": [
+    {
+     "content_sha256": "6be18e2c05a7fb7f42c13b4776dae07532979a72edd0bb677ce53f3b04aebdd3",
+     "name": "a2019-03x3110k.htm",
+     "path": "filings/semis/microchip_2019/a2019-03x3110k.htm",
+     "sha256": "c51a30726aad594294ea19af9d027d08589088b29b9ab165aa1826b04f8fb2f4",
+     "size": 4141973,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/827054/000082705419000143/a2019-03x3110k.htm"
+    },
+    {
+     "content_sha256": "14e1a472127618d92bd44a4bc7326f1fdfb95c97dfc6b2d60d1dd5e2565dc750",
+     "name": "ex211q4fy19.htm",
+     "path": "filings/semis/microchip_2019/ex211q4fy19.htm",
+     "sha256": "3371a66903f310fde5cc397961ad9fa7630db52650c803f689925bff1fa1dabf",
+     "size": 25928,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/827054/000082705419000143/ex211q4fy19.htm"
+    }
+   ],
+   "filing_date": "2019-05-30",
+   "form": "10-K",
+   "identifier": "MCHP",
+   "is_inline_xbrl": true,
+   "report_date": "2019-03-31",
+   "role": "manufacturer",
+   "slot": "microchip_2019",
+   "split": "semis",
+   "status": "ok"
+  },
+  "microchip_2024": {
+   "acceptance_datetime": "2024-05-23T21:24:35.000Z",
+   "accession": "0000827054-24-000098",
+   "anchor": "microchip",
+   "cik": "0000827054",
+   "company": "MICROCHIP TECHNOLOGY INC",
+   "documents": [
+    {
+     "content_sha256": "bd8dbc8d1b50a6fd4bf8dc886c5f5f5cef80b2433d353d20c1b9dff366291e45",
+     "name": "mchp-20240331.htm",
+     "path": "filings/semis/microchip_2024/mchp-20240331.htm",
+     "sha256": "edba9978737bd32400c45293d4dbba80cbe327b3615754a446f393e930e26f8b",
+     "size": 2650716,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/827054/000082705424000098/mchp-20240331.htm"
+    },
+    {
+     "content_sha256": "b57a3616fbc0f5fc9731a2b845417ec3715ae6a9ae1aa3fb4fddfc9e2f3c1b27",
+     "name": "ex211q4fy24.htm",
+     "path": "filings/semis/microchip_2024/ex211q4fy24.htm",
+     "sha256": "5e43e7a3183a8aad119d44e4fd4631b0874ca89299039e69be9974121720e058",
+     "size": 9426,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/827054/000082705424000098/ex211q4fy24.htm"
+    }
+   ],
+   "filing_date": "2024-05-23",
+   "form": "10-K",
+   "identifier": "MCHP",
+   "is_inline_xbrl": true,
+   "report_date": "2024-03-31",
+   "role": "manufacturer",
+   "slot": "microchip_2024",
+   "split": "semis",
+   "status": "ok"
+  },
+  "micron_2014": {
+   "acceptance_datetime": "2014-10-27T20:21:54.000Z",
+   "accession": "0000723125-14-000195",
+   "anchor": "micron",
+   "cik": "0000723125",
+   "company": "MICRON TECHNOLOGY INC",
+   "documents": [
+    {
+     "content_sha256": "d516488937b6bd706d9bfa05e5c965148e3e2057c9c303770d6fa335153c7743",
+     "name": "a2014q4.htm",
+     "path": "filings/semis/micron_2014/a2014q4.htm",
+     "sha256": "3a677dbafd9c6b4274fba25bf335d66b31b8bd11d8b9d6aa40b031afe6cb7e2b",
+     "size": 3813193,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/723125/000072312514000195/a2014q4.htm"
+    },
+    {
+     "content_sha256": "7ffb0a678a8be2fd663532af23fe9939733bd9ba29b72951f24ded0326b848da",
+     "name": "a2014q4ex211subsidiariesof.htm",
+     "path": "filings/semis/micron_2014/a2014q4ex211subsidiariesof.htm",
+     "sha256": "2c783b4a6110230e385b0ce799a236fdfd773c085fd24b8b45c9dcd7295a07ec",
+     "size": 10980,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/723125/000072312514000195/a2014q4ex211subsidiariesof.htm"
+    }
+   ],
+   "filing_date": "2014-10-27",
+   "form": "10-K",
+   "identifier": "MU",
+   "is_inline_xbrl": false,
+   "report_date": "2014-08-28",
+   "role": "manufacturer",
+   "slot": "micron_2014",
+   "split": "semis",
+   "status": "ok"
+  },
+  "micron_2019": {
+   "acceptance_datetime": "2019-10-17T18:44:04.000Z",
+   "accession": "0000723125-19-000094",
+   "anchor": "micron",
+   "cik": "0000723125",
+   "company": "MICRON TECHNOLOGY INC",
+   "documents": [
+    {
+     "content_sha256": "83e35031c896375bd316b6ae1da47d7b35ec9c29055fbf658ab68275d91e7f60",
+     "name": "a2019q4.htm",
+     "path": "filings/semis/micron_2019/a2019q4.htm",
+     "sha256": "b914a3e2adc3dfaf40c5da61b5333c30da140e959de03330b2452922afeae1bb",
+     "size": 2928356,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/723125/000072312519000094/a2019q4.htm"
+    },
+    {
+     "content_sha256": "e99cc78d9c3306f32c450ad0a6305b3c8aaa1a894be5c40e18f0548f9bd2be93",
+     "name": "a2019q4ex211-subsidiarieso.htm",
+     "path": "filings/semis/micron_2019/a2019q4ex211-subsidiarieso.htm",
+     "sha256": "83d9aa83e2f6e3c2063193de13dc67b2f0007092dfb60b51ac10ba76c28d5526",
+     "size": 14295,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/723125/000072312519000094/a2019q4ex211-subsidiarieso.htm"
+    }
+   ],
+   "filing_date": "2019-10-17",
+   "form": "10-K",
+   "identifier": "MU",
+   "is_inline_xbrl": false,
+   "report_date": "2019-08-29",
+   "role": "manufacturer",
+   "slot": "micron_2019",
+   "split": "semis",
+   "status": "ok"
+  },
+  "micron_2024": {
+   "acceptance_datetime": "2024-10-04T20:12:50.000Z",
+   "accession": "0000723125-24-000027",
+   "anchor": "micron",
+   "cik": "0000723125",
+   "company": "MICRON TECHNOLOGY INC",
+   "documents": [
+    {
+     "content_sha256": "1d3523d9d69f031f8b83008b18f47a9210a001d488112d348b50ce4e3a129ba7",
+     "name": "mu-20240829.htm",
+     "path": "filings/semis/micron_2024/mu-20240829.htm",
+     "sha256": "40996dce4b2050bf5344236c0d28079c4684f4271c98fc5a0e30fd9aed2d6ace",
+     "size": 2202463,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/723125/000072312524000027/mu-20240829.htm"
+    },
+    {
+     "content_sha256": "24dac2aa65ba6c40a81b80b44421f4f0abe3846858aac15160398ae32974a7a1",
+     "name": "a2024q4ex211-subsidiarieso.htm",
+     "path": "filings/semis/micron_2024/a2024q4ex211-subsidiarieso.htm",
+     "sha256": "9eb000fe2417e64626ff4d31810f7a407ba02c8e368f1d00bc652e0da38d3ceb",
+     "size": 10473,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/723125/000072312524000027/a2024q4ex211-subsidiarieso.htm"
+    }
+   ],
+   "filing_date": "2024-10-04",
+   "form": "10-K",
+   "identifier": "MU",
+   "is_inline_xbrl": true,
+   "report_date": "2024-08-29",
+   "role": "manufacturer",
+   "slot": "micron_2024",
+   "split": "semis",
+   "status": "ok"
+  },
+  "nvidia_2014": {
+   "acceptance_datetime": "2014-03-12T23:18:57.000Z",
+   "accession": "0001045810-14-000030",
+   "anchor": "nvidia",
+   "cik": "0001045810",
+   "company": "NVIDIA CORP",
+   "documents": [
+    {
+     "content_sha256": "3b5dd43d52e42a72b47918e93e0f4da5f71126b60c7508f2c0ae5451dc1015a5",
+     "name": "nvda-2014x10k.htm",
+     "path": "filings/semis/nvidia_2014/nvda-2014x10k.htm",
+     "sha256": "d1b746b574b33e070df1d91d0b4f3755f9f4c717302cee3a8bdc2dbf179fea70",
+     "size": 2587732,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581014000030/nvda-2014x10k.htm"
+    },
+    {
+     "content_sha256": "84c4b44c3602831de85be7b65695754ab65e30af9e928e9c89956169b1338e0d",
+     "name": "listofregistrantssubsidiar.htm",
+     "path": "filings/semis/nvidia_2014/listofregistrantssubsidiar.htm",
+     "sha256": "b8f8bb3d9fd2ebce8c2ba51b39cd702c77316bcef80541682743de709f81bbf3",
+     "size": 23518,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581014000030/listofregistrantssubsidiar.htm"
+    }
+   ],
+   "filing_date": "2014-03-13",
+   "form": "10-K",
+   "identifier": "NVDA",
+   "is_inline_xbrl": false,
+   "report_date": "2014-01-26",
+   "role": "designer",
+   "slot": "nvidia_2014",
+   "split": "semis",
+   "status": "ok"
+  },
+  "nvidia_2019": {
+   "acceptance_datetime": "2019-02-21T21:37:18.000Z",
+   "accession": "0001045810-19-000023",
+   "anchor": "nvidia",
+   "cik": "0001045810",
+   "company": "NVIDIA CORP",
+   "documents": [
+    {
+     "content_sha256": "ae8b0a5ce06b0603c2debf57b51efb6a3036b698c4c529a4b5d7ea1103e00067",
+     "name": "nvda-2019x10k.htm",
+     "path": "filings/semis/nvidia_2019/nvda-2019x10k.htm",
+     "sha256": "dfe9908a39e6833a9da599b111897cb407d9664f4d2a296d967bb98a91a8cc45",
+     "size": 2307906,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581019000023/nvda-2019x10k.htm"
+    },
+    {
+     "content_sha256": "51a24c5c78e78dffd35c20f01b67dfebf5455c54781b67dfca698be8ed45b7b1",
+     "name": "listofregistrantssubsidiar.htm",
+     "path": "filings/semis/nvidia_2019/listofregistrantssubsidiar.htm",
+     "sha256": "6eae56504d85b90fa512c138c003a92f2e87b6a658473ca473bdecd781d9ae9c",
+     "size": 23734,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581019000023/listofregistrantssubsidiar.htm"
+    }
+   ],
+   "filing_date": "2019-02-21",
+   "form": "10-K",
+   "identifier": "NVDA",
+   "is_inline_xbrl": false,
+   "report_date": "2019-01-27",
+   "role": "designer",
+   "slot": "nvidia_2019",
+   "split": "semis",
+   "status": "ok"
+  },
+  "nvidia_2024": {
+   "acceptance_datetime": "2024-02-21T21:36:57.000Z",
+   "accession": "0001045810-24-000029",
+   "anchor": "nvidia",
+   "cik": "0001045810",
+   "company": "NVIDIA CORP",
+   "documents": [
+    {
+     "content_sha256": "3ee6c75beb947d9e815464e5c0b6392db4f8ca20aa2f99666bc17c92b82d7759",
+     "name": "nvda-20240128.htm",
+     "path": "filings/semis/nvidia_2024/nvda-20240128.htm",
+     "sha256": "080d2dedd838b7faf4565220e3562af72835053c2202b67642903ef4d1a82cf1",
+     "size": 2085682,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581024000029/nvda-20240128.htm"
+    },
+    {
+     "content_sha256": "acdf5fe6508cd97fc78a78086abc42ecf628eaabce6fb8bfaf90a66a713c002f",
+     "name": "subsidiariesofregistrantfy.htm",
+     "path": "filings/semis/nvidia_2024/subsidiariesofregistrantfy.htm",
+     "sha256": "affb1e3b615438c8d0cfce0186bd628623d958e95dca9229778aac17bd2fc1cc",
+     "size": 3713,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581024000029/subsidiariesofregistrantfy.htm"
+    }
+   ],
+   "filing_date": "2024-02-21",
+   "form": "10-K",
+   "identifier": "NVDA",
+   "is_inline_xbrl": true,
+   "report_date": "2024-01-28",
+   "role": "designer",
+   "slot": "nvidia_2024",
+   "split": "semis",
+   "status": "ok"
+  },
+  "qorvo_2015": {
+   "acceptance_datetime": "2015-05-27T20:15:32.000Z",
+   "accession": "0001604778-15-000051",
+   "anchor": "qorvo",
+   "cik": "0001604778",
+   "company": "Qorvo, Inc.",
+   "documents": [
+    {
+     "content_sha256": "371cf56cbae48f84e60d54830e4cc07403b57235854529175bce1e43dcb69c3c",
+     "name": "qorvo20150328-10xk.htm",
+     "path": "filings/semis/qorvo_2015/qorvo20150328-10xk.htm",
+     "sha256": "fd9b3467f54429eabdc90caef4b1cbd98966515c5e685cdd95b64841fb0a5b25",
+     "size": 2094607,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1604778/000160477815000051/qorvo20150328-10xk.htm"
+    },
+    {
+     "content_sha256": "8944e18fefc2e1e4c445039ad8bd945e4a9f1cdb5d5da243e894ee4d0b88a281",
+     "name": "exhibit2120150328.htm",
+     "path": "filings/semis/qorvo_2015/exhibit2120150328.htm",
+     "sha256": "93291527edc543395a9a17b7366eea1f9ebc9b85ac0e7f3729a31d5e5c3d92c2",
+     "size": 36232,
+     "type": "EX-21",
+     "url": "https://www.sec.gov/Archives/edgar/data/1604778/000160477815000051/exhibit2120150328.htm"
+    }
+   ],
+   "filing_date": "2015-05-27",
+   "form": "10-K",
+   "identifier": "1604778",
+   "is_inline_xbrl": false,
+   "report_date": "2015-03-28",
+   "role": "designer",
+   "slot": "qorvo_2015",
+   "split": "semis",
+   "status": "ok"
+  },
+  "qorvo_2019": {
+   "acceptance_datetime": "2019-05-17T21:05:06.000Z",
+   "accession": "0001604778-19-000031",
+   "anchor": "qorvo",
+   "cik": "0001604778",
+   "company": "Qorvo, Inc.",
+   "documents": [
+    {
+     "content_sha256": "653bd50e63dce152530600ada89d45886ccb96223fe67041175e745c65255a0d",
+     "name": "qorvo2019033010-k.htm",
+     "path": "filings/semis/qorvo_2019/qorvo2019033010-k.htm",
+     "sha256": "4c9ff264e57ee066aaadf4c0bab1ef4341f054898bafeea8d90262ab5c5f2a5a",
+     "size": 2642454,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1604778/000160477819000031/qorvo2019033010-k.htm"
+    },
+    {
+     "content_sha256": "d00659c00798116759634d2f21dcdd4e672b112054982b97c3177b52d08bcd26",
+     "name": "exhibit2120190330.htm",
+     "path": "filings/semis/qorvo_2019/exhibit2120190330.htm",
+     "sha256": "6dfacae7d6d319dca97216100a4d3db0416e6317609fb50a25ab913e8a662042",
+     "size": 32417,
+     "type": "EX-21.0",
+     "url": "https://www.sec.gov/Archives/edgar/data/1604778/000160477819000031/exhibit2120190330.htm"
+    }
+   ],
+   "filing_date": "2019-05-17",
+   "form": "10-K",
+   "identifier": "1604778",
+   "is_inline_xbrl": false,
+   "report_date": "2019-03-30",
+   "role": "designer",
+   "slot": "qorvo_2019",
+   "split": "semis",
+   "status": "ok"
+  },
+  "qorvo_2024": {
+   "acceptance_datetime": "2024-05-20T20:06:13.000Z",
+   "accession": "0001604778-24-000036",
+   "anchor": "qorvo",
+   "cik": "0001604778",
+   "company": "Qorvo, Inc.",
+   "documents": [
+    {
+     "content_sha256": "42d72382ba3a344a2d8b3e49307b8a546c35363a318faa298ff88a75ba1f7123",
+     "name": "rfmd-20240330.htm",
+     "path": "filings/semis/qorvo_2024/rfmd-20240330.htm",
+     "sha256": "4aa7b4a8157c60bb86c1e5bc48937647a784da8770c33d448c5837165d2fc805",
+     "size": 1828766,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1604778/000160477824000036/rfmd-20240330.htm"
+    },
+    {
+     "content_sha256": "7f2a4f09516fb4e78eef65270e3b4554777f4c80db64af4da6b746b394130de8",
+     "name": "exhibit2120240330.htm",
+     "path": "filings/semis/qorvo_2024/exhibit2120240330.htm",
+     "sha256": "6a0382cb9465491d52049d23b35ddf1c0309059a9426dfe864f6a4f882842fd8",
+     "size": 26272,
+     "type": "EX-21",
+     "url": "https://www.sec.gov/Archives/edgar/data/1604778/000160477824000036/exhibit2120240330.htm"
+    }
+   ],
+   "filing_date": "2024-05-20",
+   "form": "10-K",
+   "identifier": "1604778",
+   "is_inline_xbrl": true,
+   "report_date": "2024-03-30",
+   "role": "designer",
+   "slot": "qorvo_2024",
+   "split": "semis",
+   "status": "ok"
+  },
+  "qualcomm_2014": {
+   "acceptance_datetime": "2014-11-05T21:18:10.000Z",
+   "accession": "0001234452-14-000320",
+   "anchor": "qualcomm",
+   "cik": "0000804328",
+   "company": "QUALCOMM INC/DE",
+   "documents": [
+    {
+     "content_sha256": "51f45b083a2035e1f54106187e3fe851d9e86eaf62e39b3b057d9ca5f08738e5",
+     "name": "qcom10-k2014.htm",
+     "path": "filings/semis/qualcomm_2014/qcom10-k2014.htm",
+     "sha256": "c6a8aec4d43de28fa111e578db1dabb23631fc3e2570c71da7cc32606a205d97",
+     "size": 2333506,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/804328/000123445214000320/qcom10-k2014.htm"
+    },
+    {
+     "content_sha256": "446972b72b4202d747db551a5eb5257a4f263713d2b42b835e41100fb19d5362",
+     "name": "qcom92814ex21.htm",
+     "path": "filings/semis/qualcomm_2014/qcom92814ex21.htm",
+     "sha256": "8fb1d47981d771eeb41ddd984d9b50cc4d5f212b2db53df88884df1d9f9a0171",
+     "size": 5209,
+     "type": "EX-21",
+     "url": "https://www.sec.gov/Archives/edgar/data/804328/000123445214000320/qcom92814ex21.htm"
+    }
+   ],
+   "filing_date": "2014-11-05",
+   "form": "10-K",
+   "identifier": "QCOM",
+   "is_inline_xbrl": false,
+   "report_date": "2014-09-28",
+   "role": "designer",
+   "slot": "qualcomm_2014",
+   "split": "semis",
+   "status": "ok"
+  },
+  "qualcomm_2019": {
+   "acceptance_datetime": "2019-11-06T21:08:43.000Z",
+   "accession": "0001728949-19-000072",
+   "anchor": "qualcomm",
+   "cik": "0000804328",
+   "company": "QUALCOMM INC/DE",
+   "documents": [
+    {
+     "content_sha256": "7ea81baffc9e075fb2cc18fd894f9c5a7a933682f1b1d8a4ff38f2efdb7c034b",
+     "name": "qcom10-k2019.htm",
+     "path": "filings/semis/qualcomm_2019/qcom10-k2019.htm",
+     "sha256": "ae6b18ff5c863f15d9b416d9826b350f94fda82979e804082caf252b85a8b3ec",
+     "size": 3420267,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/804328/000172894919000072/qcom10-k2019.htm"
+    },
+    {
+     "content_sha256": "f878b55afa3bcb20099bcaf25a99e5dbe1e9db8263c73e3031db48013e06237c",
+     "name": "qcom092919ex21.htm",
+     "path": "filings/semis/qualcomm_2019/qcom092919ex21.htm",
+     "sha256": "fc48230ecd3a629f0dfbcfc899cf65f42bcbd3a34ab7c7fc0547403eb7f7fbff",
+     "size": 6209,
+     "type": "EX-21",
+     "url": "https://www.sec.gov/Archives/edgar/data/804328/000172894919000072/qcom092919ex21.htm"
+    }
+   ],
+   "filing_date": "2019-11-06",
+   "form": "10-K",
+   "identifier": "QCOM",
+   "is_inline_xbrl": true,
+   "report_date": "2019-09-29",
+   "role": "designer",
+   "slot": "qualcomm_2019",
+   "split": "semis",
+   "status": "ok"
+  },
+  "qualcomm_2024": {
+   "acceptance_datetime": "2024-11-06T21:09:04.000Z",
+   "accession": "0000804328-24-000075",
+   "anchor": "qualcomm",
+   "cik": "0000804328",
+   "company": "QUALCOMM INC/DE",
+   "documents": [
+    {
+     "content_sha256": "0df3f9ceeeed6af3bd8c580a02dc760cbf574570c69062442ba674cb6a447990",
+     "name": "qcom-20240929.htm",
+     "path": "filings/semis/qualcomm_2024/qcom-20240929.htm",
+     "sha256": "29d69553b2b03e4c270c74cd7cac34151c3ac0f8497f3e249e0c7a19279f792c",
+     "size": 1944648,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/804328/000080432824000075/qcom-20240929.htm"
+    },
+    {
+     "content_sha256": "e9e3e399a1b226f1ea81811c6849efa900e1c06259ec26b5536ddedb3f142d0c",
+     "name": "qcom092924ex21.htm",
+     "path": "filings/semis/qualcomm_2024/qcom092924ex21.htm",
+     "sha256": "9c6a00b6d7a99e0d6c118d6e87e15751997df985512c6545a0b59d2795843a11",
+     "size": 6548,
+     "type": "EX-21",
+     "url": "https://www.sec.gov/Archives/edgar/data/804328/000080432824000075/qcom092924ex21.htm"
+    }
+   ],
+   "filing_date": "2024-11-06",
+   "form": "10-K",
+   "identifier": "QCOM",
+   "is_inline_xbrl": true,
+   "report_date": "2024-09-29",
+   "role": "designer",
+   "slot": "qualcomm_2024",
+   "split": "semis",
+   "status": "ok"
+  },
+  "skyworks_2014": {
+   "acceptance_datetime": "2014-11-25T21:07:44.000Z",
+   "accession": "0000004127-14-000046",
+   "anchor": "skyworks",
+   "cik": "0000004127",
+   "company": "SKYWORKS SOLUTIONS, INC.",
+   "documents": [
+    {
+     "content_sha256": "77b0c4f5865be282ce4218ccf14fa934264ba196c8a80bed69ae37e72ee3edb0",
+     "name": "fy1410k1032014.htm",
+     "path": "filings/semis/skyworks_2014/fy1410k1032014.htm",
+     "sha256": "58d7891d10688cd7bc69369633e092bf75e9422586c2cb6edc5f80e854224308",
+     "size": 1816856,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/4127/000000412714000046/fy1410k1032014.htm"
+    },
+    {
+     "content_sha256": "4ce22f9cbd38eef397cfbbe8f82404c26a9c74b9cfe6a7c0fbd60d1e89bf707e",
+     "name": "fy1410k1032014ex21.htm",
+     "path": "filings/semis/skyworks_2014/fy1410k1032014ex21.htm",
+     "sha256": "40631d7f36b6a808a482d734d1660b1219c7ffd5e81d73d8c04c531942f6ef95",
+     "size": 18374,
+     "type": "EX-21",
+     "url": "https://www.sec.gov/Archives/edgar/data/4127/000000412714000046/fy1410k1032014ex21.htm"
+    }
+   ],
+   "filing_date": "2014-11-25",
+   "form": "10-K",
+   "identifier": "SWKS",
+   "is_inline_xbrl": false,
+   "report_date": "2014-10-03",
+   "role": "designer",
+   "slot": "skyworks_2014",
+   "split": "semis",
+   "status": "ok"
+  },
+  "skyworks_2019": {
+   "acceptance_datetime": "2019-11-14T13:21:35.000Z",
+   "accession": "0000004127-19-000049",
+   "anchor": "skyworks",
+   "cik": "0000004127",
+   "company": "SKYWORKS SOLUTIONS, INC.",
+   "documents": [
+    {
+     "content_sha256": "b146a866d3335a823f49697daa6199f449f70c571b537939308f25fe9b2d448b",
+     "name": "fy1910k92719.htm",
+     "path": "filings/semis/skyworks_2019/fy1910k92719.htm",
+     "sha256": "41082d85c689f40352c7e5e9b0d13eba7802613143bd6171acdff7f0fe1bfde4",
+     "size": 2180334,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/4127/000000412719000049/fy1910k92719.htm"
+    },
+    {
+     "content_sha256": "353210d9f5b61aecfbf14b2a35bf38d61caa8a236c8bb296c480385ad90e6c99",
+     "name": "fy1910k9272019ex21.htm",
+     "path": "filings/semis/skyworks_2019/fy1910k9272019ex21.htm",
+     "sha256": "a597f0afc96b84e072939d08e1859bb55b9b01188d9adfa77a232b7dd04a5482",
+     "size": 18169,
+     "type": "EX-21",
+     "url": "https://www.sec.gov/Archives/edgar/data/4127/000000412719000049/fy1910k9272019ex21.htm"
+    }
+   ],
+   "filing_date": "2019-11-14",
+   "form": "10-K",
+   "identifier": "SWKS",
+   "is_inline_xbrl": true,
+   "report_date": "2019-09-27",
+   "role": "designer",
+   "slot": "skyworks_2019",
+   "split": "semis",
+   "status": "ok"
+  },
+  "skyworks_2024": {
+   "acceptance_datetime": "2024-11-15T21:37:43.000Z",
+   "accession": "0000004127-24-000131",
+   "anchor": "skyworks",
+   "cik": "0000004127",
+   "company": "SKYWORKS SOLUTIONS, INC.",
+   "documents": [
+    {
+     "content_sha256": "212b82b0aa23d1a7ca68c4e613a3b679764f29d337791bc77b055fe43a5c9033",
+     "name": "swks-20240927.htm",
+     "path": "filings/semis/skyworks_2024/swks-20240927.htm",
+     "sha256": "8934262291f3b15bbdbe4360c4732056ff02d76c790a0ce18e2a39d104af4fde",
+     "size": 1578968,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/4127/000000412724000131/swks-20240927.htm"
+    },
+    {
+     "content_sha256": "735ddcdd83a953c7855abcda9873fe75d6e0a192dbcecd050f8aeca010dec365",
+     "name": "fy24exhibit21.htm",
+     "path": "filings/semis/skyworks_2024/fy24exhibit21.htm",
+     "sha256": "0b9635621aa2b0f657ffc11e1ffbe6bcf824e22146f89bb9cde3d8b6007ae8ab",
+     "size": 17555,
+     "type": "EX-21",
+     "url": "https://www.sec.gov/Archives/edgar/data/4127/000000412724000131/fy24exhibit21.htm"
+    }
+   ],
+   "filing_date": "2024-11-15",
+   "form": "10-K",
+   "identifier": "SWKS",
+   "is_inline_xbrl": true,
+   "report_date": "2024-09-27",
+   "role": "designer",
+   "slot": "skyworks_2024",
+   "split": "semis",
+   "status": "ok"
+  },
+  "texas_instruments_2014": {
+   "acceptance_datetime": "2014-02-24T16:05:47.000Z",
+   "accession": "0000097476-14-000007",
+   "anchor": "texas_instruments",
+   "cik": "0000097476",
+   "company": "TEXAS INSTRUMENTS INC",
+   "documents": [
+    {
+     "content_sha256": "3258204441308a8184609a494adf0b4bb406c7412db295972efe7d95cf33b553",
+     "name": "txn-12312013x10xk.htm",
+     "path": "filings/semis/texas_instruments_2014/txn-12312013x10xk.htm",
+     "sha256": "82f74f6888f3748c875b7aad59c22a6a09ab70475c76ad18ee534daeb73b995a",
+     "size": 313044,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/97476/000009747614000007/txn-12312013x10xk.htm"
+    },
+    {
+     "content_sha256": "0b56fe852d4e5112a2e6a10e586439162b59a03785feb6ec093d98b4e52448fa",
+     "name": "txn-12312013xexhibit21.htm",
+     "path": "filings/semis/texas_instruments_2014/txn-12312013xexhibit21.htm",
+     "sha256": "7ce4518f0e98068b8de3dbfe70ac2c95136b86c143cb1a205d75a948a00e6ef3",
+     "size": 58862,
+     "type": "EX-21",
+     "url": "https://www.sec.gov/Archives/edgar/data/97476/000009747614000007/txn-12312013xexhibit21.htm"
+    }
+   ],
+   "filing_date": "2014-02-24",
+   "form": "10-K",
+   "identifier": "TXN",
+   "is_inline_xbrl": false,
+   "report_date": "2013-12-31",
+   "role": "manufacturer",
+   "slot": "texas_instruments_2014",
+   "split": "semis",
+   "status": "ok"
+  },
+  "texas_instruments_2019": {
+   "acceptance_datetime": "2019-02-22T17:16:54.000Z",
+   "accession": "0001564590-19-003839",
+   "anchor": "texas_instruments",
+   "cik": "0000097476",
+   "company": "TEXAS INSTRUMENTS INC",
+   "documents": [
+    {
+     "content_sha256": "dc9b18add783fb6675c10f09b763e22d571aabb825d0c2b563f119c8176638a4",
+     "name": "txn-10k_20181231.htm",
+     "path": "filings/semis/texas_instruments_2019/txn-10k_20181231.htm",
+     "sha256": "6725d5c434a76a6c9873bb440a61acd2e8dbf31757f6369cfc9635cf1082735f",
+     "size": 5957406,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/97476/000156459019003839/txn-10k_20181231.htm"
+    },
+    {
+     "content_sha256": "2324a86429c2320180f77b049743b5dfebda21a37548e097d05f5401e3a2139a",
+     "name": "txn-ex21_598.htm",
+     "path": "filings/semis/texas_instruments_2019/txn-ex21_598.htm",
+     "sha256": "5ce308353421bfd711994997911a9647ad9c56c717c8b5650b0b611bd5a564b6",
+     "size": 62995,
+     "type": "EX-21",
+     "url": "https://www.sec.gov/Archives/edgar/data/97476/000156459019003839/txn-ex21_598.htm"
+    }
+   ],
+   "filing_date": "2019-02-22",
+   "form": "10-K",
+   "identifier": "TXN",
+   "is_inline_xbrl": false,
+   "report_date": "2018-12-31",
+   "role": "manufacturer",
+   "slot": "texas_instruments_2019",
+   "split": "semis",
+   "status": "ok"
+  },
+  "texas_instruments_2024": {
+   "acceptance_datetime": "2024-02-02T16:11:54.000Z",
+   "accession": "0000097476-24-000007",
+   "anchor": "texas_instruments",
+   "cik": "0000097476",
+   "company": "TEXAS INSTRUMENTS INC",
+   "documents": [
+    {
+     "content_sha256": "b2d10c56edb1683318095f027658914670b2d8d311bef434d8125ae68670a183",
+     "name": "txn-20231231.htm",
+     "path": "filings/semis/texas_instruments_2024/txn-20231231.htm",
+     "sha256": "c9b92116c599567d73333291810f7ccb8e7534ddf91f9bd762301efce6d21bb9",
+     "size": 2014705,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/97476/000009747624000007/txn-20231231.htm"
+    },
+    {
+     "content_sha256": "ab077c3e1024644f0555c5dab9e84a6d29607e33352820a222ef39919d310406",
+     "name": "q42023txnex21.htm",
+     "path": "filings/semis/texas_instruments_2024/q42023txnex21.htm",
+     "sha256": "746f35b99a8a9b39b51225cc53cdf5f37acff6b2d4e612314591a0320e099a81",
+     "size": 38305,
+     "type": "EX-21",
+     "url": "https://www.sec.gov/Archives/edgar/data/97476/000009747624000007/q42023txnex21.htm"
+    }
+   ],
+   "filing_date": "2024-02-02",
+   "form": "10-K",
+   "identifier": "TXN",
+   "is_inline_xbrl": true,
+   "report_date": "2023-12-31",
+   "role": "manufacturer",
+   "slot": "texas_instruments_2024",
+   "split": "semis",
+   "status": "ok"
+  },
+  "ultra_clean_2014": {
+   "acceptance_datetime": "2014-03-12T21:21:04.000Z",
+   "accession": "0001193125-14-095837",
+   "anchor": "ultra_clean",
+   "cik": "0001275014",
+   "company": "Ultra Clean Holdings, Inc.",
+   "documents": [
+    {
+     "content_sha256": "2079ec21af49db43749c4d5b9daaf3453b003933f742feeadeeb4a71e6d0d212",
+     "name": "d652760d10k.htm",
+     "path": "filings/semis/ultra_clean_2014/d652760d10k.htm",
+     "sha256": "76ffe0beb80201aa422afe6418b996405bc818f657106d905275be7743a7f5ef",
+     "size": 875045,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1275014/000119312514095837/d652760d10k.htm"
+    },
+    {
+     "content_sha256": "ea86641664c3154119e6f900cd6b9e1f69ff1a2e41711c0855189ffcabe3caf3",
+     "name": "d652760dex211.htm",
+     "path": "filings/semis/ultra_clean_2014/d652760dex211.htm",
+     "sha256": "e62990b9b697861f6e7f4853ddb57fa2167694bd9b66db82a5593c7c1b2be586",
+     "size": 2321,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/1275014/000119312514095837/d652760dex211.htm"
+    }
+   ],
+   "filing_date": "2014-03-12",
+   "form": "10-K",
+   "identifier": "UCTT",
+   "is_inline_xbrl": false,
+   "report_date": "2013-12-27",
+   "role": "equipment",
+   "slot": "ultra_clean_2014",
+   "split": "semis",
+   "status": "ok"
+  },
+  "ultra_clean_2019": {
+   "acceptance_datetime": "2019-03-22T20:50:18.000Z",
+   "accession": "0001564590-19-009033",
+   "anchor": "ultra_clean",
+   "cik": "0001275014",
+   "company": "Ultra Clean Holdings, Inc.",
+   "documents": [
+    {
+     "content_sha256": "810a372fa7792b3a1c2344f3b59e62d1035459f9ec5b00239198ebe4e7c33707",
+     "name": "uctt-10k_20181228.htm",
+     "path": "filings/semis/ultra_clean_2019/uctt-10k_20181228.htm",
+     "sha256": "a8b140d3eb572e767ae26db20f9b2ee70476a8296ed5f1000935f970fe8f2a96",
+     "size": 3935572,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1275014/000156459019009033/uctt-10k_20181228.htm"
+    },
+    {
+     "content_sha256": "9993e5d38457d2c3da2c4b68e7f574351e8b048df2b5e616c10517f0db3ba594",
+     "name": "uctt-ex211_7.htm",
+     "path": "filings/semis/ultra_clean_2019/uctt-ex211_7.htm",
+     "sha256": "dffe417f6072d84da1b4398b4efef4d3bc32bdd2f2cdae6e606cd8a7abba2f8d",
+     "size": 6763,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/1275014/000156459019009033/uctt-ex211_7.htm"
+    }
+   ],
+   "filing_date": "2019-03-22",
+   "form": "10-K",
+   "identifier": "UCTT",
+   "is_inline_xbrl": false,
+   "report_date": "2018-12-28",
+   "role": "equipment",
+   "slot": "ultra_clean_2019",
+   "split": "semis",
+   "status": "ok"
+  },
+  "ultra_clean_2024": {
+   "acceptance_datetime": "2024-03-06T21:33:45.000Z",
+   "accession": "0000950170-24-027213",
+   "anchor": "ultra_clean",
+   "cik": "0001275014",
+   "company": "Ultra Clean Holdings, Inc.",
+   "documents": [
+    {
+     "content_sha256": "621639a545ac310fb982b6dfcc24727f66e6b7a7869a97cb64a15e4651286b00",
+     "name": "uctt-20231229.htm",
+     "path": "filings/semis/ultra_clean_2024/uctt-20231229.htm",
+     "sha256": "af2737bb56c337171037aa40489c553b929c4fee5e43b51341df0550cdae9d02",
+     "size": 3372352,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1275014/000095017024027213/uctt-20231229.htm"
+    },
+    {
+     "content_sha256": "175bc912966721be74163a102ce7bed2855a3dec47b84287d6c5ad6cf52f8831",
+     "name": "uctt-ex21_1.htm",
+     "path": "filings/semis/ultra_clean_2024/uctt-ex21_1.htm",
+     "sha256": "aceb72412bab2e350bbf199e912c4c1e615e344c9de7fbeb40b6e653e4103aa4",
+     "size": 14901,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/1275014/000095017024027213/uctt-ex21_1.htm"
+    }
+   ],
+   "filing_date": "2024-03-06",
+   "form": "10-K",
+   "identifier": "UCTT",
+   "is_inline_xbrl": true,
+   "report_date": "2023-12-29",
+   "role": "equipment",
+   "slot": "ultra_clean_2024",
+   "split": "semis",
+   "status": "ok"
+  },
+  "xilinx_2014": {
+   "acceptance_datetime": "2014-05-16T21:27:16.000Z",
+   "accession": "0000743988-14-000026",
+   "anchor": "xilinx",
+   "cik": "0000743988",
+   "company": "XILINX INC",
+   "documents": [
+    {
+     "content_sha256": "9275a6a67109b67212776daa1024e04b8299d499acc6c235b921ff414a2997b4",
+     "name": "xlnx0329201410k.htm",
+     "path": "filings/semis/xilinx_2014/xlnx0329201410k.htm",
+     "sha256": "98852f7c7ea237959f744bfadf7debd1cb21275b1836805ba31314baa1bc11d7",
+     "size": 2612996,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/743988/000074398814000026/xlnx0329201410k.htm"
+    },
+    {
+     "content_sha256": "cce62b8d37ab809e96ddd1612c776bc695678e457c20f4934c74a1d392b025f0",
+     "name": "xlnx03292014ex211.htm",
+     "path": "filings/semis/xilinx_2014/xlnx03292014ex211.htm",
+     "sha256": "84670400c0eb9c5091a78c85ba761450fa5d91c7158243f6744c4ee6fe4a51d1",
+     "size": 35039,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/743988/000074398814000026/xlnx03292014ex211.htm"
+    }
+   ],
+   "filing_date": "2014-05-16",
+   "form": "10-K",
+   "identifier": "743988",
+   "is_inline_xbrl": false,
+   "report_date": "2014-03-29",
+   "role": "acquired",
+   "slot": "xilinx_2014",
+   "split": "semis",
+   "status": "ok"
+  },
+  "xilinx_2019": {
+   "acceptance_datetime": "2019-05-10T20:43:19.000Z",
+   "accession": "0000743988-19-000012",
+   "anchor": "xilinx",
+   "cik": "0000743988",
+   "company": "XILINX INC",
+   "documents": [
+    {
+     "content_sha256": "3fb5e1ba5607ff7c90967c0df7cb3ef9675cc8511b5b679401d69e80b20cec99",
+     "name": "xlnx330201910k.htm",
+     "path": "filings/semis/xilinx_2019/xlnx330201910k.htm",
+     "sha256": "d3077ffa5f9b2dddb98102466c9c808ccc4d7d997b23208d044c74baf33701d6",
+     "size": 2662405,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/743988/000074398819000012/xlnx330201910k.htm"
+    },
+    {
+     "content_sha256": "cdab9d2baa6797633230fe30e98544e399275be1a16e04936a10453c44b248a3",
+     "name": "ex211330201910-k.htm",
+     "path": "filings/semis/xilinx_2019/ex211330201910-k.htm",
+     "sha256": "390cb4198d4a6185c26b6433c14b10ae93f2743f0c705db868a87bf82c08d190",
+     "size": 52275,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/743988/000074398819000012/ex211330201910-k.htm"
+    }
+   ],
+   "filing_date": "2019-05-10",
+   "form": "10-K",
+   "identifier": "743988",
+   "is_inline_xbrl": false,
+   "report_date": "2019-03-30",
+   "role": "acquired",
+   "slot": "xilinx_2019",
+   "split": "semis",
+   "status": "ok"
+  },
+  "xilinx_2021": {
+   "acceptance_datetime": "2021-05-14T20:58:37.000Z",
+   "accession": "0000743988-21-000016",
+   "anchor": "xilinx",
+   "cik": "0000743988",
+   "company": "XILINX INC",
+   "documents": [
+    {
+     "content_sha256": "4157b8402b57ae41859017133eda5bd55c38b7a7a0c73881f23200b579fac2ae",
+     "name": "xlnx-20210403.htm",
+     "path": "filings/semis/xilinx_2021/xlnx-20210403.htm",
+     "sha256": "5b7f16320cccdadfb7097a88dff2770da8fbd5df19055e7c168bbf9731cb4620",
+     "size": 3006113,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/743988/000074398821000016/xlnx-20210403.htm"
+    },
+    {
+     "content_sha256": "702bf0a77240fcbee2fe25da99ccc9d4dd850773333c95bd7d876ffb1ba7d4cd",
+     "name": "ex21143202110-k.htm",
+     "path": "filings/semis/xilinx_2021/ex21143202110-k.htm",
+     "sha256": "04ba49d0c1cd58b845aac559f5597ae6fd8f854f9ee4582b49414de8afd87dd4",
+     "size": 35746,
+     "type": "EX-21.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/743988/000074398821000016/ex21143202110-k.htm"
+    }
+   ],
+   "filing_date": "2021-05-14",
+   "form": "10-K",
+   "identifier": "743988",
+   "is_inline_xbrl": true,
+   "report_date": "2021-04-03",
+   "role": "acquired",
+   "slot": "xilinx_2021",
+   "split": "semis",
+   "status": "ok"
+  }
+ }
+}
