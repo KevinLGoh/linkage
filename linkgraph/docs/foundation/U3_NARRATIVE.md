@@ -245,6 +245,11 @@ heading is broken across two lines.
   FD Disclosure` and says nothing of a fiscal year, and Hershey's 0000891836-02-000459 labels Items 5 and 7. So Item 8 was
   seen labelled once, in Form 8-K's own wording, and no other caption for it was seen.
 - **Old 8-K/As** were measured on 6 filed 2002 to 2004: 10 of 10 items matched both ways.
+- **A signatures heading may be spaced apart.** In every form it is also read with its first letter set apart, as
+  `S IGNATURES`, or with every letter apart, as `S I G N A T U R E S`. No other split counts, so `S I GNATURES` and
+  `SIGNA TURES` are not the heading. Amazon's 0001193125-08-015472 prints `S IGNATURES`, so its signatures and exhibit index
+  fell in Item 9.01 and now start the signatures section. It is the only split heading in the 137 8-K sample documents and the
+  16 development filings, so no other output changed. No 8-K item label was seen split, such as `I TEM 9.01`, so none is read.
 - **Labels are mine and unreviewed.** There are 78 section labels across the supported filings here.
 
 ## How the holdout was set up
