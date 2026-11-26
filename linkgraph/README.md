@@ -113,5 +113,7 @@ digests and stored identifiers.
   more lines joined into one row, and with no scales. PDF exhibits are still not read:
   `load_exhibits` names each one in a note.
 - `sources/` has SEC only. GLEIF, OpenFIGI and market data need their own clients.
-- `annotation/manifest.json` and the slots in `fetch_corpus.py` describe the corpus that `docs/foundation/` measured, not a
-  semiconductor one. The corpus would go in `annotation/filings/`, where `benchmarks/parsing/run.py` looks for it.
+- `annotation/manifest.json` and the slots in `fetch_corpus.py` describe the corpus that `docs/foundation/` measured. The
+  semiconductor corpus has its own fetcher, `fetch_semis.py`, and manifest, `semis_manifest.json`. Its filings are in
+  `annotation/filings/semis/`, apart from the development split, and `measure_semis.py` counts their disclosures by rules
+  alone. Neither has truth files, so `benchmarks/parsing/run.py` does not score them.
