@@ -265,6 +265,19 @@ class BlockRulesTest(unittest.TestCase):
         self.assertEqual(sum(b.text in {"By:", "Title:"} for b in document.blocks), 10)
         self.assertEqual(clean(document, raw), {})
 
+    def test_a_paragraph_split_by_a_bare_page_break_is_one_block(self):
+        raw = (b"<PAGE>\n    1.1  Position.  The Executive shall serve as Chief Financial Officer of the\n"
+               b"Company, with such duties as the Board may assign to the Executive from time\n\n\n<PAGE>\n\n"
+               b"to time.  The Executive shall devote full time to the business of the Company.\n\n<PAGE>\n"
+               b"The Company shall pay the Executive a base salary of $500,000 per year.\n")
+        document = read(raw, "ex10-1.txt")
+        self.assertEqual([(b.block_type, b.text.split()[-1], dict(b.signals)) for b in document.blocks], [
+            ("paragraph", "Company.", {"printed_lines": 3, "across_page_break": True}), ("paragraph", "year.", {})])
+        self.assertEqual(clean(document, raw), {})
+        narrative = loader.exhibit_narrative(Document.of(f"{BASE}/ex10-1.txt", "ex10-1.txt", raw, FilingId(CIK, ACCESSION)), "EX-10.1")
+        self.assertEqual(passage_problems(narrative.result, narrative.documents), {k: [] for k in ("coverage", "text", "provenance", "structure")})
+        self.assertIn("from time to time. The Executive", narrative.result.blocks[0].text)
+
     def test_crlf_gives_the_same_blocks_at_shifted_spans(self):
         lf, crlf = read(EX10), read(EX10.replace(b"\n", b"\r\n"))
         self.assertEqual([(b.block_type, b.text) for b in lf.blocks], [(b.block_type, b.text) for b in crlf.blocks])

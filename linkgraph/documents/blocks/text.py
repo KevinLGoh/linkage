@@ -483,8 +483,23 @@ class _Raw:
     table: TableInfo | None = None
 
 
+_CLOSED = '.:;?!)"”’'           # as for joining passages across a printed page number
+
+
+def _continues_across_page(raw: _Raw, group: list[SourceLine], lines: list[SourceLine], index: dict[int, int]) -> bool:
+    """A paragraph the source split at a page break with no page number or header printed at it: nothing visible between the
+    two pieces but SEC's tags, a sentence left open before the break, and one taken up in lower case after it."""
+    if raw.type not in {"paragraph", "text", "list_item"} or group[0].page_break:
+        return False
+    between = lines[index[id(raw.lines[-1])] + 1:index[id(group[0])]]
+    if not any(line.page_break for line in between) or any(line.stripped for line in between):
+        return False
+    return _block_text(raw.lines)[-1] not in _CLOSED and _block_text(group)[:1].islower()
+
+
 def text_blocks(content: bytes, encoding: str) -> tuple[list[_Raw], list[Exclusion]]:
     lines = source_lines(content, encoding)
+    index = {id(line): i for i, line in enumerate(lines)}
     units = [part for unit in _units(lines) for part in (_split_aligned(unit) if unit.kind == "lines" else [unit])]
     prose = [line for unit in units if unit.kind == "lines" for line in unit.lines if not line.rule]
     pages = 1 + sum(line.page_break for line in lines)
@@ -506,6 +521,11 @@ def text_blocks(content: bytes, encoding: str) -> tuple[list[_Raw], list[Exclusi
             text = _block_text(group)
             if not text:
                 continue                    # invisible characters only, such as a byte-order mark
+            if position == 0 and raws and _continues_across_page(raws[-1], group, lines, index):
+                joined = raws[-1].lines + group
+                kind, signals = _classify(joined, _block_text(joined), False, listing, False, context)
+                raws[-1] = _Raw(kind, joined, {**signals, "across_page_break": True})
+                continue
             kind, signals = _classify(group, text, position == 0, listing, group[0].number in centred, context)
             if kind in {"paragraph", "text"} and raws and raws[-1].type in {"table", "footnote"} and _TABLE_NOTE.match(text):
                 kind = "footnote"           # numbered notes straight under a table
