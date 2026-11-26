@@ -1,6 +1,7 @@
 """Read a table the narrative only marks the place of. This finds the <table> element around a passage's byte span and hands it to
-the accepted structured parser. It adds no reading of its own, apart from `first_row_as_labels` for a table read without a header,
-and leaves documents/blocks/ and documents/passages/ as they are: their passages keep empty text, so no digest or identifier changes."""
+the accepted structured parser. It adds no reading of its own, apart from `first_row_as_labels` for a table read without a header
+and `first_row_as_data_labels` for a table the parser found no header for, both used on exhibits only, and leaves
+documents/blocks/ and documents/passages/ as they are: their passages keep empty text, so no digest or identifier changes."""
 
 from __future__ import annotations
 

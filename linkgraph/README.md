@@ -65,15 +65,21 @@ digests and stored identifiers.
 - Entity resolution reads today's `company_tickers.json`: no delisted firms, ticker history or former names.
 - Exhibits load only on request, each on its own, and carry no items: an exhibit's passages are all under one section, such as
   `exhibit_21`. Most subsidiary lists are text passages, not table passages. `read_table` reads them only with `exhibit`, and
-  takes a first row such as "Name | Jurisdiction" as the column labels, but not a header row that sits below a title row.
-- `exhibits` returns at most 200 passages and 60,000 characters of passage text per call. The rest of an exhibit comes from
-  further calls with `exhibit` and `start`.
+  takes a first row such as "Name | Jurisdiction", or such a row below one title row, as the column labels. A list continued in
+  a later table without its own header row has none.
+- With `exhibit`, a data table the parser found no header for takes its first row as the column labels only if every cell is a
+  short label over rows of figures or prose. Tables of the filing itself are read as before.
+- `exhibits` returns exhibits in the order of the types asked, and at most 200 passages and 60,000 characters of passage text
+  per call. The rest of an exhibit comes from further calls with `exhibit` and `start`.
 - 8-Ks filed before 23 August 2004 are read by their 1 to 12 numbering. A label needs a caption that names its item, and an
   8-K whose labels are all missed gets the gap for no item section.
 - An 8-K item labelled out of order is placed only if it has prose of its own outside a table. An Item 9.01 that only lists
   exhibits, out of order, stays in the item before it, and the result's notes name it.
-- An 8-K's EX-99 exhibits, such as the EX-99.1 press release, load with `types=("EX-99",)`, but nothing links them to the items
-  that point to them. Exhibits that are not HTML, such as PDF or plain-text files, are not read.
+- An 8-K's EX-99 exhibits, such as the EX-99.1 press release, load with `types=("EX-99",)`. For an 8-K, `exhibits` also reads
+  the primary document and links each exhibit to the items whose text names its number, "Exhibit 99.1" or the row "99.1 Press
+  release" of the Item 9.01 list. An exhibit named only in the front matter, after the signatures, in a data table, or without
+  its number is not linked, and an item that says it also answers another item links to its own section only. Exhibits that are
+  not HTML, such as PDF or plain-text files, are not read.
 - `sources/` has SEC only. GLEIF, OpenFIGI and market data need their own clients.
 - `annotation/manifest.json` and the slots in `fetch_corpus.py` describe the corpus that `docs/foundation/` measured, not a
   semiconductor one. The corpus would go in `annotation/filings/`, where `benchmarks/parsing/run.py` looks for it.

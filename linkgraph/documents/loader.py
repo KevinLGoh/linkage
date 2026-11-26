@@ -1,6 +1,6 @@
 """Load one filing's narrative for the tools: fetch its primary document and any EX-13, then run the frozen pipelines. Other
 exhibits, such as EX-21 and EX-10 of a 10-K or EX-99 of an 8-K, are loaded only on request, each read on its own, so they never
-change what `load` returns.
+change what `load` returns. `item_exhibits` links an 8-K's items to the exhibits they name, reading the 8-K as `load` does.
 
 Documents come only from the filing's own index, never from a caller's URL or path. An exhibit that cannot be listed or read
 leaves the pointer unresolved and says so, because the primary document alone is still worth reading. Results are kept in a
