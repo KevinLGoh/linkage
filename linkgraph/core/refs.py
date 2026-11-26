@@ -84,14 +84,6 @@ class _Check:
             raise _Check.refuse("size", value, "a non-negative byte length or None")
 
     @staticmethod
-    def date(field: str, value: object, empty: bool = False) -> None:
-        if empty and value == "":
-            return
-        parts = value.split("-") if type(value) is str else []
-        if not ([len(p) for p in parts] == [4, 2, 2] and all(p.isascii() and p.isdigit() for p in parts)):
-            raise _Check.refuse(field, value, "a YYYY-MM-DD date")
-
-    @staticmethod
     def typed(field: str, value: object, kind: type, kind_name: str, optional: bool = False) -> None:
         if not ((optional and value is None) or type(value) is kind):
             raise _Check.refuse(field, value, f"a {kind_name}{' or None' if optional else ''}")
