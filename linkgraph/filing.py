@@ -106,14 +106,16 @@ def exhibits(
     exhibit: str | None = None,
     start: int = 0,
 ) -> dict[str, Any]:
-    """The filing's HTML exhibits of `types`, at most `limit` of each type, each read on its own, so each has its own status, digest,
-    sources and notes and its passages carry no item. The primary document is not read. Pass an exhibit's `name` as `exhibit` to
-    `read_table` or `verify_citations`; `tables` names, for each table in it, a passage `read_table` starts from.
+    """The filing's HTML exhibits of `types` (by default EX-21 and EX-10; EX-99 for an 8-K's press releases), at most `limit` of
+    each type (by default 20, None for all), each read on its own, so each has its own status, digest, sources and notes and its
+    passages carry no item. The primary document is not read. Pass an exhibit's `name` as `exhibit` to `read_table` or
+    `verify_citations`; `tables` names, for each table in it that `read_table` can read, a passage to start from.
 
-    One call returns at most EXHIBIT_PASSAGE_LIMIT passages and NARRATIVE_CHARACTER_LIMIT characters of passage text, in page order,
-    and at least one passage. Every exhibit is still listed with its `total_passages`; where some are left out, `truncated` is true
-    and `next_start` is the index of the first one left out. For the rest, call again with that exhibit's name as `exhibit` and
-    `next_start` as `start`: the result then holds that exhibit alone, whatever its type, and `types` and `limit` are not used."""
+    One call returns at most EXHIBIT_PASSAGE_LIMIT (200) passages and NARRATIVE_CHARACTER_LIMIT (60,000) characters of passage
+    text, in page order, and at least one passage. Every exhibit is still listed with its `total_passages`; where some are left
+    out, `truncated` is true and `next_start` is the index of the first one left out. For the rest, call again with that exhibit's
+    name as `exhibit` and `next_start` as `start`: the result then holds that exhibit alone, whatever its type, and `types` and
+    `limit` are not used."""
     if type(start) is not int or start < 0 or (start and exhibit is None):
         raise LinkgraphError(f"start: {start!r} must be a whole number of at least 0, and above 0 only with `exhibit`")
     entity, filing = _lookup(accession, ticker, cik)

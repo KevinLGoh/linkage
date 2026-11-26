@@ -15,7 +15,7 @@ from linkgraph import filing
 loaded = filing.load("0000104169-17-000021", "WMT", None)          # entity, filing record, passages
 filing.verify_citations(accession="0000104169-17-000021", ticker="WMT",
                         citations=[{"narrative_id": "...", "quote": "..."}])
-listed = filing.exhibits("0000104169-17-000021", "WMT", None)     # EX-21 and EX-10, on request
+listed = filing.exhibits("0000104169-17-000021", "WMT", None)     # EX-21 and EX-10 on request; types=("EX-99",) for an 8-K
 filing.read_table(accession="0000104169-17-000021", ticker="WMT", narrative_id="...", exhibit="...")
 ```
 
@@ -27,7 +27,7 @@ filing.read_table(accession="0000104169-17-000021", ticker="WMT", narrative_id="
 | `sources/sec/` | Data sources | Fetch from sec.gov only: throttle, retries, cache, filing lists with `acceptance_datetime` |
 | `documents/blocks/` | Parse and chunk | HTML to ordered blocks with byte spans; invariants that no text is lost or duplicated |
 | `documents/passages/` | Parse and chunk | Blocks to 10-K, 10-Q and 8-K items, headings and passages |
-| `documents/loader.py` | Parse and chunk | Load one filing: primary document and EX-13; on request, each EX-21 and EX-10 on its own |
+| `documents/loader.py` | Parse and chunk | Load one filing: primary document and EX-13; on request, each exhibit, such as EX-21, EX-10 or EX-99, on its own |
 | `search/` | Extract links | Find candidate passages: BM25, and optional search by meaning |
 | `tables/` | Extract links | Read a table passage as the filing shows it (subsidiary lists, major-customer tables) |
 | `xbrl/` | Extract links | A filing's own XBRL facts with dimensions, for quantified exposure |
@@ -63,12 +63,15 @@ digests and stored identifiers.
 ## Gaps for Phase 0
 
 - Entity resolution reads today's `company_tickers.json`: no delisted firms, ticker history or former names.
-- Exhibits 21 and 10 load only on request and carry no items: every passage is in `front_matter`. Most subsidiary lists are
-  text passages, not table passages, and `read_table` reads them only with `exhibit`, as rows without column labels.
+- Exhibits load only on request, each on its own, and carry no items: an exhibit's passages are all under one section, such as
+  `exhibit_21`. Most subsidiary lists are text passages, not table passages. `read_table` reads them only with `exhibit`, and
+  takes a first row such as "Name | Jurisdiction" as the column labels, but not a header row that sits below a title row.
+- `exhibits` returns at most 200 passages and 60,000 characters of passage text per call. The rest of an exhibit comes from
+  further calls with `exhibit` and `start`.
 - 8-Ks filed before 23 August 2004 are read by their 1 to 12 numbering. A label needs a caption that names its item, items
   must ascend, and an 8-K whose labels are all missed gets the gap for no item section.
-- 8-K items are labelled, but `documents/loader.py` does not load an 8-K's exhibits, such as the EX-99.1 press release most
-  items point to.
+- An 8-K's EX-99 exhibits, such as the EX-99.1 press release, load with `types=("EX-99",)`, but nothing links them to the items
+  that point to them. Exhibits that are not HTML, such as PDF or plain-text files, are not read.
 - `sources/` has SEC only. GLEIF, OpenFIGI and market data need their own clients.
 - `annotation/manifest.json` and the slots in `fetch_corpus.py` describe the corpus that `docs/foundation/` measured, not a
   semiconductor one. The corpus would go in `annotation/filings/`, where `benchmarks/parsing/run.py` looks for it.
