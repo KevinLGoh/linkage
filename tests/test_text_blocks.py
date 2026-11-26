@@ -260,6 +260,18 @@ class BlockRulesTest(unittest.TestCase):
         rows = table_rows([line for line in source_lines(labels, "utf-8") if line.stripped]).rows
         self.assertEqual(rows[:2], (("", "NUMBER OF", "", ""), ("", "DEFERRED", "", "DISTRIBUTION DATE")))
 
+    def test_a_notice_address_whose_line_covers_the_gutter_reads_no_rows(self):
+        raw = (b"<TABLE>\n<S>                            <C>\n\n"
+               b"                  IF TO THE EXECUTIVE:      The most recent address on\n"
+               b"                                            file for the Executive at Acme\n\n"
+               b"                  IF TO THE COMPANY:\n\n"
+               b"                 Attention:  General Counsel\n\n</TABLE>\n")
+        document = read(raw, "ex10-1.txt")
+        table = document.blocks[0]
+        self.assertEqual((table.block_type, table.table.columns), ("table", 1))
+        self.assertIsNone(read_text_table(raw, table.span.start, table.span.end, "utf-8"))
+        self.assertIn("IF TO THE COMPANY: Attention: General Counsel", table.text)
+
     def test_aligned_columns_are_a_table_and_sentence_spacing_is_not(self):
         document = read(ALIGNED)
         self.assertEqual([(b.block_type, dict(b.signals).get("aligned_columns")) for b in document.blocks],
