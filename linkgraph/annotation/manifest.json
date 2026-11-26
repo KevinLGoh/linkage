@@ -1,0 +1,1743 @@
+{
+ "holdout_seed": 20261104,
+ "schema": 1,
+ "slots": {
+  "amended_10ka": {
+   "accession": "0001493152-26-035304",
+   "cik": "0000066418",
+   "company": "MEXCO ENERGY CORP",
+   "documents": [
+    {
+     "content_sha256": "455b0a705bbd12fc80731212d11a8b2d37f0beb3c623686449864b60426ac750",
+     "name": "form10-ka.htm",
+     "path": "filings/development/amended_10ka/form10-ka.htm",
+     "sha256": "e858dca4663112416307fc5b3005a216204353c9aadaebfe6a411b225f19f02b",
+     "size": 267609,
+     "type": "10-K/A",
+     "url": "https://www.sec.gov/Archives/edgar/data/66418/000149315226035304/form10-ka.htm"
+    }
+   ],
+   "filing_date": "2026-07-30",
+   "form": "10-K/A",
+   "is_inline_xbrl": true,
+   "report_date": "2026-03-31",
+   "slot": "amended_10ka",
+   "split": "development",
+   "status": "ok",
+   "stratum": "unusual",
+   "ticker": "MXC"
+  },
+  "ex13_a": {
+   "accession": "0000104169-17-000021",
+   "cik": "0000104169",
+   "company": "Walmart Inc.",
+   "documents": [
+    {
+     "content_sha256": "f5739f10ed78a7ec19fbbc056e374e96819733132f9378ba44600d739aa6f764",
+     "name": "wmtform10-kx1312017.htm",
+     "path": "filings/development/ex13_a/wmtform10-kx1312017.htm",
+     "sha256": "028a175c148249c672ab46dd9fa05bf25b536501bc9ab25d3803a91d3a0f90f1",
+     "size": 920771,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/104169/000010416917000021/wmtform10-kx1312017.htm"
+    },
+    {
+     "content_sha256": "a0b317ba2eea0f299a42d0fa61bff91fd44196472a9cf66c19c4c522cad6457e",
+     "name": "wmtars-1312017.htm",
+     "path": "filings/development/ex13_a/wmtars-1312017.htm",
+     "sha256": "e4a66d3fca2061189f5bb00ea4c5cf5ffd4f1994a940caec045adf48e0b92894",
+     "size": 2426758,
+     "type": "EX-13",
+     "url": "https://www.sec.gov/Archives/edgar/data/104169/000010416917000021/wmtars-1312017.htm"
+    }
+   ],
+   "filing_date": "2017-03-31",
+   "form": "10-K",
+   "is_inline_xbrl": false,
+   "report_date": "2017-01-31",
+   "seen_as_holdout": "unstructured_v1",
+   "slot": "ex13_a",
+   "split": "development",
+   "status": "ok",
+   "stratum": "ex13",
+   "ticker": "WMT"
+  },
+  "ex13_b": {
+   "accession": "0000089800-19-000004",
+   "cik": "0000089800",
+   "company": "SHERWIN WILLIAMS CO",
+   "documents": [
+    {
+     "content_sha256": "1ff26671f73ccef7b3a8e18406abfa9b6aac4e583f0474ada29e8b018bc83a04",
+     "name": "shw-12312018x10k.htm",
+     "path": "filings/development/ex13_b/shw-12312018x10k.htm",
+     "sha256": "e6cb5d0333c76344ff5403233e2de7243e053e74b63f1028525fbc3c91eccb49",
+     "size": 607431,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/89800/000008980019000004/shw-12312018x10k.htm"
+    },
+    {
+     "content_sha256": "8a39cdcdc803e36e857a8da19cdfde180b886c69843bb09a2ca045acf4dda961",
+     "name": "shw-12312018xex13.htm",
+     "path": "filings/development/ex13_b/shw-12312018xex13.htm",
+     "sha256": "187616688684e711449d660818005305667201d59e46cfec3f64c39965ae48a0",
+     "size": 2994305,
+     "type": "EX-13",
+     "url": "https://www.sec.gov/Archives/edgar/data/89800/000008980019000004/shw-12312018xex13.htm"
+    }
+   ],
+   "filing_date": "2019-02-22",
+   "form": "10-K",
+   "is_inline_xbrl": false,
+   "report_date": "2018-12-31",
+   "slot": "ex13_b",
+   "split": "development",
+   "status": "ok",
+   "stratum": "ex13",
+   "ticker": "SHW"
+  },
+  "fin_jpmorgan": {
+   "accession": "0001628280-26-008131",
+   "cik": "0000019617",
+   "company": "JPMORGAN CHASE & CO",
+   "documents": [
+    {
+     "content_sha256": "4d9febdbc2038dcdca8726053286df4cbbfd48885051cbd781efcc3becb66a23",
+     "name": "jpm-20251231.htm",
+     "path": "filings/development/fin_jpmorgan/jpm-20251231.htm",
+     "sha256": "1ab1c0551cf4e950f0bea86e93f696af17b6ede58cb91d1c33e5e9be02d7e4ab",
+     "size": 12927437,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/19617/000162828026008131/jpm-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-02-13",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "fin_jpmorgan",
+   "split": "development",
+   "status": "ok",
+   "stratum": "financial",
+   "ticker": "JPM"
+  },
+  "fin_realty_income": {
+   "accession": "0000726728-26-000011",
+   "cik": "0000726728",
+   "company": "REALTY INCOME CORP",
+   "documents": [
+    {
+     "content_sha256": "c25aa21b7499a94ac1ee0de484b06d6f7a771f491960b5cbe1b692b9458064fe",
+     "name": "o-20251231.htm",
+     "path": "filings/development/fin_realty_income/o-20251231.htm",
+     "sha256": "a32d458ae4d963c59d627fb4b050f45ffc84059130a8395b27e1282e4a7e1a37",
+     "size": 4098072,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/726728/000072672826000011/o-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-02-25",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "seen_as_holdout": "unstructured_v1",
+   "slot": "fin_realty_income",
+   "split": "development",
+   "status": "ok",
+   "stratum": "financial",
+   "ticker": "O"
+  },
+  "fin_travelers": {
+   "accession": "0000086312-26-000065",
+   "cik": "0000086312",
+   "company": "TRAVELERS COMPANIES, INC.",
+   "documents": [
+    {
+     "content_sha256": "76b28ca1890995e6d0f3f905661f775ccf365629c99fed2578e9b5da1e684eca",
+     "name": "trv-20251231.htm",
+     "path": "filings/development/fin_travelers/trv-20251231.htm",
+     "sha256": "ec9adc0276e56f14e0665c406224d109ddd9f83019c395acb2333d8c1c75aaaf",
+     "size": 6901551,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/86312/000008631226000065/trv-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-02-12",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "fin_travelers",
+   "split": "development",
+   "status": "ok",
+   "stratum": "financial",
+   "ticker": "TRV"
+  },
+  "foreign_20f": {
+   "accession": "0001628280-26-025362",
+   "cik": "0001046179",
+   "company": "TAIWAN SEMICONDUCTOR MANUFACTURING CO LTD",
+   "documents": [
+    {
+     "content_sha256": "c3ebd05cd8fb383f53fc21a0ac497ee12cf908b709c380f9bec4f39c4916647b",
+     "name": "tsm-20251231.htm",
+     "path": "filings/development/foreign_20f/tsm-20251231.htm",
+     "sha256": "d9312bb946c6ecd2d68e09b3e11aeafe6cdbae840cee42b313cd12b939381ad3",
+     "size": 10355928,
+     "type": "20-F",
+     "url": "https://www.sec.gov/Archives/edgar/data/1046179/000162828026025362/tsm-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-04-16",
+   "form": "20-F",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "foreign_20f",
+   "split": "development",
+   "status": "ok",
+   "stratum": "unusual",
+   "ticker": "TSM"
+  },
+  "large_apple": {
+   "accession": "0000320193-26-000026",
+   "cik": "0000320193",
+   "company": "Apple Inc.",
+   "documents": [
+    {
+     "content_sha256": "bc6e71908b83b5260b23271176e4b8b709094670cb0f3bd8a9a44a9c91df8cbb",
+     "name": "aapl-20260926.htm",
+     "path": "filings/development/large_apple/aapl-20260926.htm",
+     "sha256": "671be78e626940c4fd9627e14701489e46dcbca19ec7c5f106b7ab215edd3ec1",
+     "size": 1650115,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm"
+    }
+   ],
+   "filing_date": "2026-11-03",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2026-09-26",
+   "slot": "large_apple",
+   "split": "development",
+   "status": "ok",
+   "stratum": "large_10k",
+   "ticker": "AAPL"
+  },
+  "large_exxon": {
+   "accession": "0000034088-26-000045",
+   "cik": "0000034088",
+   "company": "EXXON MOBIL CORP",
+   "documents": [
+    {
+     "content_sha256": "3591db2246ab14c52465d32f69b459b000919c141a5656c81cf59acf0a805be8",
+     "name": "xom-20251231.htm",
+     "path": "filings/development/large_exxon/xom-20251231.htm",
+     "sha256": "c5e99a99618fafe627c008186dc4a3aa0699b031642c038bd8d6157eda21d8d4",
+     "size": 5591180,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/34088/000003408826000045/xom-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-02-18",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "seen_as_holdout": "unstructured_v1",
+   "slot": "large_exxon",
+   "split": "development",
+   "status": "ok",
+   "stratum": "large_10k",
+   "ticker": "34088"
+  },
+  "large_intel": {
+   "accession": "0000050863-26-000011",
+   "cik": "0000050863",
+   "company": "INTEL CORP",
+   "documents": [
+    {
+     "content_sha256": "67af52d83cdc32a0c52d6007ba0b1031f25c50bc1cae5ee0d626721c9989e42d",
+     "name": "intc-20251227.htm",
+     "path": "filings/development/large_intel/intc-20251227.htm",
+     "sha256": "bbe7029b581ed993eb04e3dd20f5b05c42647b0c3174fee1243c14af9a2bea6a",
+     "size": 3320832,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/50863/000005086326000011/intc-20251227.htm"
+    }
+   ],
+   "filing_date": "2026-01-23",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-27",
+   "slot": "large_intel",
+   "split": "development",
+   "status": "ok",
+   "stratum": "large_10k",
+   "ticker": "INTC"
+  },
+  "n2_energy": {
+   "accession": "0001163165-26-000009",
+   "cik": "0001163165",
+   "company": "CONOCOPHILLIPS",
+   "documents": [
+    {
+     "content_sha256": "770bf79d6864a4bb9845c3b56d263e4a06efbe720ff0900e34389e2666346ba7",
+     "name": "cop-20251231.htm",
+     "path": "filings/holdout_n2/n2_energy/cop-20251231.htm",
+     "sha256": "27fb87e4976553003a6ac4a5f32f9b5732c919a97aa0b2999e2403f1aa048c3a",
+     "size": 5309027,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1163165/000116316526000009/cop-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-02-17",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "n2_energy",
+   "split": "holdout_n2",
+   "status": "ok",
+   "stratum": "other_10k",
+   "ticker": "COP"
+  },
+  "n2_ex13_a": {
+   "accession": "0000101829-19-000007",
+   "cik": "0000101829",
+   "company": "RTX Corp",
+   "documents": [
+    {
+     "content_sha256": "4a4648589a49e2823fad6c2c5f3db95bbc8a6df0a7c0ecdee269dbaf423e09ae",
+     "name": "a2018-12x31form10xk.htm",
+     "path": "filings/holdout_n2/n2_ex13_a/a2018-12x31form10xk.htm",
+     "sha256": "dc88961a9989b8e574206af2de15008f35f38766b9a43b3ca3f239ab7e88a024",
+     "size": 568464,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/101829/000010182919000007/a2018-12x31form10xk.htm"
+    },
+    {
+     "content_sha256": "882b451de357ad15cacdcb1facb9981294efb34a5fc993697c10ad83166a686b",
+     "name": "a2018-12x3110xkexhibit13.htm",
+     "path": "filings/holdout_n2/n2_ex13_a/a2018-12x3110xkexhibit13.htm",
+     "sha256": "20aa9be8d915a653a3a69a25fd6b8c4980d1272087698e7af33911dd51761018",
+     "size": 3431642,
+     "type": "EX-13",
+     "url": "https://www.sec.gov/Archives/edgar/data/101829/000010182919000007/a2018-12x3110xkexhibit13.htm"
+    }
+   ],
+   "filing_date": "2019-02-07",
+   "form": "10-K",
+   "is_inline_xbrl": false,
+   "report_date": "2018-12-31",
+   "slot": "n2_ex13_a",
+   "split": "holdout_n2",
+   "status": "ok",
+   "stratum": "ex13",
+   "ticker": "RTX"
+  },
+  "n2_ex13_b": {
+   "accession": "0001193125-14-069870",
+   "cik": "0000073124",
+   "company": "NORTHERN TRUST CORP",
+   "documents": [
+    {
+     "content_sha256": "9766f0e47ea14a64116150c8eb59a9695d3733218b5e3202ed71fda360bb5fe1",
+     "name": "d619551d10k.htm",
+     "path": "filings/holdout_n2/n2_ex13_b/d619551d10k.htm",
+     "sha256": "58f4f2095641030e3bb0984344ab760bcaf700949530fbbd2990ff99a04d7b62",
+     "size": 668816,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/73124/000119312514069870/d619551d10k.htm"
+    },
+    {
+     "content_sha256": "13f6016fb27d547779f985f4a5ca643f6923195914b51947efc45599e9f2376e",
+     "name": "d619551dex13.htm",
+     "path": "filings/holdout_n2/n2_ex13_b/d619551dex13.htm",
+     "sha256": "00824b9b7476d674f451ec2f62ce609a50c10040c3a69dae1a2776f7e5f132bf",
+     "size": 4311795,
+     "type": "EX-13",
+     "url": "https://www.sec.gov/Archives/edgar/data/73124/000119312514069870/d619551dex13.htm"
+    }
+   ],
+   "filing_date": "2014-02-26",
+   "form": "10-K",
+   "is_inline_xbrl": false,
+   "report_date": "2013-12-31",
+   "slot": "n2_ex13_b",
+   "split": "holdout_n2",
+   "status": "ok",
+   "stratum": "ex13",
+   "ticker": "NTRS"
+  },
+  "n2_ex13_c": {
+   "accession": "0000072971-20-000217",
+   "cik": "0000072971",
+   "company": "WELLS FARGO & COMPANY/MN",
+   "documents": [
+    {
+     "content_sha256": "a4b146fbc6e4ed172d6d68ac5cc09ff8f19e4db20210de6d6888f4e6efd6e271",
+     "name": "wfc-12312019x10k.htm",
+     "path": "filings/holdout_n2/n2_ex13_c/wfc-12312019x10k.htm",
+     "sha256": "c8c1a43058ff1447162881f238ccf1c8363a05763e5919483a27c0ccc1f3cdda",
+     "size": 3717103,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/72971/000007297120000217/wfc-12312019x10k.htm"
+    },
+    {
+     "content_sha256": "71b3c9aea05d865716ecc01836b75415f26da8532832c7ae743b177ab73a0946",
+     "name": "wfc-12312019xex13.htm",
+     "path": "filings/holdout_n2/n2_ex13_c/wfc-12312019xex13.htm",
+     "sha256": "f998c09a7b9d6c728ebf108402baf5057cbc2b7dc98f409d6d81b124dddb2983",
+     "size": 21593196,
+     "type": "EX-13",
+     "url": "https://www.sec.gov/Archives/edgar/data/72971/000007297120000217/wfc-12312019xex13.htm"
+    }
+   ],
+   "filing_date": "2020-02-27",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2019-12-31",
+   "slot": "n2_ex13_c",
+   "split": "holdout_n2",
+   "status": "ok",
+   "stratum": "ex13",
+   "ticker": "WFC"
+  },
+  "n2_index": {
+   "accession": "0000895421-26-000086",
+   "cik": "0000895421",
+   "company": "MORGAN STANLEY",
+   "documents": [
+    {
+     "content_sha256": "7730c07b38fc8699b560d77a0add54a8c4da62a57adbbea2a37cd929fee1734a",
+     "name": "ms-20251231.htm",
+     "path": "filings/holdout_n2/n2_index/ms-20251231.htm",
+     "sha256": "946a5ccedcedea4b4b11b699565cf5eb9fd67307cfd13cd998bdd5dc7ba07f5c",
+     "size": 9714827,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/895421/000089542126000086/ms-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-02-19",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "n2_index",
+   "split": "holdout_n2",
+   "status": "ok",
+   "stratum": "financial",
+   "ticker": "MS"
+  },
+  "n2_large": {
+   "accession": "0000909832-26-000093",
+   "cik": "0000909832",
+   "company": "COSTCO WHOLESALE CORP /NEW",
+   "documents": [
+    {
+     "content_sha256": "c25d25627b4429aa887724eb5512e509c467408cc03c5a5dcd1e8223e7d8ddc0",
+     "name": "cost-20260830.htm",
+     "path": "filings/holdout_n2/n2_large/cost-20260830.htm",
+     "sha256": "0627a82feefe70b7f7a4036b4c41477e45215cfd74bce248302b35f79b7f197e",
+     "size": 1456599,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/909832/000090983226000093/cost-20260830.htm"
+    }
+   ],
+   "filing_date": "2026-10-07",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2026-08-30",
+   "slot": "n2_large",
+   "split": "holdout_n2",
+   "status": "ok",
+   "stratum": "large_10k",
+   "ticker": "COST"
+  },
+  "n2_older": {
+   "accession": "0000018230-08-000052",
+   "cik": "0000018230",
+   "company": "CATERPILLAR INC",
+   "documents": [
+    {
+     "content_sha256": "8caea1afb52f7aa87dfdcd7d95afbe1ce27e02bc0355806c08990bba8c8325e9",
+     "name": "form10k_2007.htm",
+     "path": "filings/holdout_n2/n2_older/form10k_2007.htm",
+     "sha256": "aa67d2189d5ba545124d8a18bf5a83cf9084883db70b4c139e62bb2a53de3cdf",
+     "size": 619213,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/18230/000001823008000052/form10k_2007.htm"
+    }
+   ],
+   "filing_date": "2008-02-22",
+   "form": "10-K",
+   "is_inline_xbrl": false,
+   "report_date": "2007-12-31",
+   "slot": "n2_older",
+   "split": "holdout_n2",
+   "status": "ok",
+   "stratum": "older",
+   "ticker": "CAT"
+  },
+  "n2_q_a": {
+   "accession": "0000896878-26-000025",
+   "cik": "0000896878",
+   "company": "INTUIT INC.",
+   "documents": [
+    {
+     "content_sha256": "02e8841df957fb9e5865043740d56c418df5ef96a48b9b4c96935cbe8d2c78a6",
+     "name": "intu-20260430.htm",
+     "path": "filings/holdout_n2/n2_q_a/intu-20260430.htm",
+     "sha256": "e25932cd1bccaca7691fe4fe6aec65e04825214d243175320f4480bb42d6f05d",
+     "size": 1861356,
+     "type": "10-Q",
+     "url": "https://www.sec.gov/Archives/edgar/data/896878/000089687826000025/intu-20260430.htm"
+    }
+   ],
+   "filing_date": "2026-05-20",
+   "form": "10-Q",
+   "is_inline_xbrl": true,
+   "report_date": "2026-04-30",
+   "slot": "n2_q_a",
+   "split": "holdout_n2",
+   "status": "ok",
+   "stratum": "recent_10q",
+   "ticker": "INTU"
+  },
+  "n2_q_b": {
+   "accession": "0000320187-26-000193",
+   "cik": "0000320187",
+   "company": "NIKE, Inc.",
+   "documents": [
+    {
+     "content_sha256": "993f0601d27782421eb72a173743c90c78a87d247eec40939534afa64ae3e940",
+     "name": "nke-20260831.htm",
+     "path": "filings/holdout_n2/n2_q_b/nke-20260831.htm",
+     "sha256": "fc5f06ffd19483e2c4ac482767ed76bc1b8413d169a4ccd797d62b4744af9c50",
+     "size": 1353275,
+     "type": "10-Q",
+     "url": "https://www.sec.gov/Archives/edgar/data/320187/000032018726000193/nke-20260831.htm"
+    }
+   ],
+   "filing_date": "2026-10-02",
+   "form": "10-Q",
+   "is_inline_xbrl": true,
+   "report_date": "2026-08-31",
+   "slot": "n2_q_b",
+   "split": "holdout_n2",
+   "status": "ok",
+   "stratum": "recent_10q",
+   "ticker": "NKE"
+  },
+  "n2_small": {
+   "accession": "0001437749-26-003904",
+   "cik": "0000007623",
+   "company": "ARTS WAY MANUFACTURING CO INC",
+   "documents": [
+    {
+     "content_sha256": "4f9a6e0584fe4694658a5c3cb67a1de37927216eed30f4eac68452782163ed3c",
+     "name": "artw20251130_10k.htm",
+     "path": "filings/holdout_n2/n2_small/artw20251130_10k.htm",
+     "sha256": "0bd88af31989588ea4fe7b6c3e8cc989a0738c7dfb93dd8e2c6846f4e8f86725",
+     "size": 1174940,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/7623/000143774926003904/artw20251130_10k.htm"
+    }
+   ],
+   "filing_date": "2026-02-12",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-11-30",
+   "slot": "n2_small",
+   "split": "holdout_n2",
+   "status": "ok",
+   "stratum": "small",
+   "ticker": "ARTW"
+  },
+  "older_2005": {
+   "accession": "0001193125-05-038602",
+   "cik": "0000012927",
+   "company": "BOEING CO",
+   "documents": [
+    {
+     "content_sha256": "75d86b39a77e8f446077b6642fc08a0f5a694a2a46c367e2691170c9b51da754",
+     "name": "d10k.htm",
+     "path": "filings/development/older_2005/d10k.htm",
+     "sha256": "f69e549c8b1d10c99a3984ce4d70bd9784fc27eefc0e0e513fc4182ce387fef6",
+     "size": 2066553,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/12927/000119312505038602/d10k.htm"
+    }
+   ],
+   "filing_date": "2005-02-28",
+   "form": "10-K",
+   "is_inline_xbrl": false,
+   "report_date": "2004-12-31",
+   "slot": "older_2005",
+   "split": "development",
+   "status": "ok",
+   "stratum": "older",
+   "ticker": "BA"
+  },
+  "older_2012": {
+   "accession": "0000037996-12-000007",
+   "cik": "0000037996",
+   "company": "FORD MOTOR CO",
+   "documents": [
+    {
+     "content_sha256": "c3eecea8f9b3597e5dfdcafe06eafa82a1bcf4be3a695dcaca7e0197825008b5",
+     "name": "f12312011-10k.htm",
+     "path": "filings/development/older_2012/f12312011-10k.htm",
+     "sha256": "efa7f8d0b82aa93244c5be908afe6c8cad2c5e042bcc2dbf8a9ce36177c76f9c",
+     "size": 8453906,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/37996/000003799612000007/f12312011-10k.htm"
+    }
+   ],
+   "filing_date": "2012-02-21",
+   "form": "10-K",
+   "is_inline_xbrl": false,
+   "report_date": "2011-12-31",
+   "seen_as_holdout": "unstructured_v1",
+   "slot": "older_2012",
+   "split": "development",
+   "status": "ok",
+   "stratum": "older",
+   "ticker": "F"
+  },
+  "q_jnj": {
+   "accession": "0000200406-26-000197",
+   "cik": "0000200406",
+   "company": "JOHNSON & JOHNSON",
+   "documents": [
+    {
+     "content_sha256": "5619b1d32a8d17d6f2a9d015704e089006fb9fb5418f60d31e8ecc9b53932cda",
+     "name": "jnj-20260927.htm",
+     "path": "filings/development/q_jnj/jnj-20260927.htm",
+     "sha256": "678ea9975e82a2e01ab26369c2b3be2dd1b37bbb5cbd3251da7caae79b895d49",
+     "size": 2755224,
+     "type": "10-Q",
+     "url": "https://www.sec.gov/Archives/edgar/data/200406/000020040626000197/jnj-20260927.htm"
+    }
+   ],
+   "filing_date": "2026-10-21",
+   "form": "10-Q",
+   "is_inline_xbrl": true,
+   "report_date": "2026-09-27",
+   "seen_as_holdout": "unstructured_v1",
+   "slot": "q_jnj",
+   "split": "development",
+   "status": "ok",
+   "stratum": "recent_10q",
+   "ticker": "JNJ"
+  },
+  "q_microsoft": {
+   "accession": "0001193125-26-436133",
+   "cik": "0000789019",
+   "company": "MICROSOFT CORP",
+   "documents": [
+    {
+     "content_sha256": "d10f941a8e6d228803e8fb250308384b34a6add1d0d83dee9693a25f9fdb61ae",
+     "name": "msft-20260930.htm",
+     "path": "filings/development/q_microsoft/msft-20260930.htm",
+     "sha256": "c1458161f228ff4ec779d36825f7dae7f84d59d67c1133ba6279f5b71cb6b8c3",
+     "size": 5482972,
+     "type": "10-Q",
+     "url": "https://www.sec.gov/Archives/edgar/data/789019/000119312526436133/msft-20260930.htm"
+    }
+   ],
+   "filing_date": "2026-10-28",
+   "form": "10-Q",
+   "is_inline_xbrl": true,
+   "report_date": "2026-09-30",
+   "slot": "q_microsoft",
+   "split": "development",
+   "status": "ok",
+   "stratum": "recent_10q",
+   "ticker": "MSFT"
+  },
+  "small_daily_journal": {
+   "accession": "0001437749-25-038836",
+   "cik": "0000783412",
+   "company": "DAILY JOURNAL CORP",
+   "documents": [
+    {
+     "content_sha256": "e729aa892eb2256b208b6b400a90b11bf7fc031883b550cbee18623d3263f559",
+     "name": "djco20250930_10k.htm",
+     "path": "filings/development/small_daily_journal/djco20250930_10k.htm",
+     "sha256": "3d16e2957d24fdf28014110cf79f907432d8cef6645425e55051182676e31c57",
+     "size": 1291437,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/783412/000143774925038836/djco20250930_10k.htm"
+    }
+   ],
+   "filing_date": "2025-12-29",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-09-30",
+   "seen_as_holdout": "unstructured_v1",
+   "slot": "small_daily_journal",
+   "split": "development",
+   "status": "ok",
+   "stratum": "small",
+   "ticker": "DJCO"
+  },
+  "small_mexco": {
+   "accession": "0001493152-26-030386",
+   "cik": "0000066418",
+   "company": "MEXCO ENERGY CORP",
+   "documents": [
+    {
+     "content_sha256": "4fc610cdcf9664c358308d1008c4d931e4665c99266dbf5f0e6cdb35d1a6ec0d",
+     "name": "form10-k.htm",
+     "path": "filings/development/small_mexco/form10-k.htm",
+     "sha256": "0bc78b42c29ccaef3a9d5372fe75b11603fc7a762d4cf932502b692eaff13ee5",
+     "size": 1208594,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/66418/000149315226030386/form10-k.htm"
+    }
+   ],
+   "filing_date": "2026-06-29",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2026-03-31",
+   "slot": "small_mexco",
+   "split": "development",
+   "status": "ok",
+   "stratum": "small",
+   "ticker": "MXC"
+  },
+  "u3_ex13": {
+   "accession": "0000060667-11-000061",
+   "cik": "0000060667",
+   "company": "LOWES COMPANIES INC",
+   "documents": [
+    {
+     "content_sha256": "9818f0b23f660caee013a8330e3ce43554a61c2ec5b8a4c43c985c0d8246b477",
+     "name": "lowesform10k01282011.htm",
+     "path": "filings/holdout_u3/u3_ex13/lowesform10k01282011.htm",
+     "sha256": "f225b2d58b3a8b79c61ee0027d16dd0de65faa88486c64d4ecce2029afd4bfbb",
+     "size": 473574,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/60667/000006066711000061/lowesform10k01282011.htm"
+    },
+    {
+     "content_sha256": "4a71cab7d164052fd8d2b3dde7f0d4ef0da9153cf17a44ffd9bd935101cbe9fa",
+     "name": "exhibit13.htm",
+     "path": "filings/holdout_u3/u3_ex13/exhibit13.htm",
+     "sha256": "f5706c9fb8f3cba34e5383be6fcdabe98c5bb40246e8c6f8c25929dcdf5a180b",
+     "size": 1286607,
+     "type": "EX-13",
+     "url": "https://www.sec.gov/Archives/edgar/data/60667/000006066711000061/exhibit13.htm"
+    }
+   ],
+   "filing_date": "2011-03-29",
+   "form": "10-K",
+   "is_inline_xbrl": false,
+   "report_date": "2011-01-28",
+   "slot": "u3_ex13",
+   "split": "holdout_u3",
+   "status": "ok",
+   "stratum": "ex13",
+   "ticker": "LOW"
+  },
+  "u3_fin_citigroup": {
+   "accession": "0000831001-26-000011",
+   "cik": "0000831001",
+   "company": "CITIGROUP INC",
+   "documents": [
+    {
+     "content_sha256": "12f5818d577a8b8022e25851849e8d6d453f05ab4f89d906f185593547fb67fe",
+     "name": "c-20251231.htm",
+     "path": "filings/holdout_u3/u3_fin_citigroup/c-20251231.htm",
+     "sha256": "1b3b53919079fafb04f62f6895a9a3bc61071b818b05c3e4b08833fc86ae471a",
+     "size": 16150879,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/831001/000083100126000011/c-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-02-20",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "u3_fin_citigroup",
+   "split": "holdout_u3",
+   "status": "ok",
+   "stratum": "financial",
+   "ticker": "C"
+  },
+  "u3_large_home_depot": {
+   "accession": "0001628280-26-019436",
+   "cik": "0000354950",
+   "company": "HOME DEPOT, INC.",
+   "documents": [
+    {
+     "content_sha256": "7a108cae33600d3ebc1ea24d363d38066ad5703aeb437b8b5fc7a20fad71ef18",
+     "name": "hd-20260201.htm",
+     "path": "filings/holdout_u3/u3_large_home_depot/hd-20260201.htm",
+     "sha256": "9ec725ed0549ef77466577afc3b2a8b5765ff5692b204bb8817d65fb72cdede5",
+     "size": 2314843,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/354950/000162828026019436/hd-20260201.htm"
+    }
+   ],
+   "filing_date": "2026-03-18",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2026-02-01",
+   "slot": "u3_large_home_depot",
+   "split": "holdout_u3",
+   "status": "ok",
+   "stratum": "large_10k",
+   "ticker": "HD"
+  },
+  "u3_large_unitedhealth": {
+   "accession": "0000731766-26-000062",
+   "cik": "0000731766",
+   "company": "UNITEDHEALTH GROUP INC",
+   "documents": [
+    {
+     "content_sha256": "ac66517766674908c3702dab75f52fc650729cef9dd81dfe04a580a8429c8543",
+     "name": "unh-20251231.htm",
+     "path": "filings/holdout_u3/u3_large_unitedhealth/unh-20251231.htm",
+     "sha256": "e2d355488b6b8c4f9ca93046502c9bb9c0e25679ef162c503d4c900c4de88ca8",
+     "size": 2870721,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/731766/000073176626000062/unh-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-03-02",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "u3_large_unitedhealth",
+   "split": "holdout_u3",
+   "status": "ok",
+   "stratum": "large_10k",
+   "ticker": "UNH"
+  },
+  "u3_older_2007": {
+   "accession": "0001104659-07-090067",
+   "cik": "0000315189",
+   "company": "DEERE & CO",
+   "documents": [
+    {
+     "content_sha256": "18175587ab9a4b1893c8bf64b1095f170a9ccd29c41fc2ddf6201425f79f5dce",
+     "name": "a07-30888_110k.htm",
+     "path": "filings/holdout_u3/u3_older_2007/a07-30888_110k.htm",
+     "sha256": "e67934b3c93ffe092f9c88af86e7e0fc126c5ec1a5182c3ee9f99258e85cee10",
+     "size": 3536616,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/315189/000110465907090067/a07-30888_110k.htm"
+    }
+   ],
+   "filing_date": "2007-12-20",
+   "form": "10-K",
+   "is_inline_xbrl": false,
+   "report_date": "2007-10-31",
+   "slot": "u3_older_2007",
+   "split": "holdout_u3",
+   "status": "ok",
+   "stratum": "older",
+   "ticker": "DE"
+  },
+  "u3_q_amazon": {
+   "accession": "0001018724-26-000040",
+   "cik": "0001018724",
+   "company": "AMAZON COM INC",
+   "documents": [
+    {
+     "content_sha256": "c02493639e851d3661d1b422df580bfc12351d30c8858dce6e1678dc89ad8496",
+     "name": "amzn-20260930.htm",
+     "path": "filings/holdout_u3/u3_q_amazon/amzn-20260930.htm",
+     "sha256": "5617efe4ed92ec30f8685aba95409786b32111f96377fac12a12a0aedfc8d9fc",
+     "size": 1646120,
+     "type": "10-Q",
+     "url": "https://www.sec.gov/Archives/edgar/data/1018724/000101872426000040/amzn-20260930.htm"
+    }
+   ],
+   "filing_date": "2026-10-30",
+   "form": "10-Q",
+   "is_inline_xbrl": true,
+   "report_date": "2026-09-30",
+   "slot": "u3_q_amazon",
+   "split": "holdout_u3",
+   "status": "ok",
+   "stratum": "recent_10q",
+   "ticker": "AMZN"
+  },
+  "u3_q_goldman": {
+   "accession": "0000886982-26-000532",
+   "cik": "0000886982",
+   "company": "GOLDMAN SACHS GROUP INC",
+   "documents": [
+    {
+     "content_sha256": "5624b3c8708fdf98afb3fd2886a79bd3637f90e2b542b7a3a5feb2bb7b2fd395",
+     "name": "gs-20260930.htm",
+     "path": "filings/holdout_u3/u3_q_goldman/gs-20260930.htm",
+     "sha256": "dfd818b87bb750f6fd3e6dc629db8d1c88177423d689fd89ed5d75b382e5d76a",
+     "size": 9043227,
+     "type": "10-Q",
+     "url": "https://www.sec.gov/Archives/edgar/data/886982/000088698226000532/gs-20260930.htm"
+    }
+   ],
+   "filing_date": "2026-11-02",
+   "form": "10-Q",
+   "is_inline_xbrl": true,
+   "report_date": "2026-09-30",
+   "slot": "u3_q_goldman",
+   "split": "holdout_u3",
+   "status": "ok",
+   "stratum": "recent_10q",
+   "ticker": "GS"
+  },
+  "u3_small": {
+   "accession": "0000701719-26-000004",
+   "cik": "0000701719",
+   "company": "Envela Corp",
+   "documents": [
+    {
+     "content_sha256": "ca4139459991f5f9ab742b5623079372f9986b17e5f67402cce8f3b216dbc91a",
+     "name": "ela-20251231x10k.htm",
+     "path": "filings/holdout_u3/u3_small/ela-20251231x10k.htm",
+     "sha256": "e6e4d8b0a16ba9d832a19938754b4abc17e994c352ae67283ade079163c45faf",
+     "size": 3761075,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/701719/000070171926000004/ela-20251231x10k.htm"
+    }
+   ],
+   "filing_date": "2026-03-18",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "u3_small",
+   "split": "holdout_u3",
+   "status": "ok",
+   "stratum": "small",
+   "ticker": "ELA"
+  },
+  "u3_utility_nextera": {
+   "accession": "0000753308-26-000015",
+   "cik": "0000753308",
+   "company": "NEXTERA ENERGY INC",
+   "documents": [
+    {
+     "content_sha256": "c9acc48394834880be0f585f88826d7ed2747cc59c31a293e0664aac78192249",
+     "name": "nee-20251231.htm",
+     "path": "filings/holdout_u3/u3_utility_nextera/nee-20251231.htm",
+     "sha256": "4d075d1f46f895f06a79edbc3aeee7fce957c43f6f31f5bc5abbb1bfd7a16585",
+     "size": 4642297,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/753308/000075330826000015/nee-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-02-13",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "u3_utility_nextera",
+   "split": "holdout_u3",
+   "status": "ok",
+   "stratum": "other_10k",
+   "ticker": "NEE"
+  },
+  "u8_energy": {
+   "accession": "0001193125-26-021017",
+   "cik": "0000087347",
+   "company": "SLB LIMITED/NV",
+   "documents": [
+    {
+     "content_sha256": "979ab9fa1f8897cbb040b4f711413a9d87b6d117f6853181584e4787b0c8ed5d",
+     "name": "slb-20251231.htm",
+     "path": "filings/fresh_u8/u8_energy/slb-20251231.htm",
+     "sha256": "c14fb28f552591458cba8fcb5cdc166ada0353e50798a066c75a13bf1cb595d8",
+     "size": 7331680,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/87347/000119312526021017/slb-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-01-23",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "u8_energy",
+   "split": "fresh_u8",
+   "status": "ok",
+   "stratum": "other_10k",
+   "ticker": "SLB"
+  },
+  "u8_ex13": {
+   "accession": "0000076334-15-000079",
+   "cik": "0000076334",
+   "company": "Parker-Hannifin Corp",
+   "documents": [
+    {
+     "content_sha256": "4ad6f38bd0625a3c2992fd1c7f357a1a7a6975bc772abbe0d22e3d10c3037f3b",
+     "name": "ph630201510k.htm",
+     "path": "filings/fresh_u8/u8_ex13/ph630201510k.htm",
+     "sha256": "ec3e0d913129819126fd3881b91b8dbdc27f3afcf1b0cf9b1a94976caa5114f4",
+     "size": 475205,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/76334/000007633415000079/ph630201510k.htm"
+    },
+    {
+     "content_sha256": "12672f731706a0fb0c37ca950a43d2b00762f6f0f8a1f133313532d79d29fb2a",
+     "name": "ph6302015ex13.htm",
+     "path": "filings/fresh_u8/u8_ex13/ph6302015ex13.htm",
+     "sha256": "5499e1b66eea123db8e5269832ad3bbf5d8a3daea43c9e0d4656ea62f26b9477",
+     "size": 1959130,
+     "type": "EX-13",
+     "url": "https://www.sec.gov/Archives/edgar/data/76334/000007633415000079/ph6302015ex13.htm"
+    }
+   ],
+   "filing_date": "2015-08-26",
+   "form": "10-K",
+   "is_inline_xbrl": false,
+   "report_date": "2015-06-30",
+   "slot": "u8_ex13",
+   "split": "fresh_u8",
+   "status": "ok",
+   "stratum": "ex13",
+   "ticker": "PH"
+  },
+  "u8_financial": {
+   "accession": "0001099219-26-000013",
+   "cik": "0001099219",
+   "company": "METLIFE INC",
+   "documents": [
+    {
+     "content_sha256": "394004175952d41cfe12e190223d432a9cfac73647819b488015de5523b31d64",
+     "name": "met-20251231.htm",
+     "path": "filings/fresh_u8/u8_financial/met-20251231.htm",
+     "sha256": "db2a273b535e705d69d93e2327c167b2cddf5e51e735bfb53889cba7a4f0110f",
+     "size": 13958772,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1099219/000109921926000013/met-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-02-19",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "u8_financial",
+   "split": "fresh_u8",
+   "status": "ok",
+   "stratum": "financial",
+   "ticker": "MET"
+  },
+  "u8_foreign": {
+   "accession": "0001104659-26-020058",
+   "cik": "0001000184",
+   "company": "SAP SE",
+   "documents": [
+    {
+     "content_sha256": "95017d7d5ea133ec3eaa11522a6b4a6661d99308394081735ae9e2efbc875151",
+     "name": "sap-20251231x20f.htm",
+     "path": "filings/fresh_u8/u8_foreign/sap-20251231x20f.htm",
+     "sha256": "d137501e0a3ef262621f8d0059cdb652ecaa7341910e670c046a8579f47c979f",
+     "size": 12810998,
+     "type": "20-F",
+     "url": "https://www.sec.gov/Archives/edgar/data/1000184/000110465926020058/sap-20251231x20f.htm"
+    }
+   ],
+   "filing_date": "2026-02-26",
+   "form": "20-F",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "u8_foreign",
+   "split": "fresh_u8",
+   "status": "ok",
+   "stratum": "foreign",
+   "ticker": "SAP"
+  },
+  "u8_large_a": {
+   "accession": "0001628280-26-010047",
+   "cik": "0000021344",
+   "company": "COCA COLA CO",
+   "documents": [
+    {
+     "content_sha256": "22dd41f1aab4928f94a5f80e9497cf6203f27baa7c3f4e9088a6dd0aee929c66",
+     "name": "ko-20251231.htm",
+     "path": "filings/fresh_u8/u8_large_a/ko-20251231.htm",
+     "sha256": "675d13c8dff637a9b4230b684ded8f15c679f31de5423096a125678c8fb8c0bc",
+     "size": 3758255,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/21344/000162828026010047/ko-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-02-20",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "u8_large_a",
+   "split": "fresh_u8",
+   "status": "ok",
+   "stratum": "large_10k",
+   "ticker": "KO"
+  },
+  "u8_large_b": {
+   "accession": "0000080424-26-000103",
+   "cik": "0000080424",
+   "company": "PROCTER & GAMBLE Co",
+   "documents": [
+    {
+     "content_sha256": "37a2e3811927a45061ed4deaf74e730d37b1a22e28465d3ef799683591970943",
+     "name": "pg-20260630.htm",
+     "path": "filings/fresh_u8/u8_large_b/pg-20260630.htm",
+     "sha256": "936ce2db25c4d9e326c5faf5fbfd9fde1c1cab46d9df67aa2683c8ac3d5df862",
+     "size": 2599600,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/80424/000008042426000103/pg-20260630.htm"
+    }
+   ],
+   "filing_date": "2026-08-04",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2026-06-30",
+   "slot": "u8_large_b",
+   "split": "fresh_u8",
+   "status": "ok",
+   "stratum": "large_10k",
+   "ticker": "PG"
+  },
+  "u8_older": {
+   "accession": "0000040545-10-000010",
+   "cik": "0000040545",
+   "company": "GENERAL ELECTRIC CO",
+   "documents": [
+    {
+     "content_sha256": "aa46b784bb16ccdd3ee2b9db96c5711c54671c47910cd89fd62f5058576de9cf",
+     "name": "frm10k.htm",
+     "path": "filings/fresh_u8/u8_older/frm10k.htm",
+     "sha256": "2a98c72ce84e4d774a35f62175392a37dd18a799523e03b8ff5bf7d12f30b9af",
+     "size": 10337964,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/40545/000004054510000010/frm10k.htm"
+    }
+   ],
+   "filing_date": "2010-02-19",
+   "form": "10-K",
+   "is_inline_xbrl": false,
+   "report_date": "2009-12-31",
+   "slot": "u8_older",
+   "split": "fresh_u8",
+   "status": "ok",
+   "stratum": "older",
+   "ticker": "GE"
+  },
+  "u8_q_a": {
+   "accession": "0001193125-26-389274",
+   "cik": "0001341439",
+   "company": "ORACLE CORP",
+   "documents": [
+    {
+     "content_sha256": "4c34984f16e5677bfd11fc585bc5c39e38c63a02eb15e60fe11ac121c390802c",
+     "name": "orcl-20260831.htm",
+     "path": "filings/fresh_u8/u8_q_a/orcl-20260831.htm",
+     "sha256": "3028de826d9d904587a8ab585cd2a5c52c5428ecd85e665d942b9c76eb751d7b",
+     "size": 2709068,
+     "type": "10-Q",
+     "url": "https://www.sec.gov/Archives/edgar/data/1341439/000119312526389274/orcl-20260831.htm"
+    }
+   ],
+   "filing_date": "2026-09-11",
+   "form": "10-Q",
+   "is_inline_xbrl": true,
+   "report_date": "2026-08-31",
+   "slot": "u8_q_a",
+   "split": "fresh_u8",
+   "status": "ok",
+   "stratum": "recent_10q",
+   "ticker": "ORCL"
+  },
+  "u8_q_b": {
+   "accession": "0001403161-26-000104",
+   "cik": "0001403161",
+   "company": "VISA INC.",
+   "documents": [
+    {
+     "content_sha256": "453a586f19f4b9dc4e9d212c4f340fcc9aa14a96bb8510577f82e0560cc8269e",
+     "name": "v-20260630.htm",
+     "path": "filings/fresh_u8/u8_q_b/v-20260630.htm",
+     "sha256": "402027cae26f999ef1dadab7576ce045486445e44e2cde20691519bd7fcc9d4b",
+     "size": 1942780,
+     "type": "10-Q",
+     "url": "https://www.sec.gov/Archives/edgar/data/1403161/000140316126000104/v-20260630.htm"
+    }
+   ],
+   "filing_date": "2026-07-29",
+   "form": "10-Q",
+   "is_inline_xbrl": true,
+   "report_date": "2026-06-30",
+   "slot": "u8_q_b",
+   "split": "fresh_u8",
+   "status": "ok",
+   "stratum": "recent_10q",
+   "ticker": "V"
+  },
+  "u8_reit": {
+   "accession": "0001053507-26-000035",
+   "cik": "0001053507",
+   "company": "AMERICAN TOWER CORP /MA/",
+   "documents": [
+    {
+     "content_sha256": "a6616eb675ead2523ff7aadae4bb6d0b387c43056e9681dfed1cfbe5a3dac1ce",
+     "name": "amt-20251231.htm",
+     "path": "filings/fresh_u8/u8_reit/amt-20251231.htm",
+     "sha256": "2bd18cd4a42c233336e5896575a18c412e1a964cf181b3d5c5fb02474a758763",
+     "size": 4332539,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1053507/000105350726000035/amt-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-02-24",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "u8_reit",
+   "split": "fresh_u8",
+   "status": "ok",
+   "stratum": "financial",
+   "ticker": "AMT"
+  },
+  "u8_small": {
+   "accession": "0001193125-26-102079",
+   "cik": "0000002098",
+   "company": "ACME UNITED CORP",
+   "documents": [
+    {
+     "content_sha256": "d78594b585748da00dc8c05ab2b3e66aa607f017e930ce77bfe894e0866150e0",
+     "name": "acu-20251231.htm",
+     "path": "filings/fresh_u8/u8_small/acu-20251231.htm",
+     "sha256": "fda36cf36c806e6426a1d6e7eb3d1c9554c4a6b61c222a384e1b27e09ccc00c8",
+     "size": 2458159,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/2098/000119312526102079/acu-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-03-11",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "u8_small",
+   "split": "fresh_u8",
+   "status": "ok",
+   "stratum": "small",
+   "ticker": "ACU"
+  },
+  "u8_utility": {
+   "accession": "0001326160-26-000014",
+   "cik": "0001326160",
+   "company": "Duke Energy CORP",
+   "documents": [
+    {
+     "content_sha256": "638cd653df525f8be9ec031196a2cb9ae2b44f55d719911129f9a406b3974c8f",
+     "name": "duk-20251231.htm",
+     "path": "filings/fresh_u8/u8_utility/duk-20251231.htm",
+     "sha256": "1d50fa057eb1bd74af77cccb2a3085a586788ee3baedafcd037e98c3634809d9",
+     "size": 16080291,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1326160/000132616026000014/duk-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-02-26",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "u8_utility",
+   "split": "fresh_u8",
+   "status": "ok",
+   "stratum": "other_10k",
+   "ticker": "DUK"
+  },
+  "v2_ex13": {
+   "accession": "0001104659-17-074227",
+   "cik": "0000048465",
+   "company": "HORMEL FOODS CORP /DE/",
+   "documents": [
+    {
+     "content_sha256": "95c7b45a41811e59abde490ab9b33cf7cbeb8e308b3010478694ff0b843c0b18",
+     "name": "a17-26513_110k.htm",
+     "path": "filings/holdout/v2_ex13/a17-26513_110k.htm",
+     "sha256": "cf6dfc6f42c720e99283ffce682e8caebfd31b6fb5c2e1244e4982535f0d44f4",
+     "size": 726003,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/48465/000110465917074227/a17-26513_110k.htm"
+    },
+    {
+     "content_sha256": "cb9c84f882c451c68b5ba820dc7ae37f22d89ae3f47242b20377b9c34339a2b3",
+     "name": "a17-26513_1ex13d1.htm",
+     "path": "filings/holdout/v2_ex13/a17-26513_1ex13d1.htm",
+     "sha256": "03c980a5eac22e2509518bec166a0465866b853b183149efc7a33618a13a19bd",
+     "size": 2338607,
+     "type": "EX-13.1",
+     "url": "https://www.sec.gov/Archives/edgar/data/48465/000110465917074227/a17-26513_1ex13d1.htm"
+    }
+   ],
+   "filing_date": "2017-12-20",
+   "form": "10-K",
+   "is_inline_xbrl": false,
+   "report_date": "2017-10-29",
+   "slot": "v2_ex13",
+   "split": "holdout",
+   "status": "ok",
+   "stratum": "ex13",
+   "ticker": "HRL"
+  },
+  "v2_fin_bofa": {
+   "accession": "0000070858-26-000157",
+   "cik": "0000070858",
+   "company": "BANK OF AMERICA CORP /DE/",
+   "documents": [
+    {
+     "content_sha256": "c8725c7963d19cd6a2f3c1d0034b2a1068b4490124be6b6600a4db23be5ed134",
+     "name": "bac-20251231.htm",
+     "path": "filings/holdout/v2_fin_bofa/bac-20251231.htm",
+     "sha256": "fec2304e6464c1aefb8c5ad936e833b97c98bbadb931c072bc257eeaae5409e7",
+     "size": 12819175,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/70858/000007085826000157/bac-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-02-25",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "v2_fin_bofa",
+   "split": "holdout",
+   "status": "ok",
+   "stratum": "financial",
+   "ticker": "BAC"
+  },
+  "v2_fin_simon": {
+   "accession": "0001104659-26-019419",
+   "cik": "0001063761",
+   "company": "SIMON PROPERTY GROUP INC.",
+   "documents": [
+    {
+     "content_sha256": "80f3ed1fd9e14575246aa8a616032a9e1866200070f44ebc8a6dbec17bf8dcef",
+     "name": "spg-20251231x10k.htm",
+     "path": "filings/holdout/v2_fin_simon/spg-20251231x10k.htm",
+     "sha256": "809409b810a06fa0dae3d37436c696901dcc2ec99e3cd947ed397e5e3df08034",
+     "size": 11335689,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1063761/000110465926019419/spg-20251231x10k.htm"
+    }
+   ],
+   "filing_date": "2026-02-25",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "v2_fin_simon",
+   "split": "holdout",
+   "status": "ok",
+   "stratum": "financial",
+   "ticker": "SPG"
+  },
+  "v2_foreign": {
+   "accession": "0000313807-26-000006",
+   "cik": "0000313807",
+   "company": "BP PLC",
+   "documents": [
+    {
+     "content_sha256": "db9a01a9f936a437fa70749d2442246687e4e354cee17f42d325944b4c101663",
+     "name": "bp-20251231.htm",
+     "path": "filings/holdout/v2_foreign/bp-20251231.htm",
+     "sha256": "6dc29ee570fed27b448924529bdaee9bae25aaacc52ab114a300ee12ce787efa",
+     "size": 29303592,
+     "type": "20-F",
+     "url": "https://www.sec.gov/Archives/edgar/data/313807/000031380726000006/bp-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-03-06",
+   "form": "20-F",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "v2_foreign",
+   "split": "holdout",
+   "status": "ok",
+   "stratum": "unusual",
+   "ticker": "BP"
+  },
+  "v2_large_alphabet": {
+   "accession": "0001652044-26-000018",
+   "cik": "0001652044",
+   "company": "Alphabet Inc.",
+   "documents": [
+    {
+     "content_sha256": "c2f6301004f35411a20611c14ff01d80a85c0bcbab6053c80d8cc7f6fc747161",
+     "name": "goog-20251231.htm",
+     "path": "filings/holdout/v2_large_alphabet/goog-20251231.htm",
+     "sha256": "7eb14c6fd36e3ebd477377a1344e37d55ba23b783ffb500d10e0b1f9fce053a9",
+     "size": 2616614,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000018/goog-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-02-05",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "v2_large_alphabet",
+   "split": "holdout",
+   "status": "ok",
+   "stratum": "large_10k",
+   "ticker": "GOOGL"
+  },
+  "v2_large_chevron": {
+   "accession": "0000093410-26-000078",
+   "cik": "0000093410",
+   "company": "CHEVRON CORP",
+   "documents": [
+    {
+     "content_sha256": "eba2b2a9b395e555114d1aa5f7e0048b03d6d49665b10e48cb9f3c23da4e1f07",
+     "name": "cvx-20251231.htm",
+     "path": "filings/holdout/v2_large_chevron/cvx-20251231.htm",
+     "sha256": "122ee1b69254f2adbbcca69e329413d1daf1a8009e806bd45d1eca9e7d570653",
+     "size": 6061431,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/93410/000009341026000078/cvx-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-02-24",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "v2_large_chevron",
+   "split": "holdout",
+   "status": "ok",
+   "stratum": "large_10k",
+   "ticker": "CVX"
+  },
+  "v2_older_2009": {
+   "accession": "0001047469-09-001737",
+   "cik": "0000051143",
+   "company": "INTERNATIONAL BUSINESS MACHINES CORP",
+   "documents": [
+    {
+     "content_sha256": "32440c635fda8e61ff338ab820ef51b5b488ad1f8a8c34b6280ca1d7af68bc72",
+     "name": "a2189817z10-k.htm",
+     "path": "filings/holdout/v2_older_2009/a2189817z10-k.htm",
+     "sha256": "03d33c6a6ee011c7e64224e21ce7e149f058e7230be9bb3041b72aed358d1455",
+     "size": 237617,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/51143/000104746909001737/a2189817z10-k.htm"
+    }
+   ],
+   "filing_date": "2009-02-24",
+   "form": "10-K",
+   "is_inline_xbrl": false,
+   "report_date": "2008-12-31",
+   "slot": "v2_older_2009",
+   "split": "holdout",
+   "status": "ok",
+   "stratum": "older",
+   "ticker": "IBM"
+  },
+  "v2_q_pfizer": {
+   "accession": "0000078003-26-000127",
+   "cik": "0000078003",
+   "company": "PFIZER INC",
+   "documents": [
+    {
+     "content_sha256": "4505e56a79bfd067e0016fb71ea60776562707437c0a211c5cb2c0b8c1f0af24",
+     "name": "pfe-20260927.htm",
+     "path": "filings/holdout/v2_q_pfizer/pfe-20260927.htm",
+     "sha256": "10f2bbee47cb379fdaabf565a9bdd0bbe197bb2adb08228f701323c1685f57af",
+     "size": 2817010,
+     "type": "10-Q",
+     "url": "https://www.sec.gov/Archives/edgar/data/78003/000007800326000127/pfe-20260927.htm"
+    }
+   ],
+   "filing_date": "2026-11-03",
+   "form": "10-Q",
+   "is_inline_xbrl": true,
+   "report_date": "2026-09-27",
+   "slot": "v2_q_pfizer",
+   "split": "holdout",
+   "status": "ok",
+   "stratum": "recent_10q",
+   "ticker": "PFE"
+  },
+  "v2_small": {
+   "accession": "0001171843-26-001973",
+   "cik": "0000101295",
+   "company": "UNITED GUARDIAN INC",
+   "documents": [
+    {
+     "content_sha256": "b72ca892526bb8b9f55eb3082109c8e1af12668d9f58f478bbb557c6b9287840",
+     "name": "ug20251231_10k.htm",
+     "path": "filings/holdout/v2_small/ug20251231_10k.htm",
+     "sha256": "940343a9b8d0f756cac92d7d73142b5c97da7e71d14885d3f604102c488f3c21",
+     "size": 912052,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/101295/000117184326001973/ug20251231_10k.htm"
+    }
+   ],
+   "filing_date": "2026-03-27",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "v2_small",
+   "split": "holdout",
+   "status": "ok",
+   "stratum": "small",
+   "ticker": "UG"
+  },
+  "v4_ex13": {
+   "accession": "0001193125-11-014958",
+   "cik": "0000063754",
+   "company": "MCCORMICK & CO INC",
+   "documents": [
+    {
+     "content_sha256": "f03353ab5eaed14ceb22c012a5914a2c7f2a946e0eef54f96b7d8f92a12c1fa6",
+     "name": "d10k.htm",
+     "path": "filings/holdout_v4/v4_ex13/d10k.htm",
+     "sha256": "bcbb75e63e3b904d12928386acc251d16b6a5bcc85610667ccc71f353cba0e49",
+     "size": 197135,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/63754/000119312511014958/d10k.htm"
+    },
+    {
+     "content_sha256": "6949fa620f9106728e235bb44ce6a072069da1c804156e025f0ab9ec6ffec3e2",
+     "name": "dex13.htm",
+     "path": "filings/holdout_v4/v4_ex13/dex13.htm",
+     "sha256": "0d5ec76c0f0cca55644a24059b3292093a99700437df1a1947262fc0ee78f770",
+     "size": 1363022,
+     "type": "EX-13",
+     "url": "https://www.sec.gov/Archives/edgar/data/63754/000119312511014958/dex13.htm"
+    }
+   ],
+   "filing_date": "2011-01-27",
+   "form": "10-K",
+   "is_inline_xbrl": false,
+   "report_date": "2010-11-30",
+   "slot": "v4_ex13",
+   "split": "holdout_v4",
+   "status": "ok",
+   "stratum": "ex13",
+   "ticker": "MKC"
+  },
+  "v4_fin_bank": {
+   "accession": "0000927628-26-000024",
+   "cik": "0000927628",
+   "company": "CAPITAL ONE FINANCIAL CORP",
+   "documents": [
+    {
+     "content_sha256": "d2d900c328b3cdd8a86023ca07680d6eac13042cfd42057e7114994efd82bcfa",
+     "name": "cof-20251231.htm",
+     "path": "filings/holdout_v4/v4_fin_bank/cof-20251231.htm",
+     "sha256": "d1c13307b34e37612d301bc0345d6beae4d114210ac7767535eebb4a5abfa66f",
+     "size": 9213755,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/927628/000092762826000024/cof-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-02-19",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "v4_fin_bank",
+   "split": "holdout_v4",
+   "status": "ok",
+   "stratum": "financial",
+   "ticker": "COF"
+  },
+  "v4_fin_insurer": {
+   "accession": "0000899051-26-000031",
+   "cik": "0000899051",
+   "company": "ALLSTATE CORP",
+   "documents": [
+    {
+     "content_sha256": "db90f4766e2193f9b85f72e0863b3cefb17f338ba08e8dd704cf13da8fab8279",
+     "name": "all-20251231.htm",
+     "path": "filings/holdout_v4/v4_fin_insurer/all-20251231.htm",
+     "sha256": "16b065f1d9b4b60cfa0ad2afc9a7245635e72278bf970b2de6043cd249c8d9b6",
+     "size": 8064278,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/899051/000089905126000031/all-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-02-20",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "v4_fin_insurer",
+   "split": "holdout_v4",
+   "status": "ok",
+   "stratum": "financial",
+   "ticker": "ALL"
+  },
+  "v4_foreign": {
+   "accession": "0001628280-26-017024",
+   "cik": "0001306965",
+   "company": "Shell plc",
+   "documents": [
+    {
+     "content_sha256": "964866953ee25cc6827fa10d16ed9b2a395170e173e6258957b139d05eb79a99",
+     "name": "shel-20251231.htm",
+     "path": "filings/holdout_v4/v4_foreign/shel-20251231.htm",
+     "sha256": "db127cd690bb5d6e221bec82d9b254d4ed137ddabcfb461a3c412f0c8b7b5cb0",
+     "size": 10268533,
+     "type": "20-F",
+     "url": "https://www.sec.gov/Archives/edgar/data/1306965/000162828026017024/shel-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-03-12",
+   "form": "20-F",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "v4_foreign",
+   "split": "holdout_v4",
+   "status": "ok",
+   "stratum": "foreign",
+   "ticker": "SHEL"
+  },
+  "v4_large_a": {
+   "accession": "0001744489-25-000155",
+   "cik": "0001744489",
+   "company": "Walt Disney Co",
+   "documents": [
+    {
+     "content_sha256": "8593ccd728bf116aae17d529ed1524c171669572a35017d67933304ed574064a",
+     "name": "dis-20250927.htm",
+     "path": "filings/holdout_v4/v4_large_a/dis-20250927.htm",
+     "sha256": "6fedf9f7d405ba5c9c9439cdab2f956f19bea1813a8d17f5a0ad921a753af2a3",
+     "size": 4202959,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/1744489/000174448925000155/dis-20250927.htm"
+    }
+   ],
+   "filing_date": "2025-11-13",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-09-27",
+   "slot": "v4_large_a",
+   "split": "holdout_v4",
+   "status": "ok",
+   "stratum": "large_10k",
+   "ticker": "DIS"
+  },
+  "v4_large_b": {
+   "accession": "0000077476-26-000007",
+   "cik": "0000077476",
+   "company": "PEPSICO INC",
+   "documents": [
+    {
+     "content_sha256": "7b93bbae6ad51b622e028281184f3756c9420ff87e03b2ebebc4a44ec51df22a",
+     "name": "pep-20251227.htm",
+     "path": "filings/holdout_v4/v4_large_b/pep-20251227.htm",
+     "sha256": "6c35f6223e29e528b9cfb83e332941fd75b9387eb4fa8517bafd3ebaf0984568",
+     "size": 3681592,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/77476/000007747626000007/pep-20251227.htm"
+    }
+   ],
+   "filing_date": "2026-02-03",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-27",
+   "slot": "v4_large_b",
+   "split": "holdout_v4",
+   "status": "ok",
+   "stratum": "large_10k",
+   "ticker": "PEP"
+  },
+  "v4_older": {
+   "accession": "0001193125-06-040986",
+   "cik": "0000936468",
+   "company": "LOCKHEED MARTIN CORP",
+   "documents": [
+    {
+     "content_sha256": "353c3ac35022b8191533f6a8f54ad1bf2c1080eaad2afc5479b7a1eb5b35b096",
+     "name": "d10k.htm",
+     "path": "filings/holdout_v4/v4_older/d10k.htm",
+     "sha256": "d65dce85a58641a531a8595c527f467723ef05ff834ef882befad6cfa192215f",
+     "size": 1389145,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/936468/000119312506040986/d10k.htm"
+    }
+   ],
+   "filing_date": "2006-02-28",
+   "form": "10-K",
+   "is_inline_xbrl": false,
+   "report_date": "2005-12-31",
+   "slot": "v4_older",
+   "split": "holdout_v4",
+   "status": "ok",
+   "stratum": "older",
+   "ticker": "LMT"
+  },
+  "v4_q_a": {
+   "accession": "0000796343-26-000156",
+   "cik": "0000796343",
+   "company": "ADOBE INC.",
+   "documents": [
+    {
+     "content_sha256": "92be6fc2c9db6f1b5db13159668b7eb67008b70c72cb877771b2abdf1d01839a",
+     "name": "adbe-20260828.htm",
+     "path": "filings/holdout_v4/v4_q_a/adbe-20260828.htm",
+     "sha256": "65a8675ac28fc94ef7b0d2308283d4ecf66f835f1c2082800e8291ed0dc2d8df",
+     "size": 1641553,
+     "type": "10-Q",
+     "url": "https://www.sec.gov/Archives/edgar/data/796343/000079634326000156/adbe-20260828.htm"
+    }
+   ],
+   "filing_date": "2026-09-22",
+   "form": "10-Q",
+   "is_inline_xbrl": true,
+   "report_date": "2026-08-28",
+   "slot": "v4_q_a",
+   "split": "holdout_v4",
+   "status": "ok",
+   "stratum": "recent_10q",
+   "ticker": "ADBE"
+  },
+  "v4_q_b": {
+   "accession": "0000829224-26-000130",
+   "cik": "0000829224",
+   "company": "STARBUCKS CORP",
+   "documents": [
+    {
+     "content_sha256": "105f0074c11367fa4e356ba061b5b4a1324492e8358467ed5321f83449a7fc40",
+     "name": "sbux-20260628.htm",
+     "path": "filings/holdout_v4/v4_q_b/sbux-20260628.htm",
+     "sha256": "032c6ad425de8e6900cc19aa36ca947b1b7e394379cf5331e5176d4dd3a0775d",
+     "size": 2719354,
+     "type": "10-Q",
+     "url": "https://www.sec.gov/Archives/edgar/data/829224/000082922426000130/sbux-20260628.htm"
+    }
+   ],
+   "filing_date": "2026-07-29",
+   "form": "10-Q",
+   "is_inline_xbrl": true,
+   "report_date": "2026-06-28",
+   "slot": "v4_q_b",
+   "split": "holdout_v4",
+   "status": "ok",
+   "stratum": "recent_10q",
+   "ticker": "SBUX"
+  },
+  "v4_utility": {
+   "accession": "0000092122-26-000006",
+   "cik": "0000092122",
+   "company": "SOUTHERN CO",
+   "documents": [
+    {
+     "content_sha256": "46aea07b6bd44b32b75014da650ae2610949a487927dd53b16f239110a734c7e",
+     "name": "so-20251231.htm",
+     "path": "filings/holdout_v4/v4_utility/so-20251231.htm",
+     "sha256": "cdccf7cf46681396b514b6411da3f5d7b9574ec36f2bb9cd5317468543cdea9b",
+     "size": 15639304,
+     "type": "10-K",
+     "url": "https://www.sec.gov/Archives/edgar/data/92122/000009212226000006/so-20251231.htm"
+    }
+   ],
+   "filing_date": "2026-02-19",
+   "form": "10-K",
+   "is_inline_xbrl": true,
+   "report_date": "2025-12-31",
+   "slot": "v4_utility",
+   "split": "holdout_v4",
+   "status": "ok",
+   "stratum": "other_10k",
+   "ticker": "SO"
+  }
+ }
+}

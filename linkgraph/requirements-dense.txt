@@ -1,0 +1,6 @@
+# Optional: only the dense method of linkgraph.search (search/dense.py) needs these. Everything else in linkgraph is standard library only.
+# Versions are the ones U6 measured. After installing, run: python -c 'from linkgraph.search import dense; dense.install_model()'
+numpy==2.5.4
+torch==2.15.0
+transformers==5.22.1
+huggingface_hub==2.4.0

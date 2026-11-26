@@ -1,0 +1,65 @@
+# linkgraph
+
+The code for the company linkage network in [`../PLAN.md`](../PLAN.md). At this stage it holds the first "Build the
+graph" steps: fetching SEC filings, parsing them into passages that can be traced to the source, searching them, and
+checking that a quoted passage is in the filing. Extraction, entity resolution, the bitemporal store
+and everything in "Use the graph" are still to be written.
+
+Run from `linkage/`, because the package is imported by name. It needs Python 3.12 and the standard library only, except
+for `search/dense.py` (see `requirements-dense.txt`) and `benchmarks/parsing/` (lxml, BeautifulSoup and edgartools as
+optional candidates).
+
+```python
+from linkgraph import filing
+
+loaded = filing.load("0000104169-17-000021", "WMT", None)          # entity, filing record, passages
+filing.verify_citations(accession="0000104169-17-000021", ticker="WMT",
+                        citations=[{"narrative_id": "...", "quote": "..."}])
+```
+
+## Layout
+
+| Directory | Plan step | What it does |
+| --- | --- | --- |
+| `core/` | All | Error types, document and filing identities (`refs.py`), evidence identities, canonical JSON and the code digest |
+| `sources/sec/` | Data sources | Fetch from sec.gov only: throttle, retries, cache, filing lists with `acceptance_datetime` |
+| `documents/blocks/` | Parse and chunk | HTML to ordered blocks with byte spans; invariants that no text is lost or duplicated |
+| `documents/passages/` | Parse and chunk | Blocks to 10-K and 10-Q items, headings and passages |
+| `documents/loader.py` | Parse and chunk | Load one filing: primary document and EX-13 |
+| `search/` | Extract links | Find candidate passages: BM25, and optional search by meaning |
+| `tables/` | Extract links | Read a table passage as the filing shows it (subsidiary lists, major-customer tables) |
+| `xbrl/` | Extract links | A filing's own XBRL facts with dimensions, for quantified exposure |
+| `checks/` | Verify assertions | Check 1 of 4, the source check: a quote is in the named passage or table row |
+| `filing.py` | Verify assertions | One filing end to end: `load`, `read_table`, `verify_citations` |
+| `llm/` | Extract links | One interface to a hosted or local model; cost per request |
+| `annotation/` | Phase 0 annotation | Label file checkers and the corpus fetcher |
+| `benchmarks/parsing/` | Parse and chunk | Run other parsers' trees through the same block rules; add Docling here |
+| `docs/foundation/` | | How the parsing and search were designed and measured |
+
+## Settings
+
+- `SEC_USER_AGENT`: required for SEC requests. It must contain a contact email.
+- `SEC_MAX_RPS`: requests per second to SEC. Default 5, at most 10.
+- `LINKGRAPH_CACHE`: the cache directory. Default `~/.cache/linkgraph`.
+- `LINKGRAPH_CACHE_TTL`: seconds before a cached response is fetched again. Default 24 hours.
+- `LINKGRAPH_CACHE_KEEP`: seconds a response stays on disk after it was last fetched; 0 keeps everything. Default 30 days.
+- `LINKGRAPH_LLM_CONTEXT_TOKENS`: the context length of a model with no profile in `llm/model.py`. Required for a local
+  server.
+- `LINKGRAPH_LLM_OUTPUT_TOKENS`: the most output tokens such a model writes in one reply, when under 32,000.
+
+The model for search by meaning is installed with
+`python -c 'from linkgraph.search import dense; dense.install_model()'`.
+
+## Fixed identifiers
+
+Ruleset names, identity schemes such as `xbrl_fact_v1`, role tokens and `narrative_id` must not change, because they feed
+digests and stored identifiers.
+
+## Gaps for Phase 0
+
+- Entity resolution reads today's `company_tickers.json`: no delisted firms, ticker history or former names.
+- Exhibits 21 and 10 can be listed and parsed, but `documents/loader.py` selects only the primary document and EX-13.
+- 8-K filings give passages without item labels; section rules exist for 10-K and 10-Q only.
+- `sources/` has SEC only. GLEIF, OpenFIGI and market data need their own clients.
+- `annotation/manifest.json` and the slots in `fetch_corpus.py` describe the corpus that `docs/foundation/` measured, not a
+  semiconductor one. The corpus would go in `annotation/filings/`, where `benchmarks/parsing/run.py` looks for it.
