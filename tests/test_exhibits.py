@@ -136,8 +136,9 @@ class LoadExhibitsTest(Case):
         loaded = loader.load_exhibits(FILING)
         self.assertEqual([(e.type, e.name) for e in loaded.exhibits],
                          [("EX-21", "ex21.htm"), ("ex-21.1", "ex21-1.htm"), ("EX-10.1", "ex10-1.htm"), ("EX-10.2", "ex10-2.htm")])
-        self.assertEqual(len(loaded.notes), 1)
-        self.assertIn("exhibit ex10-4.htm could not be read", loaded.notes[0])
+        self.assertEqual(len(loaded.notes), 2)
+        self.assertEqual(loaded.notes[0], "exhibit ex10-3.pdf is a PDF document, which is not read: only HTML and plain-text exhibits are")
+        self.assertIn("exhibit ex10-4.htm could not be read", loaded.notes[1])
         for exhibit in loaded.exhibits:
             result = exhibit.narrative.result
             self.assertEqual((result.status, result.form), ("unsupported_form", exhibit.type))
@@ -175,7 +176,8 @@ class LoadExhibitsTest(Case):
     def test_limit_applies_to_each_type(self):
         loaded = loader.load_exhibits(FILING, ("EX-10", "EX-21"), limit=1)
         self.assertEqual([e.name for e in loaded.exhibits], ["ex10-1.htm", "ex21.htm"])
-        self.assertEqual(loaded.notes, ("2 more EX-10 exhibits are listed but were not loaded, because the limit is 1 per type",
+        self.assertEqual(loaded.notes, ("exhibit ex10-3.pdf is a PDF document, which is not read: only HTML and plain-text exhibits are",
+                                        "2 more EX-10 exhibits are listed but were not loaded, because the limit is 1 per type",
                                         "1 more EX-21 exhibits are listed but were not loaded, because the limit is 1 per type"))
         self.assertNotIn(f"{BASE}/ex10-2.htm", self.sec.asked)
 

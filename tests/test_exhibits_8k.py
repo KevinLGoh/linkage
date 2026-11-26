@@ -72,7 +72,7 @@ class LoadExhibitsTest(Case):
     def test_ex99_exhibits_of_an_8k(self):
         loaded = loader.load_exhibits(FILING, ("EX-99",))
         self.assertEqual([(e.type, e.name) for e in loaded.exhibits], [("EX-99.1", "ex99-1.htm"), ("EX-99.2", "ex99-2.htm")])
-        self.assertEqual(loaded.notes, ())
+        self.assertEqual(loaded.notes, ("exhibit ex99-3.pdf is a PDF document, which is not read: only HTML and plain-text exhibits are",))
         for exhibit in loaded.exhibits:
             result = exhibit.narrative.result
             self.assertEqual((result.form, result.status), (exhibit.type, "unsupported_form"))
@@ -141,14 +141,14 @@ class ItemLinksTest(Case):
         out = filing.exhibits(ACCESSION, "ACME", None, types=("EX-99",))
         self.assertIsNone(out["item_exhibits"])
         self.assertEqual([e["cited_by_items"] for e in out["exhibits"]], [None, None])
-        self.assertIn("not linked to its items", out["notes"][0])
+        self.assertTrue(any("not linked to its items" in note for note in out["notes"]), out["notes"])
         self.assertEqual(len(out["exhibits"][0]["passages"]), len(loader.load_exhibit(FILING, "ex99-1.htm", None).narrative.result.blocks))
 
     def test_a_filing_without_a_primary_document_leaves_the_links_unknown(self):
         with mock.patch("linkgraph.filing._filing", mock.Mock(return_value={**FILING, "primary_document": None})):
             out = filing.exhibits(ACCESSION, "ACME", None, types=("EX-99",))
         self.assertIsNone(out["item_exhibits"])
-        self.assertIn("index page could not be read", out["notes"][0])
+        self.assertTrue(any("index page could not be read" in note for note in out["notes"]), out["notes"])
         self.assertEqual(len(out["exhibits"]), 2)
 
 
