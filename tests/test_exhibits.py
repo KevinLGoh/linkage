@@ -38,7 +38,9 @@ INDEX = b"""<html><body>
 
 PRIMARY = b"""<html><body><p>ACME CORP ANNUAL REPORT ON FORM 10-K</p><p><b>Item 1. Business</b></p>
 <p>Acme Corp makes anvils and sells them to customers in North America, Europe and Japan through its subsidiaries.</p>
-<p><b>Item 7. Management's Discussion and Analysis</b></p><p>Revenue grew because anvil prices rose during the year.</p></body></html>"""
+<p><b>Item 7. Management's Discussion and Analysis</b></p><p>Revenue grew because anvil prices rose during the year.</p>
+<p>(In millions)</p><table><tr><td></td><td>2025</td><td>2024</td></tr><tr><td>Revenue</td><td>1,200</td><td>1,100</td></tr>
+<tr><td>Net income</td><td>300</td><td>250</td></tr></table></body></html>"""
 
 EX13 = b"""<html><body><p><b>Letter to Shareholders</b></p><p>Acme had a good year, and we thank our customers for it.</p></body></html>"""
 
@@ -277,6 +279,18 @@ class FilingExhibitsTest(Case):
         with self.assertRaises(LinkgraphError) as caught:
             filing.read_table(accession=ACCESSION, narrative_id=prose.narrative_id, ticker="ACME")
         self.assertIn("not a table", str(caught.exception))
+
+    def test_filing_tables_and_citations_without_an_exhibit(self):
+        _, _, loaded = filing.load(ACCESSION, "ACME", None)
+        table = next(p for p in loaded.result.blocks if p.kind == "table")
+        out = filing.read_table(accession=ACCESSION, narrative_id=table.narrative_id, ticker="ACME")
+        self.assertEqual(out["rows"], [["Revenue", "1,200", "1,100"], ["Net income", "300", "250"]])
+        self.assertEqual((out["status"], [s["name"] for s in out["sources"]]), ("ok", ["acme-20251231.htm", "ex13.htm"]))
+        checked = filing.verify_citations(accession=ACCESSION, ticker="ACME", citations=[
+            {"narrative_id": table.narrative_id, "quote": "Net income 300 250"},
+            {"narrative_id": next(p for p in loaded.result.blocks if p.kind == "paragraph").narrative_id, "quote": "makes anvils"}])
+        self.assertTrue(checked["all_verified"])
+        self.assertEqual(checked["digest"], loaded.result.digest)
 
 
 if __name__ == "__main__":
