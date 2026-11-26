@@ -101,6 +101,21 @@ class OldItemsTest(unittest.TestCase):
         self.assertEqual(keys(result), ["front_matter", "item_12", "signatures"])
         self.assertIn(("item_12", "Item 7. Financial Statements a"), passage_keys(result))
 
+    def test_every_official_caption_names_its_item(self):
+        captions = {"1": "Changes in Control of Registrant", "2": "Acquisition or Disposition of Assets",
+                    "3": "Bankruptcy or Receivership", "4": "Changes in Registrant's Certifying Accountant",
+                    "5": "Other Events and Regulation FD Disclosure", "6": "Resignations of Registrant's Directors",
+                    "7": "Financial Statements, Pro Forma Financial Information and Exhibits", "8": "Change in Fiscal Year",
+                    "9": "Sales of Equity Securities Pursuant to Regulation S",
+                    "10": "Amendments to the Registrant's Code of Ethics, or Waiver of a Provision of the Code of Ethics",
+                    "11": "Temporary Suspension of Trading Under Registrant's Employee Benefit Plans",
+                    "12": "Results of Operations and Financial Condition"}
+        body = "".join(f"<p><b>Item {item}. {caption}</b></p><p>{LONG}</p>" for item, caption in captions.items())
+        result, _ = narrative(f"{COVER}{body}{SIGNATURE}")
+        self.assertEqual([s.item for s in result.sections if s.item], list(captions))
+        mention = f"{COVER}<p><b>Item 9. Disclosure under Regulation S-K.</b></p><p>{LONG}</p>{SIGNATURE}"
+        self.assertEqual(keys(narrative(mention)[0]), ["front_matter", "signatures"])
+
     def test_amendment(self):
         result, _ = narrative(PLAIN, form="8-K/A")
         self.assertEqual(keys(result), ["front_matter", "item_5", "item_7", "signatures"])
