@@ -53,7 +53,8 @@ _ITEM_8K = re.compile(r"^item\s*(\d\.\d\d)(?!\d)(?:\s*\([a-z]\))?\s*[.:—–-]*
 _ITEM_8K_BEFORE_2004 = re.compile(r"^item\s*(\d{1,2})(?!\w|\.\d)(?:\s*\([a-z]\))?\s*[.:—–-]*\s*(.*)$",
                                   re.IGNORECASE | re.DOTALL)
 _PART = re.compile(r"^part\s+(i{1,3}|iv|[1-4])\b(?:\s*[.:—–-].*)?$", re.IGNORECASE)
-# Typesetting can set the first letter apart, as in "S IGNATURES", or space every letter. No other split is accepted.
+# Typesetting can set the first letter apart, as in "S IGNATURES", even in a block of its own, or space every letter. No other
+# split is accepted.
 _SIGNATURES = re.compile(r"^(?:s\s?ignatures?|s\si\sg\sn\sa\st\su\sr\se(?:\ss)?)\.?$", re.IGNORECASE)
 _CONTINUED = re.compile(r"[–—(-]\s*continued\)?\s*$", re.IGNORECASE)
 # Words that name another place. These decide nothing alone: the section must also be short and hold no table.
@@ -274,11 +275,9 @@ def detect_sections(form: str, documents: tuple[UnstructuredDocument, ...]) -> t
     blocks = primary.blocks
     chain = _longest_canonical_chain(_without_contents_pages(_labels(blocks), blocks), form)
     sections: list[Section] = []
-    last_label = chain[-1][0].position if chain else -1
-    signature = next((i for i, b in enumerate(blocks) if i > last_label and b.block_type in {"heading", "text"}
-                      and _SIGNATURES.match(b.text)), None)
+    signature = _signatures(blocks, chain[-1][0].position if chain else -1)
     # Nothing after the signatures belongs to the last item, so a pointer there is still judged as short.
-    starts = [label.position for label, _, _ in chain] + [len(blocks) if signature is None else signature]
+    starts = [label.position for label, _, _ in chain] + [len(blocks) if signature is None else signature[0]]
     for index, (label, part, item) in enumerate(chain):
         block = blocks[label.position]
         members = blocks[label.position + 1:starts[index + 1]]
@@ -344,8 +343,8 @@ def detect_sections(form: str, documents: tuple[UnstructuredDocument, ...]) -> t
 
     structural: list[Section] = []
     if signature is not None:
-        block = blocks[signature]
-        structural.append(Section("signatures", None, None, block.text, name, block.block_id, block.order,
+        block = blocks[signature[0]]
+        structural.append(Section("signatures", None, None, signature[1], name, block.block_id, block.order,
                                   "content", "structural", None))
     rank = {d.source.name: i for i, d in enumerate(documents)}
     everything = sections + resolved + fallback + structural
@@ -364,20 +363,34 @@ def _current_report_sections(form: str, primary: UnstructuredDocument) -> tuple[
         pattern, found, order = _ITEM_8K_BEFORE_2004, _labels_8k_before_2004(blocks), [(None, item) for item in ITEMS_8K_BEFORE_2004]
     labels = _without_empty_repeats(found, blocks)
     chain = [label for label, _, _ in _longest_canonical_chain(labels, form, order)]
-    last_label = chain[-1].position if chain else -1
-    signature = next((i for i, b in enumerate(blocks) if i > last_label and b.block_type in {"heading", "text"}
-                      and _SIGNATURES.match(b.text)), None)
-    kept, missed = _out_of_order(chain, labels, found, blocks, pattern, len(blocks) if signature is None else signature)
+    signature = _signatures(blocks, chain[-1].position if chain else -1)
+    kept, missed = _out_of_order(chain, labels, found, blocks, pattern, len(blocks) if signature is None else signature[0])
     sections = []
     for label in kept:
         block = blocks[label.position]
         sections.append(Section(section_key(form, None, label.item), None, label.item, label.title, primary.source.name,
                                 block.block_id, block.order, "content", "item_heading", None))
     if signature is not None:
-        block = blocks[signature]
-        sections.append(Section("signatures", None, None, block.text, primary.source.name, block.block_id, block.order,
+        block = blocks[signature[0]]
+        sections.append(Section("signatures", None, None, signature[1], primary.source.name, block.block_id, block.order,
                                 "content", "structural", None))
     return sections, [f"{section_key(form, None, item)}: {OUT_OF_ORDER_NOTE}" for item in missed]
+
+
+def _signatures(blocks: tuple[UnstructuredBlock, ...], after: int) -> tuple[int, str] | None:
+    """The first signatures heading after `after`, and its title. A lone first letter and the rest of the word, in two blocks,
+    are read as one heading."""
+    for position in range(after + 1, len(blocks)):
+        block = blocks[position]
+        if block.block_type not in {"heading", "text"}:
+            continue
+        if _SIGNATURES.match(block.text):
+            return position, block.text
+        following = blocks[position + 1] if position + 1 < len(blocks) else None
+        if len(block.text) == 1 and following is not None and following.block_type in {"heading", "text"} \
+                and _SIGNATURES.match(block.text + following.text):
+            return position, block.text + following.text
+    return None
 
 
 def _out_of_order(chain: list[_Label], labels: list[_Label], found: list[_Label], blocks: tuple[UnstructuredBlock, ...],
