@@ -1,0 +1,149 @@
+"""Hybrid arm: the rules read every passage, and the model reads only those the rules leave unsettled, several to a request.
+
+    python3 -m linkgraph.extract.hybrid --dry-run [SHEET]
+    python3 -m linkgraph.extract.hybrid --model SPEC [--price-as PROFILE] --budget USD [SHEET]
+
+A passage goes to the model when it mentions a customer, distributor, supplier or foundry, gives a share or a status word,
+and either the rules found no name in it or it has a status word the rules may misread ("terminated", "previously",
+"proposed"). For such a passage the model's answer replaces the rules'; everywhere else the rules' answer stands. Routed
+passages are sent BATCH_SIZE at a time, so the fixed instructions are paid once per batch rather than once per passage.
+Answers are cached per batch, and quotes are checked against their own passage, as in llm_arm."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+from ..annotation.check_relations import DEFAULT_SHEET, read_sheet
+from ..annotation.measure_semis import PERCENT
+from ..annotation.score_relations import rules_predictor
+from ..llm.model import END, PROFILES, Callbacks, ModelClient, Profile, Tokens, TurnRequest, cost_usd, user
+from . import llm_arm
+
+PROMPT_VERSION = "relations_batch_v1"
+BATCH_SIZE = 15
+BATCH_MAX_OUTPUT = 8000          # many models write at most this much in one reply
+OUTPUT_PER_PASSAGE = llm_arm.OUTPUT_GUESS
+CUE = re.compile(r"\bcustomers?\b|\bdistributors?\b|\bfoundr(?:y|ies)\b|\bsuppliers?\b|\bsubcontract\w*|\bsole[- ]source"
+                 r"|\bsingle[- ]source|\brely on\b|\bdepends? on\b", re.IGNORECASE)
+STATUS = re.compile(r"\bterminat|\bno longer\b|\bceased\b|\bpreviously\b|\bformerly\b|\bpropos|\bpending\b|\bno (?:single )?customer\b",
+                    re.IGNORECASE)
+SYSTEM = llm_arm.SYSTEM.replace("You read one passage", "You read several numbered passages").replace(
+    "Call record_relationships once.",
+    "Give each relationship the number of the passage it comes from, and quote only that passage. Call record_relationships once, "
+    "for all the passages together.")
+TOOL = json.loads(json.dumps(llm_arm.TOOL))
+_item = TOOL["input_schema"]["properties"]["relationships"]["items"]
+_item["properties"]["passage"] = {"type": "integer"}
+_item["required"] = ["passage", *_item["required"]]
+
+
+def routed(text: str, candidates: list[Any]) -> bool:
+    if not CUE.search(text) or not (PERCENT.search(text) or STATUS.search(text)):
+        return False
+    return not candidates or bool(STATUS.search(text))
+
+
+def split(rows: list[dict[str, str]]) -> tuple[list[dict[str, str]], dict[str, list[Any]]]:
+    """The rows to send to the model, and the rules' predictions for every row. Tables are left to the rules."""
+    predictions = {r["row_id"]: rules_predictor(r) for r in rows if r["frame"] != "ex21"}
+    to_model = [r for r in rows if r["frame"] not in ("ex21", "tables") and routed(r["text"], predictions[r["row_id"]])]
+    return to_model, predictions
+
+
+def batches(rows: list[dict[str, str]], size: int = BATCH_SIZE) -> list[list[dict[str, str]]]:
+    return [rows[i:i + size] for i in range(0, len(rows), size)]
+
+
+def batch_text(batch: list[dict[str, str]]) -> str:
+    return "\n\n".join(f"[{i}] {llm_arm.prompt_text(row)}" for i, row in enumerate(batch, 1))
+
+
+def fixed_tokens() -> int:
+    return llm_arm.estimate_tokens(SYSTEM) + llm_arm.estimate_tokens(json.dumps(TOOL))
+
+
+def request_tokens(batch: list[dict[str, str]]) -> Tokens:
+    return Tokens(input=fixed_tokens() + llm_arm.estimate_tokens(batch_text(batch)), output=OUTPUT_PER_PASSAGE * len(batch))
+
+
+def dry_run(rows: list[dict[str, str]], models: tuple[str, ...] = ("claude-haiku-5-5", "claude-sonnet-5-5")) -> dict[str, Any]:
+    to_model, _ = split(rows)
+    requests = [request_tokens(b) for b in batches(to_model)]
+    return {"passages": sum(1 for r in rows if r["frame"] != "ex21"), "routed": len(to_model), "requests": len(requests),
+            "input_tokens": sum(t.input for t in requests), "output_tokens": sum(t.output for t in requests),
+            "cost_usd": {m: round(sum(cost_usd(PROFILES[m], t) or 0.0 for t in requests), 4) for m in models}}
+
+
+def run(rows: list[dict[str, str]], client: ModelClient, model: str, price: Profile, budget: float,
+        cache: Path = llm_arm.CACHE) -> dict[str, Any]:
+    if not price.priced:
+        raise SystemExit(f"{model}: no prices known, so --budget cannot be enforced. Pass --price-as with a profile in llm/model.py.")
+    cache.mkdir(parents=True, exist_ok=True)
+    to_model, rule_predictions = split(rows)
+    predictions = {row_id: [vars(c) for c in found] for row_id, found in rule_predictions.items()}
+    spent, requests, failed, dropped = 0.0, 0, 0, 0
+    for batch in batches(to_model):
+        key = hashlib.sha256(f"{PROMPT_VERSION}\0{model}\0{batch_text(batch)}".encode()).hexdigest()
+        path = cache / f"{key}.json"
+        if path.exists():
+            answer = json.loads(path.read_text(encoding="utf-8"))
+        else:
+            estimate = request_tokens(batch)
+            if spent + (cost_usd(price, Tokens(input=estimate.input, output=BATCH_MAX_OUTPUT)) or 0.0) > budget:
+                print(f"Stopped before the batch starting {batch[0]['row_id']}: it could pass the budget of ${budget:.2f}.")
+                break
+            turn = client.turn(TurnRequest(model=model, system=SYSTEM, tools=[TOOL], history=[user(batch_text(batch))],
+                                           max_output_tokens=BATCH_MAX_OUTPUT), Callbacks())
+            spent += cost_usd(price, turn.tokens) or 0.0
+            requests += 1
+            call = next((c for c in turn.tool_calls if c.name == TOOL["name"]), None)
+            if call is None or call.input is None or turn.stop != END:
+                failed += 1
+                continue        # the rules' answers stand for this batch, and the batch is asked again next run
+            answer = {"prompt_version": PROMPT_VERSION, "model": model, "relationships": call.input.get("relationships"),
+                      "tokens": vars(turn.tokens), "stop": turn.stop}
+            path.write_text(json.dumps(answer, indent=1) + "\n", encoding="utf-8")
+        found = answer["relationships"] if isinstance(answer["relationships"], list) else []
+        for number, row in enumerate(batch, 1):
+            mine = [r for r in found if isinstance(r, dict) and r.get("passage") == number]
+            kept, lost = llm_arm.checked(mine, row["text"])
+            dropped += lost
+            predictions[row["row_id"]] = [vars(c) for c in kept]
+    return {"predictions": predictions, "routed": len(to_model), "requests": requests, "spent_usd": round(spent, 4),
+            "failed": failed, "dropped_quotes": dropped}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("sheet", type=Path, nargs="?", default=DEFAULT_SHEET)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--dry-run", action="store_true")
+    mode.add_argument("--model")
+    parser.add_argument("--budget", type=float, default=0.0)
+    parser.add_argument("--price-as", help="a model in llm/model.py whose prices cost the requests, for a model reached by a router")
+    args = parser.parse_args(argv)
+    rows = read_sheet(args.sheet)
+    if args.dry_run:
+        print(json.dumps(dry_run(rows), indent=1))
+        return 0
+    client, model, profile = llm_arm.client_for(args.model)
+    price = PROFILES[args.price_as] if args.price_as else profile
+    if price is None:
+        raise SystemExit(f"{args.model}: no prices known; pass --price-as, such as claude-haiku-5-5")
+    result = run(rows, client, model, price, args.budget)
+    out = llm_arm.PREDICTIONS / f"hybrid_{PROMPT_VERSION}_{model.replace('/', '_').replace(':', '_')}.json"
+    out.write_text(json.dumps(result["predictions"], indent=1) + "\n", encoding="utf-8")
+    print(f"{result['routed']} passage(s) routed, {result['requests']} request(s), ${result['spent_usd']}, {result['failed']} failed, "
+          f"{result['dropped_quotes']} unsupported quote(s) dropped. Predictions: {out}\n"
+          f"Score them with: python3 -m linkgraph.annotation.score_relations --predictions {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
