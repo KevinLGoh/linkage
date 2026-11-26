@@ -23,8 +23,10 @@ The rules read the shape of the text only, and are deterministic.
   the header fields' values) and the old EDGAR table markup (`<TABLE>`, `<CAPTION>`, `<S>`, `<C>`, `<FN>`, `<R>`) are excluded
   as `non_content`. So are ruling lines of dashes, equals signs or underscores.
 - **Paragraphs.** Blank lines, page breaks and ruling lines separate chunks. In a chunk, a line that reaches the measure (the
-  90th percentile of where lines end, less 15 columns, and at least column 50) goes on into the next line. In a list, where
-  most lines are short, only an indented line under a full one goes on, so each name of a subsidiary list is its own block.
+  90th percentile of where lines end, less 15 columns, and at least column 50) goes on into the next line, and so does a line
+  reaching column 50 whose open sentence the next line takes up in lower case. In a list, where most lines are short, a full
+  line goes on only into an indented line under it, so each name of a subsidiary list is its own block. A rule in pieces under
+  column labels stays with its table.
 - **Headings.** A single line of at most 100 characters is a heading when it is underlined by a ruling line that ends where
   its words end, starts like "ARTICLE I" or "Section 2", is centred, or is all capitals (in a list, only its first line).
 - **Page artifacts.** A page number such as `1`, `A-1`, `- 3 -` or `iv` at a page's top or bottom, and a short line repeated
@@ -48,6 +50,8 @@ two rows. Scales, currencies and warnings are not read.
 
 ## Measured on the saved samples
 
-The 41 plain-text EX-21 and EX-10 documents of 12 10-Ks filed before 2002 give 6,645 passages and 74 table blocks; every block
-and passage invariant holds, and 148 of 148 quotes taken from them verify. The 8-K samples from before 2004 hold no plain-text
-EX-99.
+The 41 plain-text EX-21 and EX-10 documents of 12 10-Ks filed before 2002 give 6,635 passages and 74 table blocks, and every
+block and passage invariant holds. `read_table` gives rows for 72 of the 74 tables. Of their 31,098 printed lines, all but 229,
+which are page numbers and repeated page headers, are found whole in one passage. Of 23,989 pairs of adjacent lines, 910 fall
+in two passages: nearly all are two entries of a list, an address or a signature block, and 7 are a sentence split in two,
+2 of them by a page break with no page number. The 8-K samples from before 2004 hold no plain-text EX-99.
