@@ -66,7 +66,9 @@ digests and stored identifiers.
 - Exhibits load only on request, each on its own, and carry no items: an exhibit's passages are all under one section, such as
   `exhibit_21`. Most subsidiary lists are text passages, not table passages. `read_table` reads them only with `exhibit`, and
   takes a first row such as "Name | Jurisdiction", or such a row below one title row, as the column labels. A list continued in
-  a later table without its own header row has none.
+  later layout tables without their own header row takes those labels, with `column_labels_carried_from` naming the table they
+  come from; quotes are not checked against carried labels. A header row below more than one title row is not found, so a list
+  such as CAT's gets no labels.
 - With `exhibit`, a data table the parser found no header for takes its first row as the column labels only if every cell is a
   short label over rows of figures or prose. Tables of the filing itself are read as before.
 - `exhibits` returns exhibits in the order of the types asked, and at most 200 passages and 60,000 characters of passage text
@@ -78,8 +80,14 @@ digests and stored identifiers.
   the result's notes name it.
 - An 8-K's EX-99 exhibits, such as the EX-99.1 press release, load with `types=("EX-99",)`. For an 8-K, `exhibits` also reads
   the primary document and links each exhibit to the items whose text names its number, "Exhibit 99.1" or the row "99.1 Press
-  release" of the Item 9.01 list. An exhibit named only in the front matter, after the signatures, in a data table, or without
-  its number is not linked, and an item that says it also answers another item links to its own section only.
+  release" of the Item 9.01 list, also when that list is a data table. An exhibit index after the signatures counts as the
+  Item 9.01 list (Item 7 before August 2004); without that item it ties its exhibits to no item, and `named_outside_items` says
+  so. "Pursuant to both Item 2.02 and Item 7.01" links the exhibits that passage names to both items. "Attached as an exhibit"
+  with no number links only when the filing lists one exhibit, or one EX-99. The front matter links nothing. `item_link_bases`
+  gives the rule behind each link. When the index lists several exhibits as a bare EX-99, or numbers one differently from the
+  8-K, a number cannot pick one, so it is not linked.
+- An index page whose document table SEC builds with JavaScript lists no documents. The exhibit path then lists exhibits from the
+  filing's header page, with a note; `load` does not, so it would miss an EX-13 there.
 - Plain-text exhibits (`.txt`, common before 2001) are read on request by the rules of `docs/foundation/PLAINTEXT.md`, never
   by `load`. Their tables are read into columns from the gaps between fields, with no scales. PDF exhibits are still not read:
   `load_exhibits` names each one in a note.
