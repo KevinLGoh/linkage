@@ -733,6 +733,7 @@ def item_links(result: NarrativeDocument, listing: Sequence[tuple[str, str]],
     printed: dict[str, Number | None] = {}
     by_own_number: set[str] = set()
     released: dict[str, bool] = {}
+    title_dated: dict[str, frozenset[Date] | None] = {}
     by_description: dict[str, Number] = {}
     dated: dict[str, Date] = {}                 # a release marked in its title alone: the date it shares with the list
     undated: dict[str, Number] = {}
@@ -765,7 +766,9 @@ def item_links(result: NarrativeDocument, listing: Sequence[tuple[str, str]],
         marked = [name for name in candidates if released[name]]
         if len(marked) != 1 or listed_as[marked[0]][1] is not None or printed_number(marked[0]) is not None:
             return []
-        carried = title_dates(marked[0]) if title_dates is not None else None
+        if marked[0] not in title_dated:
+            title_dated[marked[0]] = title_dates(marked[0]) if title_dates is not None else None
+        carried = title_dated[marked[0]]
         if carried is not None:
             shared = sorted(carried & frozenset().union(*(dates_in(text) for text in descriptions[cited] if _RELEASE.search(text))))
             if not shared:
