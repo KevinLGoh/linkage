@@ -1,4 +1,4 @@
-"""Plain-text exhibits under ruleset plaintext_v1: the block rules, their invariants, and the opt-in exhibit path that reads them.
+"""Plain-text exhibits under ruleset plaintext_v2: the block rules, their invariants, and the opt-in exhibit path that reads them.
 Nothing is fetched: every SEC response comes from the pages below."""
 
 import unittest
@@ -303,6 +303,7 @@ class BlockRulesTest(unittest.TestCase):
 
     def test_identifiers_are_deterministic_and_carry_the_ruleset(self):
         first, second = read(EX21), read(EX21)
+        self.assertEqual(TEXT_RULESET, "plaintext_v2")
         self.assertEqual(first.digest, second.digest)
         self.assertEqual([b.block_id for b in first.blocks], [b.block_id for b in second.blocks])
         for block in first.blocks:
