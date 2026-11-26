@@ -99,16 +99,19 @@ or "FZE". The 8-K samples from before 2004 hold no plain-text EX-99.
 ## Limits
 
 - Whether a period belongs to the word or to a leader typed straight after it is read from the shape of the word, as above. An
-  abbreviation with a vowel that is not on the list, such as "Ind" or "Intl", loses its period when a leader is typed straight
-  after it, and a capitalised word with no vowel that a name writes without a period gains one.
+  abbreviation with a vowel that is not on the list, such as "Ind" or "Intl", or one in capitals that is not on it, such as
+  "PVT" or "KFT", loses its period when a leader is typed straight after it, and a capitalised word with no vowel that a name
+  writes without a period gains one.
 - A child row of an indented list of subsidiaries that prints no jurisdiction is joined into its parent's row, as a wrapped
   name would be; a parent printing none takes the indented child under it. Neither is in the samples.
 - A wrapped name set solid under its row is joined only where most rows are set apart by blank lines; in a table set solid
-  throughout, one whose first line does not show it goes on stays a row of its own.
+  throughout, one whose first line does not show it goes on stays a row of its own. Where rows are set apart, an entry with
+  only its first column printed and set solid under another row is joined to it.
 - In a table of three or more columns, a line with the first column empty that fills the column where the row above, with no
   last column, ended is joined to it, even where it is a row of its own with nothing printed in its first column.
-- An entry of a list left open after a comma or a word in lower case, with the next entry set after a blank line and starting
-  in lower case with no lettered mark such as "d.", is joined to it, as a sentence would be. None is in the samples.
+- An entry of a list left open after a comma or a word in lower case, or a line ending in a blank to fill in, such as a line
+  to sign on, is joined to a chunk set after a blank line that starts in lower case with no lettered mark such as "d.", as a
+  sentence would be. In the samples it joins only the 2 sentences counted below.
 - A paragraph split at a printed page number is joined only in its passage, by `documents/passages/`; one split at a page break
   with nothing printed is joined in its block. A short footer that is not repeated enough to be a page header, with a sentence
   taken up in lower case after the break, would be joined to it.
