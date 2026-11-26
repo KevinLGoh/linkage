@@ -1,5 +1,6 @@
-"""One filing, end to end: load its passages, read one of its tables, and check quotes and figures against it. Exhibits 21 and 10
-are read only on request: `exhibits` lists their passages, and `read_table` and `verify_citations` take one by name."""
+"""One filing, end to end: load its passages, read one of its tables, and check quotes and figures against it. Exhibits, such as
+EX-21 and EX-10 of a 10-K or EX-99 of an 8-K, are read only on request: `exhibits` lists their passages, and `read_table` and
+`verify_citations` take one by name."""
 
 from __future__ import annotations
 
@@ -33,11 +34,11 @@ def load(accession: str, ticker: str | None, cik: str | None) -> tuple[dict[str,
 
 
 def _load_one(accession: str, ticker: str | None, cik: str | None, exhibit: str | None) -> tuple[dict[str, str], dict[str, Any], Any]:
-    """The filing's narrative, or with `exhibit` that exhibit's own."""
+    """The filing's narrative, or with `exhibit` that exhibit's own, whatever type the index lists it under."""
     if exhibit is None:
         return load(accession, ticker, cik)
     entity, filing = _lookup(accession, ticker, cik)
-    return entity, filing, _narrative.load_exhibit(filing, exhibit).narrative
+    return entity, filing, _narrative.load_exhibit(filing, exhibit, None).narrative
 
 
 def _filing_fields(filing: dict[str, Any]) -> dict[str, Any]:

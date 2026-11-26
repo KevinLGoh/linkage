@@ -213,9 +213,9 @@ def _listing(filing: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
     return listing
 
 
-def _listed(filing: Mapping[str, Any], types: tuple[str, ...]) -> list[tuple[str, str]]:
-    """The exhibits of `types` on the filing's index page, each name once."""
-    pattern = _type_pattern(types)
+def _listed(filing: Mapping[str, Any], types: tuple[str, ...] | None) -> list[tuple[str, str]]:
+    """The exhibits of `types`, or of any type if None, on the filing's index page, each name once."""
+    pattern = _ANY_EXHIBIT if types is None else _type_pattern(types)
     first: dict[str, str] = {}
     for exhibit_type, name in _listing(filing):
         if pattern.match(exhibit_type):
@@ -269,12 +269,13 @@ def load_exhibits(filing: Mapping[str, Any], types: Sequence[str] = EXHIBIT_TYPE
     return FilingExhibits(tuple(exhibits), tuple(notes))
 
 
-def load_exhibit(filing: Mapping[str, Any], name: str, types: Sequence[str] = EXHIBIT_TYPES) -> Exhibit:
-    """The exhibit named `name`, which the filing's index must list under one of `types`."""
-    wanted = _exhibit_types(types)
+def load_exhibit(filing: Mapping[str, Any], name: str, types: Sequence[str] | None = EXHIBIT_TYPES) -> Exhibit:
+    """The exhibit named `name`, which the filing's index must list under one of `types`, or under any exhibit type if None."""
+    wanted = None if types is None else _exhibit_types(types)
     found = next((exhibit_type for exhibit_type, listed in _listed(filing, wanted) if listed == name), None)
     if found is None:
-        raise LinkgraphError(f"exhibit: {name!r} is not an HTML exhibit of type {', '.join(wanted)} in filing {filing['accession']}. "
+        kind = "an HTML exhibit" if wanted is None else f"an HTML exhibit of type {', '.join(wanted)}"
+        raise LinkgraphError(f"exhibit: {name!r} is not {kind} in filing {filing['accession']}. "
                              "List the filing's exhibits to see their names.")
     return _exhibit(filing, found, name)
 
