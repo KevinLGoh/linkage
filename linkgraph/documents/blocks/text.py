@@ -36,6 +36,8 @@ _HEADER_FIELD = re.compile(r"^[ \t]*<(TYPE|SEQUENCE|FILENAME|DESCRIPTION)>.*?(?=
 _TAG = re.compile(r"</?(?:DOCUMENT|TEXT|PAGE|TABLE|CAPTION|S|C|FN|R)>", re.IGNORECASE)
 _RULE = re.compile(r"^[-=_*~ ]+$")
 _PAGE_NUMBER = re.compile(r"^(?:page\s+)?(?:[A-Z]{1,2}\s*-\s*)?\d{1,3}\.?$|^-\s*\d{1,3}\s*-$|^[ivxl]{1,6}$", re.IGNORECASE)
+# Only where page numbers sit, since a line such as "v." or "- ii -" elsewhere may be an entry of a list.
+_ROMAN_PAGE_NUMBER = re.compile(r"^[ivxl]{1,6}\.$|^-\s*[ivxl]{1,6}\s*-$", re.IGNORECASE)
 _NUMBERED_HEADING = re.compile(r"^(?:article|section|item|part|schedule|exhibit|annex|appendix)\s+[0-9IVXLC]+[A-Z]?\b",
                                re.IGNORECASE)
 _DATE_LINE = re.compile(r"^[A-Z][a-z]+ \d{1,2}, \d{4}$")
@@ -446,7 +448,7 @@ def _classify(lines: list[SourceLine], text: str, first: bool, listing: bool, ce
         return ("list_item" if _BULLET.match(text) else "paragraph"), signals
     line = lines[0]
     near = line.number in context.near_break
-    if _PAGE_NUMBER.match(text) and (near or (first and not listing)):
+    if (_PAGE_NUMBER.match(text) and (near or (first and not listing))) or (near and _ROMAN_PAGE_NUMBER.match(text)):
         return "page_artifact", {"page_number": True}
     repeats = context.shapes[_shape(text)]
     if (len(text) <= 160 and near and repeats >= max(REPEATS_FOR_RUNNING_HEADER, context.pages / 2)

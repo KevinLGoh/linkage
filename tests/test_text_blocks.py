@@ -389,7 +389,24 @@ class BlockRulesTest(unittest.TestCase):
         self.assertEqual(passage_problems(narrative.result, narrative.documents), {k: [] for k in ("coverage", "text", "provenance", "structure")})
         self.assertIn("from time to time. The Executive", narrative.result.blocks[0].text)
 
-    def test_a_sentence_left_visibly_open_across_a_blank_line_is_one_block(self):
+    def test_a_roman_page_number_with_a_period_or_dashes_is_a_page_artifact_where_page_numbers_sit(self):
+        contents = (b"                          TABLE OF CONTENTS\n\n<TABLE>\n"
+                    b"      1.1  Defined Terms..............................................     1\n"
+                    b"      1.2  Accounting Terms...........................................     9\n</TABLE>\n\n\n"
+                    b"                                 %s\n<PAGE>\n\n"
+                    b"      The Lenders have agreed to make the Loans on the terms set out below.\n")
+        for number in (b"i.", b"iv.", b"- ii -"):
+            blocks = read(contents % number, "ex10-1.txt").blocks
+            self.assertEqual([(b.block_type, b.text) for b in blocks][2], ("page_artifact", number.decode()))
+            self.assertEqual(clean(read(contents % number, "ex10-1.txt"), contents % number), {})
+        listed = (b"The Borrower shall deliver each of the following:\n\n"
+                  b"     iv.\n\n"
+                  b"a certificate of its Secretary as to the resolutions of its board.\n\n"
+                  b"     v.\n\n"
+                  b"an opinion of its counsel in the form of Exhibit C.\n\n"
+                  b"The Agent shall notify the Lenders of each delivery.\n\n"
+                  b"The Borrower shall pay all fees on the Closing Date.\n")
+        self.assertEqual([(b.block_type, b.text) for b in read(listed, "ex10-1.txt").blocks][3], ("paragraph", "v."))
         raw = (b"   THIS AGREEMENT made and entered into effective the __________________________\n\n"
                b"day of ________________ , 20__, by and between Acme Corp and the Owner.\n\n"
                b"          (d) impose conditions for stock awards which do not extend the\n"
