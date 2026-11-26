@@ -68,13 +68,6 @@ def assert_sec_url(url: str) -> str:
     return url
 
 
-# ---------------------------------------------------------------- waiting between tries
-
-def _wait(seconds: float, url: str, why: str) -> None:
-    """Wait before the next try."""
-    time.sleep(seconds)
-
-
 # ---------------------------------------------------------------- HTTP
 
 _thread_lock = threading.Lock()
@@ -252,7 +245,7 @@ def _http_get(url: str, *, read_cache: bool, write_cache: bool, retries: int) ->
                     try:
                         delay = _retry_after_delay(attempt=attempt, retry_after=header,
                                                    now=time.time(), url=url, status=exc.code)
-                        _wait(delay, url, f"HTTP {exc.code}" + (f", Retry-After: {header}" if header else ""))
+                        time.sleep(delay)
                     except LinkgraphError as refused:
                         raise refused from exc
                     continue
@@ -267,7 +260,7 @@ def _http_get(url: str, *, read_cache: bool, write_cache: bool, retries: int) ->
             # and out of the CLI as a traceback rather than an LinkgraphError.
             # Transient, retryable, and previously fatal.
             last = exc
-            _wait(1.5 * (2 ** attempt), url, f"it could not be reached: {exc}")
+            time.sleep(1.5 * (2 ** attempt))
 
     raise LinkgraphError(f"Failed after {retries} attempts: {url} ({last})")
 
