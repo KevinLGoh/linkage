@@ -74,7 +74,8 @@ digests and stored identifiers.
 - `exhibits` returns exhibits in the order of the types asked, and at most 200 passages and 60,000 characters of passage text
   per call. The rest of an exhibit comes from further calls with `exhibit` and `start`.
 - 8-Ks filed before 23 August 2004 are read by their 1 to 12 numbering. A label needs a caption that names its item, and an
-  8-K whose labels are all missed gets the gap for no item section.
+  8-K whose labels are all missed gets the gap for no item section. Item 8 needs "fiscal year" in its caption, which only one
+  real filing has been seen to label.
 - An 8-K item labelled out of order is placed only if it has prose of its own outside a table, or, for an Item 9.01 or old
   Item 7, a caption saying "exhibits" directly over a table of exhibit numbers. Anything weaker stays in the item before it, and
   the result's notes name it.

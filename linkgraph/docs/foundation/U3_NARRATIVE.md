@@ -237,7 +237,13 @@ heading is broken across two lines.
   Goodyear's and PG&E's; PG&E writes "Benefits Plans", which an Item 11 caption now accepts without "suspension". Every
   difference is in SEC's list: Pfizer's 0000078003-99-000034 (Item 3), Bank of America's 0000895527-03-000090 (Item 11) and
   Hershey's 0000891836-02-000459 (Item 8) label their text `Item 5. Other Events`, and Pfizer's `Item 7` is not in the
-  list. Item 8 was never seen labelled, so its caption is checked against Form 8-K's wording only.
+  list.
+- **Old 8-Ks under Item 8** were searched for in the 8-Ks of the first 600 companies in SEC's ticker file, and only 3 HTML
+  8-Ks filed before 23 August 2004 have Item 8 in SEC's list. 2 of SEC's 4 items were found, and 2 of the 7 sections found
+  are in SEC's list. Only Roper's 0000882835-03-000008 labels Item 8, as `ITEM 8. CHANGE IN FISCAL YEAR`, and it is found;
+  its Items 9, 12 and 7 are labelled but not in SEC's list. Emerson's 0000950138-02-000132 labels only `Item 9. Regulation
+  FD Disclosure` and says nothing of a fiscal year, and Hershey's 0000891836-02-000459 labels Items 5 and 7. So Item 8 was
+  seen labelled once, in Form 8-K's own wording, and no other caption for it was seen.
 - **Old 8-K/As** were measured on 6 filed 2002 to 2004: 10 of 10 items matched both ways.
 - **Labels are mine and unreviewed.** There are 78 section labels across the supported filings here.
 
