@@ -271,6 +271,16 @@ class BlockRulesTest(unittest.TestCase):
         self.assertEqual(clean(crlf, EX10.replace(b"\n", b"\r\n")), {})
         self.assertNotEqual([b.span.start for b in lf.blocks], [b.span.start for b in crlf.blocks])
 
+    def test_a_lone_cr_ends_a_line(self):
+        self.assertEqual([(line.start, line.text) for line in source_lines(b"a\rb\r\rc\r\nd\r\r\ne\x0cf", "utf-8")],
+                         [(0, "a"), (2, "b"), (4, ""), (5, "c"), (8, "d"), (12, "e"), (14, "f")])
+        lf, cr = read(EX10), read(EX10.replace(b"\n", b"\r"))
+        self.assertEqual([(b.block_type, b.text, b.span) for b in lf.blocks], [(b.block_type, b.text, b.span) for b in cr.blocks])
+        self.assertEqual(clean(cr, EX10.replace(b"\n", b"\r")), {})
+        doubled = EX10.replace(b"\n", b"\r\r\n")
+        self.assertEqual([(b.block_type, b.text) for b in read(doubled).blocks], [(b.block_type, b.text) for b in lf.blocks])
+        self.assertEqual(clean(read(doubled), doubled), {})
+
     def test_latin1_bytes(self):
         document = read(LATIN1)
         self.assertEqual(document.encoding, "cp1252")

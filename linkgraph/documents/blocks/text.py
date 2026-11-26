@@ -93,15 +93,21 @@ class SourceLine:
 
 
 def source_lines(content: bytes, encoding: str) -> list[SourceLine]:
-    """Lines split on the bytes, so each offset is exact. A form feed starts a new page, and so a new line."""
+    """Lines split on the bytes, so each offset is exact. A line ends at LF, with any CRs before it, or at a lone CR, as in a
+    file saved on an old Mac. A form feed starts a new page, and so a new line, numbered as the line it is on."""
     lines: list[SourceLine] = []
-    offset = 0
-    for number, piece in enumerate(content.split(b"\n"), start=1):
-        part_offset = offset
+    offset = number = 0
+    for piece in content.split(b"\n"):
+        number += 1
+        part_offset, after_cr = offset, False
         for index, part in enumerate(piece.split(b"\f")):
-            raw = part.rstrip(b"\r").decode(encoding)
-            lines.append(_line(number, part_offset, raw, encoding, page_break=index > 0))
-            part_offset += len(part) + 1
+            line_offset = part_offset
+            for row, text in enumerate(part.rstrip(b"\r").split(b"\r")):
+                number += row > 0 or after_cr
+                after_cr = False
+                lines.append(_line(number, line_offset, text.decode(encoding), encoding, page_break=index > 0 and row == 0))
+                line_offset += len(text) + 1
+            part_offset, after_cr = part_offset + len(part) + 1, part.endswith(b"\r")
         offset += len(piece) + 1
     return lines
 
