@@ -286,3 +286,78 @@ def clear_cache() -> None:
         _cache.clear()
         _exhibit_cache.clear()
         _listing_cache.clear()
+
+
+# An 8-K item names its exhibits in its text, "furnished as Exhibit 99.1", or in a row of the exhibit list under Item 9.01 (Item 7
+# before August 2004), "99.1 Press release dated ...". A number is read only where one of these says it is an exhibit's.
+_NUMBER = r"\d{1,3}(?:\.\d{1,3})?(?!\.?\d)"
+_MENTION = re.compile(rf"\bexhibits?\s+(?:nos?\.?\s*)?({_NUMBER}(?:\s*(?:,\s*(?:and\s+|&\s*)?|and\s+|&\s*|through\s+){_NUMBER})*)", re.IGNORECASE)
+_LIST_ROW = re.compile(rf"\s*(?:exhibit\s+(?:no\.?\s*)?)?({_NUMBER})(?:\s|$)", re.IGNORECASE)
+_ITEM_NUMBER = re.compile(r"[1-9]\.0\d")      # 2.02 or 9.01 opens an item's own caption, not an exhibit row
+# "Exhibit 4.1 to the Registration Statement" or "to Pfizer's Current Report" is another filing's exhibit; "to this report" is not.
+_ELSEWHERE = re.compile(r"\s*(?:to|of|in)\s+(?:the|our|its|their|[a-z][\w&.-]*['’]s)\b", re.IGNORECASE)
+
+
+def exhibit_number(exhibit_type: str) -> tuple[int, str | None]:
+    """(99, "1") for EX-99.1 or EX-99.01, (99, None) for EX-99. A part that is not a number, as in EX-101.LAB, is kept as written."""
+    match = re.fullmatch(r"EX-0*(\d+)(?:\.(.+))?", exhibit_type.strip(), re.IGNORECASE)
+    if match is None:
+        raise LinkgraphError(f"{exhibit_type!r} is not an exhibit type such as EX-99.1")
+    part = match.group(2)
+    return int(match.group(1)), None if part is None else str(int(part)) if part.isdigit() else part.upper()
+
+
+def _cited_numbers(text: str) -> list[tuple[tuple[int, str | None], bool]]:
+    """The exhibit numbers a passage names, each with whether the word "Exhibit" stands before it."""
+    found: list[tuple[tuple[int, str | None], bool]] = []
+    for match in _MENTION.finditer(text):
+        if _ELSEWHERE.match(text, match.end()):
+            continue
+        numbers = re.findall(rf"(through\s+)?({_NUMBER})", match.group(1), re.IGNORECASE)
+        for index, (through, number) in enumerate(numbers):
+            cited = exhibit_number(f"EX-{number}")
+            last = exhibit_number(f"EX-{numbers[index - 1][1]}") if index else None
+            if through and last and last[0] == cited[0] and last[1] and cited[1] and last[1].isdigit() and cited[1].isdigit():
+                found += [((cited[0], str(part)), True) for part in range(int(last[1]) + 1, int(cited[1]))]
+            found.append((cited, True))
+    row = _LIST_ROW.match(text)
+    if row and not _ITEM_NUMBER.fullmatch(row.group(1)):
+        found.append((exhibit_number(f"EX-{row.group(1)}"), False))
+    return found
+
+
+def _matching(cited: tuple[int, str | None], said_exhibit: bool, listed: Sequence[tuple[tuple[int, str | None], str]]) -> list[str]:
+    exact = [name for number, name in listed if number == cited]
+    if exact:
+        return exact
+    # The index often lists an exhibit by its number alone, EX-99, where the 8-K calls it 99.1, or the other way round. Only the
+    # one exhibit of that number can be meant, and a bare number in a row, "10 days", is not taken for one with a part.
+    same = [(number, name) for number, name in listed if number[0] == cited[0]]
+    if len(same) != 1:
+        return []
+    (base, part), name = same[0]
+    if (cited[1] is not None and part is None) or (said_exhibit and cited[1] is None and part is not None and part.isdigit()):
+        return [name]
+    return []
+
+
+def item_exhibits(result: NarrativeDocument, listing: Sequence[tuple[str, str]]) -> dict[str, tuple[str, ...]]:
+    """For each item section of an 8-K, in section order, the names of the listed exhibits its passages name by number, in
+    `listing` order. `listing` is (type, name) pairs as `exhibit_names` gives them. Front matter and signatures are not items, so an
+    exhibit list after the signatures links nothing; a table passage has no text to read."""
+    numbered = [(exhibit_number(exhibit_type), name) for exhibit_type, name in listing]
+    named: dict[str, set[str]] = {s.key: set() for s in result.sections if s.item}
+    for passage in result.blocks:
+        if passage.section_key in named:
+            for cited, said_exhibit in _cited_numbers(passage.text):
+                named[passage.section_key].update(_matching(cited, said_exhibit, numbered))
+    order = list(dict.fromkeys(name for _, name in listing))
+    return {key: tuple(name for name in order if name in found) for key, found in named.items()}
+
+
+def load_item_exhibits(filing: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
+    """`item_exhibits` for an 8-K or 8-K/A, from its primary document as `load` reads it and its index page's HTML exhibits. Both
+    are cached, and an 8-K's primary document is small, so this costs little beside loading its exhibits."""
+    if filing["form"] not in CURRENT_REPORTS:
+        raise LinkgraphError(f"form {filing['form']} has no 8-K items to link exhibits to")
+    return item_exhibits(load(filing).result, _listing(filing))

@@ -10,6 +10,7 @@ from . import checks as _analysis
 from .xbrl import loader as _evidence
 from .documents import loader as _narrative
 from .documents.passages import RULESET
+from .documents.passages.sections import CURRENT_REPORTS
 from .tables import reader as _table_reader
 from .core.errors import LinkgraphError
 from .sources.sec import transport as _transport
@@ -108,8 +109,14 @@ def exhibits(
 ) -> dict[str, Any]:
     """The filing's HTML exhibits of `types` (by default EX-21 and EX-10; EX-99 for an 8-K's press releases), at most `limit` of
     each type (by default 20, None for all), each read on its own, so each has its own status, digest, sources and notes and its
-    passages carry no item. The primary document is not read. Pass an exhibit's `name` as `exhibit` to `read_table` or
-    `verify_citations`; `tables` names, for each table in it that `read_table` can read, a passage to start from.
+    passages carry no item. Pass an exhibit's `name` as `exhibit` to `read_table` or `verify_citations`; `tables` names, for each
+    table in it that `read_table` can read, a passage to start from.
+
+    The primary document of a 10-K or 10-Q is not read. That of an 8-K or 8-K/A is, from the cache `load` uses, since it is small
+    and is what says which item an exhibit belongs to: `item_exhibits` maps each item section, such as item_2_02, to the HTML
+    exhibits of any type that its text names by number ("furnished as Exhibit 99.1", or the row "99.1 Press release" of the
+    Item 9.01 list), and each exhibit's `cited_by_items` lists those items. Both are None, with a note, if the primary document
+    cannot be read. `load` is unchanged by this.
 
     One call returns at most EXHIBIT_PASSAGE_LIMIT (200) passages and NARRATIVE_CHARACTER_LIMIT (60,000) characters of passage
     text, and at least one passage. Exhibits come in the order of `types`, then in page order, so the EX-21 comes before the
@@ -127,6 +134,8 @@ def exhibits(
         chosen, notes = (_narrative.load_exhibit(filing, exhibit, None),), []
         if start > len(chosen[0].narrative.result.blocks):
             raise LinkgraphError(f"start: {start} is past the {len(chosen[0].narrative.result.blocks)} passages of {exhibit}")
+    links, link_notes = _item_links(filing)
+    notes += link_notes
     characters = count = 0
     full = False
     listed = []
@@ -146,12 +155,27 @@ def exhibits(
                        "sources": _sources(narrative), "notes": [*narrative.result.notes, *narrative.notes], "passages": taken,
                        "tables": _table_starts(narrative), "total_passages": len(blocks), "truncated": after < len(blocks),
                        "next_start": after if after < len(blocks) else None})
+        if filing["form"] in CURRENT_REPORTS:
+            listed[-1]["cited_by_items"] = None if links is None else [key for key, names in links.items() if item.name in names]
     truncated = any(entry["truncated"] for entry in listed)
     if truncated:
         notes.append(f"one call returns at most {EXHIBIT_PASSAGE_LIMIT} passages and {NARRATIVE_CHARACTER_LIMIT:,} characters, so some are left "
                      "out; for the rest of an exhibit, call again with its name as `exhibit` and its `next_start` as `start`")
-    return {"entity": entity, "filing": _filing_fields(filing), "ruleset": RULESET, "notes": notes, "content_notice": CONTENT_NOTICE,
-            "truncated": truncated, "exhibits": listed}
+    out = {"entity": entity, "filing": _filing_fields(filing), "ruleset": RULESET, "notes": notes, "content_notice": CONTENT_NOTICE,
+           "truncated": truncated, "exhibits": listed}
+    if filing["form"] in CURRENT_REPORTS:
+        out["item_exhibits"] = None if links is None else {key: list(names) for key, names in links.items()}
+    return out
+
+
+def _item_links(filing: dict[str, Any]) -> tuple[dict[str, tuple[str, ...]] | None, list[str]]:
+    """An 8-K's items and the exhibits each names, or None and why. Any other form has no such links."""
+    if filing["form"] not in CURRENT_REPORTS:
+        return None, []
+    try:
+        return _narrative.load_item_exhibits(filing), []
+    except LinkgraphError as exc:
+        return None, [f"the 8-K's own document could not be read, so its exhibits are not linked to its items: {exc}"]
 
 
 def verify_citations(

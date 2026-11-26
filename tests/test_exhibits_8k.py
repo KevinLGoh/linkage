@@ -27,7 +27,8 @@ INDEX = b"""<html><body>
 PRIMARY = b"""<html><body><p>UNITED STATES SECURITIES AND EXCHANGE COMMISSION</p><p>FORM 8-K</p><p>ACME CORP</p>
 <p><b>Item 2.02 Results of Operations and Financial Condition.</b></p>
 <p>On April 30, 2026, Acme Corp issued a press release announcing its results for the first quarter. It is furnished as Exhibit 99.1.</p>
-<p><b>Item 9.01 Financial Statements and Exhibits.</b></p><p>(d) Exhibits. 99.1 Press release dated April 30, 2026.</p>
+<p><b>Item 9.01 Financial Statements and Exhibits.</b></p><p>(d) Exhibits.</p><p>99.1 Press release dated April 30, 2026.</p>
+<p>99.2 Investor presentation.</p>
 <p><b>SIGNATURES</b></p><p>Acme Corp, by Jane Roe, Chief Financial Officer</p></body></html>"""
 
 PRESS_RELEASE = b"""<html><body><table><tr><td><b>Acme Corp News</b></td></tr></table><p><b>Acme Reports First Quarter Results</b></p>
@@ -84,13 +85,69 @@ class LoadExhibitsTest(Case):
         self.assertIn("item_2_02", [s.key for s in after.result.sections])
 
 
+class ItemLinksTest(Case):
+    def numbers(self, text):
+        return [(number, said) for number, said in loader._cited_numbers(text)]
+
+    def test_numbers_an_item_names(self):
+        for text, expected in (
+                ("It is furnished as Exhibit 99.1 to this Current Report on Form 8-K.", [((99, "1"), True)]),
+                ("including Exhibits 99.1 and 99.2 hereto", [((99, "1"), True), ((99, "2"), True)]),
+                ("attached hereto as Exhibits 1.1 and 4.1 through 4.3, respectively", [((1, "1"), True), ((4, "1"), True), ((4, "2"), True), ((4, "3"), True)]),
+                ("the attached press release (Exhibit 99.01)", [((99, "1"), True)]),
+                ("Exhibit 99 is a copy of slides", [((99, None), True), ((99, None), False)]),
+                ("99.1 Press Release, dated November 23, 2026", [((99, "1"), False)]),
+                ("99.1", [((99, "1"), False)])):
+            with self.subTest(text=text):
+                self.assertEqual(self.numbers(text), expected)
+
+    def test_numbers_that_are_not_this_filings_exhibits(self):
+        for text in ("The Indenture is filed as Exhibit 4.1 to the Registration Statement.",
+                     "a copy of which was filed as Exhibit 2.1 to Pfizer’s Current Report on Form 8-K filed in 2023",
+                     "including the Exhibit attached hereto", "9.01 Financial Statements and Exhibits.", "2.02 Results of Operations",
+                     "Item 7. Financial Statements and Exhibits", "In 2026, revenue rose."):
+            with self.subTest(text=text):
+                self.assertEqual(self.numbers(text), [])
+
+    def test_matching_listed_exhibits(self):
+        listed = [((99, "2"), "ex99-2.htm"), ((10, "1"), "ex10-1.htm")]
+        self.assertEqual(loader._matching((99, "2"), False, listed), ["ex99-2.htm"])
+        self.assertEqual(loader._matching((99, "1"), True, listed), [])        # 99.1 is not listed, and 99.2 is another exhibit
+        self.assertEqual(loader._matching((10, None), True, listed), ["ex10-1.htm"])
+        self.assertEqual(loader._matching((10, None), False, listed), [])      # "10 days" opening a row is not an exhibit
+        bare = [((99, None), "ex99.htm")]
+        self.assertEqual(loader._matching((99, "1"), False, bare), ["ex99.htm"])
+        self.assertEqual(loader._matching((99, "1"), True, bare + [((99, "2"), "ex99-2.htm")]), [])
+
+    def test_item_exhibits_of_the_8k(self):
+        self.assertEqual(loader.load_item_exhibits(FILING), {"item_2_02": ("ex99-1.htm",), "item_9_01": ("ex99-1.htm", "ex99-2.htm")})
+        with self.assertRaises(LinkgraphError):
+            loader.load_item_exhibits({**FILING, "form": "10-K"})
+
+    def test_exhibits_carry_the_items_that_name_them(self):
+        out = filing.exhibits(ACCESSION, "ACME", None, types=("EX-99",))
+        self.assertEqual(out["item_exhibits"], {"item_2_02": ["ex99-1.htm"], "item_9_01": ["ex99-1.htm", "ex99-2.htm"]})
+        self.assertEqual({e["name"]: e["cited_by_items"] for e in out["exhibits"]},
+                         {"ex99-1.htm": ["item_2_02", "item_9_01"], "ex99-2.htm": ["item_9_01"]})
+        self.assertIn(f"{BASE}/acme-8k.htm", self.sec.asked)
+        [page] = filing.exhibits(ACCESSION, "ACME", None, exhibit="ex99-2.htm", start=1)["exhibits"]
+        self.assertEqual(page["cited_by_items"], ["item_9_01"])
+
+    def test_an_unreadable_primary_document_leaves_the_links_unknown(self):
+        self.sec.pages = {k: v for k, v in PAGES.items() if not k.endswith("acme-8k.htm")}
+        out = filing.exhibits(ACCESSION, "ACME", None, types=("EX-99",))
+        self.assertIsNone(out["item_exhibits"])
+        self.assertEqual([e["cited_by_items"] for e in out["exhibits"]], [None, None])
+        self.assertIn("not linked to its items", out["notes"][0])
+        self.assertEqual(len(out["exhibits"][0]["passages"]), len(loader.load_exhibit(FILING, "ex99-1.htm", None).narrative.result.blocks))
+
+
 class FilingExhibitsTest(Case):
     def test_listing(self):
         out = filing.exhibits(ACCESSION, "ACME", None, types=("EX-99",))
         self.assertEqual([(e["type"], e["name"], e["status"]) for e in out["exhibits"]],
                          [("EX-99.1", "ex99-1.htm", "unsupported_form"), ("EX-99.2", "ex99-2.htm", "unsupported_form")])
         self.assertEqual(out["filing"]["form"], "8-K")
-        self.assertNotIn(f"{BASE}/acme-8k.htm", self.sec.asked)
         release = self.press_release()
         self.assertEqual(len(release["tables"]), 2)
         box = next(p for p in release["passages"] if p["text"] == "Acme Corp News")

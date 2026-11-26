@@ -311,6 +311,8 @@ class FilingExhibitsTest(Case):
         self.assertEqual([p["kind"] for p in ex21["passages"]], ["heading", "heading", "table"])
         self.assertEqual(ex21["tables"], [ex21["passages"][2]["narrative_id"]])
         self.assertNotIn(f"{BASE}/acme-20251231.htm", self.sec.asked)
+        self.assertNotIn("item_exhibits", out)
+        self.assertNotIn("cited_by_items", ex21)
 
     def test_exhibits_come_in_the_order_of_the_types_asked(self):
         self.assertEqual(list(self.listed()), ["ex21.htm", "ex21-1.htm", "ex10-1.htm", "ex10-2.htm"])
