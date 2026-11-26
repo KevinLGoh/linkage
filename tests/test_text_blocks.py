@@ -190,6 +190,22 @@ class BlockRulesTest(unittest.TestCase):
         self.assertEqual([row[0] for row in rows], ["Acme India Pvt.", "Acme Hungary Kft.", "Acme Holdings LLC", "Acme Deutschland GmbH",
                                                     "Fees", "Art"])
 
+    def test_a_word_the_table_writes_with_a_period_keeps_it_before_a_leader(self):
+        raw = (b"Acme Intl., Ltd.                Delaware\n"
+               b"Acme Trading Intl.............  Delaware\n"
+               b"Acme Ind. and Trading Co.       Ohio\n"
+               b"Acme Ind......................  Ohio\n"
+               b"Acme India PVT.                 India\n"
+               b"Acme Exports PVT..............  India\n"
+               b"Acme Holdings LLC.............  Delaware\n"
+               b"Taxes and Fees.\n"
+               b"Fees..........................  Ireland\n"
+               b"Act...........................  Italy\n")
+        rows = table_rows([line for line in source_lines(raw, "utf-8") if line.stripped]).rows
+        self.assertEqual([row[0] for row in rows], [
+            "Acme Intl., Ltd.", "Acme Trading Intl.", "Acme Ind. and Trading Co.", "Acme Ind.", "Acme India PVT.",
+            "Acme Exports PVT.", "Acme Holdings LLC", "Taxes and Fees.", "Fees", "Act"])
+
     def test_a_leader_running_into_a_page_number_is_a_gutter(self):
         raw = (b"<TABLE>\n"
                b"                                        Page\n"

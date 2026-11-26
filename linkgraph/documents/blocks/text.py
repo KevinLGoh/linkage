@@ -281,10 +281,10 @@ def _runs_on(previous: SourceLine, line: SourceLine, floor: int) -> bool:
     return previous.end_column >= floor and previous.stripped[-1] not in _SENTENCE_END and line.stripped[:1].islower()
 
 
-def _column_spans(body: list[SourceLine]) -> list[tuple[int, int]]:
+def _column_spans(body: list[SourceLine], written: frozenset[str] = frozenset()) -> list[tuple[int, int]]:
     """The columns of a table: the stretches that some line uses, between gutters of two or more columns no line uses. A dot
     leader is gutter, since it often runs straight into the next column's figure."""
-    texts = [_without_leaders(line.text).rstrip() for line in body]
+    texts = [_without_leaders(line.text, written).rstrip() for line in body]
     width = max((len(text) for text in texts), default=0)
     used = [any(c < len(text) and text[c] not in " \t" for text in texts) for c in range(width)]
     spans: list[tuple[int, int]] = []
@@ -310,20 +310,31 @@ _LEADER = re.compile(r"\.{2,}|(?:\. ){2,}\.?")
 # is. Letter case keeps out "LLC" and "GmbH", which are not written with a period.
 _ABBREVIATED = re.compile(r"(?:\b(?i:inc|ltd|ltda|co|cos|corp|bros|pty|pte|bhd|sdn|cia|mfg|assn|etc|jr|sr|no|nos|st)"
                           r"|[A-Za-z]\.[A-Za-z]{1,3}|\b[B-DF-HJ-NP-TV-Z][b-df-hj-np-tv-xz]{1,3})$")
+# A period that cannot end a sentence: before a comma or semicolon, a word in lower case, or a gutter and the next column.
+_INNER_PERIOD = re.compile(r"\b([A-Za-z]{2,})\.(?=[,;]| [a-z]|[ \t]{2,}[^\s.])")
+_LAST_WORD = re.compile(r"[A-Za-z]+$")
 
 
-def _without_leaders(text: str) -> str:
+def _written_with_period(lines: list[SourceLine]) -> frozenset[str]:
+    """Words the lines write with a period that cannot end a sentence, such as "Intl" in "Acme Intl., Ltd." or "PVT" in
+    "Acme PVT.    India": abbreviations, whatever their letters."""
+    return frozenset(match.group(1) for line in lines for match in _INNER_PERIOD.finditer(line.text))
+
+
+def _without_leaders(text: str, written: frozenset[str] = frozenset()) -> str:
     """Dot leaders, runs of two or more dots or of dots and spaces, blanked to spaces column for column. A single period after
-    a word is not a leader; when a leader runs on from an abbreviation such as "Inc", "Pvt" or "B.V", its first dot is kept."""
+    a word is not a leader; when a leader runs on from an abbreviation such as "Inc", "Pvt" or "B.V", or from a word in
+    `written`, its first dot is kept."""
     def blank(match: re.Match) -> str:
-        keep = 1 if _ABBREVIATED.search(text, 0, match.start()) else 0
+        word = _LAST_WORD.search(text, 0, match.start())
+        keep = 1 if _ABBREVIATED.search(text, 0, match.start()) or (word and word.group(0) in written) else 0
         return match.group(0)[:keep] + " " * (len(match.group(0)) - keep)
     return _LEADER.sub(blank, text)
 
 
-def _cells(line: SourceLine, spans: list[tuple[int, int]]) -> list[str]:
+def _cells(line: SourceLine, spans: list[tuple[int, int]], written: frozenset[str] = frozenset()) -> list[str]:
     cells = [""] * len(spans)
-    for match in _FIELD.finditer(_without_leaders(line.text)):
+    for match in _FIELD.finditer(_without_leaders(line.text, written)):
         a, b = match.span()
         overlap = [min(b, e) - max(a, s) for s, e in spans]
         best = max(range(len(spans)), key=lambda k: (overlap[k], -abs(spans[k][0] - a)))
@@ -342,7 +353,7 @@ _OPEN_END = re.compile(r"(?:[,&/(-]|\b(?:of|de|del|des|du|da|do|and|the|for|y|e|
                        re.IGNORECASE)
 
 
-def _rows(body: list[SourceLine], spans: list[tuple[int, int]]) -> list[list[str]]:
+def _rows(body: list[SourceLine], spans: list[tuple[int, int]], written: frozenset[str]) -> list[list[str]]:
     """One row per entry: a name wrapped onto more lines is joined, cell by cell. A line with only its first column filled
     goes on into the indented lines under it until one fills the other columns, or else ends the row above when it is
     indented further than that row or the row's name is left open, as after "of" or a comma. Where most rows are set apart by
@@ -358,7 +369,7 @@ def _rows(body: list[SourceLine], spans: list[tuple[int, int]]) -> list[list[str
     gaps = [b.number - a.number for a, b in zip(body, body[1:])]
     spaced = len(gaps) >= 2 and sum(gap > 1 for gap in gaps) * 2 > len(gaps)
     for i, line in enumerate(body):
-        cells = _cells(line, spans)
+        cells = _cells(line, spans, written)
         first_only = bool(cells[0]) and not any(cells[1:])
         label = first_only and cells[0].endswith(":")
         heads = i + 1 < len(body) and body[i + 1].indent > line.indent
@@ -390,12 +401,13 @@ def table_rows(lines: list[SourceLine], find_header: bool = True) -> TextTable |
     head = rules[0] if find_header and rules and rules[0] <= 6 and any(not line.rule for line in lines[rules[0]:]) else 0
     header = [line for line in lines[:head] if not line.rule]
     body = [line for line in lines[head:] if not line.rule]
-    spans = _column_spans(body)
+    written = _written_with_period(lines)
+    spans = _column_spans(body, written)
     if len(spans) < 2 or not body:
         return None
-    labels = [" ".join(" ".join(parts).split()) for parts in zip(*(_cells(line, spans) for line in header))]
+    labels = [" ".join(" ".join(parts).split()) for parts in zip(*(_cells(line, spans, written) for line in header))]
     return TextTable(tuple(" ".join(line.text.split()) for line in header), tuple(labels),
-                     tuple(tuple(row) for row in _rows(body, spans)))
+                     tuple(tuple(row) for row in _rows(body, spans, written)))
 
 
 @dataclass(slots=True)
