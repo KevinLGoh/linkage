@@ -18,13 +18,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import timezone
-from typing import Any, Callable
+from typing import Any
 
 from ...core.errors import LinkgraphError, SecurityError, SecWaitError
 from . import cache as _cache
-
-# The shape of the function every SEC request goes through: (url, *, read_cache, write_cache, retries) -> (body, from_cache).
-Fetch = Callable[..., "tuple[bytes, bool]"]
 
 try:
     import fcntl  # POSIX only
@@ -337,27 +334,6 @@ def _http_get(url: str, *, read_cache: bool, write_cache: bool, retries: int) ->
             _wait(1.5 * (2 ** attempt), url, f"it could not be reached: {exc}")
 
     raise LinkgraphError(f"Failed after {retries} attempts: {url} ({last})")
-
-
-def wrap_fetch(wrapper: Callable[[Fetch], Fetch]) -> Callable[[], None]:
-    """Put `wrapper(fetch)` around every SEC request this process makes from now on. Returns a function that takes it
-    off again.
-
-    `fetch` is the one function every request goes through, called as fetch(url, read_cache=..., write_cache=...,
-    retries=...) and returning (body, from_cache). The wrapper decides when and how to call it, which is how an
-    application gives some URLs a shorter cache lifetime than CACHE_TTL. It cannot widen what is fetched: the
-    allowlist, the User-Agent check and the throttle are inside `fetch`. This is the supported way to do it: an
-    application should not assign to this module's names itself.
-    """
-    global _http_get
-    before = _http_get
-    _http_get = wrapper(before)
-
-    def unwrap() -> None:
-        global _http_get
-        _http_get = before
-
-    return unwrap
 
 
 def http_get(url: str, *, use_cache: bool = True, retries: int = 4) -> bytes:

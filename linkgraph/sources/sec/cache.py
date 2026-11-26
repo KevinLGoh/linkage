@@ -284,26 +284,3 @@ def _claim_pruning(directory: Path) -> bool:
     except OSError:
         return False            # a directory that cannot be written to cannot be pruned either
     return True
-
-
-# ---------------------------------------------------------------- for an application built on the tools
-# What an application may ask the cache about one URL. These are the supported way in: the names above that start
-# with an underscore belong to the transport and may change.
-
-
-def cached_age(url: str) -> float:
-    """Seconds since `url` was last fetched into the cache, or infinity if it is not there."""
-    try:
-        return time.time() - os.lstat(_cache_path(url)).st_mtime
-    except OSError:
-        return float("inf")
-
-
-def read_cached(url: str) -> bytes | None:
-    """The cached response for `url`, or None if there is none that is whole and still within CACHE_TTL."""
-    return _read_fresh_cache(_cache_path(url))
-
-
-def forget_cached(url: str) -> None:
-    """Drop the cached response for `url`, so that the next request for it goes to SEC."""
-    _invalidate_cache(url)
