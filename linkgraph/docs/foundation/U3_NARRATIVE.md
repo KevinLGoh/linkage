@@ -163,7 +163,12 @@ appears as a passage with empty text, so prose keeps its place around it.
    or `EX-3.1:`, or holds one alone. Otherwise its text stays in the
    section before it, and a note names the item. Every item is
    `content`: most name an exhibit, which this ruleset does not search, so steps 4 to 7 do not apply. Passages and their
-   `narrative_id`s are the same as when 8-K was unsupported; only `status` and the sections changed.
+   `narrative_id`s are the same as when 8-K was unsupported; only `status` and the sections changed. With no signatures
+   heading after the items, the signatures start at the first block after the last item placed that opens with Form 8-K's
+   signing sentence, "Pursuant to the requirements of the Securities Exchange Act of 1934, the registrant has duly caused this
+   report to be signed", and is at most 400 characters long. "Section 13 or 15(d) of", "as amended", "registrants have" and
+   any report name are accepted. A sentence quoted inside a paragraph, inside quotation marks or before a later item is not
+   the start. 10-Ks and 10-Qs are not read this way: every development filing prints the heading.
 9. **8-K before 23 August 2004:** items were numbered 1 to 12, such as `Item 5. Other Events` or `Item 7(c). Exhibits`. The
    rules have no filing date, so the document decides: any decimal label means step 8 alone, exactly as before, and a document
    with none is read by the old numbering. A whole number is common in other text, so an old label also needs a caption that
@@ -242,14 +247,26 @@ heading is broken across two lines.
   8-Ks filed before 23 August 2004 have Item 8 in SEC's list. 2 of SEC's 4 items were found, and 2 of the 7 sections found
   are in SEC's list. Only Roper's 0000882835-03-000008 labels Item 8, as `ITEM 8. CHANGE IN FISCAL YEAR`, and it is found;
   its Items 9, 12 and 7 are labelled but not in SEC's list. Emerson's 0000950138-02-000132 labels only `Item 9. Regulation
-  FD Disclosure` and says nothing of a fiscal year, and Hershey's 0000891836-02-000459 labels Items 5 and 7. So Item 8 was
-  seen labelled once, in Form 8-K's own wording, and no other caption for it was seen.
+  FD Disclosure` and says nothing of a fiscal year, and Hershey's 0000891836-02-000459 labels Items 5 and 7. 5 more, from
+  companies 600 to 2,500, were measured: 7 of SEC's 9 items were found, and 7 of the 10 sections found are in SEC's list.
+  ViaSat's 0000936392-03-001135, Rambus's 0001012870-03-001922 and Avnet's 0000950153-03-001839 label `Item 8. Change in
+  Fiscal Year`, and each is found. Dillard's 0000028917-02-000027 labels only Items 7 and 9, and Gap's
+  0001193125-04-098237 only Items 5 and 7; neither says "fiscal year". So Item 8 was seen labelled four times, always in
+  Form 8-K's own wording, and no other caption for it was seen.
 - **Old 8-K/As** were measured on 6 filed 2002 to 2004: 10 of 10 items matched both ways.
 - **A signatures heading may be spaced apart.** In every form it is also read with its first letter set apart, as
   `S IGNATURES`, or with every letter apart, as `S I G N A T U R E S`. No other split counts, so `S I GNATURES` and
   `SIGNA TURES` are not the heading. Amazon's 0001193125-08-015472 prints `S IGNATURES`, so its signatures and exhibit index
   fell in Item 9.01 and now start the signatures section. It is the only split heading in the 137 8-K sample documents and the
   16 development filings, so no other output changed. No 8-K item label was seen split, such as `I TEM 9.01`, so none is read.
+  A first letter in a block of its own, `S` then `IGNATURES`, is read as one heading when the two adjacent heading or text
+  blocks join to one; no sample has it.
+- **Signatures with no heading start at the signing sentence, in 8-Ks only.** Seven sample 8-Ks print none: Caterpillar's
+  0000018230-04-000494 goes straight to the sentence, and six PG&E 8-Ks in the out-of-order group set `SIGNATURES` and their
+  signers inside a data table, with the sentence as a note between its parts. Their signature blocks were in the last item
+  and now start the signatures section at the sentence, as does Rambus's 0001012870-03-001922; PG&E's heading stays in
+  Item 9.01's table passage. No item, passage or `narrative_id` changed. Dillard's 0000028917-02-000027 sets Item 9, the
+  signatures and its exhibit index in one block, so they stay in Item 9.
 - **Labels are mine and unreviewed.** There are 78 section labels across the supported filings here.
 
 ## How the holdout was set up
