@@ -124,11 +124,11 @@ readable passages. A filing is the unit, because the content an item describes c
 
 | Output | Meaning |
 |---|---|
-| `Section` | `key` such as `item_7` or `part_ii_item_1a`, `role`, `method`, title, and where it starts |
+| `Section` | `key` such as `item_7`, `part_ii_item_1a` or, in an 8-K, `item_2_02`; `role`, `method`, title, and where it starts |
 | `role` | `content`, or `pointer` when the text only says where the content is |
 | `method` | `item_heading`, `pointer_resolved`, `title_fallback` or `structural` |
 | `NarrativeBlock` | a passage: text, kind, section, `heading_path`, source block IDs and byte span |
-| `status` | `unsupported_form` keeps every passage and assigns no items |
+| `status` | `ok` for 10-K, 10-Q, 8-K and their amendments; `unsupported_form` keeps every passage and assigns no items |
 | `notes` | what the reader should know, such as a pointer that could not be resolved |
 
 Text is never reworded, and every passage traces to blocks, then to byte spans, then to the SEC document's SHA-256. A data table
@@ -149,6 +149,12 @@ appears as a passage with empty text, so prose keeps its place around it.
 6. **Nesting:** a market-risk or risk-factor section inside a resolved discussion stays there and is noted, so it does not cut the
    discussion short.
 7. **Fallback:** with fewer than three item labels, sections are read from titles, and the output says so.
+8. **8-K:** labels are decimal, such as `Item 2.02` or `ITEM 9.01.`, and only numbers in Form 8-K's item list count. A label
+   may run into its first paragraph, or leave its caption to the next block. There are no parts, and the longest run in
+   ascending order is kept, as above. A label with no prose whose item comes again later is a list of items, not a start. This
+   takes the place of step 2, because several short 8-K items in a row would look like a contents page. Every item is
+   `content`: most name an exhibit, which this ruleset does not search, so steps 4 to 7 do not apply. Passages and their
+   `narrative_id`s are the same as when 8-K was unsupported; only `status` and the sections changed.
 
 Heading paths come from styling alone: a style first seen below the current heading nests, and a style already on the stack closes
 what is beneath it. Pieces are joined only across page furniture, with an open sentence and a lower-case continuation, or when a
@@ -184,6 +190,9 @@ heading is broken across two lines.
 - **Index-only filings are partial.** Intel gets five sections from titles, and everything else stays in `front_matter`.
 - **Section ends are simply the next section's start.** A resolved section runs until the next section starts in that document.
 - **20-F is unsupported,** by design.
+- **8-K items come from the primary document.** On 48 recent 8-Ks from twelve large issuers, every item in SEC's list was
+  found (94 of 94). Three more were found: an Item 9.01 that the filing has and SEC's list leaves out. No 8-K/A or pre-2004
+  8-K, whose items are whole numbers, was measured; the old numbering is not recognised.
 - **Labels are mine and unreviewed.** There are 78 section labels across the supported filings here.
 
 ## How the holdout was set up

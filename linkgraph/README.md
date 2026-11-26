@@ -24,7 +24,7 @@ filing.verify_citations(accession="0000104169-17-000021", ticker="WMT",
 | `core/` | All | Error types, document and filing identities (`refs.py`) and evidence identities |
 | `sources/sec/` | Data sources | Fetch from sec.gov only: throttle, retries, cache, filing lists with `acceptance_datetime` |
 | `documents/blocks/` | Parse and chunk | HTML to ordered blocks with byte spans; invariants that no text is lost or duplicated |
-| `documents/passages/` | Parse and chunk | Blocks to 10-K and 10-Q items, headings and passages |
+| `documents/passages/` | Parse and chunk | Blocks to 10-K, 10-Q and 8-K items, headings and passages |
 | `documents/loader.py` | Parse and chunk | Load one filing: primary document and EX-13 |
 | `search/` | Extract links | Find candidate passages: BM25, and optional search by meaning |
 | `tables/` | Extract links | Read a table passage as the filing shows it (subsidiary lists, major-customer tables) |
@@ -62,7 +62,8 @@ digests and stored identifiers.
 
 - Entity resolution reads today's `company_tickers.json`: no delisted firms, ticker history or former names.
 - Exhibits 21 and 10 can be listed and parsed, but `documents/loader.py` selects only the primary document and EX-13.
-- 8-K filings give passages without item labels; section rules exist for 10-K and 10-Q only.
+- 8-K items are labelled, but `documents/loader.py` does not load an 8-K's exhibits, such as the EX-99.1 press release most
+  items point to.
 - `sources/` has SEC only. GLEIF, OpenFIGI and market data need their own clients.
 - `annotation/manifest.json` and the slots in `fetch_corpus.py` describe the corpus that `docs/foundation/` measured, not a
   semiconductor one. The corpus would go in `annotation/filings/`, where `benchmarks/parsing/run.py` looks for it.
