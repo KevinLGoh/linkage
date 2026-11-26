@@ -20,7 +20,7 @@ import urllib.request
 from datetime import timezone
 from typing import Any
 
-from ...core.errors import LinkgraphError, SecurityError, SecWaitError
+from ...core.errors import LinkgraphError, SecurityError
 from . import cache as _cache
 
 try:
@@ -68,64 +68,10 @@ def assert_sec_url(url: str) -> str:
     return url
 
 
-# ---------------------------------------------------------------- how long a caller will wait
-
-class _Patience:
-    """What is left of the time one piece of work will spend waiting for SEC."""
-
-    def __init__(self, seconds: float) -> None:
-        self.left = max(0.0, float(seconds))
-
-
-class _Waiting(threading.local):
-    """The limit on waiting that the thread now running is under, or None. A thread's own, so that one request's limit
-    is never another's: a server answers each request on a thread of its own, start to finish."""
-    limit: _Patience | None = None
-
-    def get(self) -> _Patience | None:
-        return self.limit
-
-
-_patience = _Waiting()
-
-
-class patience:
-    """`with patience(seconds):` Within the block, requests to SEC wait no more than `seconds` in all for SEC to take them.
-
-    A request waits in two places: for its turn under the rate limit, and between tries when SEC refuses or cannot be
-    reached. Left alone it waits as long as it is told to, which is right for a command someone is running and waiting
-    on: SEC's Retry-After is kept in full up to RETRY_AFTER_MAX, four times over. It is wrong for a server. Each
-    request there holds a thread while it waits, so when SEC stopped answering, every thread the server had was soon
-    asleep for minutes, and it answered nothing at all, its own health check included.
-
-    With a limit, a wait that would pass what is left of it is not begun: the request ends at once with SecWaitError,
-    which says how long SEC asked for. The time a request takes to be answered is not waiting and is not counted. A
-    block inside another has the smaller of the two limits. Nothing changes for a caller that sets none. The limit is
-    for the thread that sets it.
-    """
-
-    def __init__(self, seconds: float) -> None:
-        self.seconds = seconds
-
-    def __enter__(self) -> None:
-        self.outer = _patience.limit
-        _patience.limit = _Patience(self.seconds if self.outer is None else min(self.seconds, self.outer.left))
-
-    def __exit__(self, *raised: Any) -> None:
-        inner, _patience.limit = _patience.limit, self.outer
-        if self.outer is not None and inner is not None:
-            self.outer.left = min(self.outer.left, inner.left)      # what was waited inside was waited
-
+# ---------------------------------------------------------------- waiting between tries
 
 def _wait(seconds: float, url: str, why: str) -> None:
-    """Wait before the next try, or refuse if the caller's patience is less than the wait."""
-    limit = _patience.get()
-    if limit is not None:
-        if seconds > limit.left:
-            raise SecWaitError(
-                f"SEC is not answering now ({why}), and the next try of {url} is due in {math.ceil(seconds)}s, which is longer than "
-                f"this request waits. Try again in about {math.ceil(seconds)} seconds.", math.ceil(seconds))
-        limit.left -= seconds
+    """Wait before the next try."""
     time.sleep(seconds)
 
 
@@ -183,19 +129,9 @@ def _throttle() -> None:
 
     _cache.CACHE_DIR.mkdir(parents=True, exist_ok=True)
     stamp = _cache.CACHE_DIR / "rate_limit.lock"
-    # Requests take their turns one at a time, so a request's wait here is as long as the queue in front of it. A
-    # caller with a limit on its waiting (patience) leaves the queue when the limit is reached.
-    limit = _patience.get()
-    queued = time.monotonic()
-    if limit is None:
-        _thread_lock.acquire()
-    elif not _thread_lock.acquire(timeout=limit.left):
-        limit.left = 0.0
-        raise SecWaitError("Requests to SEC are queued under its rate limit for longer than this request waits. "
-                           "Try again in a few seconds.", math.ceil(MIN_INTERVAL * 10))
+    # Requests take their turns one at a time, so a request's wait here is as long as the queue in front of it.
+    _thread_lock.acquire()
     try:
-        if limit is not None:
-            limit.left = max(0.0, limit.left - (time.monotonic() - queued))
         with open(stamp, "a+") as fh:
             fcntl.flock(fh, fcntl.LOCK_EX)
             try:
