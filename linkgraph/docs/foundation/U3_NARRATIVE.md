@@ -206,8 +206,10 @@ heading is broken across two lines.
   leaves out. By reading, every item the documents have was found, and none was false.
 - **8-K items must ascend.** Form 8-K asks for numerical order, and every sample follows it, but an item out of order, such as
   Item 7 after Item 12, is not found: its text stays in the item before it, and no note says so.
-- **An old 8-K label needs a caption.** `Item 5.` alone, with the prose below it, is not a label, so that filing gets the gap
-  for no item section.
+- **An old 8-K label needs a caption.** `Item 5.` alone, with the prose below it, is not a label: its text stays in the section
+  before it. Only a filing whose labels are all missed gets the gap for no item section.
+- **Old 8-Ks were measured on HTML from 2003 and 2004 only,** which use Items 2, 5, 7, 9 and 12. The captions of the other
+  items are checked against Form 8-K's wording only. No old-style 8-K/A was in the samples.
 - **Labels are mine and unreviewed.** There are 78 section labels across the supported filings here.
 
 ## How the holdout was set up
