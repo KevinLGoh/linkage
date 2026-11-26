@@ -373,6 +373,23 @@ class BlockRulesTest(unittest.TestCase):
         self.assertEqual(passage_problems(narrative.result, narrative.documents), {k: [] for k in ("coverage", "text", "provenance", "structure")})
         self.assertIn("effective the __________________________ day of", narrative.result.blocks[0].text)
 
+    def test_a_centred_line_left_open_is_text_and_joins_its_passage_across_a_page_number(self):
+        raw = (b"                  Use of any gender in the Plan will be deemed to include all\n"
+               b"genders when appropriate, and use of the singular number will be deemed to\n"
+               b"include the plural when appropriate, and vice versa in each instance.\n\n"
+               b"                  The right of a Participant or a Beneficiary to receive\n\n\n<PAGE>   17\n\n"
+               b"payments under the Plan may not be anticipated, alienated, sold or assigned.\n\n"
+               b"                              ACME BANK N.V.,\n"
+               b"                           as Syndication Agent\n")
+        document = read(raw, "ex10-1.txt")
+        self.assertEqual([(b.block_type, b.text[:12]) for b in document.blocks], [
+            ("paragraph", "Use of any g"), ("text", "The right of"), ("page_artifact", "17"), ("paragraph", "payments und"),
+            ("heading", "ACME BANK N."), ("heading", "as Syndicati")])
+        self.assertEqual(clean(document, raw), {})
+        narrative = loader.exhibit_narrative(Document.of(f"{BASE}/ex10-1.txt", "ex10-1.txt", raw, FilingId(CIK, ACCESSION)), "EX-10.1")
+        self.assertEqual(passage_problems(narrative.result, narrative.documents), {k: [] for k in ("coverage", "text", "provenance", "structure")})
+        self.assertIn("a Beneficiary to receive payments under the Plan", narrative.result.blocks[1].text)
+
     def test_crlf_gives_the_same_blocks_at_shifted_spans(self):
         lf, crlf = read(EX10), read(EX10.replace(b"\n", b"\r\n"))
         self.assertEqual([(b.block_type, b.text) for b in lf.blocks], [(b.block_type, b.text) for b in crlf.blocks])

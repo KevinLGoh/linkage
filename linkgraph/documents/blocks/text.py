@@ -526,6 +526,21 @@ def _continuation(raw: _Raw, group: list[SourceLine], lines: list[SourceLine], i
     return "across_blank_line"
 
 
+_OPEN_WORD = re.compile(r"\b[a-z]+$")
+
+
+def _uncentre(raws: list[_Raw]) -> None:
+    """A line read as a heading only for being centred, such as a paragraph's first line set under a wide indent, is text
+    when it ends in a word in lower case that the next block takes up in lower case. A centred line ending in a comma, as a
+    party's name above "as Agent" on a signature page, stays a heading."""
+    raw = next((raw for raw in reversed(raws) if raw.type != "page_artifact"), None)
+    if raw is None or raw.type != "heading" or dict(raw.signals) != {"centred": True}:
+        return
+    text = _block_text(raw.lines)
+    if _OPEN_WORD.search(text) and not _NUMBERED_HEADING.match(text):
+        raw.type = "paragraph" if len(text) > 80 else "text"
+
+
 def text_blocks(content: bytes, encoding: str) -> tuple[list[_Raw], list[Exclusion]]:
     lines = source_lines(content, encoding)
     index = {id(line): i for i, line in enumerate(lines)}
@@ -550,6 +565,8 @@ def text_blocks(content: bytes, encoding: str) -> tuple[list[_Raw], list[Exclusi
             text = _block_text(group)
             if not text:
                 continue                    # invisible characters only, such as a byte-order mark
+            if text[:1].islower() and group[0].number not in centred:
+                _uncentre(raws)
             across = _continuation(raws[-1], group, lines, index) if position == 0 and raws else None
             if across:
                 joined = raws[-1].lines + group
