@@ -178,7 +178,9 @@ def exhibits(
     items. `item_link_bases` says how each link was made: "number" (the item names it, "furnished as Exhibit 99.1", or opens a row
     of its list with it, in text or a data table), "exhibit_index" (the exhibit index after the signatures, tied to Item 9.01),
     "exhibit_heading" (either of those, for a number the index page's types cannot place, matched to the exhibit that prints it
-    at its top, "Exhibit 99.2"; a note says when the index numbers it otherwise), "other_item" (an item naming it says it answers this item too) or "only_exhibit" (the item says "attached as an exhibit" with
+    at its top, "Exhibit 99.2"; a note says when the index numbers it otherwise), "description" (such a number that the exhibit
+    list alone describes as a press or news release, matched to the one bare exhibit of that base that says it is one; a note
+    says so), "other_item" (an item naming it says it answers this item too) or "only_exhibit" (the item says "attached as an exhibit" with
     no number, and the filing lists one exhibit; a note says so). `named_outside_items` gives, for an exhibit the filing names
     without tying it to an item, where: "exhibit_index" (an index after the signatures in a filing with no Item 9.01) or
     "front_matter". Each exhibit carries its own `item_link_bases` and `named_outside_items`. All are None, with a note, if the

@@ -1,0 +1,125 @@
+"""Two bare EX-99s that print no number are told apart only where the 8-K's exhibit list describes one number alone as a press
+or news release and one exhibit alone says at its top that it is one. Nothing is fetched: every SEC response comes from the pages
+below."""
+
+import unittest
+from unittest import mock
+
+from linkgraph import filing
+from linkgraph.core.refs import Document, FilingId
+from linkgraph.documents import loader
+from tests.test_exhibits import ENTITY, FakeSec
+from tests.test_exhibits_8k import ACCESSION, BASE, CIK, FILING
+from tests.test_exhibits_links import SIGNED, TABLE_LIST, result
+
+ITEMS = ("<p><b>Item 5. Other Events.</b></p><p>The resolutions of the Committee are included as Exhibit 99.1 hereto.</p>"
+         "<p><b>Item 7. Financial Statements and Exhibits.</b></p><p>(c) Exhibits.</p>"
+         "<p>99.1 Resolutions dated October 16, 2003 of a Committee of the Board of Directors</p>"
+         "<p>99.2 News Release disseminated on October 16, 2003 regarding the sale of the Notes</p>" + SIGNED)
+BARE = [("EX-99", "res.htm"), ("EX-99", "press.htm")]
+
+
+def asking(answers):
+    asked = []
+
+    def answer(name):
+        asked.append(name)
+        return answers.get(name, False)
+    return answer, asked
+
+
+class ItemLinksTest(unittest.TestCase):
+    def test_the_one_release_goes_to_the_one_number_described_as_one(self):
+        is_release, asked = asking({"press.htm": True})
+        found = loader.item_links(result(ITEMS), BARE, None, lambda name: None, is_release)
+        self.assertEqual(found.bases, {"item_5": {}, "item_7": {"press.htm": loader.BASIS_DESCRIPTION}})
+        self.assertEqual(found.notes, (
+            "press.htm prints no number of its own; it is linked as Exhibit 99.2 because the 8-K's exhibit list describes only that "
+            "EX-99 as a press or news release, and press.htm alone of the filing's EX-99s says at its top that it is one",
+            "the 8-K names Exhibit 99.1, but the index page lists res.htm as a bare EX-99 that prints no number of its own, and "
+            "nothing else says which exhibit that is, so it is linked to none"))
+        self.assertEqual(sorted(set(asked)), ["press.htm", "res.htm"])
+
+    def test_a_data_table_exhibit_list(self):
+        rows = [["Exhibit No.", "Description"], ["99.1", "Resolutions of a Committee"], ["99.2", "Press release dated October 16, 2003"]]
+        body = TABLE_LIST.replace("Item 9.01", "Item 7.").replace("(d)", "(c)")
+        found = loader.item_links(result(body), BARE, lambda passage: rows if passage.kind == "table" else None, lambda name: None,
+                                  asking({"press.htm": True})[0])
+        self.assertEqual(found.bases, {"item_7": {"press.htm": loader.BASIS_DESCRIPTION}})
+
+    def test_nothing_is_linked_without_one_clear_match(self):
+        both = ITEMS.replace("99.1 Resolutions", "99.1 Press release and resolutions")
+        cases = ((ITEMS, BARE, {"press.htm": True, "res.htm": True}, {}),          # both say they are releases
+                 (ITEMS, BARE, {}, {}),                                             # neither does
+                 (both, BARE, {"press.htm": True}, {}),                             # both numbers are described as releases
+                 (ITEMS, BARE, {"press.htm": True}, {"press.htm": (99, "3")}),      # it prints a number of its own
+                 (ITEMS, [("EX-99", "res.htm"), ("EX-99.3", "press.htm")], {"press.htm": True}, {}))     # listed with a part
+        for body, listing, releases, numbers in cases:
+            with self.subTest(releases=releases, numbers=numbers, listing=listing):
+                found = loader.item_links(result(body), listing, None, numbers.get, asking(releases)[0])
+                self.assertEqual(found.bases, {"item_5": {}, "item_7": {}})
+        self.assertEqual(loader.item_links(result(ITEMS), BARE, None, lambda name: None).bases, {"item_5": {}, "item_7": {}})
+
+    def test_a_number_the_index_places_is_not_asked_about(self):
+        is_release, asked = asking({"press.htm": True})
+        found = loader.item_links(result(ITEMS), [("EX-99.1", "res.htm"), ("EX-99.2", "press.htm")], None, lambda name: None, is_release)
+        self.assertEqual(found.bases["item_7"], {"res.htm": loader.BASIS_NUMBER, "press.htm": loader.BASIS_NUMBER})
+        self.assertEqual(asked, [])
+
+
+def exhibit(name, raw):
+    return loader.Exhibit("EX-99", name, loader.exhibit_narrative(Document.of(f"{BASE}/{name}", name, raw, FilingId(CIK, ACCESSION)), "EX-99"))
+
+
+class SaysItIsAReleaseTest(unittest.TestCase):
+    def test_a_title_or_a_top_line(self):
+        for raw in (b"<DOCUMENT>\n<TYPE>EX-99\n<FILENAME>press.htm\n<TEXT>\n<html><head><title>Press Release</title></head><body>"
+                    b"<p>Bank of America Prices Euro Offering</p></body></html>",
+                    b"<html><body><p><b>NEWS RELEASE</b></p><p>3Q 2026 Earnings Release</p></body></html>",
+                    b"<html><body><p>Acme Corp</p><p><b>FOR IMMEDIATE RELEASE:</b></p><p>Text.</p></body></html>"):
+            with self.subTest(raw=raw):
+                self.assertTrue(loader.says_it_is_a_release(exhibit("press.htm", raw), raw))
+
+    def test_other_tops(self):
+        five = b"".join(b"<p><b>Heading %d</b></p>" % n for n in range(5))
+        for raw in (b"<html><head><title>WRITTEN CONSENT TO ACTION</title></head><body><p>RESOLVED, that</p></body></html>",
+                    b"<html><body><p>EARNINGS RELEASE FINANCIAL SUPPLEMENT</p><p>Text.</p></body></html>",
+                    b"<html><body><p>Acme issues a press release on its results.</p></body></html>",
+                    b"<html><body>" + five + b"<p>Press Release</p></body></html>"):
+            with self.subTest(raw=raw):
+                self.assertFalse(loader.says_it_is_a_release(exhibit("res.htm", raw), raw))
+
+
+PRIMARY = f"<html><body><p>FORM 8-K</p><p>ACME CORP</p>{ITEMS}</body></html>".encode()
+INDEX = b"""<table class="tableFile"><tr><th>Seq</th><th>Description</th><th>Document</th><th>Type</th></tr>
+<tr><td>1</td><td></td><td>acme-8k.htm</td><td>8-K</td></tr><tr><td>2</td><td></td><td>res.htm</td><td>EX-99</td></tr>
+<tr><td>3</td><td></td><td>press.htm</td><td>EX-99</td></tr></table>"""
+PAGES = {f"{BASE}/{ACCESSION}-index.htm": INDEX, f"{BASE}/acme-8k.htm": PRIMARY,
+         f"{BASE}/res.htm": b"<html><head><title>WRITTEN CONSENT</title></head><body><p><b>WRITTEN CONSENT</b></p></body></html>",
+         f"{BASE}/press.htm": b"<html><head><title>Press Release</title></head><body><p>Acme Prices Notes</p></body></html>"}
+
+
+class OutputTest(unittest.TestCase):
+    def setUp(self):
+        loader.clear_cache()
+        self.addCleanup(loader.clear_cache)
+        self.sec = FakeSec(dict(PAGES))
+        for target, value in (("linkgraph.sources.sec.transport.http_get", self.sec), ("linkgraph.filing.resolve_entity", mock.Mock(return_value=ENTITY)),
+                              ("linkgraph.filing._filing", mock.Mock(return_value=dict(FILING)))):
+            patcher = mock.patch(target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_filing_exhibits_links_the_press_release(self):
+        out = filing.exhibits(ACCESSION, "ACME", None, types=("EX-99",))
+        self.assertEqual(out["item_exhibits"], {"item_5": [], "item_7": ["press.htm"]})
+        self.assertEqual([e["item_link_bases"] for e in out["exhibits"]], [{}, {"item_7": "description"}])
+        self.assertEqual(sum("linked to none" in note for note in out["notes"]), 1)
+
+    def test_an_exhibit_that_cannot_be_read_says_nothing(self):
+        del self.sec.pages[f"{BASE}/press.htm"]
+        self.assertEqual(loader.load_item_links(FILING).items, {"item_5": (), "item_7": ()})
+
+
+if __name__ == "__main__":
+    unittest.main()

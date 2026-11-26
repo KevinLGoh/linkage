@@ -447,6 +447,7 @@ def _matching(cited: tuple[int, str | None], said_exhibit: bool, listed: Sequenc
 # How a link was made, strongest first. An item keeps the strongest basis for each exhibit.
 BASIS_NUMBER = "number"                 # the item's text or its exhibit list names the exhibit's number
 BASIS_EXHIBIT_HEADING = "exhibit_heading"   # a number the index page's types cannot place, matched to the number the exhibit prints
+BASIS_DESCRIPTION = "description"       # such a number, described as a press release, matched to the one exhibit that says it is one
 BASIS_EXHIBIT_INDEX = "exhibit_index"   # the exhibit index after the signatures names it, tied to the exhibit-list item
 BASIS_OTHER_ITEM = "other_item"         # an item that names it says it answers this item too
 BASIS_ONLY_EXHIBIT = "only_exhibit"     # the item says "attached as an exhibit" with no number, and the filing lists one exhibit
@@ -497,6 +498,24 @@ def own_exhibit_number(exhibit: Exhibit) -> Number | None:
     return labelled
 
 
+# A row of the 8-K's exhibit list that describes its exhibit as a press or news release, "99.2 News Release disseminated on ...".
+# "Earnings release" is left out, since "Earnings Release Financial Supplement" is not one. An exhibit says it is one in a title
+# or a top line that is only "Press Release", "News Release" or "For Immediate Release".
+_RELEASE = re.compile(r"\b(?:press|news)\s+release\b", re.IGNORECASE)
+_RELEASE_MARK = re.compile(r"(?:press|news)\s+release|for\s+immediate\s+release", re.IGNORECASE)
+_HTML_TITLE = re.compile(rb"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+
+
+def says_it_is_a_release(exhibit: Exhibit, content: bytes) -> bool:
+    """Whether an exhibit's HTML title, or one of its first HEADING_PASSAGES passages past SEC's lines of its type and file name,
+    is only "Press Release", "News Release" or "For Immediate Release". `content` is the exhibit's bytes."""
+    title = _HTML_TITLE.search(content)
+    texts = [html.unescape(title.group(1).decode(exhibit.narrative.documents[0].encoding, "replace"))] if title else []
+    top = (" ".join(passage.text.split()) for passage in exhibit.narrative.result.blocks)
+    texts += [text for text in top if text.upper() != exhibit.type.upper() and text != exhibit.name][:HEADING_PASSAGES]
+    return any(_RELEASE_MARK.fullmatch(" ".join(text.split()).strip(" .:")) for text in texts)
+
+
 @dataclass(frozen=True)
 class ItemLinks:
     items: dict[str, tuple[str, ...]]           # each item section, in section order: its exhibits, in listing order
@@ -518,6 +537,30 @@ def _list_table_numbers(rows: Rows, written: frozenset[str] = frozenset()) -> li
         if match is None or _item_like(match.group(2), written):
             return []
         found.append((exhibit_number(f"EX-{match.group(2)}"), bool(match.group(1))))
+    return found
+
+
+def _descriptions(blocks: Sequence[NarrativeBlock], table_rows: Callable[[NarrativeBlock], Rows | None] | None,
+                  written: frozenset[str]) -> dict[Number, list[str]]:
+    """What each row of an exhibit list outside the front matter says after its number, "99.2 News Release ...", in text or in
+    a data table whose first filled cell is the number."""
+    found: dict[Number, list[str]] = {}
+    for passage in blocks:
+        if passage.section_key == "front_matter":
+            continue
+        rows: list[str] = []
+        if passage.kind != "table":
+            rows = [" ".join(passage.text.split())]
+        elif table_rows is not None:
+            for row in table_rows(passage) or ():
+                cells = [cell for cell in row if cell]
+                match = _TABLE_NUMBER.fullmatch(cells[0]) if len(cells) > 1 else None
+                if match:
+                    rows.append(f"{match.group(2)} {' '.join(cells[1:])}")
+        for text in rows:
+            match = _LIST_ROW.match(text)
+            if match and not _item_like(match.group(1), written):
+                found.setdefault(exhibit_number(f"EX-{match.group(1)}"), []).append(text[match.end():])
     return found
 
 
@@ -550,12 +593,14 @@ def _exhibit_index(blocks: Sequence[NarrativeBlock], table_rows: Callable[[Narra
 
 def item_links(result: NarrativeDocument, listing: Sequence[tuple[str, str]],
                table_rows: Callable[[NarrativeBlock], Rows | None] | None = None,
-               own_number: Callable[[str], Number | None] | None = None) -> ItemLinks:
+               own_number: Callable[[str], Number | None] | None = None,
+               is_release: Callable[[str], bool] | None = None) -> ItemLinks:
     """Link an 8-K's item sections to the listed exhibits they name. `listing` is (type, name) pairs as `exhibit_names` gives
     them. `table_rows` gives a table passage's rows, so a data table laid out as an exhibit list counts as the list; without it a
     table names nothing. `own_number` gives the number a listed exhibit prints for itself (`own_exhibit_number`), or None; it is
-    asked only about the exhibits a number could mean when the index page's types cannot place it. The rules, each deterministic,
-    and none links to an item the filing does not have:
+    asked only about the exhibits a number could mean when the index page's types cannot place it, and so is `is_release`, which
+    says whether a listed exhibit says at its top that it is a press release (`says_it_is_a_release`). The rules, each
+    deterministic, and none links to an item the filing does not have:
 
     - number: an item's passages name the exhibit's number, "furnished as Exhibit 99.1", or open a row of its list with it,
       "99.1 Press release", in text or in a data table whose rows all open with exhibit numbers. A row opening "1.01", which
@@ -564,6 +609,10 @@ def item_links(result: NarrativeDocument, listing: Sequence[tuple[str, str]],
       its base number, as two bare EX-99s, or one numbered otherwise, as EX-99.1 for the 8-K's "Exhibit 99.2". The exhibit of
       that base number that prints the number itself at its top, "Exhibit 99.2" (`own_exhibit_number`), is linked, if exactly one does; a note says so
       when that number differs from the index page's. No exhibit is linked by its position.
+    - description: as exhibit_heading, where no exhibit prints the number: the 8-K's exhibit list describes that number, and no
+      other of its base, as a press or news release, "99.2 News Release disseminated on ...", and exactly one exhibit of that
+      base says at its top that it is one, is listed with no part, as a bare EX-99, and prints no number. A note says so. When
+      a number stays unplaced so, a note names the bare exhibits that print none.
     - exhibit_index: an exhibit index after the signatures names it, tied to Item 9.01 (Item 7 before August 2004). A filing
       without that item ties the index to nothing, and `outside_items` says the index names it.
     - other_item: a passage of one item says it is furnished "pursuant to both Item 2.02 and Item 7.01", and both items are in
@@ -576,6 +625,9 @@ def item_links(result: NarrativeDocument, listing: Sequence[tuple[str, str]],
     does not say which item the exhibit answers, so it links nothing; `outside_items` records it. Only the word "Exhibit" before
     a number counts there, since a cover page opens lines with street numbers."""
     numbered = [(exhibit_number(exhibit_type), name) for exhibit_type, name in listing]
+    listed_as: dict[str, Number] = {}
+    for number, name in numbered:
+        listed_as.setdefault(name, number)
     written = frozenset(exhibit_type[3:] for exhibit_type, _ in listing if _ITEM_NUMBER.fullmatch(exhibit_type[3:]))
     order = list(dict.fromkeys(name for _, name in listing))
     keys = [s.key for s in result.sections if s.item]
@@ -585,26 +637,53 @@ def item_links(result: NarrativeDocument, listing: Sequence[tuple[str, str]],
 
     printed: dict[str, Number | None] = {}
     by_own_number: set[str] = set()
+    released: dict[str, bool] = {}
+    by_description: dict[str, Number] = {}
+    unplaced: list[Number] = []
+    descriptions = _descriptions(result.blocks, table_rows, written) if is_release is not None else {}
+
+    def printed_number(name: str) -> Number | None:
+        if name not in printed:
+            printed[name] = own_number(name) if own_number is not None else None
+        return printed[name]
+
+    def by_release(cited: Number) -> list[str]:
+        if is_release is None or cited[1] is None:
+            return []
+        described = {number for number, texts in descriptions.items()
+                     if number[0] == cited[0] and any(_RELEASE.search(text) for text in texts)}
+        candidates = list(dict.fromkeys(name for number, name in numbered if number[0] == cited[0]))
+        for name in candidates:
+            if name not in released:
+                released[name] = is_release(name)
+        marked = [name for name in candidates if released[name]]
+        if described != {cited} or len(marked) != 1 or listed_as[marked[0]][1] is not None or printed_number(marked[0]) is not None:
+            return []
+        by_description[marked[0]] = cited
+        return marked
 
     def by_heading(cited: Number, said_exhibit: bool) -> list[str]:
         if own_number is None or (cited[1] is None and not said_exhibit):
             return []
         candidates = list(dict.fromkeys(name for number, name in numbered if number[0] == cited[0]))
-        for name in candidates:
-            if name not in printed:
-                printed[name] = own_number(name)
-        found = [name for name in candidates if printed[name] == cited]
+        found = [name for name in candidates if printed_number(name) == cited]
         if len(found) != 1:
             return []
         by_own_number.add(found[0])
         return found
 
-    def resolved(numbers: Sequence[tuple[Number, bool]]) -> list[tuple[str, bool]]:
-        """Each exhibit the numbers name, with whether it was found by the number it prints rather than by its listed type."""
-        found = []
+    def resolved(numbers: Sequence[tuple[Number, bool]]) -> list[tuple[str, str | None]]:
+        """Each exhibit the numbers name, with the basis it was found by if not its listed type: BASIS_EXHIBIT_HEADING or
+        BASIS_DESCRIPTION."""
+        found: list[tuple[str, str | None]] = []
         for cited, said_exhibit in numbers:
-            matched = _matching(cited, said_exhibit, numbered)
-            found += [(name, False) for name in matched] or [(name, True) for name in by_heading(cited, said_exhibit)]
+            matched = [(name, None) for name in _matching(cited, said_exhibit, numbered)]
+            matched = matched or [(name, BASIS_EXHIBIT_HEADING) for name in by_heading(cited, said_exhibit)]
+            if not matched and (cited[1] is not None or said_exhibit) and any(number[0] == cited[0] for number, _ in numbered):
+                matched = [(name, BASIS_DESCRIPTION) for name in by_release(cited)]
+                if not matched:
+                    unplaced.append(cited)
+            found += matched
         return found
 
     def named(numbers: Sequence[tuple[Number, bool]]) -> list[str]:
@@ -613,22 +692,22 @@ def item_links(result: NarrativeDocument, listing: Sequence[tuple[str, str]],
     unnumbered: dict[str, bool] = {key: False for key in keys}
     for passage in result.blocks:
         if passage.section_key in bases:
-            for name, by_own in resolved(_numbers(passage, table_rows, written)):
-                bases[passage.section_key].setdefault(name, BASIS_EXHIBIT_HEADING if by_own else BASIS_NUMBER)
+            for name, basis in resolved(_numbers(passage, table_rows, written)):
+                bases[passage.section_key].setdefault(name, basis or BASIS_NUMBER)
             unnumbered[passage.section_key] |= passage.kind != "table" and any(
                 not _NOT_NOW.search(passage.text[:m.start()]) for m in _UNNUMBERED.finditer(passage.text))
         elif passage.section_key == "front_matter" and passage.kind != "table":
             for name in named([(cited, True) for cited, said_exhibit in _cited_numbers(passage.text) if said_exhibit]):
                 outside.setdefault(name, []).append("front_matter")
 
-    indexed_by: dict[str, bool] = {}
-    for name, by_own in resolved(_exhibit_index(result.blocks, table_rows, written)):
-        indexed_by.setdefault(name, by_own)
+    indexed_by: dict[str, str | None] = {}
+    for name, basis in resolved(_exhibit_index(result.blocks, table_rows, written)):
+        indexed_by.setdefault(name, basis)
     indexed = list(indexed_by)
     list_item = next((key for key in EXHIBIT_LIST_ITEMS if key in bases), None)
     for name in indexed:
         if list_item is not None:
-            bases[list_item].setdefault(name, BASIS_EXHIBIT_HEADING if indexed_by[name] else BASIS_EXHIBIT_INDEX)
+            bases[list_item].setdefault(name, indexed_by[name] or BASIS_EXHIBIT_INDEX)
         else:
             outside.setdefault(name, []).append("exhibit_index")
 
@@ -650,21 +729,28 @@ def item_links(result: NarrativeDocument, listing: Sequence[tuple[str, str]],
     else:
         only = only_kind = None
     for key in keys:
-        if unnumbered[key] and only is not None and not any(basis in (BASIS_NUMBER, BASIS_EXHIBIT_HEADING) for basis in bases[key].values()):
+        if unnumbered[key] and only is not None and not any(basis in (BASIS_NUMBER, BASIS_EXHIBIT_HEADING, BASIS_DESCRIPTION)
+                                                             for basis in bases[key].values()):
             bases[key].setdefault(only, BASIS_ONLY_EXHIBIT)
             if bases[key][only] == BASIS_ONLY_EXHIBIT:
                 notes.append(f"{key} says an exhibit is attached without giving its number; it is linked to {only} only because that "
                              f"is the one {only_kind} the filing lists")
 
     linked = {name for found in bases.values() for name in found}
-    listed_as = {}
-    for number, name in numbered:
-        listed_as.setdefault(name, number)
     for name in order:
         own, listed = printed.get(name), listed_as[name]
         if name in by_own_number and own is not None and (own[0] != listed[0] or listed[1] not in (None, own[1])):
             notes.append(f"{name} prints its own number, Exhibit {_shown(own)}, where the index page lists it as EX-{_shown(listed)}; "
                          "it is matched by the number it prints")
+    for name, cited in by_description.items():
+        notes.append(f"{name} prints no number of its own; it is linked as Exhibit {_shown(cited)} because the 8-K's exhibit list "
+                     f"describes only that EX-{cited[0]} as a press or news release, and {name} alone of the filing's EX-{cited[0]}s "
+                     "says at its top that it is one")
+    for cited in dict.fromkeys(unplaced) if own_number is not None else ():
+        bare = [name for name in order if listed_as[name] == (cited[0], None) and name not in linked and printed.get(name, 0) is None]
+        if cited[1] is not None and bare:
+            notes.append(f"the 8-K names Exhibit {_shown(cited)}, but the index page lists {', '.join(bare)} as a bare EX-{cited[0]} "
+                         "that prints no number of its own, and nothing else says which exhibit that is, so it is linked to none")
     unindexed = [name for name in order if name in indexed and name not in linked]
     if unindexed and list_item is None:
         notes.append(f"the exhibit index after the signatures names {', '.join(unindexed)}, but the filing has no Item 9.01 (Item 7 "
@@ -686,9 +772,9 @@ def item_exhibits(result: NarrativeDocument, listing: Sequence[tuple[str, str]])
 def load_item_links(filing: Mapping[str, Any], table_rows: Callable[[FilingNarrative, NarrativeBlock], Rows | None] | None = None) -> ItemLinks:
     """`item_links` for an 8-K or 8-K/A, from its primary document as `load` reads it and its index page's exhibits. Both are
     cached, and an 8-K's primary document is small, so this costs little beside loading its exhibits. An exhibit is read here
-    only to see the number it prints, when the index page's types cannot place a number the 8-K names; one that cannot be read,
-    or is not HTML or plain text, prints none. `table_rows` reads a table passage of that document, which this package's document
-    layer cannot do itself."""
+    only to see the number it prints, or whether it says it is a press release, when the index page's types cannot place a number
+    the 8-K names; one that cannot be read, or is not HTML or plain text, prints none and says nothing. `table_rows` reads a
+    table passage of that document, which this package's document layer cannot do itself."""
     if filing["form"] not in CURRENT_REPORTS:
         raise LinkgraphError(f"form {filing['form']} has no 8-K items to link exhibits to")
     loaded = load(filing)
@@ -703,7 +789,16 @@ def load_item_links(filing: Mapping[str, Any], table_rows: Callable[[FilingNarra
             return own_exhibit_number(_exhibit(filing, types[name], name))
         except LinkgraphError:
             return None
-    return item_links(loaded.result, listing, rows, printed)
+
+    def release(name: str) -> bool:
+        if not _READ_NAME.fullmatch(name):
+            return False
+        try:
+            exhibit = _exhibit(filing, types[name], name)
+            return says_it_is_a_release(exhibit, _transport.http_get(exhibit.narrative.documents[0].source.document.url))
+        except LinkgraphError:
+            return False
+    return item_links(loaded.result, listing, rows, printed, release)
 
 
 def load_item_exhibits(filing: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
