@@ -1,9 +1,10 @@
 """Behaviour baseline for linkgraph: record its offline outputs on a corpus of filings, or check that they are unchanged.
 
-    python -m tests.output_baseline record  --corpus DIR --out FILE      [--slots a,b] [--jobs N]
-    python -m tests.output_baseline compare --corpus DIR --baseline FILE [--slots a,b] [--jobs N] [--strict-parser-digest]
+    python -m tests.output_baseline record  [--corpus DIR] --out FILE      [--slots a,b] [--jobs N]
+    python -m tests.output_baseline compare [--corpus DIR] --baseline FILE [--slots a,b] [--jobs N] [--strict-parser-digest]
 
-DIR holds one directory per filing (a slot) with its .htm documents. Only DIR/*/*.htm is read. Every output comes from
+DIR holds one directory per filing (a slot) with its .htm documents; it defaults to the development split under
+linkgraph/annotation/filings/, where annotation/fetch_corpus.py puts it. Only DIR/*/*.htm is read. Every output comes from
 file bytes through linkgraph's own functions; sockets are refused for the whole run, so nothing can be fetched.
 
 compare exits 0 only when every recorded output is identical, and prints the first differing paths of each section
@@ -30,6 +31,7 @@ from .baseline_capture import Slot, canonical, discover, linkgraph_modules, obse
 FORMAT = "linkgraph-output-baseline/1"
 DEFAULT_PRIMARY_PATTERN = r"10-?k"
 PARSER_FILE = Path("documents/blocks/_html_parser.py")
+DEFAULT_CORPUS = Path(__file__).resolve().parents[1] / "linkgraph" / "annotation" / "filings" / "development"
 
 
 def _use_package_root(root: str | None) -> None:
@@ -176,7 +178,7 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     commands = parser.add_subparsers(dest="command", required=True)
     for command in ("record", "compare"):
         sub = commands.add_parser(command)
-        sub.add_argument("--corpus", type=Path, required=True, help="directory of slot directories holding .htm documents")
+        sub.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS, help="directory of slot directories holding .htm documents")
         sub.add_argument("--slots", help="comma-separated slot names, for a quick run")
         sub.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1), help="worker processes; 1 runs in this process")
         sub.add_argument("--package-root", help="directory to import linkgraph from, ahead of the usual path")

@@ -55,6 +55,7 @@ def linkgraph_modules() -> SimpleNamespace:
         "rules": "linkgraph.documents.blocks.rules",
         "tree": "linkgraph.documents.blocks.tree",
         "block_checks": "linkgraph.documents.blocks.invariants",
+        "passage_checks": "linkgraph.documents.passages.invariants",
         "passages": "linkgraph.documents.passages",
         "narrative_loader": "linkgraph.documents.loader",
         "reader": "linkgraph.tables.reader",
@@ -394,8 +395,7 @@ def observe(slot: Slot) -> dict[str, Any]:
             "content_sha256": document.content_sha256, "delivery_script_removed": removed,
             "digest": document.digest, "benchmark_digest": lg.rules.digest(benchmark_blocks),
             "benchmark_blocks": len(benchmark_blocks),
-            "order_problems": lg.block_checks.order_problems(document),
-            "overlap_problems": lg.block_checks.overlap_problems(document),
+            "problems": lg.block_checks.all_problems(document, raw),
             "document": document.to_mapping(),
         })
         facts_record, by_id = _facts(lg, slot, name, raw)
@@ -410,6 +410,7 @@ def observe(slot: Slot) -> dict[str, Any]:
         "digest": result.digest, "status": result.status, "ruleset": result.ruleset, "form": result.form,
         "narrative_ids": [p.narrative_id for p in result.blocks],
         "section_gaps": lg.narrative_loader.section_gaps(result),
+        "problems": lg.passage_checks.all_problems(result, documents),
         "narrative": result.to_mapping(),
     })
 
