@@ -1,5 +1,6 @@
 """Read a plain-text table block, as the plain-text block rules found it, into rows. Columns are where every row leaves a gutter
-of two or more spaces; there are no scales, currencies or warnings, since nothing here reads the figures."""
+of two or more spaces or a dot leader, and a name wrapped onto more lines is one row; there are no scales, currencies or
+warnings, since nothing here reads the figures."""
 
 from __future__ import annotations
 
