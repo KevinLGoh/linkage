@@ -351,12 +351,19 @@ class TextTable:
 
 _OPEN_END = re.compile(r"(?:[,&/(-]|\b(?:of|de|del|des|du|da|do|and|the|for|y|e|et|und|in|on|to|at|by|with|or))$",
                        re.IGNORECASE)
+_TAKEN_UP = re.compile(r"&|(?:and|of)\b", re.IGNORECASE)
+
+
+def _left_open(name: str) -> bool:
+    """A name ending in a connector or a comma, or with a bracket it has not closed, as "Acme Laboratories (Puerto"."""
+    return bool(_OPEN_END.search(name)) or name.count("(") > name.count(")") or name.count("[") > name.count("]")
 
 
 def _rows(body: list[SourceLine], spans: list[tuple[int, int]], written: frozenset[str]) -> list[list[str]]:
     """One row per entry: a name wrapped onto more lines is joined, cell by cell. A line with only its first column filled
     goes on into the indented lines under it until one fills the other columns, or else ends the row above when it is
-    indented further than that row or the row's name is left open, as after "of" or a comma. Where most rows are set apart by
+    indented further than that row, the row's name is left open, as after "of" or a comma or inside a bracket, or the line
+    takes it up in lower case or with "&", "and" or "of". Where most rows are set apart by
     blank lines, such a line set solid under a row ends it too. In a table of three or more columns, a row whose last column
     is empty, as a contents entry whose title wraps before its page number, takes the lines that go on in the column it
     ended in, with its first column empty; lines above the first row to fill the first column are column labels, and are
@@ -380,7 +387,8 @@ def _rows(body: list[SourceLine], spans: list[tuple[int, int]], written: frozens
         joins = bool(rows) and not label and (
             wraps or (open_head and line.indent > starts[-1].indent)
             or (first_only and not labels[-1] and (solid or not heads and (
-                line.indent > starts[-1].indent or bool(_OPEN_END.search(rows[-1][0])) or cells[0][:1].islower()))))
+                line.indent > starts[-1].indent or _left_open(rows[-1][0]) or cells[0][:1].islower()
+                or bool(_TAKEN_UP.match(cells[0]))))))
         if joins:
             rows[-1] = [" ".join(filter(None, pair)) for pair in zip(rows[-1], cells)]
             open_head = open_head and first_only

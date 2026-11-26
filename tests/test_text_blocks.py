@@ -256,6 +256,23 @@ class BlockRulesTest(unittest.TestCase):
         solid = raw.replace(b"\n\n\n", b"\n")
         self.assertEqual(len(table_rows([line for line in source_lines(solid, "utf-8") if line.stripped]).rows), 5)
 
+    def test_a_name_left_in_a_bracket_or_taken_up_with_a_connector_is_one_row_in_a_solid_table(self):
+        raw = (b"Acme Fermentation Products (Puerto        Puerto Rico\n"
+               b"Rico), Inc.\n"
+               b"Acme Smith, Jones                         Delaware\n"
+               b"& Co. Limited\n"
+               b"Acme Steel Works                          Ohio\n"
+               b"And Foundry Company\n"
+               b"Acme Specialized Services, Inc.           Utah\n"
+               b"Acme Trade Services, Ltd.\n"
+               b"Acme Laboratories                         Delaware\n"
+               b"Purchasing Company LLC\n")
+        rows = table_rows([line for line in source_lines(raw, "utf-8") if line.stripped]).rows
+        self.assertEqual(rows, (
+            ("Acme Fermentation Products (Puerto Rico), Inc.", "Puerto Rico"), ("Acme Smith, Jones & Co. Limited", "Delaware"),
+            ("Acme Steel Works And Foundry Company", "Ohio"), ("Acme Specialized Services, Inc.", "Utah"),
+            ("Acme Trade Services, Ltd.", ""), ("Acme Laboratories", "Delaware"), ("Purchasing Company LLC", "")))
+
     def test_a_title_wrapped_before_its_page_number_is_one_row(self):
         raw = (b"                                                       PAGE\n"
                b"SECTION 4.  CONDITIONS PRECEDENT TO ADDITIONAL LOANS\n"
