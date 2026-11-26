@@ -1,0 +1,12 @@
+{
+ "rules_sha256": "3ccdbb6cc657fe75b41209119449cfeba4f9b3a90d99368d6f2969754a9b303e",
+ "pool_sizes": {
+  "ex21": 53,
+  "hard": 2457,
+  "random": 19865,
+  "rule_named": 58,
+  "rule_unnamed": 321,
+  "rules_v2": 14,
+  "tables": 23
+ }
+}
