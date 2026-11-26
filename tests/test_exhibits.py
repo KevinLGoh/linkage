@@ -325,6 +325,7 @@ class DataTableLabelsTest(unittest.TestCase):
                      (("Anvils", "Rockets", "Skates"), ("Magnets", "Springs", "Glue")),
                      (("2026", "2026"), ("1,300", "1,204")),
                      (("Revenue grew because prices rose.", "Note"), ("Net income", "210")),
+                     (("Contact:", "Investor Relations"), ("Phone:", "555-0100")), (("By:", "/s/ Jane Roe"), ("Date:", "3/1/2026")),
                      (("Product", "Milestone"),)):
             with self.subTest(rows=rows):
                 view = self.view(*rows)

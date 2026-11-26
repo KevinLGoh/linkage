@@ -161,8 +161,10 @@ LABEL_CELL_WORDS = 8
 
 
 def _reads_as_label(cell: str) -> bool:
-    """A short column label such as "Product/Project", "Year Ended June 30," or "2026": no sentence, and no figure but a date."""
-    if len(cell) > LABEL_CELL_CHARACTERS or len(cell.split()) > LABEL_CELL_WORDS or cell.endswith((".", "!", "?", ";")) or ". " in cell:
+    """A short column label such as "Product/Project", "Year Ended June 30," or "2026": no sentence, and no figure but a date. A
+    cell ending in a colon, "Contact:", names the value beside it, and "/s/ Jane Roe" is a signature, so neither is a label."""
+    if len(cell) > LABEL_CELL_CHARACTERS or len(cell.split()) > LABEL_CELL_WORDS or cell.endswith((".", "!", "?", ";", ":")) \
+            or ". " in cell or cell.startswith("/s/"):
         return False
     if _YEAR.fullmatch(cell):
         return True
