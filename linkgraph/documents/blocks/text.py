@@ -1,4 +1,4 @@
-"""Plain-text document to canonical UnstructuredDocument, ruleset plaintext_v2. Exhibits filed before about 2001 are typed
+"""Plain-text document to canonical UnstructuredDocument, ruleset plaintext_v3. Exhibits filed before about 2001 are typed
 text in SEC's SGML wrapper. The rules read the shape of the text only: lines, blank lines, indentation and aligned columns.
 Spans are byte offsets into the document's content, as for HTML, and the HTML ruleset is not touched by anything here.
 
@@ -28,7 +28,7 @@ from .models import (
 from .rules import normalise
 from .tree import decode, visible_characters
 
-TEXT_RULESET = "plaintext_v2"
+TEXT_RULESET = "plaintext_v3"
 
 # SEC's wrapper: header fields whose value runs to the end of the line, and tags that mark structure. <TABLE>, <CAPTION>, <S>,
 # <C> and <FN> are the old EDGAR table markup, <R> marks a revision.
