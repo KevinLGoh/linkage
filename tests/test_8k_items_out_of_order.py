@@ -26,6 +26,11 @@ LISTED_FIRST = f"""{COVER}
 <p><b>Item 8.01 Other Events</b></p><p><b>Item 7.01 Regulation FD Disclosure</b></p>
 <p><b>Item 7.01 Regulation FD Disclosure.</b></p><p>{LONG}</p>
 <p><b>Item 8.01 Other Events.</b></p><p>The Company announced a dividend. {LONG}</p>{SIGNATURE}"""
+# A list of items, then a label whose only text points to the next item: one label of each item stays.
+LISTED_THEN_POINTING = f"""{COVER}
+<p><b>Item 1.01 Entry into a Material Definitive Agreement</b></p><p><b>Item 2.01 Completion of Acquisition</b></p>
+<p><b>Item 1.01 Entry into a Material Definitive Agreement.</b></p><p>See Item 2.01.</p>
+<p><b>Item 2.01 Completion of Acquisition or Disposition of Assets.</b></p><p>{LONG}</p>{SIGNATURE}"""
 # Labels with nothing of their own: a caption alone, an exhibit list, and a label straight after another.
 NOTHING_OF_THEIR_OWN = f"""{COVER}
 <p><b>Item 9.01 Financial Statements and Exhibits.</b></p>{EXHIBITS}
@@ -53,9 +58,9 @@ OLD_MENTIONS = f"""{COVER}
 <p>Item 9 of the earlier report described the conference call. {LONG}</p>
 <p><b>Item 5.</b></p><p>{LONG}</p>{SIGNATURE}"""
 SHAPES = {"eight_before_seven": EIGHT_BEFORE_SEVEN, "nine_not_last": NINE_NOT_LAST, "caption_next": CAPTION_NEXT,
-          "run_in": RUN_IN, "listed_first": LISTED_FIRST, "nothing_of_their_own": NOTHING_OF_THEIR_OWN,
-          "after_signatures": AFTER_SIGNATURES, "old_seven_before_five": OLD_SEVEN_BEFORE_FIVE,
-          "old_twelve_first": OLD_TWELVE_FIRST, "old_mentions": OLD_MENTIONS}
+          "run_in": RUN_IN, "listed_first": LISTED_FIRST, "listed_then_pointing": LISTED_THEN_POINTING,
+          "nothing_of_their_own": NOTHING_OF_THEIR_OWN, "after_signatures": AFTER_SIGNATURES,
+          "old_seven_before_five": OLD_SEVEN_BEFORE_FIVE, "old_twelve_first": OLD_TWELVE_FIRST, "old_mentions": OLD_MENTIONS}
 
 
 def item_of(result, start: str) -> str:
@@ -92,6 +97,11 @@ class DecimalOutOfOrderTest(unittest.TestCase):
         self.assertEqual(item_of(result, "Item 8.01 Other Events"), "front_matter")
         self.assertEqual(item_of(result, "The Company announced"), "item_8_01")
         self.assertEqual(result.notes, ())
+
+    def test_a_label_with_little_prose_after_a_list_of_items_stays(self):
+        result, _ = narrative(LISTED_THEN_POINTING)
+        self.assertEqual(keys(result), ["front_matter", "item_1_01", "item_2_01", "signatures"])
+        self.assertEqual(item_of(result, "See Item 2.01."), "item_1_01")
 
     def test_labels_with_nothing_of_their_own_are_noted(self):
         result, _ = narrative(NOTHING_OF_THEIR_OWN)

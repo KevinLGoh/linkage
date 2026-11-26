@@ -152,8 +152,8 @@ appears as a passage with empty text, so prose keeps its place around it.
 8. **8-K:** labels are decimal, such as `Item 2.02` or `ITEM 9.01.`, and only numbers in Form 8-K's item list count. A
    sub-item such as `Item 9.01(d)` is read as its item. A label may run into its first paragraph, or leave its caption to the
    next block. There are no parts, and the longest run in
-   ascending order is kept, as above. A label with no prose whose item comes again, before or after it, is a list of items, not
-   a start. This takes the place of step 2, because several short 8-K items in a row would look like a contents page. Form 8-K
+   ascending order is kept, as above. A label with no prose is a list of items, not a start, when its item comes again later or
+   came earlier in a label with prose, so one label of each item stays. This takes the place of step 2, because several short 8-K items in a row would look like a contents page. Form 8-K
    asks for numerical order, but some filings put an item elsewhere, such as Item 8.01 before Item 7.01, or Item 9.01 before
    the last item. A label outside the ascending run is also a start when its item is not already one, it has a caption, it has
    at least 40 characters of prose of its own outside table cells, the label just before it has text of its own, so the two are

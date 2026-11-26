@@ -7,9 +7,9 @@ resolved to the caption it quotes, or else to the usual title for that item, if 
 
 An 8-K has its own rules. Its labels are decimal, like "Item 2.02", and may run into their first paragraph or put the caption in
 the next block. It lists only the items it reports, normally in ascending order, so the longest run in canonical order is kept
-first. A label with no prose whose item comes again later is a list of items and is dropped. A label outside that run is then
-kept too when it is a real one: its item is not already kept, it has a caption and prose of its own, it is not in a list of
-labels, and it comes before the signatures. Every 8-K item is content, and neither pointers nor the title fallback apply.
+first. A label with no prose is a list of items and is dropped when its item comes again later, or came earlier in a label
+with prose. A label outside that run is then kept too when it is a real one: its item is not already kept, it has a caption
+and prose of its own, it is not in a list of labels, and it comes before the signatures. Every 8-K item is content, and neither pointers nor the title fallback apply.
 
 An 8-K filed before 23 August 2004 numbers its items 1 to 12, and nothing in the document gives its filing date. So a document
 with any decimal label is read only by the decimal numbering, as before, and one with none is read by the old numbering. A
@@ -163,13 +163,15 @@ def _labels_8k_before_2004(blocks: tuple[UnstructuredBlock, ...]) -> list[_Label
 
 
 def _without_empty_repeats(labels: list[_Label], blocks: tuple[UnstructuredBlock, ...]) -> list[_Label]:
-    """A label with no prose of its own whose item appears again is a list of items, not where the item starts. The list may
-    come after the labels, as links after the signatures do, and in an 8-K out of order it could otherwise outrun them."""
+    """A label with no prose of its own is a list of items, not where the item starts, when its item comes again later or came
+    earlier in a label with prose. So one label of each item stays, and links after the signatures cannot outrun the items."""
+    ends = [other.position for other in labels[1:]] + [len(blocks)]
+    empty = [_prose_between(blocks, label.position, end) < TOC_GAP_CHARACTERS for label, end in zip(labels, ends)]
     kept = []
     for index, label in enumerate(labels):
-        end = labels[index + 1].position if index + 1 < len(labels) else len(blocks)
-        again = any(other.item == label.item for other in labels if other is not label)
-        if not (again and _prose_between(blocks, label.position, end) < TOC_GAP_CHARACTERS):
+        later = any(other.item == label.item for other in labels[index + 1:])
+        earlier = any(other.item == label.item and not empty[at] for at, other in enumerate(labels[:index]))
+        if not (empty[index] and (later or earlier)):
             kept.append(label)
     return kept
 
