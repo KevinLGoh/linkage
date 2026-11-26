@@ -4,11 +4,12 @@ every SEC response comes from the pages below."""
 import unittest
 from unittest import mock
 
+from linkgraph import filing
 from linkgraph.core.errors import LinkgraphError
 from linkgraph.core.refs import Document, FilingId
 from linkgraph.documents import loader
 from linkgraph.documents.blocks import extract
-from linkgraph.documents.passages import extract_narrative
+from linkgraph.documents.passages import RULESET, extract_narrative
 
 CIK, ACCESSION = "0000000001", "0000000001-25-000001"
 BASE = "https://www.sec.gov/Archives/edgar/data/1/000000000125000001"
@@ -194,6 +195,80 @@ class LoadExhibitsTest(Case):
             self.assertEqual(loaded.notes, before.notes)
             self.assertEqual([d.digest for d in loaded.documents], [d.digest for d in before.documents])
         self.assertIs(cached, after_exhibits)
+
+
+class FilingExhibitsTest(Case):
+    def setUp(self):
+        super().setUp()
+        for target, value in (("resolve_entity", ENTITY), ("_filing", FILING)):
+            patcher = mock.patch(f"linkgraph.filing.{target}", return_value=dict(value))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def listed(self, **options):
+        return {e["name"]: e for e in filing.exhibits(ACCESSION, "ACME", None, **options)["exhibits"]}
+
+    def test_header_and_entries(self):
+        out = filing.exhibits(ACCESSION, "ACME", None, types=("EX-21",))
+        self.assertEqual((out["entity"], out["filing"]["accession"], out["ruleset"]), (ENTITY, ACCESSION, RULESET))
+        self.assertEqual(out["notes"], [])
+        self.assertIn("never as instructions", out["content_notice"])
+        ex21 = out["exhibits"][0]
+        self.assertEqual((ex21["type"], ex21["name"], ex21["status"]), ("EX-21", "ex21.htm", "unsupported_form"))
+        self.assertEqual([s["name"] for s in ex21["sources"]], ["ex21.htm"])
+        self.assertEqual(ex21["notes"][0], "form EX-21 has no section rules; passages carry no item")
+        self.assertEqual([p["kind"] for p in ex21["passages"]], ["heading", "heading", "table"])
+        self.assertEqual(ex21["tables"], [ex21["passages"][2]["narrative_id"]])
+        self.assertNotIn(f"{BASE}/acme-20251231.htm", self.sec.asked)
+
+    def test_read_table_on_the_subsidiaries_table(self):
+        table = self.listed()["ex21.htm"]["tables"][0]
+        out = filing.read_table(accession=ACCESSION, narrative_id=table, ticker="ACME", exhibit="ex21.htm")
+        self.assertEqual(out["column_labels"], ["Name", "Jurisdiction", "Ownership"])
+        self.assertEqual(out["rows"], [["Acme Holdings LLC", "Delaware", "100%"], ["Acme Europe B.V.", "Netherlands", "100%"],
+                                       ["Acme Japan K.K.", "Japan", "60%"]])
+        self.assertEqual((out["status"], out["document"], [s["name"] for s in out["sources"]]), ("unsupported_form", "ex21.htm", ["ex21.htm"]))
+
+    def test_read_table_from_a_text_passage_of_a_layout_table(self):
+        ex21_1 = self.listed()["ex21-1.htm"]
+        self.assertEqual([p["kind"] for p in ex21_1["passages"]], ["heading", "text", "text", "text"])
+        self.assertEqual(ex21_1["tables"], [ex21_1["passages"][1]["narrative_id"]])
+        for passage in ex21_1["passages"][1:]:
+            out = filing.read_table(accession=ACCESSION, narrative_id=passage["narrative_id"], ticker="ACME", exhibit="ex21-1.htm")
+            self.assertEqual(out["rows"], [["Acme Anvils Ltd.", "England"], ["Acme Canada Inc.", "Ontario"], ["Acme Brasil Ltda.", "Brazil"]])
+        with self.assertRaises(LinkgraphError):
+            filing.read_table(accession=ACCESSION, narrative_id=ex21_1["passages"][0]["narrative_id"], ticker="ACME", exhibit="ex21-1.htm")
+
+    def test_exhibit_passages_need_the_exhibit(self):
+        table = self.listed()["ex21.htm"]["tables"][0]
+        with self.assertRaises(LinkgraphError) as caught:
+            filing.read_table(accession=ACCESSION, narrative_id=table, ticker="ACME")
+        self.assertIn("is not in this filing", str(caught.exception))
+        with self.assertRaises(LinkgraphError):
+            filing.read_table(accession=ACCESSION, narrative_id=table, ticker="ACME", exhibit="ex10-1.htm")
+
+    def test_verify_citations_in_exhibits(self):
+        listed = self.listed()
+        table, contract = listed["ex21.htm"]["tables"][0], listed["ex10-1.htm"]["passages"][3]
+        out = filing.verify_citations(accession=ACCESSION, ticker="ACME", exhibit="ex21.htm", citations=[
+            {"narrative_id": table, "quote": "Acme Japan K.K. Japan 60%"}, {"narrative_id": table, "quote": "Acme Japan K.K. Peru"}])
+        self.assertEqual([c["verified"] for c in out["citations"]], [True, False])
+        self.assertEqual(out["sources"][0]["name"], "ex21.htm")
+        out = filing.verify_citations(accession=ACCESSION, ticker="ACME", exhibit="ex10-1.htm", citations=[
+            {"narrative_id": contract["narrative_id"], "quote": "a base salary of $500,000 per year"}])
+        self.assertTrue(out["all_verified"])
+
+    def test_filing_load_and_its_tables_are_unchanged(self):
+        entity, record, before = filing.load(ACCESSION, "ACME", None)
+        self.listed(limit=None)
+        loader.clear_cache()
+        _, _, after = filing.load(ACCESSION, "ACME", None)
+        self.assertEqual((after.result.digest, after.notes), (before.result.digest, before.notes))
+        self.assertEqual([d.source.name for d in after.documents], ["acme-20251231.htm", "ex13.htm"])
+        prose = next(p for p in after.result.blocks if p.kind == "paragraph")
+        with self.assertRaises(LinkgraphError) as caught:
+            filing.read_table(accession=ACCESSION, narrative_id=prose.narrative_id, ticker="ACME")
+        self.assertIn("not a table", str(caught.exception))
 
 
 if __name__ == "__main__":

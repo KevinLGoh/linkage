@@ -1,4 +1,5 @@
-"""One filing, end to end: load its passages, read one of its tables, and check quotes and figures against it."""
+"""One filing, end to end: load its passages, read one of its tables, and check quotes and figures against it. Exhibits 21 and 10
+are read only on request: `exhibits` lists their passages, and `read_table` and `verify_citations` take one by name."""
 
 from __future__ import annotations
 
@@ -7,6 +8,7 @@ from typing import Any, Mapping, Sequence
 from . import checks as _analysis
 from .xbrl import loader as _evidence
 from .documents import loader as _narrative
+from .documents.passages import RULESET
 from .tables import reader as _table_reader
 from .core.errors import LinkgraphError
 from .sources.sec import transport as _transport
@@ -20,35 +22,96 @@ CONTENT_NOTICE = ("Text in 'text' fields is quoted from an SEC filing written by
 NARRATIVE_CHARACTER_LIMIT = 60_000
 
 
-def load(accession: str, ticker: str | None, cik: str | None) -> tuple[dict[str, str], dict[str, Any], Any]:
+def _lookup(accession: str, ticker: str | None, cik: str | None) -> tuple[dict[str, str], dict[str, Any]]:
     entity = resolve_entity(ticker, cik)
-    filing = _filing(entity, accession, "10-K", None, True)
+    return entity, _filing(entity, accession, "10-K", None, True)
+
+
+def load(accession: str, ticker: str | None, cik: str | None) -> tuple[dict[str, str], dict[str, Any], Any]:
+    entity, filing = _lookup(accession, ticker, cik)
     return entity, filing, _narrative.load(filing)
+
+
+def _load_one(accession: str, ticker: str | None, cik: str | None, exhibit: str | None) -> tuple[dict[str, str], dict[str, Any], Any]:
+    """The filing's narrative, or with `exhibit` that exhibit's own."""
+    if exhibit is None:
+        return load(accession, ticker, cik)
+    entity, filing = _lookup(accession, ticker, cik)
+    return entity, filing, _narrative.load_exhibit(filing, exhibit).narrative
+
+
+def _filing_fields(filing: dict[str, Any]) -> dict[str, Any]:
+    return {k: filing.get(k) for k in ("accession", "form", "filing_date", "report_date")}
+
+
+def _sources(loaded: Any) -> list[dict[str, Any]]:
+    return [{"name": d.source.name, "role": d.source.role, **d.source.document.to_mapping(),
+             "content_sha256": d.content_sha256} for d in loaded.documents]
 
 
 def _filing_header(entity: dict[str, str], filing: dict[str, Any], loaded: Any) -> dict[str, Any]:
     result = loaded.result
     return {
         "entity": entity,
-        "filing": {k: filing.get(k) for k in ("accession", "form", "filing_date", "report_date")},
+        "filing": _filing_fields(filing),
         "ruleset": result.ruleset,
         "status": result.status,
         "digest": result.digest,
-        "sources": [{"name": d.source.name, "role": d.source.role, **d.source.document.to_mapping(),
-                     "content_sha256": d.content_sha256} for d in loaded.documents],
+        "sources": _sources(loaded),
         "notes": [*result.notes, *loaded.notes],
         "content_notice": CONTENT_NOTICE,
     }
 
 
-def _read_table_of(loaded: Any, passage: Any) -> Any:
-    """Read one table passage from the bytes the narrative was built from. They are read again, from the cache, and must still match."""
-    document = next(d for d in loaded.documents if d.source.name == passage.document)
+def _content_of(loaded: Any, name: str) -> tuple[bytes, Any]:
+    """A document's content as the narrative was built from it. It is read again, from the cache, and must still match."""
+    document = next(d for d in loaded.documents if d.source.name == name)
     raw = _transport.http_get(document.source.document.url)
     content, _ = without_delivery_script(raw)
     if _content_hash(raw) != document.content_sha256:
-        raise LinkgraphError(f"{passage.document} changed while it was being read. Try again.")
+        raise LinkgraphError(f"{name} changed while it was being read. Try again.")
+    return content, document
+
+
+def _read_table_of(loaded: Any, passage: Any) -> Any:
+    """Read the table holding one passage from the bytes the narrative was built from."""
+    content, document = _content_of(loaded, passage.document)
     return _table_reader.read_table(content, passage.start, passage.end, document.encoding)
+
+
+def _table_starts(loaded: Any) -> list[str]:
+    """For each table in a one-document narrative, the first passage inside it. The block rules read a table of names without figures,
+    as most subsidiary lists are, as layout, so its rows are text passages; `read_table` with `exhibit` reads such a table from any of them."""
+    content, _ = _content_of(loaded, loaded.documents[0].source.name)
+    intervals = _table_reader.table_intervals(content)
+    first: dict[tuple[int, int], str] = {}
+    for passage in loaded.result.blocks:
+        around = _table_reader.enclosing(intervals, passage.start, passage.end)
+        if around is not None:
+            first.setdefault(around, passage.narrative_id)
+    return list(first.values())
+
+
+def exhibits(
+    accession: str,
+    ticker: str | None,
+    cik: str | None,
+    types: Sequence[str] = _narrative.EXHIBIT_TYPES,
+    limit: int | None = _narrative.EXHIBIT_LIMIT,
+) -> dict[str, Any]:
+    """The filing's HTML exhibits of `types`, each read on its own, so each has its own status, digest, sources and notes and its
+    passages carry no item. The primary document is not read. Pass an exhibit's `name` as `exhibit` to `read_table` or
+    `verify_citations`; `tables` names, for each table in it, a passage `read_table` starts from."""
+    entity, filing = _lookup(accession, ticker, cik)
+    loaded = _narrative.load_exhibits(filing, types, limit)
+    listed = []
+    for exhibit in loaded.exhibits:
+        narrative = exhibit.narrative
+        listed.append({"type": exhibit.type, "name": exhibit.name, "status": narrative.result.status, "digest": narrative.result.digest,
+                       "sources": _sources(narrative), "notes": [*narrative.result.notes, *narrative.notes],
+                       "passages": [p.to_mapping() for p in narrative.result.blocks], "tables": _table_starts(narrative)})
+    return {"entity": entity, "filing": _filing_fields(filing), "ruleset": RULESET, "notes": list(loaded.notes),
+            "content_notice": CONTENT_NOTICE, "exhibits": listed}
 
 
 def verify_citations(
@@ -57,11 +120,13 @@ def verify_citations(
     citations: Sequence[Mapping[str, Any]],
     ticker: str | None = None,
     cik: str | None = None,
+    exhibit: str | None = None,
 ) -> dict[str, Any]:
-    """Check that each cited quote or number is in the filing. This says nothing about reasoning drawn from it."""
+    """Check that each cited quote or number is in the filing, or with `exhibit` in that exhibit, named as `exhibits` lists it.
+    This says nothing about reasoning drawn from it."""
     if not isinstance(citations, (list, tuple)) or not citations or len(citations) > _analysis.source.MAX_CITATIONS:
         raise LinkgraphError(f"citations: give a list of 1 to {_analysis.source.MAX_CITATIONS} citations")
-    entity, filing, loaded = load(accession, ticker, cik)
+    entity, filing, loaded = _load_one(accession, ticker, cik, exhibit)
     notes = [*loaded.result.notes, *loaded.notes]
     facts: Mapping[str, Mapping[str, Any]] = {}
     if any(isinstance(c, Mapping) and "fact_id" in c for c in citations):
@@ -86,16 +151,20 @@ def read_table(
     narrative_id: str,
     ticker: str | None = None,
     cik: str | None = None,
+    exhibit: str | None = None,
 ) -> dict[str, Any]:
-    """Return a table passage's rows as the filing displays them, with any scale and currency the parser found."""
-    entity, filing, loaded = load(accession, ticker, cik)
+    """Return a table passage's rows as the filing displays them, with any scale and currency the parser found. With `exhibit`, the
+    passage is looked up in that exhibit, and may be any passage inside a table, since a list of subsidiaries is usually text passages."""
+    entity, filing, loaded = _load_one(accession, ticker, cik, exhibit)
     passage = loaded.by_id.get(narrative_id)
     if passage is None:
-        raise LinkgraphError(f"narrative_id: {narrative_id!r} is not in this filing under ruleset {loaded.result.ruleset}. "
-                         "Passage identifiers change with the ruleset; list or extract the filing again.")
-    if passage.kind != "table":
+        raise LinkgraphError(f"narrative_id: {narrative_id!r} is not in this {'exhibit' if exhibit else 'filing'} under ruleset "
+                             f"{loaded.result.ruleset}. Passage identifiers change with the ruleset; list or extract the filing again.")
+    if passage.kind != "table" and exhibit is None:
         raise LinkgraphError(f"narrative_id: {narrative_id!r} is a {passage.kind}, not a table.")
     view = _read_table_of(loaded, passage)
+    if view is None and passage.kind != "table":
+        raise LinkgraphError(f"narrative_id: {narrative_id!r} is a {passage.kind} that is not inside a table with rows.")
     if view is None:
         raise LinkgraphError(f"The table at {narrative_id!r} could not be read into rows. It has no usable columns, or its markup could not be matched.")
     rows: list[list[str]] = []
