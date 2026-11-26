@@ -257,7 +257,7 @@ def _http_get(url: str, *, read_cache: bool, write_cache: bool, retries: int) ->
             # http.client.HTTPException is NOT an OSError. IncompleteRead is
             # the one that matters: a truncated response on a large body, such
             # as the Company Facts JSON, raised straight through the retry loop
-            # and out of the CLI as a traceback rather than an LinkgraphError.
+            # and out as a traceback rather than a LinkgraphError.
             # Transient, retryable, and previously fatal.
             last = exc
             time.sleep(1.5 * (2 ** attempt))
