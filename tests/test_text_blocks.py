@@ -179,6 +179,17 @@ class BlockRulesTest(unittest.TestCase):
         self.assertEqual(rows, (("Acme Japan Inc.", "Japan"), ("Acme Anvils Limited", "England"), ("Acme Rockets Inc.", "Nevada"),
                                 ("Acme Canada Co.", "Ontario")))
 
+    def test_an_unlisted_abbreviation_keeps_its_period_and_an_ordinary_word_does_not(self):
+        raw = (b"Acme India Pvt.............  India\n"
+               b"Acme Hungary Kft...........  Hungary\n"
+               b"Acme Holdings LLC..........  Delaware\n"
+               b"Acme Deutschland GmbH......  Germany\n"
+               b"Fees.......................  Ireland\n"
+               b"Art........................  Italy\n")
+        rows = table_rows([line for line in source_lines(raw, "utf-8") if line.stripped]).rows
+        self.assertEqual([row[0] for row in rows], ["Acme India Pvt.", "Acme Hungary Kft.", "Acme Holdings LLC", "Acme Deutschland GmbH",
+                                                    "Fees", "Art"])
+
     def test_a_leader_running_into_a_page_number_is_a_gutter(self):
         raw = (b"<TABLE>\n"
                b"                                        Page\n"

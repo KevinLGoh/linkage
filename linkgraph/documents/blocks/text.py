@@ -301,14 +301,16 @@ def _column_spans(body: list[SourceLine]) -> list[tuple[int, int]]:
 
 _FIELD = re.compile(r"\S+(?: \S+)*")
 _LEADER = re.compile(r"\.{2,}|(?:\. ){2,}\.?")
-# A leader typed straight after one of these keeps its first dot, as the word's own period.
-_ABBREVIATED = re.compile(r"(?:\b(?:inc|ltd|ltda|co|cos|corp|bros|pty|pte|bhd|sdn|cia|mfg|assn|etc|jr|sr|no|nos|st)"
-                          r"|[A-Za-z]\.[A-Za-z]{1,3})$", re.IGNORECASE)
+# A leader typed straight after one of these keeps its first dot, as the word's own period: a common abbreviation, a word with
+# a period inside, or a capitalised word of two to four letters with no vowel, such as "Pvt" or "Kft", which no English word
+# is. Letter case keeps out "LLC" and "GmbH", which are not written with a period.
+_ABBREVIATED = re.compile(r"(?:\b(?i:inc|ltd|ltda|co|cos|corp|bros|pty|pte|bhd|sdn|cia|mfg|assn|etc|jr|sr|no|nos|st)"
+                          r"|[A-Za-z]\.[A-Za-z]{1,3}|\b[B-DF-HJ-NP-TV-Z][b-df-hj-np-tv-xz]{1,3})$")
 
 
 def _without_leaders(text: str) -> str:
     """Dot leaders, runs of two or more dots or of dots and spaces, blanked to spaces column for column. A single period after
-    a word is not a leader; when a leader runs on from an abbreviation such as "Inc" or "B.V", its first dot is kept."""
+    a word is not a leader; when a leader runs on from an abbreviation such as "Inc", "Pvt" or "B.V", its first dot is kept."""
     def blank(match: re.Match) -> str:
         keep = 1 if _ABBREVIATED.search(text, 0, match.start()) else 0
         return match.group(0)[:keep] + " " * (len(match.group(0)) - keep)
