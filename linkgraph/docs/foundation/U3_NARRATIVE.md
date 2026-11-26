@@ -157,8 +157,10 @@ appears as a passage with empty text, so prose keeps its place around it.
    asks for numerical order, but some filings put an item elsewhere, such as Item 8.01 before Item 7.01, or Item 9.01 before
    the last item. A label outside the ascending run is also a start when its item is not already one, it has a caption, it has
    at least 40 characters of prose of its own outside table cells, the label just before it has text of its own, so the two are
-   not a list, and it comes before the signatures. Otherwise its text stays in the section before it, and a note names the
-   item. Every item is
+   not a list, and it comes before the signatures. An Item 9.01, or old Item 7, whose only content is a list of exhibits needs
+   no prose: its caption must name exhibits, and less than 40 characters of prose may come before a table row that starts with
+   an exhibit number, such as `99.1`, `104`, `Exhibit 99 -` or `EX-3.1:`, or holds one alone. Otherwise its text stays in the
+   section before it, and a note names the item. Every item is
    `content`: most name an exhibit, which this ruleset does not search, so steps 4 to 7 do not apply. Passages and their
    `narrative_id`s are the same as when 8-K was unsupported; only `status` and the sections changed.
 9. **8-K before 23 August 2004:** items were numbered 1 to 12, such as `Item 5. Other Events` or `Item 7(c). Exhibits`. The
@@ -209,10 +211,17 @@ heading is broken across two lines.
   and 32 of the 33 sections found are in SEC's list. Both differences are in SEC's list: JPMorgan's 0000950123-04-008604
   lists Item 9, which its document does not have, and Pfizer's 0000078003-03-000014 has an `Item 7. Exhibits` that the list
   leaves out. By reading, every item the documents have was found, and none was false.
-- **An 8-K item out of order needs prose.** No sample has an item out of order, so this rule was checked on hand-made shapes
-  only, and it changed no sample's sections. An out-of-order item whose only content is a table, such as an Item 9.01 or old
-  Item 7 that lists exhibits after a higher item, is not placed: its text stays in the item before it, or in `front_matter`,
-  and a note names it. A label after the signatures is never placed this way.
+- **An 8-K item out of order needs prose or an exhibit table.** 15 recent 8-Ks that a rough text scan of 675 found out of
+  order were read: four have labelled items out of order (Xerox 0001193125-26-026118, Exelon 0001109357-26-000046 and
+  Sempra 0001032208-25-000070 put Item 8.01 before 7.01, and Sempra 0001032208-26-000057 puts 8.01 before 5.02), and every
+  item in them is placed. The other eleven have their labels in order and were picked by prose naming an item, such as
+  "Exhibit 99.1 in Item 9.01". 48 of SEC's 48 items were found, and none more. No sample has an Item 9.01 or old Item 7 out
+  of order, so the exhibit-table rule was checked on hand-made shapes, and on the 94 in-order ones in all seven sample groups:
+  68 are recognised, including Hershey's and Coca-Cola's exhibit numbers in cells of their own; 25 more have 40 characters of
+  prose or more, often a sentence before the table, so the prose rule would place them; and QUALCOMM's 0000936392-02-000149
+  holds pro forma statements, not a list of exhibits. A data table's rows have no text, so an item listing exhibits in one
+  is still noted. Any other out-of-order item with no prose, such as one whose only content is a table, stays in the item
+  before it, or in `front_matter`, and a note names it. A label after the signatures is never placed this way.
 - **An old 8-K label needs a caption.** `Item 5.` alone, with the prose below it, is not a label: its text stays in the section
   before it. Only a filing whose labels are all missed gets the gap for no item section.
 - **Old 8-Ks with rarer items** were measured on 10 HTML 8-Ks from 1999 to 2004 that SEC lists under Items 1, 3, 4, 6, 10 or
@@ -220,8 +229,14 @@ heading is broken across two lines.
   Registrant's Certifying Auditors", which is now accepted. Every other difference is in SEC's list: three Pfizer 8-Ks that
   SEC lists under Item 1 or 3, and Bank of America's 0000895527-03-000090 under Item 11, label their text `Item 5. Other
   Events`, and Item 7 exhibits that SEC leaves out are found in GE's 0000040545-04-000031 and Pfizer's
-  0000078003-01-500008 and 0000078003-99-000034. Items 1, 2, 4, 5, 6, 7 and 10 were seen labelled. Items 3, 8 and 11 were never
-  seen labelled, so their captions are checked against Form 8-K's wording only.
+  0000078003-01-500008 and 0000078003-99-000034. Items 1, 2, 4, 5, 6, 7 and 10 were seen labelled.
+- **Old 8-Ks with the rarest items** were measured on 7 HTML 8-Ks from 1999 to 2004 that SEC lists under Items 3, 8 or 11. 12
+  of SEC's 15 items were found, and 12 of the 16 sections found are in SEC's list. Item 3 "Bankruptcy or Receivership" was
+  found in United's and NRG's, and Item 11 "Temporary Suspension of Trading Under Registrant's Employee Benefit Plans" in
+  Goodyear's and PG&E's; PG&E writes "Benefits Plans", which an Item 11 caption now accepts without "suspension". Every
+  difference is in SEC's list: Pfizer's 0000078003-99-000034 (Item 3), Bank of America's 0000895527-03-000090 (Item 11) and
+  Hershey's 0000891836-02-000459 (Item 8) label their text `Item 5. Other Events`, and Pfizer's `Item 7` is not in the
+  list. Item 8 was never seen labelled, so its caption is checked against Form 8-K's wording only.
 - **Old 8-K/As** were measured on 6 filed 2002 to 2004: 10 of 10 items matched both ways.
 - **Labels are mine and unreviewed.** There are 78 section labels across the supported filings here.
 

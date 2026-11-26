@@ -73,8 +73,9 @@ digests and stored identifiers.
   per call. The rest of an exhibit comes from further calls with `exhibit` and `start`.
 - 8-Ks filed before 23 August 2004 are read by their 1 to 12 numbering. A label needs a caption that names its item, and an
   8-K whose labels are all missed gets the gap for no item section.
-- An 8-K item labelled out of order is placed only if it has prose of its own outside a table. An Item 9.01 that only lists
-  exhibits, out of order, stays in the item before it, and the result's notes name it.
+- An 8-K item labelled out of order is placed only if it has prose of its own outside a table, or, for an Item 9.01 or old
+  Item 7, a caption naming exhibits directly over a table of exhibit numbers. Anything weaker stays in the item before it, and
+  the result's notes name it.
 - An 8-K's EX-99 exhibits, such as the EX-99.1 press release, load with `types=("EX-99",)`. For an 8-K, `exhibits` also reads
   the primary document and links each exhibit to the items whose text names its number, "Exhibit 99.1" or the row "99.1 Press
   release" of the Item 9.01 list. An exhibit named only in the front matter, after the signatures, in a data table, or without
