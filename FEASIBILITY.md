@@ -10,18 +10,18 @@ Status: **measured**, **in progress**, **not started**, or **needs a decision** 
 
 | # | Checklist item | Gate 0 row | Status |
 | --- | --- | --- | --- |
-| 1 | Confirm market data access | Suitable data is actually accessible | In progress (WRDS) |
-| 2 | Confirm the conventional relationship benchmark | Research method defined | In progress (follows item 1) |
+| 1 | Confirm market data access | Suitable data is actually accessible | Needs the owner: WRDS queries below |
+| 2 | Confirm the conventional relationship benchmark | Research method defined | Needs the owner: WRDS query below |
 | 3 | Select initial companies | Enough usable relationship disclosures exist | Measured |
 | 4 | Collect historical filings | Enough usable relationship disclosures exist | Measured (rules-only first pass) |
-| 5 | Annotate evaluation examples | Extraction tested | Not started |
-| 6 | Benchmark extraction | Extraction tested | Not started (rules first; model chosen later) |
-| 7 | Test entity resolution | Historical identities resolve reliably | Not started |
-| 8 | Build a temporal prototype | Critical point-in-time tests pass | Not started |
-| 9 | Measure graph coverage | Enough tradable relationships to justify expanding | Not started |
-| 10 | Measure extraction economics | The project fits the available budget | Not started |
-| 11 | Freeze the research specification | Research method defined | Not started |
-| 12 | Make the feasibility decision | All | Not started |
+| 5 | Annotate evaluation examples | Extraction tested | Measured: 167 development rows labelled by the owner |
+| 6 | Benchmark extraction | Extraction tested | Rules measured; LLM and hybrid need a model run |
+| 7 | Test entity resolution | Historical identities resolve reliably | Built; needs the owner's fetch and verdicts |
+| 8 | Build a temporal prototype | Critical point-in-time tests pass | Measured: 13 of 13 tests pass |
+| 9 | Measure graph coverage | Enough tradable relationships to justify expanding | Measured for links; tradability needs item 1 |
+| 10 | Measure extraction economics | The project fits the available budget | Measured, except cost per verified link |
+| 11 | Freeze the research specification | Research method defined | Drafted in RESEARCH.md; not frozen |
+| 12 | Make the feasibility decision | All | Provisional: see section 12 |
 
 ## 1. Market data access
 
@@ -32,10 +32,34 @@ Access route: WRDS through the university (owner, 27 November 2026). Still to co
 subscription list: CRSP daily stock file with delisting returns, CRSP–Compustat link history, Compustat Customer Segments,
 and the earliest usable date of each.
 
+**Checks to run on WRDS** (the owner's login; nothing here can reach WRDS). CRSP moved its stock files to a new format
+(CIZ) in 2022–2024, so the library and table names below are the ones to look for first, not a guarantee. If one is
+missing, the WRDS library list gives its current name.
+
+```sql
+-- 1. Daily returns and delisting returns: date range and row count
+SELECT MIN(date), MAX(date), COUNT(*) FROM crsp.dsf;                  -- or crsp.dsf_v2 in the CIZ format
+SELECT MIN(dlstdt), MAX(dlstdt), COUNT(*) FROM crsp.dsedelist;         -- or crsp.stkdelists
+-- 2. The CRSP–Compustat link with its history, for our anchors by CIK
+SELECT c.gvkey, c.conm, c.cik, l.lpermno, l.linkdt, l.linkenddt
+FROM comp.company c JOIN crsp.ccmxpf_lnkhist l ON l.gvkey = c.gvkey
+WHERE c.cik IN ('0001045810', '0000743988', '0001054374', '0001441634')    -- try without leading zeros if none match
+  AND l.linktype IN ('LU', 'LC');
+-- 3. Compustat Customer Segments, for E2 (item 2): coverage by year
+SELECT EXTRACT(YEAR FROM srcdate) AS year, COUNT(*), COUNT(DISTINCT gvkey)
+FROM compseg.seg_customer GROUP BY 1 ORDER BY 1;                     -- also listed as comp_segments_hist_daily
+-- 4. Bid and ask for the cost model
+SELECT MIN(date), MAX(date) FROM crsp.dsf WHERE bid IS NOT NULL;
+```
+
+Item 1 passes when query 1 covers 2013 to 2025 with delisting returns, and query 2 links all four test CIKs, among them the
+acquired Xilinx and Broadcom Corp.
+
 ## 2. Conventional relationship benchmark
 
 E2 needs conventionally identified customer-supplier links. Candidates are Compustat Customer Segments (through WRDS), a
-commercial supply chain dataset, or a narrower rule-extracted benchmark. The choice follows item 1.
+commercial supply chain dataset, or a narrower rule-extracted benchmark. The choice follows item 1. Query 3 under item 1 decides it.
+`RESEARCH.md` proposes Customer Segments, and states the narrower fallback and its limit.
 
 ## 3. Initial companies
 
@@ -125,6 +149,213 @@ What this shows so far:
 - **Many named customers are foreign or private**, such as Samsung, TSMC, Huawei, Foxconn and Kingston. This fits the plan's
   graph, but it reduces the tradable US neighbours that item 9 counts.
 
-## 5 to 12
+## 5. Annotation
 
-Not started. Each section is written when its work begins.
+`ANNOTATION.md` defines the labels: counterparty, role, status, exposure and a quote, from the issuer's point of view, with
+the plan's hard cases. `relations_sheet.py` drew 167 development rows into `linkgraph/annotation/labels/relations_dev.csv`:
+
+| Frame | Rows | Measures |
+| --- | --- | --- |
+| `rule_named` | 40 | Precision of the rules |
+| `rule_unnamed` | 25 | Names the rules miss |
+| `hard` | 30 | Ended, proposed, negated and supplier-side relationships |
+| `random` | 40 | Recall, from the passages no other frame caught |
+| `ex21` | 10 | The owns relationship, as a count of listed entities |
+| `rules_v2` | 12 | Precision of the extractor's supplier and list patterns, added after the first draw |
+| `tables` | 10 | Customer tables: the sentence that introduces each, then its rows |
+
+Five of the 23 businesses are held out (Amkor, Intel, KLA, Qorvo and Qualcomm), drawn by seed before any passage was read.
+No development row comes from them. The sheet hides what the rules proposed, so it cannot steer a label. The frames are
+strata of very different sizes, so the pool sizes are saved and the pooled scores are weighted by them. `check_relations`
+checks a filled sheet's syntax and that each quote is in its passage and in the pinned filing; tested on one quote from each
+of the 157 passage and table rows, it found all of them.
+
+**Labelled, 27 November 2026,** by the owner: all 167 rows, with 0 problems from `check_relations`. They hold 162
+relationships on passage and table rows, 22 of them unnamed ("Customer A"); 86 rows state none. 143 relationships are
+current, 11 past, 5 terminated, 2 proposed and 1 unclear. Labelling found one checker fault: a quote that runs across a page break
+has the page number and "Table of Contents" inside it in the filing, so the checker now looks again without them. A second
+annotator on a subset is still to do.
+
+## 6. Extraction benchmark
+
+Three arms read the same passages, and `score_relations` scores each against the labels, by frame and role. The rules'
+predictions before the changes below are saved (`labels/predictions_rules_baseline.json`), so the labels will show what the
+changes gained.
+
+- **Rules** (`linkgraph/extract/rules.py`, `tables.py`, `subsidiaries.py`): customers and suppliers from a passage's
+  sentences, customers from the rows of tables introduced as customer tables, and subsidiaries from EX-21. Lower-case words
+  count in a name before a legal suffix ("SK hynix Inc."). Patterns came from development filings, apart from one change
+  made after a whole-corpus count (`ANNOTATION.md`, Holdout).
+- **Structured sources**: named XBRL customer members, and EX-21 entities, need no reading at all.
+- **LLM** (`linkgraph/extract/llm_arm.py`): one frozen prompt (`relations_v1`), structured output through one tool, every
+  answer cached, and a hard spend cap. A relationship whose quote is not in its passage is dropped, so the model cannot add
+  what the passage does not say. A failed reply is not cached.
+- **Hybrid** (`linkgraph/extract/hybrid.py`): the rules everywhere, and the model only on passages the rules leave unsettled,
+  15 to a request. A passage is routed when it mentions a customer, distributor, supplier or foundry, gives a share or a
+  status word, and either the rules found no name in it or it has a status word the rules may misread ("terminated",
+  "previously", "proposed"). Routing on the mention alone would send about 108 passages a filing, mostly risk factors; the
+  share or status condition brings it to 13.5. On the sheet it routes 45 of 157 rows into 3 requests: about half a cent on
+  Haiku 5.5.
+
+Over the whole corpus the rules and structured sources give 346 supply links (text 237, tables 89, XBRL 24, less
+duplicates by source) and 2,547 subsidiaries. Every text and table candidate passes the project's source check (`checks/`),
+and all but one EX-21 line is found in its exhibit; this holds largely by construction, since each quotes what it was read
+from, so it shows the plumbing works, not that the links are right. Remaining gaps: a customer named before a long aside,
+and names inside tables not introduced as customer tables.
+
+**Rules against the labels** (`score_relations`; development rows only, so tuned and scored on the same filings):
+
+| Measure | Baseline rules | Current rules |
+| --- | --- | --- |
+| Precision, weighted by stratum | 97% | **99%** for customers and suppliers |
+| Recall of customers and suppliers, weighted | 33% | **50%** |
+| Recall of customers and suppliers, unweighted (134 named links) | 51% | **72%** |
+| Customer tables (`tables`) | 0 of 28 | **28 of 28**, every one correct |
+| Concentration passages (`rule_named`) | precision 98%, recall 88% | the same |
+| Status right, where the link is right | 90% | 93% |
+| Exposure agreeing with the label | 55% | 58% |
+| EX-21 entity count against the labelled count | within 14% | within 6% on all 10 lists, exact on 6 |
+
+Precision is well above the plan's 90%. Recall is not yet at its 75%. The plan measures recall on whole documents in
+Phase 1; this sample is only an early signal. The misses are:
+
+- **Roles the rules do not read from prose:** partners (Inphi, Solomon Systech) and subsidiaries named in acquisition text.
+  Each weighted recall above leaves these out. Counted in, pooled recall is 12%. That figure rests on two partner links in
+  the `random` frame, each standing for about 500 passages, so it is very uncertain.
+- **Names the patterns miss:** distributors in lists ("through Avnet Inc. and Weikeng Industrial Co. Ltd"), "foundry
+  arrangements with" TSMC, a customer before a long aside (Skyworks), and parties listed in litigation (Tessera's complaint
+  names 18 firms in one passage).
+- **Exposure** disagrees mostly on convention: which year's figure, and whether a range or "more than 10%" is written.
+
+The hybrid's routing reaches 43% of what the rules miss, by weight. It misses passages where the rules found some names
+but not all, and supplier passages without a percentage or status word, such as the TSMC one. Widening the routing is the
+next step, but it is tuned on these labelled rows, so its gain must be confirmed on the holdout sheet.
+
+**Waiting on:** a model run of the hybrid and LLM arms on the labelled sheet, then a holdout sheet labelled the same way.
+The model id is a placeholder; use the id the router lists.
+`--price-as` names the profile whose prices enforce the budget, and a charge the router reports itself is used where it
+gives one:
+
+```bash
+python3 -m linkgraph.extract.hybrid --model openrouter:<model id> --price-as claude-haiku-5-5 --budget 1
+python3 -m linkgraph.extract.llm_arm --model openrouter:<model id> --price-as claude-haiku-5-5 --budget 2
+```
+
+## 7. Entity resolution
+
+`resolve_semis.py` resolves each counterparty named in the development links to one SEC registrant, or abstains. The
+candidates are registrants with a ticker today plus the corpus's own registrants, under every name SEC lists for them,
+current and former. A mention resolves only when its normalised name matches exactly one candidate, and a former name
+counts only if it was in use on the filing date. The resolution unit test covers each of these cases. The fetch and the
+parser of SEC's name file have not run against the real file yet, so the resolver stops with an error if any corpus
+registrant is missing from what it parsed, rather than reporting every mention as unresolvable.
+
+Findings so far, from items 3 and 4: a ticker leads only to the current registrant; reorganised businesses (Broadcom,
+Marvell) span several CIKs; and EDGAR shows a registrant's current name. Many counterparties are foreign or private
+(Samsung, Foxconn, Huawei, Kingston) and have no SEC registrant to resolve to. They stay in the graph unresolved to a
+security, as the plan allows.
+
+**Waiting on:** the owner runs the fetch, which needs the SEC User-Agent, then judges the sheet:
+
+```bash
+python3 -m linkgraph.annotation.resolve_semis --fetch     # SEC's name lists and matched registrants' histories
+python3 -m linkgraph.annotation.resolve_semis             # writes labels/resolution_dev.csv
+python3 -m linkgraph.annotation.resolve_semis --score     # after the verdict column is filled
+```
+
+## 8. Temporal prototype
+
+`linkgraph/store/temporal.py` is a standard-library SQLite prototype of the bitemporal store. Documents and assertions are
+written once: the database refuses any update or delete. Status, last confirmation, evidence count and exposure are computed
+at query time from assertions whose document was available by the cutoff. **13 of 13 tests pass** (`tests/test_temporal.py`):
+
+- The plan's example gives its four answers: active (December 2022), last confirmed January 2023 (December 2023), stale but
+  not ended (December 2024), and ended June 2023 (April 2025).
+- One test for each update rule: originals never change, corrections and terminations are new assertions, silence does not
+  end a link, conflicting claims are all kept, and later evidence is never visible.
+- Derived values are point-in-time, and ten confirmations stay one relationship.
+
+**Availability times.** EDGAR's `acceptanceDateTime` ends in Z, and it is real UTC. Read as UTC, it gives all 69 filing dates
+of the corpus under SEC's 5:30 p.m. ET rule; read as Eastern time, only 14. `available_at` is acceptance plus 30 minutes of
+assumed latency, and entry is the next market open after it. The store records whether each document's availability time
+was observed (`availability_observed`). Times rebuilt from acceptance are to be stored as not observed; nothing loads the
+corpus into the store yet. Exchange holidays wait for the CRSP
+trading calendar.
+
+## 9. Graph coverage
+
+From the 346 supply-link candidates over all 69 filings (`corpus_links --summary`). They are unverified: they include false
+positives and miss names the rules cannot read, so the counts are rough in both directions until item 6 measures them.
+
+| Diagnostic | Result |
+| --- | --- |
+| Filings with at least one customer or supplier link | 59 of 69 (86%) |
+| Median distinct counterparties per filing | 3 |
+| Isolated filings | 14.5% |
+| By period | 2014: 16 of 21 linked; 2019: 19 of 21; 2024: 15 of 18 |
+| Links with a quantified exposure | 61% |
+| Subsidiaries listed in EX-21 | 2,547 |
+| Links between two businesses of the corpus | 10, for example Ichor and Ultra Clean to Lam and Applied Materials, and Lam and Applied Materials to Intel |
+
+The links are dense around a few large counterparties (Apple, Samsung, Foxconn, TSMC, Intel, Avnet), and many of those are
+foreign or private. **Not yet measured:** how many linked firms are tradable US stocks. That needs resolution (item 7) and the
+CRSP link (item 1). A 23-business corpus links mostly outward. The 200 to 500 firm pilot universe is what makes neighbours
+also members.
+
+## 10. Extraction economics
+
+Measured on the 69 filings (`corpus_links --summary`). LLM costs are estimates from token counts at about four characters a
+token, with assumed output lengths, at the prices `llm/model.py` holds (read from the providers' pages on 14 and 15 November
+2026, not yet checked against a bill). Each request is costed alone, since Haiku bills long prompts at a higher rate.
+
+| Design | Per filing | 4,000 filings, Haiku 5.5 | 4,000 filings, Sonnet 5.5 |
+| --- | --- | --- | --- |
+| Rules | 0.05 s of rules, 0.8 s with parsing; no fee | $0 | $0 |
+| LLM on the whole filing, in 8,000-token pieces | about 77,000 input tokens | about $37 | about $740 |
+| LLM on keyword-filtered passages, one request each | about 34,000 input tokens | about $29 | about $590 |
+| Hybrid: rules, then the model on 13.5 unsettled passages, 15 to a request | about 3,700 input tokens | about $6 | about $110 |
+
+The filtered design sends the fixed prompt with every passage, which is about half its input; the hybrid pays it once per
+batch and reads a tenth as many passages.
+The plan's illustration was about $120 for 4,000 documents. That fits between the two models, so **cost is not a constraint at
+the pilot's scale**. **Not yet measured:** cost per verified link, which needs precision from the labels (item 6).
+
+## 11. Research specification
+
+Drafted in `RESEARCH.md`, **not frozen**. It proposes:
+
+- the primary E5 against E2 test, on the mean monthly incremental rank IC, one-sided with Newey–West errors
+- a market- and industry-adjusted 20-day target with monthly formation, and the controls
+- a train, Phase 2 test and Phase 3 test split of 2014–2020, 2021–2023 and 2024–2025
+- the stopping rules, and the bounded GNN experiment
+
+Fields that need WRDS are marked, among them the universe per month and the power figure. It freezes on the owner's sign-off
+after item 1.
+
+## 12. Feasibility decision
+
+**Provisional: proceed to Phase 1 for semiconductors, conditional on the WRDS checks.** The decision is the owner's. The
+evidence row by row:
+
+| Gate 0 requires | Evidence | Verdict |
+| --- | --- | --- |
+| Suitable data is actually accessible | WRDS access named; no query run yet | **Open**: queries under item 1 |
+| Enough usable relationship disclosures exist | Every 10-K parses; at least 41 of 69 name a major customer; 24 of 26 registrants name one in some year; 57 of 69 subsidiary lists have 10 or more entities | **Met** |
+| Accuracy looks achievable at reasonable cost | Rules on labelled development rows: 99% precision, 50% weighted recall of customers and suppliers (72% unweighted); customer tables 28 of 28; EX-21 counts within 6%. The hybrid costs about $6 per 4,000 filings | **Partly met**: precision met; recall needs the hybrid, measured on the holdout |
+| Historical identities resolve reliably | The resolver and its rules are built; registrant chains and name changes found; precision not yet measured | **Open**: fetch and verdicts (item 7) |
+| Critical point-in-time tests pass | 13 of 13, including the plan's example and every update rule | **Met** |
+| Enough tradable relationships to justify expanding | 86% of filings linked, median 3 counterparties; tradable share not yet known | **Partly met**: needs items 1 and 7 |
+| The project fits the available budget | Extraction about $6 per 4,000 filings with the hybrid on Haiku 5.5, and $30–740 for a model on every passage; rules are free. No budget has been stated, and data subscriptions are not counted | **Likely met**: needs the owner's budget |
+| A credible experiment is possible with the data available | Specification drafted; power depends on linked stocks per month | **Open**: WRDS fields, then sign-off |
+
+Nothing found so far says the project cannot work. Each open row has a concrete check. Precision, the risk the plan weighs
+most, is met by the rules alone. If the WRDS checks pass, the recommendation becomes an unconditional proceed, with recall
+work (the hybrid, then the holdout sheet) as Phase 1's first task. If CRSP delisting returns or the CCM link are missing, stop and price a vendor before Phase 1.
+
+### What the owner does next
+
+1. Done: the 167 development rows are labelled and scored.
+2. Run the four WRDS queries under item 1, and record the results here.
+3. Run `resolve_semis --fetch`, then fill the verdict column in `resolution_dev.csv`.
+4. Choose the model and budget, and run `hybrid` (and `llm_arm` for comparison) on the labelled sheet.
+5. Review `RESEARCH.md`, fill its WRDS fields, and sign it off.
