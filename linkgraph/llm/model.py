@@ -76,7 +76,9 @@ class TurnRequest:
     model: str
     system: str
     tools: list[dict[str, Any]]            # each {"name", "description", "input_schema"}: JSON Schema, as the agent already holds them
-    history: list[dict[str, Any]]          # entries made by user(), assistant() and tool_results()
+    # Entries made by user() and assistant(), and the results of an assistant entry's tool calls, in the order they were
+    # called: {"role": "tool", "results": [{"id", "name", "content", "is_error"}, ...]}.
+    history: list[dict[str, Any]]
     max_output_tokens: int
     effort: str | None = None              # "low" to "max", for a provider with such a setting
     options: dict[str, Any] = field(default_factory=dict)
@@ -121,11 +123,6 @@ def assistant(turn: ModelTurn, provider: str, model: str) -> dict[str, Any]:
     return {"role": "assistant", "text": turn.text,
             "tool_calls": [{"id": call.id, "name": call.name, "input": call.input, "raw": call.raw} for call in turn.tool_calls],
             "native": {"provider": provider, "model": model, "data": turn.native} if turn.native else None}
-
-
-def tool_results(results: list[dict[str, Any]]) -> dict[str, Any]:
-    """The results of one assistant entry's tool calls, each {"id", "name", "content", "is_error"}, in the order they were called."""
-    return {"role": "tool", "results": results}
 
 
 def native_for(entry: dict[str, Any], provider: str, model: str) -> dict[str, Any]:
