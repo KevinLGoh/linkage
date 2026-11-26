@@ -32,7 +32,7 @@ from ..sources.sec import delivery
 from ..store.temporal import EASTERN, available_from_acceptance
 from .fetch_semis import MANIFEST_NAME
 from .measure_semis import named_member, xbrl_customers
-from .relations_sheet import business, frame_of, holdout_businesses
+from .relations_sheet import business, frame_of, holdout_businesses, rules_sha256
 
 LINKS_NAME = "semis_links.json"
 # One request reads about this many passage tokens when a whole filing is sent in pieces.
@@ -166,6 +166,56 @@ def economics(filings: dict[str, Any], output_per_request: int = 300, output_per
     return out
 
 
+def _resume(partial: Path) -> dict[str, Any]:
+    """Filings finished by an earlier run, from its partial file. Results from other rules are refused, never mixed in."""
+    if not partial.exists():
+        return {}
+    header, *lines = partial.read_text(encoding="utf-8").splitlines()
+    if json.loads(header).get("rules_sha256") != rules_sha256():
+        raise SystemExit(f"{partial} was written by other rules; delete it to start again")
+    done = {}
+    for line in lines:
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            break           # a line cut short by the crash; its filing is run again
+        done[record["slot"]] = record["result"]
+    return done
+
+
+def run(root: Path, manifest_name: str, links_name: str, process: Any = filing_links) -> dict[str, Any]:
+    """Every pinned filing's links, saved one filing at a time to `<links>.partial.jsonl`, so a crash loses at most the
+    filing in hand and a rerun carries on. The links file is written, and the partial file removed, only when all are done."""
+    manifest = json.loads((root / manifest_name).read_text(encoding="utf-8"))
+    held = holdout_businesses()
+    partial = root / f"{links_name}.partial.jsonl"
+    filings = _resume(partial)
+    if filings:
+        print(f"Resuming: {len(filings)} filing(s) already done in {partial}", flush=True)
+    else:
+        partial.write_text(json.dumps({"rules_sha256": rules_sha256()}) + "\n", encoding="utf-8")
+    with partial.open("a", encoding="utf-8") as saved:
+        for slot, entry in sorted(manifest["slots"].items()):
+            if entry.get("status") != "ok" or slot in filings:
+                continue
+            started = time.perf_counter()
+            result = process(root, entry)
+            result["economics"]["total_seconds"] = round(time.perf_counter() - started, 2)
+            result["holdout"] = business(entry["anchor"]) in held
+            filings[slot] = result
+            saved.write(json.dumps({"slot": slot, "result": result}) + "\n")
+            saved.flush()
+            counts = Counter(l["source"] for l in result["links"])
+            print(f"{slot:24} text={counts['text']:3} table={counts['table']:2} xbrl={counts['xbrl']:2} ex21={counts['ex21']:3} "
+                  f"source_check_failed={sum(not l['source_check'] for l in result['links'])} "
+                  f"{result['economics']['total_seconds']:5.1f}s", flush=True)
+    filings = dict(sorted(filings.items()))
+    (root / links_name).write_text(json.dumps(filings, indent=1) + "\n", encoding="utf-8")
+    partial.unlink()
+    print(f"\n{sum(len(f['links']) for f in filings.values())} candidate links from {len(filings)} filings: {root / links_name}")
+    return filings
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent)
@@ -179,23 +229,7 @@ def main(argv: list[str] | None = None) -> int:
         filings = json.loads((args.root / args.links).read_text(encoding="utf-8"))
         print(json.dumps({"coverage": coverage(filings), "economics": economics(filings)}, indent=1))
         return 0
-    manifest = json.loads((args.root / args.manifest).read_text(encoding="utf-8"))
-    held = holdout_businesses()
-    filings = {}
-    for slot, entry in sorted(manifest["slots"].items()):
-        if entry.get("status") != "ok":
-            continue
-        started = time.perf_counter()
-        result = filing_links(args.root, entry)
-        result["economics"]["total_seconds"] = round(time.perf_counter() - started, 2)
-        result["holdout"] = business(entry["anchor"]) in held
-        filings[slot] = result
-        counts = Counter(l["source"] for l in result["links"])
-        print(f"{slot:24} text={counts['text']:3} table={counts['table']:2} xbrl={counts['xbrl']:2} ex21={counts['ex21']:3} "
-              f"source_check_failed={sum(not l['source_check'] for l in result['links'])} "
-              f"{result['economics']['total_seconds']:5.1f}s", flush=True)
-    (args.root / args.links).write_text(json.dumps(filings, indent=1) + "\n", encoding="utf-8")
-    print(f"\n{sum(len(f['links']) for f in filings.values())} candidate links from {len(filings)} filings: {args.root / args.links}")
+    run(args.root, args.manifest, args.links)
     return 0
 
 
