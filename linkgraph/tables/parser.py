@@ -315,7 +315,6 @@ class Table(
         self.currency_symbol = ""
         self.currency_source = "none"
         self.number_locale = ""
-        self.locale_source = "none"
         self.header_rows = 0
         self.caption_rows: set[int] = set()     # header rows that are a caption over the periods, not a column's name
         self.warnings: list[str] = []

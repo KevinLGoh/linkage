@@ -46,14 +46,11 @@ class _TableUnits:
                     votes[found] += 1
 
         if votes["comma_decimal"] and votes["dot_decimal"]:
-            self.locale_source = "conflicting"
             self._warn("TABLE_LOCALE_CONFLICT")
         elif votes["comma_decimal"] or votes["dot_decimal"]:
             self.number_locale = max(votes, key=lambda k: votes[k])
-            self.locale_source = "table_inference"
         else:
             self.number_locale = "dot_decimal"
-            self.locale_source = "default_edgar_convention"
 
     def _stacked_column_scales(self) -> dict[tuple[int, int], tuple[list[tuple[str, int]], range]]:
         """
