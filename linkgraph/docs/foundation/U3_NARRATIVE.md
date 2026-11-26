@@ -166,9 +166,10 @@ appears as a passage with empty text, so prose keeps its place around it.
    `narrative_id`s are the same as when 8-K was unsupported; only `status` and the sections changed. With no signatures
    heading after the items, the signatures start at the first block after the last item placed that opens with Form 8-K's
    signing sentence, "Pursuant to the requirements of the Securities Exchange Act of 1934, the registrant has duly caused this
-   report to be signed", and is at most 400 characters long. "Section 13 or 15(d) of", "as amended", "registrants have" and
-   any report name are accepted. A sentence quoted inside a paragraph, inside quotation marks or before a later item is not
-   the start. 10-Ks and 10-Qs are not read this way: every development filing prints the heading.
+   report to be signed", and is at most 400 characters long. "Section 13 or 15(d) of", "Securities and Exchange Act", "as
+   amended", "registrants have" and any report name are accepted. A sentence quoted inside a paragraph, inside quotation
+   marks or before a later item is not the start, but a short paragraph opening with it inside the last item, with no heading
+   after it, would be. 10-Ks and 10-Qs are not read this way: every development filing prints the heading.
 9. **8-K before 23 August 2004:** items were numbered 1 to 12, such as `Item 5. Other Events` or `Item 7(c). Exhibits`. The
    rules have no filing date, so the document decides: any decimal label means step 8 alone, exactly as before, and a document
    with none is read by the old numbering. A whole number is common in other text, so an old label also needs a caption that
@@ -265,7 +266,8 @@ heading is broken across two lines.
   0000018230-04-000494 goes straight to the sentence, and six PG&E 8-Ks in the out-of-order group set `SIGNATURES` and their
   signers inside a data table, with the sentence as a note between its parts. Their signature blocks were in the last item
   and now start the signatures section at the sentence, as does Rambus's 0001012870-03-001922; PG&E's heading stays in
-  Item 9.01's table passage. No item, passage or `narrative_id` changed. Dillard's 0000028917-02-000027 sets Item 9, the
+  Item 9.01's table passage. No item section moved, and no passage text or `narrative_id` changed; only the passages from
+  the sentence on moved from the last item to `signatures`. Dillard's 0000028917-02-000027 sets Item 9, the
   signatures and its exhibit index in one block, so they stay in Item 9.
 - **Labels are mine and unreviewed.** There are 78 section labels across the supported filings here.
 
