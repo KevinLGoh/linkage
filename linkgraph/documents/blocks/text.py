@@ -1,0 +1,458 @@
+"""Plain-text document to canonical UnstructuredDocument, ruleset plaintext_v1. Exhibits filed before about 2001 are typed
+text in SEC's SGML wrapper. The rules read the shape of the text only: lines, blank lines, indentation and aligned columns.
+Spans are byte offsets into the document's content, as for HTML, and the HTML ruleset is not touched by anything here.
+
+Each block's text is the bytes of its span, less the exclusions inside it, decoded, with every run of white space made one
+space (rules.normalise). Every visible character is in one block or one exclusion."""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+
+from ...core.errors import LinkgraphError
+from ...core.refs import Document, SourceRef, sha256
+from ...sources.sec.delivery import without_delivery_script
+from .models import (
+    ROLES,
+    Exclusion,
+    SourceSpan,
+    TableInfo,
+    UnstructuredBlock,
+    UnstructuredDocument,
+    block_id,
+    content_digest,
+    frozen_signals,
+)
+from .rules import normalise
+from .tree import decode, visible_characters
+
+TEXT_RULESET = "plaintext_v1"
+
+# SEC's wrapper: header fields whose value runs to the end of the line, and tags that mark structure. <TABLE>, <CAPTION>, <S>,
+# <C> and <FN> are the old EDGAR table markup, <R> marks a revision.
+_HEADER_FIELD = re.compile(r"^[ \t]*<(TYPE|SEQUENCE|FILENAME|DESCRIPTION)>.*?(?=\s*$)", re.IGNORECASE)
+_TAG = re.compile(r"</?(?:DOCUMENT|TEXT|PAGE|TABLE|CAPTION|S|C|FN|R)>", re.IGNORECASE)
+_RULE = re.compile(r"^[-=_*~ ]+$")
+_PAGE_NUMBER = re.compile(r"^(?:page\s+)?(?:[A-Z]{1,2}\s*-\s*)?\d{1,3}$|^-\s*\d{1,3}\s*-$|^[ivxl]{1,6}$", re.IGNORECASE)
+_NUMBERED_HEADING = re.compile(r"^(?:article|section|item|part|schedule|exhibit|annex|appendix)\s+[0-9IVXLC]+[A-Z]?\b",
+                               re.IGNORECASE)
+_DATE_LINE = re.compile(r"^[A-Z][a-z]+ \d{1,2}, \d{4}$")
+_BULLET = re.compile(r"^(?:[•·●▪◦‣■▫○]|[o-]\s)")
+_FOOTNOTE = re.compile(r"^[*†‡]")
+_TABLE_NOTE = re.compile(r"^(?:[*†‡]|\(\d{1,2}\)|\([A-Za-z]\))\s*\S")
+_SENTENCE_END = ".:;?!"
+_GAP = re.compile(r"[ \t]{2,}")
+FILL_SLACK = 15             # a printed line ending within this many columns of the measure fills it
+MIN_FILL_COLUMN = 50        # and never short of this: typed text wraps at 60 to 80 columns, so a list of short lines fills nothing
+MIN_TABLE_LINES = 3         # aligned lines outside EDGAR table markup that make a table
+HEADING_MAX = 100
+REPEATS_FOR_RUNNING_HEADER = 4    # and on at least half the pages: a signature block repeated page after page is content
+
+
+@dataclass(slots=True)
+class SourceLine:
+    """One printed line. `text` is the decoded line with SEC's tags blanked to spaces, so its columns are the source's."""
+    number: int             # 1-based line in the file
+    start: int              # byte offset of the line's first character
+    raw: str
+    text: str
+    encoding: str
+    tags: list[tuple[int, int]] = field(default_factory=list)      # character ranges blanked out
+    page_break: bool = False
+    table_open: bool = False
+    table_close: bool = False
+    header_field: bool = False
+    underlined: bool = False
+
+    def byte(self, column: int) -> int:
+        if self.encoding != "utf-8":
+            return self.start + column
+        return self.start + len(self.raw[:column].encode("utf-8"))
+
+    @property
+    def stripped(self) -> str:
+        return self.text.strip()
+
+    @property
+    def indent(self) -> int:
+        return len(self.text) - len(self.text.lstrip())
+
+    @property
+    def end_column(self) -> int:
+        return len(self.text.rstrip())
+
+    @property
+    def rule(self) -> bool:
+        return bool(self.stripped) and bool(_RULE.match(self.stripped)) and visible_characters(self.stripped) >= 3
+
+
+def source_lines(content: bytes, encoding: str) -> list[SourceLine]:
+    """Lines split on the bytes, so each offset is exact. A form feed starts a new page, and so a new line."""
+    lines: list[SourceLine] = []
+    offset = 0
+    for number, piece in enumerate(content.split(b"\n"), start=1):
+        part_offset = offset
+        for index, part in enumerate(piece.split(b"\f")):
+            raw = part.rstrip(b"\r").decode(encoding)
+            lines.append(_line(number, part_offset, raw, encoding, page_break=index > 0))
+            part_offset += len(part) + 1
+        offset += len(piece) + 1
+    return lines
+
+
+def _line(number: int, start: int, raw: str, encoding: str, page_break: bool) -> SourceLine:
+    line = SourceLine(number, start, raw, raw, encoding, page_break=page_break)
+    spans: list[tuple[int, int]] = []
+    header = _HEADER_FIELD.match(raw)
+    if header:
+        spans.append((header.start(1) - 1, header.end()))
+        line.header_field = True
+    for match in _TAG.finditer(raw):
+        if header and match.start() < header.end():
+            continue
+        spans.append((match.start(), match.end()))
+        name = match.group(0).upper()
+        line.page_break |= name == "<PAGE>"
+        line.table_open |= name == "<TABLE>"
+        line.table_close |= name == "</TABLE>"
+    for a, b in spans:
+        line.text = line.text[:a] + " " * (b - a) + line.text[b:]
+    line.tags = sorted(spans)
+    return line
+
+
+@dataclass(slots=True)
+class _Unit:
+    kind: str               # table, lines
+    lines: list[SourceLine]
+    edgar: bool = False
+
+
+def _units(lines: list[SourceLine]) -> list[_Unit]:
+    """Runs of content lines: an EDGAR <TABLE> region whole, otherwise lines between blank lines, page breaks and tags."""
+    units: list[_Unit] = []
+    current: list[SourceLine] = []
+    in_table = False
+
+    def close(kind: str = "lines", edgar: bool = False) -> None:
+        if current:
+            units.append(_Unit(kind, list(current), edgar))
+            current.clear()
+
+    for line in lines:
+        if line.table_open and not in_table:
+            close()
+            in_table = True
+        boundary = line.page_break or line.header_field or (line.tags and not line.stripped)
+        if in_table:
+            if line.stripped:
+                current.append(line)
+            if line.table_close:
+                close("table", edgar=True)
+                in_table = False
+            continue
+        if line.rule and current and _within(line, current[-1]):
+            current.append(line)        # words underlined inside a line, such as a run-in heading: the paragraph goes on
+            continue
+        if line.rule:                   # any other ruling line ends what it rules off, and may underline a heading
+            if current and _underlines(line, current[-1]):
+                current[-1].underlined = True
+            close()
+            continue
+        if not line.stripped or boundary:
+            close()
+            if line.stripped:            # what follows <PAGE> on its line, such as a page number, stands alone
+                units.append(_Unit("lines", [line]))
+            continue
+        current.append(line)
+    close("table" if in_table else "lines", edgar=in_table)
+    return units
+
+
+def _underlines(rule: SourceLine, line: SourceLine) -> bool:
+    """A rule under a heading ends where its words end. One running on past them, as after "By:", is a line to sign on."""
+    return rule.indent >= line.indent - 1 and abs(rule.end_column - line.end_column) <= 1
+
+
+def _within(rule: SourceLine, line: SourceLine) -> bool:
+    return rule.indent >= line.indent - 1 and rule.end_column < line.end_column - 1
+
+
+def _gaps(line: SourceLine) -> set[int]:
+    """Columns inside the gaps of two or more spaces between a line's fields. Two spaces after a sentence are not a gap."""
+    columns: set[int] = set()
+    text = line.text.rstrip()
+    for match in _GAP.finditer(text):
+        if match.start() == 0 or match.end() == len(text):
+            continue
+        if match.end() - match.start() == 2 and text[match.start() - 1] in _SENTENCE_END:
+            continue
+        columns.update(range(match.start(), match.end()))
+    return columns
+
+
+def _has_gutter(columns: set[int]) -> bool:
+    return any(c + 1 in columns for c in columns)
+
+
+def _split_aligned(unit: _Unit) -> list[_Unit]:
+    """Lines whose fields stand in the same columns, at least MIN_TABLE_LINES of them in a row, are a table."""
+    out: list[_Unit] = []
+    pending: list[SourceLine] = []
+    lines = unit.lines
+    i = 0
+    while i < len(lines):
+        shared = set() if lines[i].rule else _gaps(lines[i])
+        j = i + 1
+        while shared and j < len(lines) and not lines[j].rule and _has_gutter(shared & _gaps(lines[j])):
+            shared &= _gaps(lines[j])
+            j += 1
+        if _has_gutter(shared) and j - i >= MIN_TABLE_LINES:
+            if pending:
+                out.append(_Unit("lines", pending))
+                pending = []
+            out.append(_Unit("table", lines[i:j]))
+            i = j
+        else:
+            pending.append(lines[i])
+            i += 1
+    if pending:
+        out.append(_Unit("lines", pending))
+    return out
+
+
+def _measure(lines: list[SourceLine]) -> int:
+    """The column most prose lines end at: the 90th percentile of where the lines end."""
+    ends = sorted(line.end_column for line in lines)
+    return ends[int(len(ends) * 0.9)] if ends else 0
+
+
+def _printed_blocks(unit: _Unit, measure: int) -> tuple[list[list[SourceLine]], bool]:
+    """Join a chunk's lines into blocks. A line that fills the measure goes on into the next. In a list, where most lines are
+    short, only a line indented under one that fills the measure goes on, as a name wrapped onto a second line."""
+    content = [line for line in unit.lines if not line.rule]
+    fills = [line.end_column >= max(measure - FILL_SLACK, MIN_FILL_COLUMN) for line in content]
+    listing = len(content) >= 3 and sum(fills) * 2 < len(content)
+    blocks: list[list[SourceLine]] = []
+    for index, line in enumerate(content):
+        previous = content[index - 1] if index else None
+        joins = previous is not None and fills[index - 1] and not _BULLET.match(line.stripped)
+        if listing:
+            joins = joins and line.indent > previous.indent
+        if joins and blocks:
+            blocks[-1].append(line)
+        else:
+            blocks.append([line])
+    return blocks, listing
+
+
+def _column_spans(body: list[SourceLine]) -> list[tuple[int, int]]:
+    """The columns of a table: the stretches that some line uses, between gutters of two or more columns no line uses."""
+    width = max((line.end_column for line in body), default=0)
+    used = [any(c < line.end_column and line.text[c] not in " \t" for line in body) for c in range(width)]
+    spans: list[tuple[int, int]] = []
+    c = 0
+    while c < width:
+        if not used[c]:
+            c += 1
+            continue
+        start = c
+        while c < width and used[c]:
+            c += 1
+        if spans and start - spans[-1][1] < 2:
+            spans[-1] = (spans[-1][0], c)
+        else:
+            spans.append((start, c))
+    return spans
+
+
+_FIELD = re.compile(r"\S+(?: \S+)*")
+_LEADER = re.compile(r"\s*\.{4,}$")
+
+
+def _cells(line: SourceLine, spans: list[tuple[int, int]]) -> list[str]:
+    cells = [""] * len(spans)
+    for match in _FIELD.finditer(line.text):
+        a, b = match.span()
+        overlap = [min(b, e) - max(a, s) for s, e in spans]
+        best = max(range(len(spans)), key=lambda k: (overlap[k], -abs(spans[k][0] - a)))
+        cells[best] = f"{cells[best]} {match.group(0)}".strip()
+    return [_LEADER.sub("", cell) for cell in cells]
+
+
+@dataclass(frozen=True)
+class TextTable:
+    header_lines: tuple[str, ...]           # the lines read as column labels, as printed
+    column_labels: tuple[str, ...]
+    rows: tuple[tuple[str, ...], ...]
+
+
+def table_rows(lines: list[SourceLine], find_header: bool = True) -> TextTable | None:
+    """Column labels and rows of a plain-text table. Lines above a ruling line near its top are the column labels, each column's
+    words read down; without one, or without `find_header`, there are no labels. Each other line is a row, split where the
+    columns' gutters are, so a name wrapped onto a second line is a row of its own, and dot leaders are dropped. None if the
+    lines have fewer than two columns."""
+    rules = [i for i, line in enumerate(lines) if line.rule]
+    head = rules[0] if find_header and rules and rules[0] <= 6 and any(not line.rule for line in lines[rules[0]:]) else 0
+    header = [line for line in lines[:head] if not line.rule]
+    body = [line for line in lines[head:] if not line.rule]
+    spans = _column_spans(body)
+    if len(spans) < 2 or not body:
+        return None
+    labels = [" ".join(" ".join(parts).split()) for parts in zip(*(_cells(line, spans) for line in header))]
+    return TextTable(tuple(" ".join(line.text.split()) for line in header), tuple(labels),
+                     tuple(tuple(_cells(line, spans)) for line in body))
+
+
+@dataclass(slots=True)
+class _Context:
+    measure: int
+    near_break: set[int]            # line numbers of the first and last two content lines of each page
+    pages: int
+    shapes: Counter
+
+
+def _centred(line: SourceLine, measure: int) -> bool:
+    length = len(line.stripped)
+    return (line.indent >= 8 and line.end_column < measure - 4
+            and abs(line.indent + length / 2 - measure / 2) <= 8)
+
+
+def _shape(text: str) -> str:
+    return re.sub(r"\d+", "#", " ".join(text.split()))
+
+
+def _classify(lines: list[SourceLine], text: str, first: bool, listing: bool, centred: bool, context: _Context) -> tuple[str, dict]:
+    signals: dict = {}
+    if len(lines) > 1:
+        signals["printed_lines"] = len(lines)
+        if _FOOTNOTE.match(text):
+            return "footnote", signals
+        return ("list_item" if _BULLET.match(text) else "paragraph"), signals
+    line = lines[0]
+    near = line.number in context.near_break
+    if _PAGE_NUMBER.match(text) and (near or (first and not listing)):
+        return "page_artifact", {"page_number": True}
+    repeats = context.shapes[_shape(text)]
+    if len(text) <= 160 and near and repeats >= max(REPEATS_FOR_RUNNING_HEADER, context.pages / 2):
+        return "page_artifact", {"running_header": True}
+    if line.underlined:
+        signals["underline"] = True
+    if centred:
+        signals["centred"] = True
+    if _FOOTNOTE.match(text):
+        return "footnote", signals
+    if _BULLET.match(text):
+        return "list_item", signals
+    letters = [c for c in text if c.isalpha()]
+    plain = not letters or bool(_DATE_LINE.match(text)) or (text[0] == "(" and text[-1] == ")")
+    if not plain and len(text) <= HEADING_MAX:
+        capitals = len(letters) >= 2 and all(c.isupper() for c in letters)
+        if line.underlined or _NUMBERED_HEADING.match(text) or centred or (capitals and (first or not listing)):
+            return "heading", signals
+    if listing:
+        return ("paragraph" if len(text) > 80 else "text"), signals
+    return ("paragraph" if len(text) > 80 or text[-1] in _SENTENCE_END else "text"), signals
+
+
+def _centred_lines(unit: _Unit, measure: int) -> set[int]:
+    """Lines set in the middle of the measure. A line that starts where the line before or after it starts is left-aligned,
+    as in an address or a signature block placed to the right."""
+    lines = [line for line in unit.lines if not line.rule]
+    return {line.number for i, line in enumerate(lines) if _centred(line, measure)
+            and not any(0 <= j < len(lines) and lines[j].indent == line.indent for j in (i - 1, i + 1))}
+
+
+def _near_breaks(lines: list[SourceLine]) -> set[int]:
+    content: list[SourceLine] = []
+    breaks = [0]
+    for line in lines:
+        if line.page_break:
+            breaks.append(len(content))         # the page starts at the next content line, which may be on this line
+        if line.stripped and not line.rule:
+            content.append(line)
+    breaks.append(len(content))
+    return {content[i].number for b in breaks for i in range(b - 2, b + 2) if 0 <= i < len(content)}
+
+
+def _exclusions(lines: list[SourceLine]) -> list[Exclusion]:
+    found: list[Exclusion] = []
+    for line in lines:
+        ranges = list(line.tags)
+        if line.rule:
+            ranges += [m.span() for m in re.finditer(r"\S+", line.text)]
+        for a, b in sorted(ranges):
+            characters = visible_characters(line.raw[a:b])
+            if characters:
+                found.append(Exclusion("non_content", line.byte(a), line.byte(b), characters))
+    return found
+
+
+def _block_text(lines: list[SourceLine]) -> str:
+    return normalise("\n".join("" if line.rule else line.text for line in lines))
+
+
+def _span(lines: list[SourceLine]) -> tuple[int, int]:
+    content = [line for line in lines if line.stripped and not line.rule] or lines
+    return content[0].byte(content[0].indent), content[-1].byte(content[-1].end_column)
+
+
+@dataclass(slots=True)
+class _Raw:
+    type: str
+    lines: list[SourceLine]
+    signals: dict
+    table: TableInfo | None = None
+
+
+def text_blocks(content: bytes, encoding: str) -> tuple[list[_Raw], list[Exclusion]]:
+    lines = source_lines(content, encoding)
+    units = [part for unit in _units(lines) for part in (_split_aligned(unit) if unit.kind == "lines" else [unit])]
+    prose = [line for unit in units if unit.kind == "lines" for line in unit.lines if not line.rule]
+    pages = 1 + sum(line.page_break for line in lines)
+    context = _Context(_measure(prose), _near_breaks(lines), pages, Counter(_shape(line.stripped) for line in prose))
+    raws: list[_Raw] = []
+    for unit in units:
+        if unit.kind == "table":
+            body = [line for line in unit.lines if not line.rule]
+            if not body:
+                continue
+            read = table_rows(unit.lines)
+            columns = len(read.rows[0]) if read else 1
+            info = TableInfo(len(body), columns, visible_characters(_block_text(unit.lines)))
+            raws.append(_Raw("table", unit.lines, {"edgar_table" if unit.edgar else "aligned_columns": True}, info))
+            continue
+        groups, listing = _printed_blocks(unit, context.measure)
+        centred = _centred_lines(unit, context.measure)
+        for position, group in enumerate(groups):
+            text = _block_text(group)
+            kind, signals = _classify(group, text, position == 0, listing, group[0].number in centred, context)
+            if kind in {"paragraph", "text"} and raws and raws[-1].type in {"table", "footnote"} and _TABLE_NOTE.match(text):
+                kind = "footnote"           # numbered notes straight under a table
+            raws.append(_Raw(kind, group, signals))
+    return raws, _exclusions(lines)
+
+
+def extract_text(document: Document, *, role: str) -> UnstructuredDocument:
+    """A plain-text document to blocks under TEXT_RULESET. `role` is as for `extract`. A PDF is refused."""
+    if role not in ROLES:
+        raise LinkgraphError(f"role: {role!r} is not one of {sorted(ROLES)}")
+    if document.content[:5] == b"%PDF-":
+        raise LinkgraphError(f"{document.ref.name}: a PDF is not supported by {TEXT_RULESET}")
+    content, removed = without_delivery_script(document.content)
+    content_hash = sha256(content)
+    _, encoding = decode(content)
+    raws, excluded = text_blocks(content, encoding)
+    blocks: list[UnstructuredBlock] = []
+    for raw in raws:
+        text = _block_text(raw.lines)
+        start, end = _span(raw.lines)
+        blocks.append(UnstructuredBlock(block_id(content_hash, TEXT_RULESET, start, end), len(blocks), raw.type, text,
+                                        sha256(text.encode("utf-8")), SourceSpan(start, end, f"/line[{raw.lines[0].number}]"),
+                                        frozen_signals(raw.signals), raw.table))
+    source = SourceRef(document.ref.id, document.ref.name, role, document.size, document.ref.filing)
+    frozen_blocks, frozen_excluded = tuple(blocks), tuple(excluded)
+    return UnstructuredDocument(source, content_hash, removed, TEXT_RULESET, encoding, frozen_blocks, frozen_excluded,
+                                content_digest(source, content_hash, TEXT_RULESET, encoding, frozen_blocks, frozen_excluded))
