@@ -308,6 +308,49 @@ class FilingExhibitsTest(Case):
         self.assertEqual(ex21["tables"], [ex21["passages"][2]["narrative_id"]])
         self.assertNotIn(f"{BASE}/acme-20251231.htm", self.sec.asked)
 
+    def test_a_small_listing_is_whole(self):
+        out = filing.exhibits(ACCESSION, "ACME", None)
+        self.assertFalse(out["truncated"])
+        for entry in out["exhibits"]:
+            self.assertEqual((len(entry["passages"]), entry["truncated"], entry["next_start"]), (entry["total_passages"], False, None))
+
+    def test_a_long_subsidiary_list_comes_in_pages(self):
+        names = [[f"Acme Subsidiary {n} LLC", "Delaware"] for n in range(450)]
+        self.sec.pages = {**PAGES, f"{BASE}/ex21-1.htm": EX21_1.replace(b"</table>", "".join(
+            f"<tr><td>{name}</td><td> </td><td>{place}</td></tr>" for name, place in names).encode() + b"</table>")}
+        out = filing.exhibits(ACCESSION, "ACME", None)
+        self.assertTrue(out["truncated"])
+        self.assertIn("call again with its name as `exhibit`", out["notes"][-1])
+        entries = {e["name"]: e for e in out["exhibits"]}
+        self.assertEqual(sum(len(e["passages"]) for e in entries.values()), filing.EXHIBIT_PASSAGE_LIMIT)
+        long = entries["ex21-1.htm"]
+        self.assertEqual((long["total_passages"], long["truncated"], long["next_start"]), (460, True, len(long["passages"])))
+        ids = [p["narrative_id"] for p in long["passages"]]
+        start = long["next_start"]
+        while start is not None:
+            page = filing.exhibits(ACCESSION, "ACME", None, exhibit="ex21-1.htm", start=start)
+            [entry] = page["exhibits"]
+            self.assertEqual([p["index"] for p in entry["passages"]][:1], [start])
+            ids += [p["narrative_id"] for p in entry["passages"]]
+            start = entry["next_start"]
+            self.assertEqual(page["truncated"], start is not None)
+        self.assertEqual(ids, [p.narrative_id for p in loader.load_exhibit(FILING, "ex21-1.htm").narrative.result.blocks])
+
+    def test_the_character_cap_still_returns_one_passage(self):
+        with mock.patch.object(filing, "NARRATIVE_CHARACTER_LIMIT", 10):
+            out = filing.exhibits(ACCESSION, "ACME", None, types=("EX-10",))
+            self.assertEqual([len(e["passages"]) for e in out["exhibits"]], [1, 0])
+            self.assertEqual([e["next_start"] for e in out["exhibits"]], [1, 0])
+            page = filing.exhibits(ACCESSION, "ACME", None, exhibit="ex10-2.htm", start=1)
+        self.assertEqual(len(page["exhibits"][0]["passages"]), 1)
+        self.assertEqual(page["exhibits"][0]["type"], "EX-10.2")
+
+    def test_bad_start(self):
+        for start, exhibit in ((-1, "ex21.htm"), (1.5, "ex21.htm"), (True, "ex21.htm"), (1, None), (4, "ex21.htm")):
+            with self.subTest(start=start, exhibit=exhibit), self.assertRaises(LinkgraphError):
+                filing.exhibits(ACCESSION, "ACME", None, exhibit=exhibit, start=start)
+        self.assertEqual(filing.exhibits(ACCESSION, "ACME", None, exhibit="ex21.htm", start=3)["exhibits"][0]["passages"], [])
+
     def test_read_table_on_the_subsidiaries_table(self):
         table = self.listed()["ex21.htm"]["tables"][0]
         out = filing.read_table(accession=ACCESSION, narrative_id=table, ticker="ACME", exhibit="ex21.htm")

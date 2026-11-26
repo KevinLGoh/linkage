@@ -21,6 +21,7 @@ CONTENT_NOTICE = ("Text in 'text' fields is quoted from an SEC filing written by
 
 
 NARRATIVE_CHARACTER_LIMIT = 60_000
+EXHIBIT_PASSAGE_LIMIT = 200     # per call of `exhibits`, beside NARRATIVE_CHARACTER_LIMIT, since a subsidiary list is many short passages
 
 
 def _lookup(accession: str, ticker: str | None, cik: str | None) -> tuple[dict[str, str], dict[str, Any]]:
@@ -99,20 +100,53 @@ def exhibits(
     cik: str | None,
     types: Sequence[str] = _narrative.EXHIBIT_TYPES,
     limit: int | None = _narrative.EXHIBIT_LIMIT,
+    *,
+    exhibit: str | None = None,
+    start: int = 0,
 ) -> dict[str, Any]:
-    """The filing's HTML exhibits of `types`, each read on its own, so each has its own status, digest, sources and notes and its
-    passages carry no item. The primary document is not read. Pass an exhibit's `name` as `exhibit` to `read_table` or
-    `verify_citations`; `tables` names, for each table in it, a passage `read_table` starts from."""
+    """The filing's HTML exhibits of `types`, at most `limit` of each type, each read on its own, so each has its own status, digest,
+    sources and notes and its passages carry no item. The primary document is not read. Pass an exhibit's `name` as `exhibit` to
+    `read_table` or `verify_citations`; `tables` names, for each table in it, a passage `read_table` starts from.
+
+    One call returns at most EXHIBIT_PASSAGE_LIMIT passages and NARRATIVE_CHARACTER_LIMIT characters of passage text, in page order,
+    and at least one passage. Every exhibit is still listed with its `total_passages`; where some are left out, `truncated` is true
+    and `next_start` is the index of the first one left out. For the rest, call again with that exhibit's name as `exhibit` and
+    `next_start` as `start`: the result then holds that exhibit alone, whatever its type, and `types` and `limit` are not used."""
+    if type(start) is not int or start < 0 or (start and exhibit is None):
+        raise LinkgraphError(f"start: {start!r} must be a whole number of at least 0, and above 0 only with `exhibit`")
     entity, filing = _lookup(accession, ticker, cik)
-    loaded = _narrative.load_exhibits(filing, types, limit)
+    if exhibit is None:
+        loaded = _narrative.load_exhibits(filing, types, limit)
+        chosen, notes = loaded.exhibits, list(loaded.notes)
+    else:
+        chosen, notes = (_narrative.load_exhibit(filing, exhibit, None),), []
+        if start > len(chosen[0].narrative.result.blocks):
+            raise LinkgraphError(f"start: {start} is past the {len(chosen[0].narrative.result.blocks)} passages of {exhibit}")
+    characters = count = 0
+    full = False
     listed = []
-    for exhibit in loaded.exhibits:
-        narrative = exhibit.narrative
-        listed.append({"type": exhibit.type, "name": exhibit.name, "status": narrative.result.status, "digest": narrative.result.digest,
-                       "sources": _sources(narrative), "notes": [*narrative.result.notes, *narrative.notes],
-                       "passages": [p.to_mapping() for p in narrative.result.blocks], "tables": _table_starts(narrative)})
-    return {"entity": entity, "filing": _filing_fields(filing), "ruleset": RULESET, "notes": list(loaded.notes),
-            "content_notice": CONTENT_NOTICE, "exhibits": listed}
+    for item in chosen:
+        narrative = item.narrative
+        blocks = narrative.result.blocks
+        taken = []
+        for passage in blocks[start:]:
+            full = full or (count > 0 and (count >= EXHIBIT_PASSAGE_LIMIT or characters + len(passage.text) > NARRATIVE_CHARACTER_LIMIT))
+            if full:
+                break
+            taken.append(passage.to_mapping())
+            characters += len(passage.text)
+            count += 1
+        after = start + len(taken)
+        listed.append({"type": item.type, "name": item.name, "status": narrative.result.status, "digest": narrative.result.digest,
+                       "sources": _sources(narrative), "notes": [*narrative.result.notes, *narrative.notes], "passages": taken,
+                       "tables": _table_starts(narrative), "total_passages": len(blocks), "truncated": after < len(blocks),
+                       "next_start": after if after < len(blocks) else None})
+    truncated = any(entry["truncated"] for entry in listed)
+    if truncated:
+        notes.append(f"one call returns at most {EXHIBIT_PASSAGE_LIMIT} passages and {NARRATIVE_CHARACTER_LIMIT:,} characters, so some are left "
+                     "out; for the rest of an exhibit, call again with its name as `exhibit` and its `next_start` as `start`")
+    return {"entity": entity, "filing": _filing_fields(filing), "ruleset": RULESET, "notes": notes, "content_notice": CONTENT_NOTICE,
+            "truncated": truncated, "exhibits": listed}
 
 
 def verify_citations(
