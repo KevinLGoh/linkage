@@ -9,7 +9,9 @@ An 8-K has its own rules. Its labels are decimal, like "Item 2.02", and may run 
 the next block. It lists only the items it reports, normally in ascending order, so the longest run in canonical order is kept
 first. A label with no prose is a list of items and is dropped when its item comes again later, or came earlier in a label
 with prose. A label outside that run is then kept too when it is a real one: its item is not already kept, it has a caption
-and prose of its own, it is not in a list of labels, and it comes before the signatures. Every 8-K item is content, and neither pointers nor the title fallback apply.
+and prose of its own, it is not in a list of labels, and it comes before the signatures. An Item 9.01, or old Item 7, whose only
+content is a list of exhibits needs no prose when its caption names exhibits and a table row starting with an exhibit number
+follows it directly. Every 8-K item is content, and neither pointers nor the title fallback apply.
 
 An 8-K filed before 23 August 2004 numbers its items 1 to 12, and nothing in the document gives its filing date. So a document
 with any decimal label is read only by the decimal numbering, as before, and one with none is read by the old numbering. A
@@ -70,6 +72,12 @@ CAPTION_MAX_CHARACTERS = 160
 TOC_GAP_CHARACTERS = 40
 TOC_RUN = 4
 OUT_OF_ORDER_NOTE = "labelled out of order with no caption or prose of its own, or in a list, so its text stays in the section before it"
+# The items whose content is often only a list of exhibits, and a table row that starts with an exhibit number, such as
+# "99.1", "104", "101.INS", "Exhibit 99 -" or "EX-3.1:", or is one in a cell of its own.
+_EXHIBIT_ITEMS = {"9.01", "7"}
+_EXHIBIT_CAPTION = re.compile(r"exhibit", re.IGNORECASE)
+_EXHIBIT_ROW = re.compile(r"^(?:ex(?:hibit)?[\s.-]*(?:no\.?\s*)?)?\d{1,3}(?:\.\d{1,3})?(?:\.[a-z]{2,4})?(?:\s*[:.—–-]?\s*[a-z(“\"]|$)",
+                          re.IGNORECASE)
 POINTER_MAX_CHARACTERS = 800
 POINTER_MAX_BLOCKS = 10       # a pointer may list several places; the character limit does the real work
 
@@ -384,7 +392,8 @@ def _out_of_order(chain: list[_Label], labels: list[_Label], found: list[_Label]
         stop = min(next((other.position for other in found[at + 1:]), end), end)
         listed = at > 0 and _own_text(found[at - 1], blocks, pattern, label.position, False) < TOC_GAP_CHARACTERS
         if label.title != blocks[label.position].text and not listed \
-                and _own_text(label, blocks, pattern, stop, True) >= TOC_GAP_CHARACTERS:
+                and (_own_text(label, blocks, pattern, stop, True) >= TOC_GAP_CHARACTERS
+                     or _lists_exhibits(label, blocks, pattern, stop)):
             kept.append(label)
             placed.add(label.item)
         elif label.item not in missed:
@@ -395,9 +404,35 @@ def _out_of_order(chain: list[_Label], labels: list[_Label], found: list[_Label]
 def _own_text(label: _Label, blocks: tuple[UnstructuredBlock, ...], pattern: re.Pattern, end: int, prose: bool) -> int:
     """Characters a label has of its own before `end`: what runs on after its caption, then every block, or only prose outside
     table cells, since a list of exhibits is not prose. A caption taken from the next block is not counted."""
+    start, run_on = _body(label, blocks, pattern)
+    after = sum(len(b.text) for b in blocks[start:end] if not prose or _is_prose(b))
+    return after + run_on
+
+
+def _lists_exhibits(label: _Label, blocks: tuple[UnstructuredBlock, ...], pattern: re.Pattern, end: int) -> bool:
+    """An Item 9.01 or old Item 7 whose caption names exhibits and whose label is followed, after less than
+    TOC_GAP_CHARACTERS of prose, by a table row that starts with an exhibit number. A data table's rows have no text here,
+    so it never counts."""
+    if label.item not in _EXHIBIT_ITEMS or not _EXHIBIT_CAPTION.search(label.title):
+        return False
+    start, prose = _body(label, blocks, pattern)
+    for block in blocks[start:end]:
+        if prose >= TOC_GAP_CHARACTERS:
+            return False
+        if block.signals.get("layout_table") and _EXHIBIT_ROW.match(block.text):
+            return True
+        prose += len(block.text) if _is_prose(block) else 0
+    return False
+
+
+def _body(label: _Label, blocks: tuple[UnstructuredBlock, ...], pattern: re.Pattern) -> tuple[int, int]:
+    """Where a label's own blocks start, past a caption taken from the next block, and how many characters run on after its
+    caption in the label's own block."""
     block = blocks[label.position]
     rest = pattern.match(block.text).group(2).strip()
     start = label.position + 1 if rest or label.title == block.text else label.position + 2
-    after = sum(len(b.text) for b in blocks[start:end]
-                if not prose or (b.block_type in _PROSE and not b.signals.get("layout_table")))
-    return after + (len(rest) - len(label.title) if rest else 0)
+    return start, len(rest) - len(label.title) if rest else 0
+
+
+def _is_prose(block: UnstructuredBlock) -> bool:
+    return block.block_type in _PROSE and not block.signals.get("layout_table")

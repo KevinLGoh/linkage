@@ -98,6 +98,10 @@ class OldItemsTest(unittest.TestCase):
 
     def test_items_out_of_order_keep_the_first(self):
         result, _ = narrative(OUT_OF_ORDER)
+        self.assertEqual(keys(result), ["front_matter", "item_12", "item_7", "signatures"])
+        self.assertIn(("item_7", "Item 7. Financial Statements a"), passage_keys(result))
+        without_table = OUT_OF_ORDER.replace(OLD_EXHIBITS, "<p>(c) None.</p>")
+        result, _ = narrative(without_table)
         self.assertEqual(keys(result), ["front_matter", "item_12", "signatures"])
         self.assertIn(("item_12", "Item 7. Financial Statements a"), passage_keys(result))
 
