@@ -39,7 +39,7 @@ filing.verify_citations(accession="0000104169-17-000021", ticker="WMT",
 ## Settings
 
 Each can be exported in the shell or written as `NAME=value` in a `.env` file, in the working directory or next to
-`linkgraph/`. A value set in the shell wins. Git ignores `.env`.
+`linkgraph/`; `.env.example` lists them all. A value set in the shell wins. Git ignores `.env`.
 
 - `SEC_USER_AGENT`: required for SEC requests. It must contain a contact email.
 - `SEC_MAX_RPS`: requests per second to SEC. Default 5, at most 10.
