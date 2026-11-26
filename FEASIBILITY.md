@@ -15,7 +15,7 @@ Status: **measured**, **in progress**, **not started**, or **needs a decision** 
 | 3 | Select initial companies | Enough usable relationship disclosures exist | Measured |
 | 4 | Collect historical filings | Enough usable relationship disclosures exist | Measured (rules-only first pass) |
 | 5 | Annotate evaluation examples | Extraction tested | Measured: 167 development rows labelled by the owner |
-| 6 | Benchmark extraction | Extraction tested | Rules measured; LLM and hybrid need a model run |
+| 6 | Benchmark extraction | Extraction tested | Rules frozen and measured on development rows; holdout sheet drawn |
 | 7 | Test entity resolution | Historical identities resolve reliably | Built; needs the owner's fetch and verdicts |
 | 8 | Build a temporal prototype | Critical point-in-time tests pass | Measured: 13 of 13 tests pass |
 | 9 | Measure graph coverage | Enough tradable relationships to justify expanding | Measured for links; tradability needs item 1 |
@@ -199,35 +199,36 @@ and all but one EX-21 line is found in its exhibit; this holds largely by constr
 from, so it shows the plumbing works, not that the links are right. Remaining gaps: a customer named before a long aside,
 and names inside tables not introduced as customer tables.
 
-**Rules against the labels** (`score_relations`; development rows only, so tuned and scored on the same filings):
+**Rules against the labels** (`score_relations`; development rows only). The frozen rules were tuned on these rows, so
+their figures are optimistic until the holdout sheet confirms them:
 
-| Measure | Baseline rules | Current rules |
-| --- | --- | --- |
-| Precision, weighted by stratum | 97% | **99%** for customers and suppliers |
-| Recall of customers and suppliers, weighted | 33% | **50%** |
-| Recall of customers and suppliers, unweighted (134 named links) | 51% | **72%** |
-| Customer tables (`tables`) | 0 of 28 | **28 of 28**, every one correct |
-| Concentration passages (`rule_named`) | precision 98%, recall 88% | the same |
-| Status right, where the link is right | 90% | 93% |
-| Exposure agreeing with the label | 55% | 58% |
-| EX-21 entity count against the labelled count | within 14% | within 6% on all 10 lists, exact on 6 |
+| Measure | Baseline rules | With tables | Frozen rules |
+| --- | --- | --- | --- |
+| Precision of customers and suppliers, weighted by stratum | 95% | 96% | **99%** |
+| Recall of customers and suppliers, weighted | 34% | 47% | **95%** |
+| Recall of customers and suppliers, unweighted (134 named links) | 51% | 72% | **96%** |
+| Customer tables (`tables`) | 0 of 28 | 28 of 28 | 28 of 28, every one correct |
+| Status right, where the link is right, weighted | 90% | 93% | 89% |
+| EX-21 entity count against the labelled count | within 14% | within 6% on all 10 lists, exact on 6 | the same |
 
-Precision is well above the plan's 90%. Recall is not yet at its 75%. The plan measures recall on whole documents in
-Phase 1; this sample is only an early signal. The misses are:
+The frozen rules add general patterns for what the labels showed missing: distributors in lists ("revenue generated through
+Avnet Inc. and Weikeng…", "our primary distributor is…"), names around asides and dashes, a name before a long comma
+clause, lists before "who" or "which", supply arrangements ("foundry arrangements with", "purchased… from"), lower-case
+legal suffixes ("ARRIS International plc"), and no sentence break after "Co." or "Inc.". One candidate is kept per firm, and
+"year ended" no longer reads as a termination: across the corpus it had turned 5 of 6 "terminated" links false. Status is
+still below its earlier level because the new patterns reach links the label calls past, which the rules mark current;
+that is what the hybrid's status routing is for. Roles the rules do not read, partners and subsidiaries named in prose, stay out of
+these figures; counted in, pooled recall is 28%, resting on a handful of partner links in the `random` frame.
 
-- **Roles the rules do not read from prose:** partners (Inphi, Solomon Systech) and subsidiaries named in acquisition text.
-  Each weighted recall above leaves these out. Counted in, pooled recall is 12%. That figure rests on two partner links in
-  the `random` frame, each standing for about 500 passages, so it is very uncertain.
-- **Names the patterns miss:** distributors in lists ("through Avnet Inc. and Weikeng Industrial Co. Ltd"), "foundry
-  arrangements with" TSMC, a customer before a long aside (Skyworks), and parties listed in litigation (Tessera's complaint
-  names 18 firms in one passage).
-- **Exposure** disagrees mostly on convention: which year's figure, and whether a range or "more than 10%" is written.
+**Hybrid routing, widened.** A passage now also goes to the model when a sentence names firms the rules did not claim, beside
+ones they did (a list read in part), or in a sentence about foundries, wafers, subcontractors or purchases. That routes about
+22 passages a filing (13 before), about $9 per 4,000 filings on Haiku 5.5, and 56 of the sheet's 157 rows.
 
-The hybrid's routing reaches 43% of what the rules miss, by weight. It misses passages where the rules found some names
-but not all, and supplier passages without a percentage or status word, such as the TSMC one. Widening the routing is the
-next step, but it is tuned on these labelled rows, so its gain must be confirmed on the holdout sheet.
+**Holdout sheet, drawn.** `labels/relations_holdout.csv` holds 103 rows from Amkor, Intel, KLA, Qorvo and Qualcomm, drawn after
+the rules were frozen, with nobody having read them. Its pool sizes and the frozen rules' hash are saved beside it, and the
+frozen rules' development predictions in `labels/predictions_rules_frozen.json`. Scored once, it gives the unbiased figures.
 
-**Waiting on:** a model run of the hybrid and LLM arms on the labelled sheet, then a holdout sheet labelled the same way.
+**Waiting on:** the owner's labels on the holdout sheet, and a model run of the hybrid and LLM arms on both sheets.
 The model id is a placeholder; use the id the router lists.
 `--price-as` names the profile whose prices enforce the budget, and a charge the router reports itself is used where it
 gives one:
@@ -259,6 +260,12 @@ python3 -m linkgraph.annotation.resolve_semis             # writes labels/resolu
 python3 -m linkgraph.annotation.resolve_semis --score     # after the verdict column is filled
 ```
 
+**Company master** (`linkgraph/store/master.py`): one entity per business, with each registrant's CIK dated from its first to
+its last 10-K, today's ticker, and its EDGAR name. Dated former names come in once `resolve_semis --fetch` has saved the
+submission histories, and counterparties the owner judged right in `resolution_dev.csv` join as aliases. Lookups respect
+dates: Avago's, Broadcom Ltd's and Broadcom Inc.'s CIKs each resolve to the one Broadcom entity within their own years, and
+to nothing between them.
+
 ## 8. Temporal prototype
 
 `linkgraph/store/temporal.py` is a standard-library SQLite prototype of the bitemporal store. Documents and assertions are
@@ -278,20 +285,35 @@ was observed (`availability_observed`). Times rebuilt from acceptance are to be 
 corpus into the store yet. Exchange holidays wait for the CRSP
 trading calendar.
 
+**Loaded with the corpus** (`linkgraph/store/load.py`; `SCHEMA.md` gives the schema and rules as built). The 3,055 links
+become 1,610 relationships from 69 filings: customer and supplier links as `supplies_to`, subsidiaries as `owns`. Every
+document's times are stored as reconstructed. A proposed link is skipped rather than stored as active, and an `assertion_sources`
+table keeps each assertion's raw names, method and original status. `linkgraph/store/export.py` writes a Gephi (GEXF) view
+of the graph at any cutoff, with communities from label propagation until Leiden is added:
+
+| Cutoff | Nodes | Customer and supplier edges | Active | Stale | Ended |
+| --- | --- | --- | --- | --- | --- |
+| 1 January 2015 | 86 | 91 | 90 | 0 | 1 |
+| 1 January 2020 | 137 | 166 | 86 | 79 | 1 |
+| 1 January 2025 | 147 | 188 | 48 | 139 | 1 |
+
+Most stale edges come from sampling filings five years apart: a link not repeated in the next sampled 10-K goes stale.
+The all-years fetch (Phase 1, below) fills the gaps. Counterparties are still name nodes until entity resolution (item 7).
+
 ## 9. Graph coverage
 
-From the 346 supply-link candidates over all 69 filings (`corpus_links --summary`). They are unverified: they include false
+From the 508 supply-link candidates the frozen rules find over all 69 filings (`corpus_links --summary`). They are unverified: they include false
 positives and miss names the rules cannot read, so the counts are rough in both directions until item 6 measures them.
 
 | Diagnostic | Result |
 | --- | --- |
-| Filings with at least one customer or supplier link | 59 of 69 (86%) |
-| Median distinct counterparties per filing | 3 |
-| Isolated filings | 14.5% |
-| By period | 2014: 16 of 21 linked; 2019: 19 of 21; 2024: 15 of 18 |
-| Links with a quantified exposure | 61% |
+| Filings with at least one customer or supplier link | 63 of 69 (91%) |
+| Median distinct counterparties per filing | 4 |
+| Isolated filings | 8.7% |
+| By period | 2014: 18 of 21 linked; 2019: 20 of 21; 2024: 16 of 18 |
+| Links with a quantified exposure | 50% |
 | Subsidiaries listed in EX-21 | 2,547 |
-| Links between two businesses of the corpus | 10, for example Ichor and Ultra Clean to Lam and Applied Materials, and Lam and Applied Materials to Intel |
+| Links between two businesses of the corpus | 12, for example Ichor and Ultra Clean to Lam and Applied Materials, Micron to Intel and Applied Materials, and NVIDIA to Amkor and Micron |
 
 The links are dense around a few large counterparties (Apple, Samsung, Foxconn, TSMC, Intel, Avnet), and many of those are
 foreign or private. **Not yet measured:** how many linked firms are tradable US stocks. That needs resolution (item 7) and the
@@ -309,7 +331,7 @@ token, with assumed output lengths, at the prices `llm/model.py` holds (read fro
 | Rules | 0.05 s of rules, 0.8 s with parsing; no fee | $0 | $0 |
 | LLM on the whole filing, in 8,000-token pieces | about 77,000 input tokens | about $37 | about $740 |
 | LLM on keyword-filtered passages, one request each | about 34,000 input tokens | about $29 | about $590 |
-| Hybrid: rules, then the model on 13.5 unsettled passages, 15 to a request | about 3,700 input tokens | about $6 | about $110 |
+| Hybrid: rules, then the model on about 22 unsettled passages, 15 to a request | about 5,600 input tokens | about $9 | about $180 |
 
 The filtered design sends the fixed prompt with every passage, which is about half its input; the hybrid pays it once per
 batch and reads a tenth as many passages.
@@ -338,11 +360,11 @@ evidence row by row:
 | --- | --- | --- |
 | Suitable data is actually accessible | No WRDS or terminal access. Free sources cover factors, industries, identities and fundamentals, but not delisted prices | **Not met** for Phase 2 as planned; not needed for Phase 1 |
 | Enough usable relationship disclosures exist | Every 10-K parses; at least 41 of 69 name a major customer; 24 of 26 registrants name one in some year; 57 of 69 subsidiary lists have 10 or more entities | **Met** |
-| Accuracy looks achievable at reasonable cost | Rules on labelled development rows: 99% precision, 50% weighted recall of customers and suppliers (72% unweighted); customer tables 28 of 28; EX-21 counts within 6%. The hybrid costs about $6 per 4,000 filings | **Partly met**: precision met; recall needs the hybrid, measured on the holdout |
+| Accuracy looks achievable at reasonable cost | Frozen rules on labelled development rows: 99% precision and 95% weighted recall of customers and suppliers; customer tables 28 of 28; EX-21 counts within 6%. The hybrid costs about $9 per 4,000 filings | **Likely met**: to confirm on the holdout sheet |
 | Historical identities resolve reliably | The resolver and its rules are built; registrant chains and name changes found; precision not yet measured | **Open**: fetch and verdicts (item 7) |
 | Critical point-in-time tests pass | 13 of 13, including the plan's example and every update rule | **Met** |
 | Enough tradable relationships to justify expanding | 86% of filings linked, median 3 counterparties; tradable share not yet known | **Partly met**: needs items 1 and 7 |
-| The project fits the available budget | Extraction about $6 per 4,000 filings with the hybrid on Haiku 5.5, and $30–740 for a model on every passage; rules are free. No budget has been stated, and data subscriptions are not counted | **Likely met**: needs the owner's budget |
+| The project fits the available budget | Extraction about $9 per 4,000 filings with the hybrid on Haiku 5.5, and $30–740 for a model on every passage; rules are free. No budget has been stated, and data subscriptions are not counted | **Likely met**: needs the owner's budget |
 | A credible experiment is possible with the data available | Specification drafted; power depends on linked stocks per month | **Open**: a price source and an E2 benchmark without premium data, then sign-off |
 
 Nothing found so far says the project cannot work. Each open row has a concrete check. Precision, the risk the plan weighs
@@ -350,10 +372,36 @@ most, is met by the rules alone. The graph can proceed now, with recall work (th
 1's first task. The signal test needs a decision on prices first: without premium data, choose the price source for Phase 2
 before it starts.
 
+### Checks and known limits
+
+- **No behaviour change:** the output baseline compares identical on every filing of the original corpus
+  (`tests.output_baseline compare`), so none of the Phase 0 work changed parsing, search, tables or citations.
+- **One EX-21 quote fails its check** (Applied Materials 2014): a footnote mark placed before a name in the filing is
+  appended to the cell's end by the table reader. Fixing it changes table reading everywhere, so it waits for its own change
+  with a new output baseline.
+- **Known extraction faults seen only in holdout filings**, left until the holdout is scored: a table's year header read as a
+  firm, a short form in quotes kept in a name (`Apple Inc. ("Apple")`), "Customer/licensee (x)" rows, a name cut at
+  "Sdn. Bhd.", and "China-based".
+
+### Phase 1, started
+
+- **All years:** `fetch_semis --all-years` fetches every original 10-K of 2009–2025 for the 26 registrants into
+  `semis_all_manifest.json`, reusing the 69 already pinned; `corpus_links --manifest semis_all_manifest.json --links
+  semis_all_links.json` then extracts them.
+- **The 50-company prototype:** `PROTOTYPE_ANCHORS` in `fetch_semis.py` proposes 27 more registrants, among them seven acquired
+  firms by CIK. None is checked yet: `fetch_semis --survey --set prototype` checks them, and `--all-years --set prototype`
+  fetches them.
+- **Graph:** the store loader, the Gephi export and the company master above.
+
 ### What the owner does next
 
 1. Done: the 167 development rows are labelled and scored.
-2. Before Phase 2: choose how it gets prices with delisted firms (item 1), and the E2 benchmark (item 2).
-3. Run `resolve_semis --fetch`, then fill the verdict column in `resolution_dev.csv`.
-4. Choose the model and budget, and run `hybrid` (and `llm_arm` for comparison) on the labelled sheet.
-5. Review `RESEARCH.md`, replace its WRDS fields with the chosen sources, and sign it off.
+2. Label the 103 holdout rows in `relations_holdout.csv` the same way, then score them once with
+   `score_relations linkgraph/annotation/labels/relations_holdout.csv`.
+3. Before Phase 2: choose how it gets prices with delisted firms (item 1), and the E2 benchmark (item 2).
+4. Run `resolve_semis --fetch`, then fill the verdict column in `resolution_dev.csv`.
+5. Choose the model and budget, and run `hybrid` (and `llm_arm` for comparison) on both labelled sheets.
+6. With `SEC_USER_AGENT` set: `fetch_semis --survey --set prototype` (check `name_matches` and `first_year`), then
+   `fetch_semis --all-years`, `fetch_semis --all-years --set prototype`, `fetch_semis --verify --all-years`, and
+   `corpus_links --manifest semis_all_manifest.json --links semis_all_links.json`.
+7. Review `RESEARCH.md`, replace its WRDS fields with the chosen sources, and sign it off.
