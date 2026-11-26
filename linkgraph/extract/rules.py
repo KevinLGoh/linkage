@@ -9,16 +9,28 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-# A lower-case word counts only before a legal suffix, as in "SK hynix Inc."
+# A lower-case word counts only before a legal suffix, as in "SK hynix Inc.", or as the suffix itself, as in "ARRIS plc".
 NAME = (r"[A-Z][A-Za-z0-9&.'-]*(?:\s+(?:[A-Z][A-Za-z0-9&.'-]*|[a-z][a-z0-9-]*(?=\s+(?:Inc|Corp|Corporation|Ltd|Limited|Co|Company)\b)"
-        r"|of|and|&)){0,5}")
+        r"|(?:plc|llc|inc|ltd|corp|gmbh|ag|nv|bv)\.?(?![a-z])|of|and|&)){0,5}")
 LIST = rf"{NAME}(?:\s*[;,]\s*(?:and\s+)?{NAME})*(?:,?\s+and\s+{NAME})?"
-ADVERB = r"(?:\s+(?:worldwide|together|collectively|individually|each|alone))?"
+# What may stand between a list of names and its verb: a dash, an adverb, a relative pronoun.
+BEFORE_VERB = (r"(?:\s*[\u2014\u2013]\s*|,?\s+)(?:(?:worldwide|together|collectively|individually|each|alone|in the aggregate)\s+)?"
+               r"(?:(?:who|which|that)\s+)?")
+SHARE_VERB = (r"(?:accounted|represented|comprised|constituted)\s+(?:for\s+)?"
+              r"(?:approximately\s+|about\s+|more than\s+|over\s+|greater than\s+)?(?:\d|ten\b)")
+# An aside in parentheses can separate the names of a list; patterns also read the sentence without them.
+ASIDE = re.compile(r"\s*\([^()]{0,300}\)")
 CUSTOMER_PATTERNS = (
     # "Revenue from Data Center" names a product line, not a buyer, so only "to" counts.
     re.compile(rf"\b(?i:sales|revenues?|shipments) to ({NAME})"),
-    re.compile(rf"({NAME})(?:\s*\([^)]{{0,80}}\))?,?{ADVERB}\s+(?:accounted|represented|comprised|constituted)\s+(?:for\s+)?"
-               r"(?:approximately\s+|about\s+|more than\s+|over\s+|greater than\s+)?(?:\d|ten\b)"),
+    # Not after "from": "our supply from Inotera accounted for 38%" describes a supplier.
+    re.compile(rf"(?<!from )({LIST})(?:\s*\([^)]{{0,80}}\))?{BEFORE_VERB}{SHARE_VERB}"),
+    # "Apple, through sales to multiple distributors, ..., in the aggregate accounted for 51%"; a lookahead, so a name inside
+    # an earlier match is still tried.
+    re.compile(rf"(?=({NAME}),\s+[^.;]{{20,250}}?,\s+(?:(?:in the aggregate|together|collectively)\s+)?{SHARE_VERB})"),
+    # "Revenue generated through Avnet Inc. and Weikeng Industrial Co. Ltd, two of our distributors, accounted for 13%"
+    re.compile(rf"\b(?i:revenues?|sales)\s+(?:generated\s+|made\s+)?through\s+({LIST})"),
+    re.compile(rf"\b(?i:distributors?|customers?)\s+(?:is|was|are|were)\s+({LIST})"),
     # "Customers accounting for greater than 10% of total revenues in fiscal year 2019 included Micron Technology, Inc.; ..."
     re.compile(rf"\b(?i:customers?)\b[^.;]{{0,120}}?\b(?:included|includes|were|are)\s+({LIST})"),
     re.compile(rf"\b(?:largest|major|significant|top)\s+(?:OEM\s+)?customers?,?\s+(?:including|such as)\s+({LIST})"),
@@ -29,6 +41,10 @@ SUPPLIER_PATTERNS = (
     re.compile(rf"({NAME})(?:\s*\([^)]{{0,60}}\))?,?\s+(?:manufactures|fabricates|produces|supplies|assembles)\s+"
                r"(?:all|substantially all|most|the majority|a significant portion|a substantial portion)\s+of\s+our"),
     re.compile(rf"\b(?:foundr(?:y|ies)|wafer suppliers?|suppliers?|subcontractors?),?\s+(?:including|such as)\s+({LIST})"),
+    re.compile(rf"\b(?:foundry|wafer|supply|manufacturing|assembly|test|purchase|sourcing)\s+"
+               rf"(?:arrangements?|agreements?|contracts?|relationships?)\s+with\s+({LIST})"),
+    re.compile(rf"\b(?:purchased?|purchases|bought|procured?)\b[^.;]{{0,80}}?\bfrom\s+({NAME})"),
+    re.compile(rf"\bsupply\s+(?:of\s+[^.;]{{0,40}}?\s+)?from\s+({NAME})"),
 )
 # A capture starting with one of these words describes a firm rather than naming it.
 NOT_A_NAME = frozenset("""
@@ -37,7 +53,7 @@ customer customers distributor distributors sales revenue revenues net total fis
 january february march april may june july august september october november december oem oems odm odms segment product
 products direct end major significant certain inventory accounts receivable receivables third third-party outside foundry
 foundries supplier suppliers subcontractors manufacturers contract independent u.s.-based u.s-based likely ems emss
-ssd libor drc rest row
+ssd libor drc rest row within non-guarantor guarantor ii iii iv
 """.split())
 # A name made only of these words is a place, not a firm; "Taiwan Semiconductor" is still a name.
 PLACES = frozenset("""
@@ -46,7 +62,8 @@ israel india americas emea apac pacific middle east africa russia ukraine world 
 asian american
 """.split())
 LEGAL_ONLY = frozenset("inc inc. ltd ltd. llc corp corp. co co. company limited plc ag gmbh s.a. n.v.".split())
-SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z(\u201c\"])")
+# Not after the abbreviations in company names, as in "Weikeng Industrial Co. Ltd".
+SENTENCE_END = re.compile(r"(?<=[.!?])(?<!\bCo\.)(?<!\bInc\.)(?<!\bLtd\.)(?<!\bCorp\.)(?<!\bNo\.)(?<!U\.S\.)\s+(?=[A-Z(\u201c\"])")
 PERCENT = re.compile(r"(\d{1,3}(?:\.\d+)?)\s?%|\b(\d{1,3}(?:\.\d+)?|ten)\s+percent", re.IGNORECASE)
 TERMINATED = re.compile(r"\bno longer\b|\bterminat|\bceased\b|\bended\b", re.IGNORECASE)
 NEGATED = re.compile(r"\bno (?:single |other )?customer\b|\bdid not have any\b|\bnone of our customers\b", re.IGNORECASE)
@@ -95,6 +112,23 @@ def _merge_suffixes(names: list[str]) -> list[str]:
         else:
             out.append(name)
     return out
+
+
+def _key_words(name: str) -> tuple[str, ...]:
+    return tuple(w for w in re.sub(r"[^a-z0-9& ]", " ", name.lower()).split() if w not in LEGAL_ONLY)
+
+
+def _without_tails(candidates: list[Candidate]) -> list[Candidate]:
+    """One candidate per firm and role: the fullest of names that differ only in legal suffixes, and none that is the start or
+    the tail of another, as "Avnet" of "Avnet Electronics" or "Systems Inc." of "Cisco Systems Inc."."""
+    fullest: dict[tuple[tuple[str, ...], str], Candidate] = {}
+    for c in candidates:
+        key = (_key_words(c.counterparty), c.role)
+        if key not in fullest or len(c.counterparty) > len(fullest[key].counterparty):
+            fullest[key] = c
+    keys = list(fullest)
+    return [c for (words, role), c in fullest.items()
+            if not any(r == role and len(w) > len(words) and words in (w[-len(words):], w[:len(words)]) for w, r in keys if words)]
 
 
 def _exposure(sentence: str) -> str:
@@ -158,7 +192,7 @@ def extract(text: str, issuer: str = "") -> list[Candidate]:
             continue
         for role, patterns in (("customer", CUSTOMER_PATTERNS), ("supplier", SUPPLIER_PATTERNS)):
             for pattern in patterns:
-                for match in pattern.finditer(sentence):
+                for match in (m for variant in dict.fromkeys((sentence, ASIDE.sub("", sentence))) for m in pattern.finditer(variant)):
                     for name in _merge_suffixes(_names(match.group(1))):
                         if own and name.lower().split()[0] == own:
                             continue
@@ -166,4 +200,4 @@ def extract(text: str, issuer: str = "") -> list[Candidate]:
                         if key not in found:
                             found[key] = Candidate(name, role, _status(sentence), _exposure(sentence) if role == "customer" else "named",
                                                    sentence)
-    return list(found.values())
+    return _without_tails(list(found.values()))

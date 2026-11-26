@@ -5,7 +5,8 @@
 
 A passage goes to the model when it mentions a customer, distributor, supplier or foundry, gives a share or a status word,
 and either the rules found no name in it or it has a status word the rules may misread ("terminated", "previously",
-"proposed"). For such a passage the model's answer replaces the rules'; everywhere else the rules' answer stands. Routed
+"proposed"). It also goes when a sentence names firms the rules did not claim, either beside ones they did (a list read in
+part) or in a sentence about foundries, wafers, subcontractors or purchases. For such a passage the model's answer replaces the rules'; everywhere else the rules' answer stands. Routed
 passages are sent BATCH_SIZE at a time, so the fixed instructions are paid once per batch rather than once per passage.
 Answers are cached per batch, and quotes are checked against their own passage, as in llm_arm."""
 
@@ -21,9 +22,9 @@ from typing import Any
 
 from ..annotation.check_relations import DEFAULT_SHEET, read_sheet
 from ..annotation.measure_semis import PERCENT
-from ..annotation.score_relations import rules_predictor
+from ..annotation.score_relations import rules_predictor, same_firm
 from ..llm.model import END, PROFILES, Callbacks, ModelClient, Profile, Tokens, TurnRequest, cost_usd, user
-from . import llm_arm
+from . import llm_arm, rules
 
 PROMPT_VERSION = "relations_batch_v1"
 BATCH_SIZE = 15
@@ -43,16 +44,42 @@ _item["properties"]["passage"] = {"type": "integer"}
 _item["required"] = ["passage", *_item["required"]]
 
 
-def routed(text: str, candidates: list[Any]) -> bool:
-    if not CUE.search(text) or not (PERCENT.search(text) or STATUS.search(text)):
-        return False
-    return not candidates or bool(STATUS.search(text))
+# A sentence about supply strong enough that a firm it names, and the rules missed, is worth the model's reading.
+SUPPLY = re.compile(r"\bfoundr(?:y|ies)\b|\bwafers?\b|\bsubcontract\w*|\bassembly and test\b|\bcontract manufactur\w*"
+                    r"|\bsole[- ]source|\bsingle[- ]source|\bpurchased?\b[^.]{0,60}\bfrom\b", re.IGNORECASE)
+LEGAL_SUFFIX = re.compile(r"\b(?:Inc|Corp|Corporation|Ltd|Limited|LLC|plc|Co|Company|GmbH|AG|N\.V|S\.A)\b\.?")
+NAME_SPAN = re.compile(rules.NAME)
+
+
+def firm_like(name: str) -> bool:
+    words = [w for w in name.split() if w not in ("of", "and", "&")]
+    return bool(LEGAL_SUFFIX.search(name) or (len(words) >= 2 and all(w[0].isupper() for w in words))
+                or re.fullmatch(r"[A-Z]{3,}", name))
+
+
+def unclaimed(sentence: str, candidates: list[Any], issuer: str = "") -> list[str]:
+    """Firm-like names in the sentence that no candidate accounts for, other than the issuer's own."""
+    own = issuer.lower().split()[0] if issuer else ""
+    return [name for span in NAME_SPAN.finditer(sentence) for name in rules._names(span.group(0))
+            if firm_like(name) and not (own and name.lower().split()[0] == own)
+            and not any(same_firm(name, c.counterparty) for c in candidates)]
+
+
+def routed(text: str, candidates: list[Any], issuer: str = "") -> bool:
+    """A share or status passage the rules did not settle; or a sentence where the rules named some firms but not others; or
+    a supply sentence naming a firm the rules missed."""
+    if CUE.search(text) and (PERCENT.search(text) or STATUS.search(text)) and (not candidates or STATUS.search(text)):
+        return True
+    for sentence in rules.SENTENCE_END.split(text):
+        if unclaimed(sentence, candidates, issuer) and (any(c.quote == sentence.strip() for c in candidates) or SUPPLY.search(sentence)):
+            return True
+    return False
 
 
 def split(rows: list[dict[str, str]]) -> tuple[list[dict[str, str]], dict[str, list[Any]]]:
     """The rows to send to the model, and the rules' predictions for every row. Tables are left to the rules."""
     predictions = {r["row_id"]: rules_predictor(r) for r in rows if r["frame"] != "ex21"}
-    to_model = [r for r in rows if r["frame"] not in ("ex21", "tables") and routed(r["text"], predictions[r["row_id"]])]
+    to_model = [r for r in rows if r["frame"] not in ("ex21", "tables") and routed(r["text"], predictions[r["row_id"]], r["issuer"])]
     return to_model, predictions
 
 

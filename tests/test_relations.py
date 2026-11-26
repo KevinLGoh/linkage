@@ -183,6 +183,41 @@ class TablesAndListsTest(unittest.TestCase):
         self.assertEqual(_split("Broadcom Singapore Pte Ltd Singapore"), ("Broadcom Singapore Pte Ltd", "Singapore"))
 
 
+class PatternTest(unittest.TestCase):
+    def found(self, text, issuer="Example Corp"):
+        return {(c.counterparty, c.role) for c in rules.extract(text, issuer)}
+
+    def test_distributors(self):
+        self.assertEqual(self.found("Revenue generated through Avnet Inc. and Weikeng Industrial Co. Ltd, two of our distributors, "
+                                    "accounted for 13% and 11%, respectively."),
+                         {("Avnet Inc", "customer"), ("Weikeng Industrial Co. Ltd", "customer")})
+        self.assertIn(("Avnet Electronics", "customer"),
+                      self.found("Our primary distributor is Avnet Electronics which accounted for 17% of our revenues."))
+
+    def test_names_around_asides(self):
+        self.assertEqual(self.found("Two customers\u2014Foxconn Technology Group (together with its affiliates and other suppliers "
+                                    "to a large OEM for use in many applications) and Samsung Electronics\u2014each constituted more "
+                                    "than ten percent of our net revenue."),
+                         {("Foxconn Technology Group", "customer"), ("Samsung Electronics", "customer")})
+        self.assertIn(("Apple", "customer"),
+                      self.found("In fiscal 2019, Apple, through sales to multiple distributors and contract manufacturers, in the "
+                                 "aggregate accounted for 51% of net revenue."))
+        self.assertEqual(self.found("We had three contract manufacturers, Hongfujin Precision, Pegatron, and Foxconn who represented "
+                                    "22 percent, 19 percent, and 11 percent of receivables."),
+                         {("Hongfujin Precision", "customer"), ("Pegatron", "customer"), ("Foxconn", "customer")})
+
+    def test_suppliers(self):
+        self.assertEqual(self.found("We also have foundry arrangements with Taiwan Semiconductor Manufacturing Company for graphics."),
+                         {("Taiwan Semiconductor Manufacturing Company", "supplier")})
+        self.assertEqual(self.found("For 2014, we purchased $2.68 billion of DRAM products from Inotera and our supply from Inotera "
+                                    "accounted for 38% of our DRAM production."), {("Inotera", "supplier")})
+
+    def test_a_name_inside_a_longer_one_is_dropped(self):
+        self.assertEqual(self.found("We believe our aggregate sales to Cisco Systems Inc., when our direct sales to it are combined "
+                                    "with indirect sales, accounted for more than 10% of our net revenue."),
+                         {("Cisco Systems Inc", "customer")})
+
+
 class HybridTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -196,6 +231,11 @@ class HybridTest(unittest.TestCase):
         named = rules.extract(PASSAGE)
         self.assertFalse(hybrid.routed(PASSAGE, named))
         self.assertTrue(hybrid.routed(PASSAGE + " We previously sold to Sony; that customer agreement was terminated.", named))
+        partial = "Sales to Apple Inc. and Lam Research Corporation, our customers, were 30% of revenue."
+        self.assertTrue(hybrid.routed(partial, [c for c in rules.extract(partial) if c.counterparty.startswith("Apple")]))
+        supply = "Our wafers are made by Tower Semiconductor Ltd. under a foundry agreement."
+        self.assertTrue(hybrid.routed(supply, rules.extract(supply)))
+        self.assertFalse(hybrid.routed("Our Wireless Products group grew.", []))
 
     def test_batches_number_their_passages(self):
         from linkgraph.extract import hybrid
