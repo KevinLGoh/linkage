@@ -6,7 +6,9 @@
 A passage goes to the model when it mentions a customer, distributor, supplier or foundry, gives a share or a status word,
 and either the rules found no name in it or it has a status word the rules may misread ("terminated", "previously",
 "proposed"). A customer table the rules found no firm in goes too. It also goes when a sentence names firms the rules did not claim, either beside ones they did (a list read in
-part) or in a sentence about foundries, wafers, subcontractors or purchases. For such a passage the model's answer replaces the rules'; everywhere else the rules' answer stands. Routed
+part) or in a sentence about foundries, wafers, subcontractors or purchases, or in a sentence about rivals or partners ("compete",
+"joint venture", "partnership") naming two firms the rules did not claim, or one with a legal suffix. A rival or partner the rules
+found does not count as settling a share passage. For such a passage the model's answer replaces the rules'; everywhere else the rules' answer stands. Routed
 passages are sent BATCH_SIZE at a time, so the fixed instructions are paid once per batch rather than once per passage.
 Answers are cached per batch, and quotes are checked against their own passage, as in llm_arm."""
 
@@ -49,6 +51,14 @@ SUPPLY = re.compile(r"\bfoundr(?:y|ies)\b|\bwafers?\b|\bsubcontract\w*|\bassembl
                     r"|\bsole[- ]source|\bsingle[- ]source|\bpurchased?\b[^.]{0,60}\bfrom\b", re.IGNORECASE)
 LEGAL_SUFFIX = re.compile(r"\b(?:Inc|Corp|Corporation|Ltd|Limited|LLC|plc|Co|Company|GmbH|AG|N\.V|S\.A)\b\.?")
 NAME_SPAN = re.compile(rules.NAME)
+SUPPLY_ROLES = ("customer", "supplier")
+# A sentence about rivals or partners; "Partnership" capitalised is an entity's name, as in Broadcom's operating partnership.
+PROSE_CUE = re.compile(r"\bcompet(?:e|es|ed|ing|itors?)\b|\bcompetition from\b|\bjoint ventures?\b|\b(?-i:partner(?:ship|ships|ed))\b"
+                       r"|\balliances?\b|\bcollaborat(?:e|ed|ion|ions)\b", re.IGNORECASE)
+# What reads as a firm-like name in such a sentence but is not one: titles ("the Merger Agreement"), dates ("On April"),
+# acronyms for products or units ("NAND", "ATMP JVs"), and the start of a sentence the splitter kept ("Inc. We").
+NOT_A_FIRM = re.compile(r"\b(?:Agreement|Merger|Plan|Report|Rule|Factors?|Acquisition|Amendment|Commission|Act|Partnership|January|February"
+                        r"|March|April|May|June|July|August|September|October|November|December)\b|^(?:[A-Z0-9&-]+\s*)+$|^(?:Inc|Ltd|Corp|Co)\b")
 
 
 def firm_like(name: str) -> bool:
@@ -66,12 +76,19 @@ def unclaimed(sentence: str, candidates: list[Any], issuer: str = "") -> list[st
 
 
 def routed(text: str, candidates: list[Any], issuer: str = "") -> bool:
-    """A share or status passage the rules did not settle; or a sentence where the rules named some firms but not others; or
-    a supply sentence naming a firm the rules missed."""
-    if CUE.search(text) and (PERCENT.search(text) or STATUS.search(text)) and (not candidates or STATUS.search(text)):
+    """A share or status passage the rules found no customer or supplier in, or one with a status word; or a sentence where the
+    rules named some customers or suppliers but not other firms; or a supply sentence naming a firm the rules missed; or a
+    sentence about rivals or partners naming firms the rules missed, two of them or one with a legal suffix, so that a stray
+    capitalised phrase beside "competitive" does not send it."""
+    supply = [c for c in candidates if c.role in SUPPLY_ROLES]
+    if CUE.search(text) and (PERCENT.search(text) or STATUS.search(text)) and (not supply or STATUS.search(text)):
         return True
     for sentence in rules.SENTENCE_END.split(text):
-        if unclaimed(sentence, candidates, issuer) and (any(c.quote == sentence.strip() for c in candidates) or SUPPLY.search(sentence)):
+        missed = unclaimed(sentence, candidates, issuer)
+        if missed and (any(c.quote == sentence.strip() for c in supply) or SUPPLY.search(sentence)):
+            return True
+        firms = [name for name in missed if not NOT_A_FIRM.search(name)]
+        if PROSE_CUE.search(sentence) and (len(firms) >= 2 or any(LEGAL_SUFFIX.search(name) for name in firms)):
             return True
     return False
 
