@@ -156,6 +156,10 @@ class Profile:
     # that has no fallback there: with the parameter, a declined request stays declined, so it would only say that
     # something is there which is not.
     refusal_fallback: bool = True
+    # Whether, on Chat Completions, a request with tools must turn reasoning off. gpt-6-luna takes function tools there only
+    # with reasoning_effort "none", and refuses a request that leaves it to its default; its reasoning works with tools only
+    # through the Responses API, which this application has no adapter for.
+    tools_without_reasoning: bool = False
 
 
 def cost_usd(profile: Profile, tokens: Tokens) -> float | None:
@@ -184,6 +188,11 @@ PROFILES: dict[str, Profile] = {
                                 verified="read from Anthropic's pricing page on 2026-11-15, not yet checked against a bill",
                                 refusal_fallback=False),
     "gpt-5.6-sol": Profile("openai", 1_050_000, 4.00, 0.40, 5.00, 20.00, long_prompt_over=272_000, long_input_x=2.0, long_output_x=1.5, verified=READ),
+    # Standard-tier rates. The pricing page's $0.05 and $0.25 are its Flex (beta) rates, half of these; requests here do not
+    # ask for Flex, so they are billed at Standard.
+    "gpt-6-luna": Profile("openai", 1_050_000, 0.10, 0.01, 0.125, 0.50, long_prompt_over=272_000, long_input_x=2.0, long_output_x=1.5,
+                          verified="read from OpenAI's model page on 2026-11-27 (Standard tier), not yet checked against a bill",
+                          max_output=128_000, tools_without_reasoning=True),
 }
 
 # This table is the one place a model's prices, window and limits are written down. The rest of the application asks

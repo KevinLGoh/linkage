@@ -194,6 +194,12 @@ class RequestTests(unittest.TestCase):
         self.assertFalse({"reasoning", "reasoning_effort"} & deepseek.keys())
         self.assertNotIn("reasoning_effort", self.body("ollama", effort="extreme"))
 
+    def test_a_model_that_takes_tools_only_without_reasoning_gets_effort_none(self):
+        self.assertEqual(self.body("openai", model="gpt-6-luna", tools=TOOLS)["reasoning_effort"], "none")
+        self.assertEqual(self.body("openai", model="gpt-6-luna", tools=TOOLS, effort="high")["reasoning_effort"], "none")
+        self.assertEqual(self.body("openai", model="gpt-6-luna", effort="high")["reasoning_effort"], "high")   # no tools
+        self.assertNotIn("reasoning_effort", self.body("openai", model="gpt-5.6-sol", tools=TOOLS))
+
     def history(self, provider: str) -> list[dict]:
         native = {"provider": provider, "model": "m", "data": {"reasoning": "thought", "reasoning_details": [{"type": "t", "text": "d"}]}}
         return [model.user("q"),
