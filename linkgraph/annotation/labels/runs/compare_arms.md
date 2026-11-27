@@ -30,6 +30,7 @@ The rules have been scored on this sheet once already, so a rules row here is no
 |---|---|---|---|---|---|---|---|---|---|
 | rules, live (scored before) | 98/98 | 92% (45/49) | 75% (45/60) | 97% | 59% | 100% (45/45) | 91% (41/45) | 56% (45/80) | 39% |
 | hybrid_relations_batch_v1_gpt-6-luna_code-ace7ec110cba | 98/98 | 58% (56/97) | 93% (56/60) | 59% | 68% | 80% (45/56) | 93% (50/54) | 90% (72/80) | 50% |
+| hybrid_relations_batch_v1_gpt-6-luna_code-ace7ec110cba_gpt-6-luna_code-ec04f5aff621.verified | 98/98 | 69% (53/77) | 88% (53/60) | 67% | 66% | 85% (45/53) | 92% (49/53) | 84% (67/80) | 49% |
 | llm_relations_v1_gpt-6-luna_code-6cafe492eecb | 98/98 | 47% (56/118) | 93% (56/60) | 22% | 99% | 91% (51/56) | 89% (48/54) | 92% (74/80) | 78% |
 | rules_gpt-6-luna_code-eefdb9da21c0.verified (scored before) | 98/98 | 100% (42/42) | 70% (42/60) | 100% | 58% | 88% (37/42) | 95% (40/42) | 52% (42/80) | 38% |
 
