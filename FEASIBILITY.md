@@ -349,8 +349,8 @@ approved:
 | Cutoff | Nodes | Customer and supplier edges | Active | Stale | Ended | Communities |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 January 2015 | 103 | 117 | 116 | 0 | 1 | 10 |
-| 1 January 2020 | 160 | 201 | 116 | 84 | 1 | 11 |
-| 1 January 2025 | 176 | 227 | 73 | 153 | 1 | 10 |
+| 1 January 2020 | 161 | 201 | 116 | 84 | 1 | 11 |
+| 1 January 2025 | 177 | 227 | 73 | 153 | 1 | 10 |
 
 Counts as rebuilt on 27 November 2026, with the current rules and dated names (Phase 1, below). Most stale edges come from
 sampling filings five years apart: a link not repeated in the next sampled 10-K goes stale. The all-years fetch (Phase 1,
@@ -454,19 +454,19 @@ before it starts.
 - **All years, extracted** with the current rules: 34,106 candidate links, every one passing its quote check. They give
   6,592 customer and supplier links and 22,679 subsidiaries. 641 of 741 filings (86.5%) have a customer or supplier link,
   with a median of 4 counterparties a filing. The hybrid would route about 25 passages a filing.
-- **All years, as a graph** (`graph/semis_all.sqlite`, kept apart from the 69-filing graph above): 6,294 relationships,
-  rebuilt with dated names (below).
+- **All years, as a graph** (`graph/semis_all.sqlite`, kept apart from the 69-filing graph above): 6,288 relationships,
+  rebuilt with dated names and the registrants' saved SEC histories (below).
 
   | Cutoff | Nodes | Customer and supplier edges | Active | Stale | Ended | Communities |
   | --- | --- | --- | --- | --- | --- | --- |
-  | 1 January 2015 | 451 | 648 | 268 | 376 | 4 | 17 |
-  | 1 January 2020 | 622 | 893 | 220 | 666 | 5 | 19 |
-  | 1 January 2025 | 704 | 1,025 | 159 | 859 | 5 | 16 |
+  | 1 January 2015 | 450 | 646 | 267 | 375 | 4 | 17 |
+  | 1 January 2020 | 621 | 891 | 220 | 664 | 5 | 19 |
+  | 1 January 2025 | 704 | 1,023 | 159 | 857 | 5 | 16 |
 
   Two edges in 2020 and 2025 are conflicted (asserted and denied), so the status columns sum to two fewer. Rivals and
-  partners, exported on request (`--include-prose-roles`), take the 2025 view to 1,049 nodes and 1,730 edges.
+  partners, exported on request (`--include-prose-roles`), take the 2025 view to 1,046 nodes and 1,724 edges.
 - **What the stale edges are** (`python3 -m linkgraph.annotation.stale_links`). Most edges are stale even with every year
-  present: a link no 10-K repeats within 15 months. Reading each of the 1,045 customer and supplier pairs (one business and
+  present: a link no 10-K repeats within 15 months. Reading each of the 1,043 customer and supplier pairs (one business and
   one counterparty it names) through the business's own run of 10-Ks:
 
   | After the pair's last assertion | Pairs |
@@ -474,13 +474,13 @@ before it starts.
   | Nothing: asserted in the business's latest 10-K | 133 |
   | Nothing: the business stopped filing (acquired, merged) | 60 |
   | Later 10-Ks name the same firm under another spelling, which resolution would merge | 66 |
-  | Later 10-Ks are silent on it, but name the counterparty somewhere in the next one | 374 |
+  | Later 10-Ks are silent on it, but name the counterparty somewhere in the next one | 372 |
   | Later 10-Ks are silent on it, and the next one does not name it at all | 412 |
 
-  So at least 412 of the 786 silent pairs (52%) are real silence: the next filing does not mention the firm at all. At most
-  374 could be links the rules stopped reading. That is an upper bound: a whole-word hit on a short or common name
-  ("Intel", "ON", "Canada") counts as named, and only 9 of the 374 come back in that filing as a rival or partner. 235 of
-  the 786 were seen in one 10-K only, where extraction noise is likeliest. Links do come back: 85 pairs have a gap, a 10-K
+  So at least 412 of the 784 silent pairs (53%) are real silence: the next filing does not mention the firm at all. At most
+  372 could be links the rules stopped reading. That is an upper bound: a whole-word hit on a short or common name
+  ("Intel", "ON", "Canada") counts as named, and only 9 of the 372 come back in that filing as a rival or partner. 235 of
+  the 784 were seen in one 10-K only, where extraction noise is likeliest. Links do come back: 85 pairs have a gap, a 10-K
   between two assertions that does not assert the link, and in 158 of their 242 gap years the counterparty is still named
   in the filing, which points to rules missing a link that was there. So "stale" mixes real lapses with recall misses, with
   real silence the larger part. The fresh holdout measures the rules' recall directly.
@@ -493,11 +493,20 @@ before it starts.
     that one mention and nothing else. Capping the tail at the next holder's start, as first planned, could not work:
     Broadcom Ltd's first 10-K comes after the tail ends.
   - IDT's filings carry EDGAR's current name, Renesas Electronics America, so 88 mentions of Renesas, a rival, resolved to
-    IDT. The 38 after IDT's last 10-K no longer do. The other 50 are expected to stop once IDT's submission history is
-    saved: `resolve_semis --fetch` now also saves the corpus registrants' own histories. Their former names should also let
-    up to 26 mentions of "Integrated Device Technology", 12 of "Cree" (one is "Cree Venture LED") and 5 of "Nanometrics"
-    reach IDT, Wolfspeed and Onto, fewer where a mention falls outside the name's dates. These are counts before dating,
-    tested only on synthetic histories; recount after the fetch.
+    IDT. The 38 after IDT's last 10-K stopped first. Since the owner's `runbook resolve` run (27 November 2026) saved the
+    corpus registrants' own SEC histories, the other 50 do too ("Renesas" 33, "Renesas Electronics Corporation" 17): the
+    name Renesas Electronics America dates from after IDT's last 10-K, so it never counts. Measured against the graph
+    before that run (`graph/semis_all_before_fetch.sqlite`), 94 mentions moved:
+    - all 26 mentions of "Integrated Device Technology" now reach IDT, under its former name;
+    - 9 of "Cree" reach Wolfspeed. Broadcom's December 2021 "Cree" comes after the rename to Wolfspeed and stays a name
+      node, and 2 are Cree's own filings naming itself, now skipped as self-links;
+    - no outside "Nanometrics" reaches Onto. The one outside mention, FormFactor's February 2020, comes after Nanometrics
+      became Onto, and the other 3 are Onto's own filings naming itself;
+    - 4 mentions of "Broadcom" from April to December 2018 became name nodes. SEC dates the name Broadcom Ltd to April
+      2018, and Broadcom Inc. counts only from its first 10-K that December. That costs recall, not precision.
+  - The resolution sheet was written again by the same run: 33 rows gained their registrant name, none now lacks one,
+    and 71 of 297 mentions resolve. "ARM Holdings" no longer resolves: its only SEC candidate is today's Arm Holdings
+    plc, listed in 2023, whose name was not in use when the mention was filed.
   - 26 mentions of firms after they stopped filing (Altera, Microsemi, Linear, Xilinx, SanDisk) now stay name nodes, as the
     plan's abstain-rather-than-force rule asks. Most refer to the acquirer's unit or the past acquisition.
   - `DIODES INC /DEL/` kept "del" in its name; 4 mentions of Diodes Incorporated now reach Diodes.
@@ -509,7 +518,8 @@ before it starts.
   held out.
 - **The fresh holdout, scored once** (27 November 2026): the owner labelled all 113 rows, and the rules frozen before
   labelling (`labels/predictions_rules_fresh.json`, rules hash f6994cc8c231) were scored with `compare_arms`. This is the
-  first rules score on firms no rule had seen, from a sheet no one read while the rules were changed.
+  first rules score on firms no rule had seen, from a sheet no one read while the rules were changed. The owner labelled
+  every row by hand, with no rule or model output in view.
 
   | Named customers and suppliers | Precision | Recall |
   | --- | --- | --- |
@@ -568,11 +578,9 @@ before it starts.
 
 1. Done: the 167 development rows and the 103 first-holdout rows are labelled and scored.
 2. Done: the SEC fetches, by the runbook.
-3. Run `python3 -m linkgraph.annotation.runbook resolve`. It fetches SEC's name lists and the registrants' histories (the
-   corpus registrants' own included), writes `labels/resolution_dev.csv` again while it holds no verdicts or notes, which
-   fills its 34 missing registrant names, and rebuilds and re-exports the all-years graph so IDT's former names take
-   effect. It prints the old and new counts of resolved mentions. Then fill the verdict column and run
-   `resolve_semis --score`. A sheet with any verdict or note is never rewritten.
+3. Done: `runbook resolve` fetched the histories, wrote `labels/resolution_dev.csv` again and rebuilt the graph (Phase 1,
+   above). Still to do: fill its verdict column (right, wrong, should_abstain or should_resolve) for the 297 mentions, then
+   run `python3 -m linkgraph.annotation.resolve_semis --score`.
 4. Done: the 113 rows of the fresh holdout are labelled, and the frozen rules are scored on them (Phase 1, above).
 5. With a model id and key: `runbook models --model openrouter:<model id> --price-as claude-haiku-5-5 --budget 1`, then read
    `labels/runs/compare_arms.md`. It runs the three arms on all three sheets, the fresh holdout included (up to nine times

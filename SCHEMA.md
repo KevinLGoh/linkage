@@ -79,9 +79,10 @@ A counterparty becomes a corpus business by name, on the date of the filing that
   - within the name's own dates where `resolve_semis --fetch` has saved the registrant's submission history, and only if
     the name was in use on one of the registrant's own 10-Ks. Former names count the same way.
 
-  So `Broadcom` is Broadcom Corp. in 2014, nobody between May and December 2016, and Broadcom from its December 2016
-  10-K. Once IDT's history is saved, Renesas Electronics America, a name EDGAR gave IDT after its last 10-K, never counts,
-  so mentions of Renesas, a rival, stop resolving to IDT. Until then the current name holds throughout.
+  So `Broadcom` is Broadcom Corp. in 2014, nobody between May and December 2016, Broadcom Ltd from its December 2016
+  10-K to April 2018, when SEC dates its change of name, nobody again until Broadcom Inc.'s first 10-K in December 2018,
+  and Broadcom Inc. from then. Renesas Electronics America, a name EDGAR gave IDT after its last 10-K, never counts, so
+  mentions of Renesas, a rival, do not resolve to IDT. Without a saved history the current name holds throughout.
 - A match is dropped, leaving a name node, when the mention's legal form is of the other family from every name the
   business has had: a US form (Inc, Incorporated, Corp, Corporation) against only foreign ones (Ltd, Limited, Pte, plc, NV,
   AG, GmbH, SA, BV), or the reverse (`form_family()` in load.py). Filings write Inc. and Corporation for each other, so a
@@ -96,8 +97,8 @@ A counterparty becomes a corpus business by name, on the date of the filing that
 
 | Graph | Business nodes | Name nodes | Joining two businesses | Ambiguous mentions |
 | --- | --- | --- | --- | --- |
-| 69 sampled filings (`semis.sqlite`) | 23 | 1,685 | 19 `supplies_to`, 1 `owns`, 45 `competes_with`, 3 `partners_with` | 0 |
-| 741 filings, all years (`semis_all.sqlite`) | 50 | 5,286 | 54 `supplies_to`, 3 `owns`, 173 `competes_with`, 17 `partners_with` | 0 (122 before names were dated) |
+| 69 sampled filings (`semis.sqlite`) | 23 | 1,685 | 18 `supplies_to`, 1 `owns`, 45 `competes_with`, 3 `partners_with` | 0 |
+| 741 filings, all years (`semis_all.sqlite`) | 50 | 5,283 | 52 `supplies_to`, 3 `owns`, 172 `competes_with`, 17 `partners_with` | 0 (122 before names were dated) |
 
 ## Extracted status to assertion kind
 
@@ -202,6 +203,8 @@ Customer and supplier edges only:
   read as the old one unless its legal form tells them apart. Mentions after the window, often of an acquired firm's unit
   (AMD's Xilinx, Analog Devices' Linear), stay name nodes.
 - Abbreviations (`IDT`) and names a registrant never filed under do not match.
+- Gephi labels a business by the issuer name its links carry, EDGAR's current one, so IDT's node reads "Renesas Electronics
+  America Inc." at every cutoff, though matching uses its dated names.
 - Name nodes inherit extraction noise: truncated names (`Bhd`, `Interactive Entertainment LLC`), years and phrases
   (`2019`, `China-based`) and run-together lists become nodes.
 - `state()` ignores provenance and `confidence`, and `confidence` is empty for every loaded link. There is no resolution
