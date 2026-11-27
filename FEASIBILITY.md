@@ -416,7 +416,7 @@ evidence row by row:
 | --- | --- | --- |
 | Suitable data is actually accessible | No WRDS or terminal access. Free sources cover factors, industries, identities and fundamentals, but not delisted prices | **Not met** for Phase 2 as planned; not needed for Phase 1 |
 | Enough usable relationship disclosures exist | Every 10-K parses; at least 41 of 69 name a major customer; 24 of 26 registrants name one in some year; 57 of 69 subsidiary lists have 10 or more entities | **Met** |
-| Accuracy looks achievable at reasonable cost | Rules alone on the holdout: 64% precision and 60% recall of customers and suppliers (99% and 96% on the development rows they were tuned on); EX-21 counts within 7%. The hybrid costs about $9 per 4,000 filings, but has not been run | **Not met by rules alone**; open until a model arm is scored |
+| Accuracy looks achievable at reasonable cost | Rules alone on the first holdout: 64% precision and 60% recall of customers and suppliers (99% and 96% on the development rows they were tuned on). On the fresh holdout, unseen firms scored once with the rules frozen: 64% precision and 69% recall (52% and 56% weighted); EX-21 counts within 6%. The hybrid costs about $9 per 4,000 filings, but has not been run | **Not met by rules alone**, now confirmed on a fresh holdout; open until a model arm is scored |
 | Historical identities resolve reliably | The resolver and its rules are built; registrant chains and name changes found; precision not yet measured | **Open**: fetch and verdicts (item 7) |
 | Critical point-in-time tests pass | 13 of 13, including the plan's example and every update rule | **Met** |
 | Enough tradable relationships to justify expanding | 86% of filings linked, median 3 counterparties; tradable share not yet known | **Partly met**: needs items 1 and 7 |
@@ -424,9 +424,10 @@ evidence row by row:
 | A credible experiment is possible with the data available | Specification drafted; power depends on linked stocks per month | **Open**: a price source and an E2 benchmark without premium data, then sign-off |
 
 Nothing found so far says the project cannot work, but extraction accuracy is the open risk. On unseen filings the rules
-alone reach 64% precision and 60% recall, short of the plan's 90% and 75%. The graph can proceed now, but its links must not
-be treated as verified until a model arm, or improved rules, scores at the plan's targets on a fresh holdout. That is
-Phase 1's first task. The signal test needs a decision on prices first: without premium data, choose the price source for Phase 2
+alone reach 64% precision and 60–69% recall, short of the plan's 90% and 75%; the fresh holdout confirms it with rules no one
+tuned on it. The graph can proceed now, but its links must not be treated as verified until a model arm scores at the plan's
+targets on the fresh holdout. Improved rules can no longer be tested on it without bias: only its frozen predictions are an
+unbiased rules score. That is Phase 1's first task. The signal test needs a decision on prices first: without premium data, choose the price source for Phase 2
 before it starts.
 
 ### Checks and known limits
@@ -439,7 +440,8 @@ before it starts.
   positions, not text. On the original corpus one cell moved, in one Sherwin-Williams table, and the output baseline was
   re-recorded after that difference was checked (the old one is kept beside it). Every link in the corpus now passes its
   quote check. Marks in the middle of a cell's text still go to its end.
-- **Known extraction faults seen only in holdout filings**, left until the holdout is scored: a table's year header read as a
+- **Known extraction faults seen only in holdout filings**, left until the model arms have run on the fresh holdout, since the
+  hybrid's code tag includes the rules: a table's year header read as a
   firm, a short form in quotes kept in a name (`Apple Inc. ("Apple")`), "Customer/licensee (x)" rows, a name cut at
   "Sdn. Bhd.", and "China-based".
 
@@ -500,11 +502,39 @@ before it starts.
     plan's abstain-rather-than-force rule asks. Most refer to the acquirer's unit or the past acquisition.
   - `DIODES INC /DEL/` kept "del" in its name; 4 mentions of Diodes Incorporated now reach Diodes.
   - Not a resolution fault: Texas Instruments' segment "Analog" is extracted as a customer (4 links) and matches Analog
-    Devices. It is left for the rules, frozen until the fresh holdout is scored.
+    Devices. It is left for the rules, frozen until the model arms have run on the fresh holdout.
 - **The fresh holdout, drawn:** `labels/relations_fresh.csv`, 113 rows from 26 of the prototype registrants and 96 of their
   filings, drawn after the rules were frozen (the hash is saved beside it), with nobody having read it. No rule has seen
   these firms. The development and first holdout sheets can never draw from them, and the corpus pass marks their filings as
   held out.
+- **The fresh holdout, scored once** (27 November 2026): the owner labelled all 113 rows, and the rules frozen before
+  labelling (`labels/predictions_rules_fresh.json`, rules hash f6994cc8c231) were scored with `compare_arms`. This is the
+  first rules score on firms no rule had seen, from a sheet no one read while the rules were changed.
+
+  | Named customers and suppliers | Precision | Recall |
+  | --- | --- | --- |
+  | All, unweighted | 64% (57/89; 95% interval 54–73%) | 69% (57/83; 58–78%) |
+  | All, weighted by stratum pool | 52% | 56% |
+  | Passages naming a customer by rule (`rule_named`) | 85% (34/40) | 81% (34/42) |
+  | Customer tables | 76% (16/21) | 100% (16/16) |
+  | Passages where the rules find a candidate that the sheet's original filters did not draw (`rules_v2`): customers | 38% (5/13) | 33% (5/15) |
+  | The same: suppliers | 13% (2/15) | 22% (2/9) |
+
+  Status is right on 88% of matched links (50/57), exposure on 69% (37/54). EX-21 line counts fall within 6% of the
+  labels, and subsidiaries read within 12%. The rival and partner rules made no prediction on the 113 rows and found none of
+  the 11 rivals and partners labelled, so their recall is 0 of 11 and their precision is unmeasured. This is a miss by the
+  rules, not the scoring: a rival sentence passed through the same runner yields its competitors.
+
+  What it says: the two holdouts agree on precision (64% each, unweighted) and do not differ detectably on recall (60%
+  then, 69% now, inside the fresh interval), though their firms and strata differ. Weighted, the first holdout gave 44% and
+  13%. In the plain customer sentences and the customer tables, recall reaches the plan's 75% (81% and 100%), but precision
+  does not reach 90% (85% and 76%). The losses are in suppliers and the passages only the newer rules pick out, where most
+  predictions are false, and in rivals and partners, which the rules do not reach. The intervals treat links as
+  independent, but links cluster within passages, so the true uncertainty is wider than ten points. The rules alone do not
+  meet the plan's 90% and 75%. The model arms, already tagged for this sheet, are scored on it when step 5 runs. Until they
+  have, the rules stay frozen: a rule fix would change the hybrid's tag and leave no unbiased hybrid run here. The frozen
+  rules row and model runs under the recorded tags are the sheet's only unbiased figures. Testing improved rules without
+  bias needs a new draw.
 - **Resolution sheet, regenerated:** subsidiaries are now left off, being the issuer's own entities, so it holds 297
   mentions of customers, suppliers, rivals and partners, 72 of them resolved to one registrant. The submission histories
   were fetched for the earlier, longer list, so some new matches show no registrant name yet: run `runbook resolve`
@@ -543,7 +573,7 @@ before it starts.
    fills its 34 missing registrant names, and rebuilds and re-exports the all-years graph so IDT's former names take
    effect. It prints the old and new counts of resolved mentions. Then fill the verdict column and run
    `resolve_semis --score`. A sheet with any verdict or note is never rewritten.
-4. Label the 113 rows of the fresh holdout, `labels/relations_fresh.csv`, the same way.
+4. Done: the 113 rows of the fresh holdout are labelled, and the frozen rules are scored on them (Phase 1, above).
 5. With a model id and key: `runbook models --model openrouter:<model id> --price-as claude-haiku-5-5 --budget 1`, then read
    `labels/runs/compare_arms.md`. It runs the three arms on all three sheets, the fresh holdout included (up to nine times
    the budget). The arms read only the rows' text, so they can run before the fresh sheet is labelled. Their scores on it

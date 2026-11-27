@@ -210,7 +210,8 @@ Customer and supplier edges only:
 - 35 `owns` targets carry more than one jurisdiction: same-named subsidiaries in different countries may be merged.
 - `superseded_at` from the plan is not a column; supersession is the `corrects` row. A proposal never goes stale.
 - Proposals now come from the partner rules (proposed mergers): 18 of 3,620 assertions in the 69-filing graph and 200 of
-  33,423 in the all-years graph. Their precision is untested until the fresh holdout is scored.
+  33,423 in the all-years graph. Their precision is still untested: the partner rules made no prediction on the fresh
+  holdout, and found none of its 7 labelled partners.
 - No `valid_from` or `valid_to` is filled from 10-K text.
 - Exposure is free text, not parsed into the plan's five exposure classes.
 - `available_at` is reconstructed for every document; `availability_observed` is never true.
