@@ -159,13 +159,19 @@ def _cik_interval(reg: _Registrant, newest_date: str | None, newest_year: int | 
     return f"{reg.first_year}-01-01", None if ongoing else f"{reg.last_year}-12-31", "survey 10-K years; dates widened to whole years"
 
 
-def _registrant_aliases(entity_id: str, reg: _Registrant, submission: Mapping[str, Any] | None) -> list[Alias]:
+def registrant_names(current: str, submission: Mapping[str, Any] | None) -> list[tuple[str, str | None, str | None, str]]:
+    """(name, valid_from, valid_to, source) for each name a registrant has used. Without its saved submission history only
+    the current name is known, with open bounds; with it, the current name holds from the end of the latest former name."""
     if submission is None:
-        return [Alias(entity_id, reg.name, None, None, "EDGAR's current name; dates unknown until the submission history is saved")]
-    former = [Alias(entity_id, f["name"], (f.get("from") or "")[:10] or None, (f.get("to") or "")[:10] or None,
-                    "SEC submissions formerNames") for f in submission.get("formerNames", []) if f.get("name")]
-    since = max((a.valid_to for a in former if a.valid_to), default=None)
-    return [Alias(entity_id, submission.get("name") or reg.name, since, None, "SEC submissions current name"), *former]
+        return [(current, None, None, "EDGAR's current name; dates unknown until the submission history is saved")]
+    former = [(f["name"], (f.get("from") or "")[:10] or None, (f.get("to") or "")[:10] or None, "SEC submissions formerNames")
+              for f in submission.get("formerNames", []) if f.get("name")]
+    since = max((to for _, _, to, _ in former if to), default=None)
+    return [(submission.get("name") or current, since, None, "SEC submissions current name"), *former]
+
+
+def _registrant_aliases(entity_id: str, reg: _Registrant, submission: Mapping[str, Any] | None) -> list[Alias]:
+    return [Alias(entity_id, *named) for named in registrant_names(reg.name, submission)]
 
 
 def build(manifests: Iterable[Mapping[str, Any]], surveys: Iterable[Iterable[Mapping[str, Any]]] = (),

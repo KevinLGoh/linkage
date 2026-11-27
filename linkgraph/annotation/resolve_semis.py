@@ -1,7 +1,7 @@
 """Phase 0 entity resolution test (FEASIBILITY.md item 7): resolve each counterparty named in semis_links.json to one SEC
 registrant, or abstain.
 
-    python3 -m linkgraph.annotation.resolve_semis --fetch     # needs SEC_USER_AGENT: SEC's name lists, then matched registrants
+    python3 -m linkgraph.annotation.resolve_semis --fetch     # needs SEC_USER_AGENT: SEC's name lists, then matched and corpus registrants
     python3 -m linkgraph.annotation.resolve_semis             # offline: writes labels/resolution_dev.csv to be judged
     python3 -m linkgraph.annotation.resolve_semis --score     # precision and abstention from the judged sheet
 
@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from ..sources.sec import transport
-from .fetch_semis import MANIFEST_NAME
+from .fetch_semis import ALL_MANIFEST_NAME, MANIFEST_NAME
 from .score_relations import words
 
 ROOT = Path(__file__).resolve().parent
@@ -116,10 +116,14 @@ def fetch() -> int:
         print(f"saved {name}", flush=True)
     names = _candidate_names()
     found = mentions()
-    wanted = sorted({next(iter(ciks)) for key, ciks in names.items() if key in found and len(ciks) == 1})
+    matched = {next(iter(ciks)) for key, ciks in names.items() if key in found and len(ciks) == 1}
+    # The corpus registrants' own histories date the names the graph loader matches them under (store/load.py).
+    corpus = {entry["cik"] for name in (MANIFEST_NAME, ALL_MANIFEST_NAME) if (ROOT / name).exists()
+              for entry in json.loads((ROOT / name).read_text(encoding="utf-8"))["slots"].values()}
+    wanted = sorted(matched | corpus)
     for cik in wanted:
         (NAMES / "submissions" / f"CIK{cik}.json").write_bytes(transport.http_get(SUBMISSIONS_URL.format(cik=cik)))
-    print(f"saved the submission histories of {len(wanted)} matched registrant(s)")
+    print(f"saved the submission histories of {len(matched)} matched and {len(corpus - matched)} other corpus registrant(s)")
     return 0
 
 

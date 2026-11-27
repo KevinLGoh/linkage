@@ -88,7 +88,7 @@ class Provenance:
     """How an assertion was extracted, as the extractor reported it. Stored with the assertion and written once with it;
     `state()` does not read it."""
     method: str | None = None         # text, table, xbrl, ex21 or llm
-    role: str | None = None           # the counterparty's role as extracted: customer, supplier or subsidiary
+    role: str | None = None           # the counterparty's role as extracted: customer, supplier, subsidiary, competitor or partner
     source_status: str | None = None  # the extractor's own status, before mapping to a kind
     raw_issuer: str | None = None
     raw_counterparty: str | None = None

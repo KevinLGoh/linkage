@@ -340,6 +340,30 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(rows, {"Apple": ("", "several candidates"), "Foxconn": ("", "no candidate"),
                                 "Old Name": ("", "name not in use on the filing date"), "Acme": ("0000000003", "unique name")})
 
+    def test_fetch_saves_matched_and_corpus_registrants_histories(self):
+        import json
+        from unittest import mock
+        from linkgraph.annotation import resolve_semis
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        for name, ciks in ((resolve_semis.MANIFEST_NAME, ("0000000010",)),
+                           (resolve_semis.ALL_MANIFEST_NAME, ("0000000010", "0000000011"))):
+            (root / name).write_text(json.dumps({"slots": {f"s{cik}": {"cik": cik} for cik in ciks}}))
+        fetched = []
+
+        def http_get(url, use_cache=True):
+            fetched.append(url)
+            return b"{}"
+        with mock.patch.object(resolve_semis, "ROOT", root), mock.patch.object(resolve_semis, "NAMES", root / "names"), \
+                mock.patch.object(resolve_semis.transport, "http_get", http_get), \
+                mock.patch.object(resolve_semis, "_candidate_names", lambda: {("acme",): {"0000000003"}, ("apple",): {"1", "2"}}), \
+                mock.patch.object(resolve_semis, "mentions", lambda: {("acme",): {}, ("apple",): {}}):
+            self.assertEqual(resolve_semis.fetch(), 0)
+        saved = sorted(p.name for p in (root / "names" / "submissions").iterdir())
+        self.assertEqual(saved, ["CIK0000000003.json", "CIK0000000010.json", "CIK0000000011.json"])
+        self.assertEqual(len(fetched), 2 + 3)
+
 
 class SupplyScoresTest(unittest.TestCase):
     def test_named_customers_and_suppliers_only(self):

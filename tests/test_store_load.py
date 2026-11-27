@@ -13,28 +13,35 @@ from linkgraph.store.load import load
 
 INGESTED = datetime(2026, 11, 27, tzinfo=timezone.utc)
 ISSUERS = {"nvidia": "NVIDIA CORP", "amkor": "AMKOR TECHNOLOGY, INC.", "qualcomm": "QUALCOMM INC/DE", "amd": "ADVANCED MICRO DEVICES INC",
-           "xilinx": "XILINX INC", "broadcom": "Broadcom Inc.", "broadcom_corp": "BROADCOM CORP"}
+           "xilinx": "XILINX INC", "avago": "Avago Technologies LTD", "broadcom": "Broadcom Inc.", "broadcom_corp": "BROADCOM CORP",
+           "idt": "Renesas Electronics America Inc.", "diodes": "DIODES INC /DEL/"}
+CIKS = {anchor: f"{number:010d}" for number, anchor in enumerate(ISSUERS, start=1)}
+# The years each fixture issuer files a 10-K, so the resolver knows its names and dates: Avago gives way to Broadcom Inc.,
+# Broadcom Corp. stops filing, and IDT stops before EDGAR renames it after Renesas.
+FILES_IN = {"avago": ("2014",), "broadcom": ("2019", "2024"), "broadcom_corp": ("2014",), "idt": ("2014", "2017")}
 
 
 def link(slot: str, counterparty: str, role: str = "customer", status: str = "current", **extra) -> dict:
     anchor = slot.rsplit("_", 1)[0]
     year = slot.rsplit("_", 1)[1]
-    return {"slot": slot, "anchor": anchor, "business": anchor, "issuer": ISSUERS[anchor], "filing_date": f"{year}-02-20",
+    return {"slot": slot, "anchor": anchor, "business": anchor, "issuer": ISSUERS[anchor], "issuer_cik": CIKS[anchor],
+            "filing_date": f"{year}-02-20",
             "available_at": f"{year}-02-20T21:30:00+00:00", "counterparty": counterparty, "role": role, "status": status,
             "exposure": extra.pop("exposure", ""), "quote": f"{counterparty} quote", "narrative_id": "n1",
             "source": "ex21" if role == "subsidiary" else "text", "source_check": True, **extra}
 
 
 class Loaded(unittest.TestCase):
-    def build(self, *links: dict) -> None:
+    def build(self, *links: dict, submissions: dict | None = None) -> None:
         slots: dict[str, dict] = {}
         for item in links:
             slots.setdefault(item["slot"], {"links": []})["links"].append(item)
-        for anchor in ISSUERS:          # every issuer files once, so its name is known to the resolver
-            slots.setdefault(f"{anchor}_2014", {"links": [link(f"{anchor}_2014", f"{anchor} sub one", "subsidiary")]})
+        for anchor in ISSUERS:
+            for year in FILES_IN.get(anchor, ("2014", "2024")):
+                slots.setdefault(f"{anchor}_{year}", {"links": [link(f"{anchor}_{year}", f"{anchor} sub one", "subsidiary")]})
         acceptance = {slot: f"{slot[-4:]}-02-20T21:00:00.000Z" for slot in slots}
         self.store = Store()
-        self.counts = load(self.store, slots, acceptance, INGESTED)
+        self.counts = load(self.store, slots, acceptance, INGESTED, submissions)
 
     def relationships(self, type: str = "supplies_to") -> set[tuple[str, str]]:
         return {(r["source"], r["target"]) for r in
@@ -66,16 +73,46 @@ class DirectionTest(Loaded):
         owned = {target for source, target in self.relationships("owns") if source == "business:amd"}
         self.assertTrue({"business:xilinx", "name:xilinx-gmbh"} <= owned)
 
-    def test_a_name_matching_two_businesses_stays_a_name_node(self):
-        self.build(link("amkor_2019", "Broadcom Corporation"))
+    def test_a_name_two_businesses_held_means_the_one_holding_it_on_the_filing_date(self):
+        self.build(link("amkor_2014", "Broadcom Corporation"), link("nvidia_2020", "Broadcom"),
+                   link("qualcomm_2014", "Avago Technologies"))
+        self.assertEqual(self.relationships(), {("business:amkor", "business:broadcom_corp"),
+                                                ("business:nvidia", "business:broadcom"), ("business:qualcomm", "business:broadcom")})
+        self.assertEqual(self.counts["ambiguous names"], 0)
+
+    def test_a_name_nobody_holds_on_the_filing_date_stays_a_name_node(self):
+        # Broadcom Corp.'s last 10-K is 2014 and Broadcom Inc.'s first is 2019, so in 2017 "Broadcom" is left unresolved.
+        self.build(link("amkor_2017", "Broadcom"), link("amkor_2018", "Xilinx"))
+        self.assertEqual(self.relationships(), {("business:amkor", "name:broadcom"), ("business:amkor", "business:xilinx")})
+
+    def test_a_name_two_businesses_hold_on_one_date_stays_a_name_node(self):
+        # A 2015 10-K starts Broadcom Inc.'s dates while Broadcom Corp.'s 2014 one still holds.
+        self.build(link("amkor_2015", "Broadcom"), link("broadcom_2015", "Broadcom sub", "subsidiary"))
         self.assertEqual(self.relationships(), {("business:amkor", "name:broadcom")})
         self.assertEqual(self.counts["ambiguous names"], 1)
+
+    def test_a_current_name_taken_after_the_last_10k_never_counts(self):
+        idt = {"name": "Renesas Electronics America Inc.",
+               "formerNames": [{"name": "INTEGRATED DEVICE TECHNOLOGY INC", "from": "1994-01-01T00:00:00.000Z",
+                                "to": "2019-04-01T00:00:00.000Z"}]}
+        self.build(link("amkor_2015", "Renesas Electronics Corporation"), link("nvidia_2016", "Integrated Device Technology, Inc."),
+                   submissions={CIKS["idt"]: idt})
+        self.assertEqual(self.relationships(), {("business:amkor", "name:renesas-electronics"),
+                                                ("business:nvidia", "business:idt")})
+
+    def test_without_a_saved_history_the_current_name_holds_throughout(self):
+        self.build(link("amkor_2015", "Renesas Electronics Corporation"))
+        self.assertEqual(self.relationships(), {("business:amkor", "business:idt")})
+
+    def test_a_three_letter_state_suffix_is_dropped(self):
+        self.build(link("amkor_2019", "Diodes Incorporated"))
+        self.assertEqual(self.relationships(), {("business:amkor", "business:diodes")})
 
     def test_one_filing_repeating_a_link_adds_evidence_not_edges(self):
         self.build(link("nvidia_2019", "Dell Inc.", exposure="12% revenue"), link("nvidia_2019", "Dell", exposure="named"),
                    link("nvidia_2024", "Dell"))
         self.assertEqual(self.relationships(), {("business:nvidia", "name:dell")})
-        self.assertEqual(self.counts["assertions asserts"], 3 + len(ISSUERS))
+        self.assertEqual(self.kinds(), ["asserts"] * 3)
 
 
 class StatusTest(Loaded):
