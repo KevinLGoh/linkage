@@ -45,7 +45,7 @@ def entity_words(name: str) -> tuple[str, ...]:
 
 
 class Resolver:
-    """Maps a counterparty name to a node id. A customer or supplier is a corpus business when `same_firm` matches one
+    """Maps a counterparty name to a node id. A customer, supplier, competitor or partner is a corpus business when `same_firm` matches one
     of its issuer names; when several businesses match, only an identical normalised name decides, else it stays a name
     node. A subsidiary is a legal entity: it is a corpus business only when its name, legal form included, equals that
     business's issuer name and the business is not the parent itself."""
@@ -82,13 +82,21 @@ class Resolver:
 
 
 def edge(link: dict[str, Any], issuer_node: str, counterparty_node: str) -> tuple[str, str, str]:
-    """(source, target, type): supplies_to runs from supplier to customer, owns from parent to subsidiary."""
+    """(source, target, type): supplies_to runs from supplier to customer, owns from parent to subsidiary.
+
+    competes_with and partners_with are symmetric in meaning but stored directed, from the filing's issuer (the firm that
+    states the rivalry or partnership) to the counterparty it names. So A's filing naming B and B's filing naming A give
+    two relationships, one per point of view, and a reader wanting the undirected link takes either direction."""
     if link["role"] == "customer":
         return issuer_node, counterparty_node, "supplies_to"
     if link["role"] == "supplier":
         return counterparty_node, issuer_node, "supplies_to"
     if link["role"] == "subsidiary":
         return issuer_node, counterparty_node, "owns"
+    if link["role"] == "competitor":
+        return issuer_node, counterparty_node, "competes_with"
+    if link["role"] == "partner":
+        return issuer_node, counterparty_node, "partners_with"
     raise ValueError(f"unknown role {link['role']!r}")
 
 

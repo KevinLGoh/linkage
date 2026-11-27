@@ -185,5 +185,32 @@ class ExportTest(Loaded):
         self.assertEqual(first["business:amkor"], 0)
 
 
+
+class ProseRoleTest(Loaded):
+    def test_rivals_and_partners_run_from_the_issuer(self):
+        self.build(link("amd_2019", "NVIDIA Corporation", "competitor"), link("amd_2019", "Higon Information Technology Co", "partner"))
+        self.assertEqual(self.relationships("competes_with"), {("business:amd", "business:nvidia")})
+        self.assertEqual(self.relationships("partners_with"), {("business:amd", "name:higon-information-technology")})
+        self.assertEqual(self.relationships(), set())
+
+    def test_each_side_naming_the_other_gives_one_relationship_per_side(self):
+        self.build(link("amd_2019", "Nvidia", "competitor"), link("nvidia_2019", "Advanced Micro Devices", "competitor"),
+                   link("nvidia_2024", "AMD", "competitor"))
+        self.assertEqual(self.relationships("competes_with"),
+                         {("business:amd", "business:nvidia"), ("business:nvidia", "business:amd"), ("business:nvidia", "name:amd")})
+
+    def test_a_proposed_partner_is_stored_but_not_exported(self):
+        self.build(link("xilinx_2019", "Advanced Micro Devices", "partner", status="proposed"))
+        self.assertEqual(self.relationships("partners_with"), {("business:xilinx", "business:amd")})
+        self.assertEqual(self.counts["assertions proposes"], 1)
+        self.assertEqual([e for e in edges(self.store, parse_cutoff("2020-01-01")) if e.type == "partners_with"], [])
+
+    def test_rivals_and_partners_are_exported_only_on_request(self):
+        self.build(link("amd_2019", "NVIDIA Corporation", "competitor"), link("amd_2019", "Microsoft", "customer"))
+        cutoff = parse_cutoff("2020-01-01")
+        self.assertEqual({e.type for e in edges(self.store, cutoff)}, {"supplies_to"})
+        self.assertEqual({e.type for e in edges(self.store, cutoff, include_prose=True)}, {"supplies_to", "competes_with"})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,6 @@
 """Export the graph as knowable at a cutoff to GEXF 1.3, for Gephi.
 
-    python -m linkgraph.store.export [--db PATH] --cutoff YYYY-MM-DD [--out FILE.gexf] [--include-owns]
+    python -m linkgraph.store.export [--db PATH] --cutoff YYYY-MM-DD [--out FILE.gexf] [--include-owns] [--include-prose-roles]
 
 Edges are the store's `snapshot(cutoff)`, so a later filing cannot change an earlier view. A relationship with only
 negating evidence, or only proposals, is left out. `owns` edges are left out unless asked for: the 2,500 Exhibit 21
@@ -43,12 +43,17 @@ def parse_cutoff(text: str) -> datetime:
     return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
 
 
-def edges(store: Store, cutoff: datetime, include_owns: bool = False) -> list[Edge]:
+# Rivals and partners named in prose describe the industry, not the supply chain, so they are shown only on request.
+PROSE_TYPES = ("competes_with", "partners_with")
+
+
+def edges(store: Store, cutoff: datetime, include_owns: bool = False, include_prose: bool = False) -> list[Edge]:
     ends = {row["id"]: row for row in store.db.execute("SELECT id, source, target, type FROM relationships")}
     out = []
     for state in store.snapshot(cutoff):
         row = ends[state.relationship_id]
-        if state.status in ("unknown", "proposed") or (row["type"] == "owns" and not include_owns):
+        if state.status in ("unknown", "proposed") or (row["type"] == "owns" and not include_owns) \
+                or (row["type"] in PROSE_TYPES and not include_prose):
             continue
         # One filing often states a share and also names the firm elsewhere; the share is the more useful weight.
         quantified = [text for _, text in state.exposures if any(c.isdigit() for c in text)]
@@ -126,8 +131,9 @@ def gexf(links: list[Edge], names: dict[str, str], community: dict[str, int], cu
     return ET.ElementTree(root)
 
 
-def export(store: Store, cutoff: datetime, out: Path, include_owns: bool = False) -> tuple[list[Edge], dict[str, str], dict[str, int]]:
-    links = edges(store, cutoff, include_owns)
+def export(store: Store, cutoff: datetime, out: Path, include_owns: bool = False,
+           include_prose: bool = False) -> tuple[list[Edge], dict[str, str], dict[str, int]]:
+    links = edges(store, cutoff, include_owns, include_prose)
     nodes = {n for link in links for n in (link.source, link.target)}
     names = labels(store, cutoff, nodes)
     community = communities(nodes, links)
@@ -141,13 +147,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cutoff", required=True, help="YYYY-MM-DD (start of day, UTC) or an ISO time")
     parser.add_argument("--out", type=Path, help="default: semis_<cutoff>.gexf next to the database")
     parser.add_argument("--include-owns", action="store_true", help="also export Exhibit 21 ownership edges")
+    parser.add_argument("--include-prose-roles", action="store_true", help="also export competitor and partner edges")
     args = parser.parse_args(argv)
     if not args.db.exists():
         print(f"{args.db} not found; build it with python -m linkgraph.store.load", file=sys.stderr)
         return 1
     cutoff = parse_cutoff(args.cutoff)
-    out = args.out or args.db.parent / f"semis_{args.cutoff[:10]}{'_owns' if args.include_owns else ''}.gexf"
-    links, names, community = export(Store(str(args.db)), cutoff, out, args.include_owns)
+    suffix = ("_owns" if args.include_owns else "") + ("_prose" if args.include_prose_roles else "")
+    out = args.out or args.db.parent / f"semis_{args.cutoff[:10]}{suffix}.gexf"
+    links, names, community = export(Store(str(args.db)), cutoff, out, args.include_owns, args.include_prose_roles)
     print(f"cutoff {cutoff.isoformat()}: {len(names)} nodes, {len(links)} edges")
     print("edges: " + ", ".join(f"{k} {v}" for k, v in sorted(Counter((e.type, e.status) for e in links).items())))
     sizes = Counter(community.values())
