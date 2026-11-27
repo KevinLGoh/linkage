@@ -9,13 +9,16 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, replace
+from typing import Any, Iterator
 
 # A lower-case word counts only before a legal suffix, as in "SK hynix Inc.", or as the suffix itself, as in "ARRIS plc".
 NAME = (r"[A-Z][A-Za-z0-9&.'-]*(?:\s+(?:[A-Z][A-Za-z0-9&.'-]*|[a-z][a-z0-9-]*(?=\s+(?:Inc|Corp|Corporation|Ltd|Limited|Co|Company)\b)"
-        r"|(?:plc|llc|inc|ltd|corp|gmbh|ag|nv|bv)\.?(?![a-z])|of|and|&)){0,5}")
-LIST = rf"{NAME}(?:\s*[;,]\s*(?:and\s+)?{NAME})*(?:,?\s+and\s+{NAME})?"
+        r"|(?:plc|llc|inc|ltd|corp|gmbh|ag|nv|bv)\.?(?![a-z])|of"
+        # "and" after a legal form starts the next firm: "Samsung Electronics Company Limited and Taiwan Semiconductor ..."
+        r"|(?<!Limited\s)(?<!Ltd\.\s)(?<!Inc\.\s)(?<!Corporation\s)(?<!Incorporated\s)and|&)){0,5}")
+# The last firm may keep its legal form after a comma: "Avnet, Inc. and Arrow Electronics, Inc., accounted for 15% and 10%".
+LIST = rf"{NAME}(?:\s*[;,]\s*(?:and\s+)?{NAME})*(?:,?\s+and\s+{NAME})?(?:,\s+(?:Inc|Ltd|Corp|Co|LLC|Limited|Incorporated)\b\.?)?"
 # What may stand between a list of names and its verb: a dash, an adverb, a relative pronoun.
 BEFORE_VERB = (r"(?:\s*[\u2014\u2013]\s*|,?\s+)(?:(?:worldwide|together|collectively|individually|each|alone|in the aggregate)\s+)?"
                r"(?:(?:who|which|that)\s+)?")
@@ -23,11 +26,16 @@ SHARE_VERB = (r"(?:accounted|accounting|represented|representing|comprised|compr
               r"(?:approximately\s+|about\s+|more than\s+|over\s+|greater than\s+)?(?:\d|ten\b)")
 # An aside in parentheses can separate the names of a list; patterns also read the sentence without them.
 ASIDE = re.compile(r"\s*\([^()]{0,300}\)")
+# Not after "from": "our supply from Inotera accounted for 38%" describes a supplier, and in "revenue from Data Center
+# accounted for 52%" the match that starts at "Center" is a product line (FROM_PHRASE).
+# It starts at a word's start, never inside one: "revenues from HTC constituted" gives no "TC".
+SHARE_SUBJECT = re.compile(rf"(?<!from )(?<![\w&.'-])({LIST})(?:\s*\([^)]{{0,80}}\))?{BEFORE_VERB}{SHARE_VERB}")
+FROM_PHRASE = re.compile(r"\bfrom\s+(?:[A-Z][\w&.'-]*\s+)+$")
 CUSTOMER_PATTERNS = (
     # "Revenue from Data Center" names a product line, not a buyer, so only "to" counts.
-    re.compile(rf"\b(?i:sales|revenues?|shipments) to ({NAME})"),
-    # Not after "from": "our supply from Inotera accounted for 38%" describes a supplier.
-    re.compile(rf"(?<!from )({LIST})(?:\s*\([^)]{{0,80}}\))?{BEFORE_VERB}{SHARE_VERB}"),
+    # A list: "sales to Apple Inc. and Cisco Systems, Inc." names two buyers.
+    re.compile(rf"\b(?i:sales|revenues?|shipments) to ({LIST})"),
+    SHARE_SUBJECT,
     # "Apple, through sales to multiple distributors, ..., in the aggregate accounted for 51%"; a lookahead, so a name inside
     # an earlier match is still tried, though never one starting inside a word ("SM International" of "ASM International").
     re.compile(rf"(?<![\w&.'-])(?=({NAME}),\s+[^.;]{{20,250}}?,\s+(?:(?:in the aggregate|together|collectively)\s+)?{SHARE_VERB})"),
@@ -35,14 +43,26 @@ CUSTOMER_PATTERNS = (
     re.compile(rf"\b(?i:revenues?|sales)\s+(?:generated\s+|made\s+)?through\s+({LIST})"),
     re.compile(rf"\b(?i:distributors?|customers?)\s+(?:is|was|are|were)\s+({LIST})"),
     # "Customers accounting for greater than 10% of total revenues in fiscal year 2019 included Micron Technology, Inc.; ..."
-    re.compile(rf"\b(?i:customers?)\b[^.;]{{0,120}}?\b(?:included|includes|include|were|are):?\s+({LIST})"),
+    # Not "customers to help them develop ... devices that includes Ultrabook": a product line, not a buyer. "Customers
+    # shipping devices incorporating our products include Apple" still names buyers.
+    re.compile(rf"\b(?i:customers?)\b(?:(?!\b(?:devices?|products?|platforms?)\s+(?:that|which)\s+includ)[^.;]){{0,120}}?"
+               rf"\b(?:included|includes|include|were|are):?\s+({LIST})"),
     # "our largest end customer (Apple)", "our largest end customer, Apple Inc. ("Apple"), through ..."
     re.compile(rf"\b(?:end\s+)?customers?\s+\(({NAME})\)"),
-    re.compile(rf"\b(?:largest|major|significant|primary)\s+(?:end\s+)?customers?,\s+({NAME})(?:\s*\([^)]{{0,30}}\))?,"),
+    re.compile(rf"\b(?:largest|major|significant|primary|existing|key)\s+(?:end\s+)?customers?,\s+({NAME})(?:\s*\([^)]{{0,30}}\))?,"),
     # "revenues from Apple, Samsung and Xiaomi each comprised 10% or more": with "each", the names are buyers, not product lines.
     re.compile(rf"\b(?i:revenues?|sales)\s+from\s+({LIST}),?\s+each\s+(?:comprised|accounted|represented|constituted)"),
+    # Without "each", a legal form in the list marks firms, where "revenue from Data Center" names a product line.
+    # The gaps may hold the full stops of "Co., Ltd., its affiliates"; a sentence is read at a time, so they stay in it.
+    re.compile(rf"\b(?i:revenues?|sales)\s+from\s+(?=[^;]{{0,120}}?\b(?:Inc|Corp|Corporation|Incorporated|Co\.|Ltd|Limited|plc|N\.V)\b)"
+               rf"({LIST})[^;]{{0,160}}?\b(?:comprised|constituted|accounted\s+for|represented)\s+(?:more than\s+|approximately\s+)?\d"),
     re.compile(rf"\b(?:largest|major|significant|top)\s+(?:OEM\s+)?customers?,?\s+(?:including|such as)\s+({LIST})"),
 )
+# Not stakes or businesses bought: "three test facilities from Fujitsu". Securities are caught by sentence (SECURITIES).
+PURCHASED_FROM = re.compile(rf"\b(?:purchased?|purchases|bought|procured?)\b(?:(?!\b(?:interests?|stakes?|assets|"
+                            rf"business(?:es)?|operations|divisions?|facilit(?:y|ies))\b)[^.;]){{0,80}}?\bfrom\s+({LIST})")
+# A sentence about securities bought ("the auction rate securities we purchased from UBS") is not about supplies.
+SECURITIES = re.compile(r"\b(?:securities|ARS|auction rate|bonds|debentures|shares|stock)\b")
 SUPPLIER_PATTERNS = (
     re.compile(rf"\b(?:rely|relies|depend|depends)\s+(?:primarily\s+|heavily\s+|substantially\s+|solely\s+|exclusively\s+)?"
                rf"(?:on|upon)\s+({NAME})"),
@@ -50,20 +70,28 @@ SUPPLIER_PATTERNS = (
                r"(?:all|substantially all|most|the majority|a significant portion|a substantial portion)\s+of\s+our"),
     re.compile(rf"\b(?:foundr(?:y|ies)|wafer suppliers?|suppliers?|subcontractors?),?\s+(?:including|such as)\s+({LIST})"),
     # Not "supply agreement with": it does not say who supplies whom.
-    re.compile(rf"\b(?:foundry|wafer|purchase|sourcing)\s+"
+    # Not an "asset purchase agreement": that buys a business, not supplies.
+    re.compile(rf"\b(?<!asset )(?<!stock )(?<!share )(?<!equity )(?:foundry|wafer|purchase|sourcing)\s+"
                rf"(?:arrangements?|agreements?|contracts?|relationships?)\s+with\s+({LIST})"),
-    re.compile(rf"\b(?:purchased?|purchases|bought|procured?)\b[^.;]{{0,80}}?\bfrom\s+({NAME})"),
+    PURCHASED_FROM,
     re.compile(rf"\bsupply\s+(?:of\s+[^.;]{{0,40}}?\s+)?from\s+({NAME})"),
 )
 # Rivals and partners are read only where the issuer is a party: "we compete with", "our competitors include", "our joint
 # venture with". Others' relationships ("Mubadala's joint venture with", "a joint venture between Fujitsu and UMC") give nothing.
 FIRST_PERSON = r"(?:[Ww]e|[Tt]he Company|[Oo]ur|[Ii]ts)"
 _NOT_LIMITED = r"(?:,?\s*(?:but (?:are|is) not limited to|among others),?)?:?"
+# "contract foundries, such as TSMC", "companies such as Broadcom": a kind of firm, then the firms of that kind.
+_OF_A_KIND = (r"(?:(?:[a-z][\w-]*\s+){0,2}(?:companies|firms|vendors|foundries|suppliers|manufacturers|providers),?\s+"
+              r"(?:such as|including|like)\s+)?")
+# A business segment's own rivals are the issuer's: "QCT's current competitors include". Only a short all-capital code
+# counts, so another firm's rivals ("Apple's competitors include") still give nothing.
+_SEGMENT = r"[A-Z]{2,5}['’]s"
 COMPETITOR_PATTERNS = (
     re.compile(rf"\b(?:[Ww]e|[Tt]he Company)\s+(?:(?:also|primarily|principally|mainly|directly|currently|often|generally|will|may|"
-               rf"continue to|expect to)\s+){{0,3}}compete[sd]?\s+(?:primarily\s+|principally\s+|mainly\s+|directly\s+)?(?:with|against)\s+({LIST})"),
-    re.compile(rf"\b(?:{FIRST_PERSON}|[Tt]he Company['’]s|[Oo]ther)\s+(?:[\w-]+\s+){{0,3}}?competitors?,?(?:\s+(?:in|for)\s+[^.;:,]{{1,60}}?)?\s+"
-               rf"(?:include|includes|included|are|were|is|was|such as|including){_NOT_LIMITED}\s+({LIST})"),
+               rf"continue to|expect to)\s+){{0,3}}compete[sd]?\s+(?:primarily\s+|principally\s+|mainly\s+|directly\s+)?(?:with|against)\s+"
+               rf"{_OF_A_KIND}({LIST})"),
+    re.compile(rf"\b(?:{FIRST_PERSON}|[Tt]he Company['’]s|[Oo]ther|{_SEGMENT})\s+(?:[\w-]+\s+){{0,3}}?competitors?,?(?:\s+(?:in|for)\s+[^.;:,]{{1,60}}?)?\s+"
+               rf"(?:include|includes|included|are|were|is|was|such as|including){_NOT_LIMITED}\s+{_OF_A_KIND}({LIST})"),
     re.compile(rf"\b[Cc]ompanies\s+(?:that|who|which)\s+compete\s+(?:directly\s+)?with\s+(?:us|our\s+[a-z ]{{1,40}}?)\s+"
                rf"(?:include|includes|included){_NOT_LIMITED}\s+({LIST})"),
 )
@@ -72,18 +100,30 @@ _OWN_ARTICLE = rf"(?:(?:\b[Ww]e\b|\b[Tt]he Company\b)[^.;]{{0,80}}?\b(?:an?|the|
 # A merger or definitive agreement the issuer signed: the counterparty is a proposed partner until the deal completes.
 AGREEMENT = re.compile(rf"\b(?:[Ww]e|[Tt]he Company)\s+(?:\w+\s+){{0,2}}?(?:entered into|signed|executed)\s+(?:a|an|the)\s+"
                        rf"(?i:merger agreement|agreement and plan of merger|definitive agreement)(?:\s+(?:to acquire|with))?\s+({NAME})")
+# An agreement the issuer made to acquire a firm, however it is worded: "the agreement we entered into during 2022 to acquire
+# Tower". Like AGREEMENT, a proposed partner, or terminated if the sentence says so.
+ACQUISITION = re.compile(rf"\b(?:[Ww]e|[Tt]he Company)\b[^.;]{{0,80}}?\bagreement\b[^.;]{{0,60}}?\bto acquire\s+({NAME})")
 PARTNER_PATTERNS = (
     re.compile(rf"{_OWN_ARTICLE}joint ventures?(?:\s+(?:relationship|arrangement|company|entity))?\s+with\s+({LIST})"),
-    re.compile(rf"\bjoint venture\s+(?:[\w-]+\s+){{0,3}}?between\s+(?P<party>us|the Company|[A-Z][\w.&-]*)\s+and\s+(?P<name>{NAME})"),
+    # Two parties or more: "a joint venture between Amkor, Toshiba and J-Devices' predecessor, Nakaya Microdevices".
+    re.compile(rf"\bjoint venture\s+(?:[\w-]+\s+){{0,3}}?between\s+(?P<party>us|the Company|[A-Z][\w.&-]*),?\s+(?:and\s+)?(?P<name>{LIST})"),
+    re.compile(rf"\b(?:[Ww]e|[Tt]he Company)\s+(?:\w+\s+){{0,2}}?invested\s+in\s+({NAME}),\s+(?:a|an|our)\s+(?:[\w-]+\s+){{0,2}}?"
+               rf"joint venture"),
     re.compile(rf"{_OWN_ARTICLE}(?:partnerships?|alliances?|collaborations?)(?:\s+agreements?)?\s+with\s+({LIST})"),
     re.compile(rf"\b(?:[Ww]e|[Tt]he Company)\s+(?:(?:have|has|also|recently|previously)\s+){{0,2}}(?:partnered|collaborated|teamed up)\s+"
                rf"with\s+({LIST})"),
     AGREEMENT,
+    ACQUISITION,
 )
+# A sentence about a person ("he served as ... at foundries, including UMC") names an employer, not a customer or supplier.
+# The pronoun must be followed by a lowercase word: "He Jian Technology" is a foundry.
+ABOUT_A_PERSON = re.compile(r"\b(?:[Hh]e|[Ss]he|[Hh]is|[Hh]er)\s+(?=[a-z])|\b(?:Mr|Ms|Mrs|Dr)\.\s")
 # Plural acronyms such as "OEMs" and "CSPs" name a kind of firm, not a firm.
 GENERIC_PLURAL = re.compile(r"[A-Z]{2,}s")
 # Long lists of rivals run past a sentence break that SENTENCE_END keeps after "Inc." or "Ltd.": "... Texas Instruments, Inc. We".
-UNSPLIT_SENTENCE = re.compile(r"\.\s+(?=(?:The|This|These|Our|We|In|Its|Such|As|For|With|An?)\b|[A-Z][a-z]+(?:\s+[a-z]|$))")
+# A legal form after a full stop ("Co. Ltd") continues the name.
+UNSPLIT_SENTENCE = re.compile(r"\.\s+(?=(?:The|This|These|Our|We|In|Its|Such|As|For|With|An?)\b|"
+                              r"(?!(?:Ltd|Inc|Co|Corp|Limited|Llc|Plc|Pte|Bhd|Sdn)\b)[A-Z][a-z]+(?:\s+[a-z]|$))")
 LEADING_SUFFIX = re.compile(r"^(?:Inc|Ltd|Corp|Co|LLC|plc)\.?,?\s+")
 # A capture starting with one of these words describes a firm rather than naming it.
 NOT_A_NAME = frozenset("""
@@ -93,12 +133,14 @@ january february march april may june july august september october november dec
 products direct end major significant certain inventory accounts receivable receivables third third-party outside foundry
 foundries supplier suppliers subcontractors manufacturers contract independent u.s.-based u.s-based likely ems emss
 ssd libor drc rest row within non-guarantor guarantor ii iii iv
+soi sige gaas gan sic cmos bicmos finfet mems ldmos
 """.split())
 # A name made only of these words is a place, not a firm; "Taiwan Semiconductor" is still a name.
 PLACES = frozenset("""
 u.s u.s. united states kingdom international asia europe china japan korea south north taiwan germany singapore hong kong
 israel india americas emea apac pacific middle east africa russia ukraine world japanese chinese taiwanese korean european
-asian american
+asian american belarus canada mexico brazil vietnam malaysia philippines thailand indonesia france italy netherlands ireland
+switzerland
 """.split())
 LEGAL_ONLY = frozenset("inc inc. ltd ltd. llc corp corp. co co. company limited plc ag gmbh s.a. n.v.".split())
 # Not after the abbreviations in company names, as in "Weikeng Industrial Co. Ltd".
@@ -368,11 +410,14 @@ def extract_table(rows: list[str], context: str, issuer: str = "") -> list[Candi
     row, as the table reader gives it, so the source check can find it in one row. Anonymous rows ("Customer A") and totals
     give nothing."""
     intro = table_intro(context)
-    # A table with its firms under year columns ("2019 2018 2017", then a row of names per rank) cannot be read row by row.
-    if intro is None or any(TRANSPOSED.match(row.strip()) for row in rows):
+    if intro is None:
         return []
-    base = "receivables" if re.search(r"receivable", intro, re.IGNORECASE) and not re.search(r"revenue|sales", intro, re.IGNORECASE) \
+    base_of = "receivables" if re.search(r"receivable", intro, re.IGNORECASE) and not re.search(r"revenue|sales", intro, re.IGNORECASE) \
         else "revenue"
+    # A table with its firms under year columns ("2019 2018 2017", then a row of names per rank) is read by its cells.
+    if any(TRANSPOSED.match(row.strip()) for row in rows):
+        return _transposed_customers(rows, intro, issuer, base_of)
+    base = base_of
     own = issuer.lower().split()[0] if issuer else ""
     texts = [row.strip() for row in rows]
     cells = {text: CELL.findall(FOOTNOTE_MARK.sub(" ", text[match.end(1):])) for text in texts if (match := ROW_NAME.match(text)) and match.group(1).strip()}
@@ -389,6 +434,59 @@ def extract_table(rows: list[str], context: str, issuer: str = "") -> list[Candi
                 continue
             found[name.lower()] = Candidate(name, "customer", "current", _cell_exposure(cells.get(text, []), columns, intro, base, below), text)
     return list(found.values())
+
+
+# A firm's name ending in its legal form, the boundary between cells that the table reader joins with spaces.
+LEGAL_ENDING = re.compile(r"[A-Z][\w&.'-]*(?:\s+(?!(?:Company\s+)?(?:Limited|Ltd\.|Inc\.|Corporation|Corp\.?)(?:\s|$))[\w&.,'-]+){0,8}?\s+"
+                          r"(?:Company\s+Limited|Co\.,\s+Ltd\.|Limited|Ltd\.|Inc\.|Corporation|Corp\.?)(?=\s|$)")
+TABLE_THRESHOLD = re.compile(r"\b((?:more than|greater than|over|at least)\s+)?(\d{1,3})\s?%", re.IGNORECASE)
+
+
+def _row_cells(text: str, columns: int) -> list[str] | None:
+    """The names in one row of a transposed table: split at legal forms when every name has one, or one name repeated once
+    per column ("Apple Apple Apple"). None when the row cannot be split with confidence ("Acme Beta" may be one firm or two)."""
+    found = LEGAL_ENDING.findall(text)
+    if found and " ".join(found) == " ".join(text.split()):
+        return found
+    words = text.split()
+    for count in range(columns, 1, -1):
+        size, rest = divmod(len(words), count)
+        if size and not rest and all(words[i * size:(i + 1) * size] == words[:size] for i in range(count)):
+            return [" ".join(words[:size])] * count
+    return None
+
+
+def _transposed_customers(rows: list[str], intro: str, issuer: str, base: str) -> list[Candidate]:
+    """Customers of a table whose columns are years and whose cells are firms. A firm leading a row is current, assuming, as
+    the tables seen do, that a row's empty cells are its last ones, so its first cell is the newest year; a firm never leading
+    a row was a major customer only in earlier years, so past. Exposure is the threshold the introduction states. A table with
+    a row that cannot be split gives nothing."""
+    texts = [row.strip() for row in rows]
+    header = next((i for i, text in enumerate(texts) if TRANSPOSED.match(text) and re.search(r"(?:19|20)\d\d", text)), None)
+    if header is None:
+        return []
+    columns = len(re.findall(r"(?:19|20)\d\d", texts[header]))
+    threshold = TABLE_THRESHOLD.search(intro)
+    exposure = f"{(threshold.group(1) or '').lower()}{threshold.group(2)}% {base}" if threshold else "named"
+    own = issuer.lower().split()[0] if issuer else ""
+    found: dict[str, Candidate] = {}
+    leading: set[str] = set()
+    for text in texts[header + 1:]:
+        # Footnotes ("* Less than 10%", "(1) Includes ...") and figures are not rows of firms.
+        if not text or not text[0].isalpha() or "%" in text or ANONYMOUS_ROW.search(text) or CELL.fullmatch(text):
+            continue
+        cells = _row_cells(text, columns)
+        # One row read wrongly would misname a firm, so a table with any unreadable row gives nothing and goes to the model.
+        if cells is None:
+            return []
+        names = [name for name in cells if not NOT_A_NAME.intersection(name.lower().split()[:1])]
+        if names:
+            leading.add(names[0].lower())
+        for name in names:
+            if (own and name.lower().split()[0] == own) or name.lower() in found:
+                continue
+            found[name.lower()] = Candidate(name, "customer", "past", exposure, text)
+    return [replace(c, status="current") if c.counterparty.lower() in leading else c for c in found.values()]
 
 
 def _cell_exposure(cells: list[str], columns: int, intro: str, base: str, below: str | None) -> str:
@@ -418,6 +516,19 @@ ROLE_PATTERNS = (("customer", (*CUSTOMER_PATTERNS, POSSESSIVE_SHARE)), ("supplie
                  ("partner", PARTNER_PATTERNS))
 
 
+def _matches(pattern: re.Pattern[str], text: str) -> Iterator[re.Match[str]]:
+    """The pattern's matches, but a share match that starts inside a "from" phrase ("revenue from Data Center accounted")
+    is skipped and the search resumes one character after its start, so a firm after it in the same list is still tried:
+    in "revenues from Samsung Electronics and HTC comprised 26%", HTC."""
+    position = 0
+    while (match := pattern.search(text, position)) is not None:
+        if pattern is SHARE_SUBJECT and FROM_PHRASE.search(text[:match.start(1)]):
+            position = match.start(1) + 1
+            continue
+        yield match
+        position = max(match.end(), match.start() + 1)
+
+
 def _agreement_status(sentence: str) -> str:
     return "terminated" if TERMINATED.search(sentence) else "proposed"
 
@@ -439,16 +550,22 @@ def extract(text: str, issuer: str = "") -> list[Candidate]:
             for role, patterns in ROLE_PATTERNS:
                 if role == "supplier" and NOT_SUPPLY.search(sentence):
                     continue
+                if role in ("customer", "supplier") and ABOUT_A_PERSON.search(sentence):
+                    continue
                 for pattern in patterns:
-                    for match in pattern.finditer(variant):
+                    if pattern is PURCHASED_FROM and SECURITIES.search(sentence):
+                        continue
+                    for match in _matches(pattern, variant):
                         if "party" in pattern.groupindex and match.group("party") not in ("us", "the Company") \
                                 and not is_issuer(match.group("party")):
                             continue
                         group = "name" if "name" in pattern.groupindex else 1
-                        capture = match.group(group)
-                        if role in ("competitor", "partner"):
-                            capture = UNSPLIT_SENTENCE.split(capture)[0]
+                        # Any list can run past a sentence break that SENTENCE_END keeps after "Corp.": "... WIN Semiconductor Corp. We".
+                        capture = UNSPLIT_SENTENCE.split(match.group(group))[0]
                         names = [n for n in _merge_suffixes(_names(capture)) if not is_issuer(n)]
+                        # A buyer or seller never starts with a legal form: "Ltd. James J" is the tail of a run-on line.
+                        if role in ("customer", "supplier"):
+                            names = [n for n in names if not LEADING_SUFFIX.match(n)]
                         if role in ("competitor", "partner"):
                             names = [LEADING_SUFFIX.sub("", n) for n in names]
                             names = [n for n in names if not GENERIC_PLURAL.fullmatch(n) and sum(ch.isalpha() for ch in n) >= 2]
@@ -460,7 +577,7 @@ def extract(text: str, issuer: str = "") -> list[Candidate]:
                         exposure, strength = _exposure(variant, role, name, (start, end, names), spans)
                     else:
                         exposure, strength = "named", (0.0,)
-                    status = _agreement_status(sentence) if pattern is AGREEMENT else _status(sentence)
+                    status = _agreement_status(sentence) if pattern in (AGREEMENT, ACQUISITION) else _status(sentence)
                     found.append((Candidate(name, role, status, exposure, sentence), strength, pattern is POSSESSIVE_SHARE))
     # One per name and role before merging names: the first sentence, unless a later one gives a stronger exposure.
     named = [c for c, _, weight_only in found if not weight_only]
