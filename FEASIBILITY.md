@@ -521,7 +521,9 @@ before it starts.
   - The quote checker read only the sampled manifest; it now reads the all-years one too.
   - The fresh holdout's one unbiased rules score is protected: the rules' predictions on it were saved before labelling,
     and `score_relations --save` now refuses to overwrite a saved run. `compare_arms` shows the frozen row on the fresh
-    sheet, and `score_relations` on that sheet names the frozen file once `rules.py` has changed.
+    sheet, and `score_relations` on that sheet names the frozen file once `rules.py` has changed. Model runs are named
+    by model and code tag, so a later run never overwrites one made before labelling, and the fresh sheet's tags are
+    recorded in `labels/relations_fresh_arm_tags.json`.
   - A check for slow patterns, `python3 -m linkgraph.extract.pattern_speed` (and `tests/test_pattern_speed.py`), runs every
     extraction pattern over adversarial text in a worker it kills after 5 seconds, and reports exponential backtracking or
     time growing far faster than the text. It catches the pattern that hung the pass. Among the 88 current patterns it finds
@@ -549,5 +551,11 @@ before it starts.
    (`labels/predictions_rules_fresh.json`, under the rules hash it was drawn with). The comparison shows them as
    "rules, frozen" beside the live rules. While `rules.py` is unchanged the two rows agree, and both are the unbiased
    score. Once it changes, the live row is marked "changed since the freeze", and only the frozen row stays unbiased.
+   The model runs are kept the same way. Each run file is named with the model and a tag of the code it depends on
+   (`extract/arm_tags.py`): the hybrid's tag covers `hybrid.py` and the rules, so a change to its routing alone counts.
+   A rerun on unchanged code completes its own file, as after a budget stop, and a run under changed code is a new file
+   beside the old. The tags recorded before labelling (`labels/relations_fresh_arm_tags.json`) mark which fresh-sheet
+   runs are unbiased; later ones show as "code changed since the freeze". So step 5 can be rerun after a rule fix
+   without losing anything, but each code version costs a new hybrid and semantic-check run against the $10 ceiling.
 6. Before Phase 2: choose how it gets prices with delisted firms (item 1), and the E2 benchmark (item 2).
 7. Review `RESEARCH.md`, replace its WRDS fields with the chosen sources, and sign it off.
