@@ -1,0 +1,95 @@
+"""The checks runner on a small graph built by load.py: rebuilt dated names, counts by check and type, read-only opening."""
+
+import io
+import json
+import sqlite3
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from datetime import datetime, timezone
+from pathlib import Path
+
+from linkgraph.checks import graph_checks
+from linkgraph.store import Store
+from linkgraph.store.load import issuer_names, load
+
+ISSUERS = {"nvidia": ("NVIDIA CORP", "0000000001"), "amd": ("ADVANCED MICRO DEVICES INC", "0000000002")}
+
+
+def link(slot: str, counterparty: str, role: str, quote: str, status: str = "current") -> dict:
+    anchor, year = slot.rsplit("_", 1)
+    issuer, cik = ISSUERS[anchor]
+    return {"slot": slot, "anchor": anchor, "business": anchor, "issuer": issuer, "issuer_cik": cik, "filing_date": f"{year}-02-20",
+            "available_at": f"{year}-02-20T21:30:00+00:00", "counterparty": counterparty, "role": role, "status": status,
+            "exposure": "", "quote": quote, "narrative_id": "n1", "source": "ex21" if role == "subsidiary" else "text",
+            "source_check": True}
+
+
+SLOTS = {
+    "nvidia_2019": {"links": [link("nvidia_2019", "Dell Inc.", "customer", "Dell Inc. accounted for 12% of revenue."),
+                              link("nvidia_2019", "NVIDIA Ltd", "subsidiary", "NVIDIA Ltd United Kingdom"),
+                              link("nvidia_2019", "2019", "subsidiary", "2019")]},
+    "amd_2019": {"links": [link("amd_2019", "NVIDIA", "competitor", "We compete with NVIDIA and Intel."),
+                           link("amd_2019", "Intel", "competitor", "We compete with NVIDIA and Intel.", "proposed")]},
+    "amd_2020": {"links": []},
+}
+ACCEPTANCE = {slot: f"{slot[-4:]}-02-20T21:00:00.000Z" for slot in SLOTS}
+CIKS = {slot: ISSUERS[slot.rsplit("_", 1)[0]][1] for slot in SLOTS}
+
+
+class RunnerTest(unittest.TestCase):
+    def setUp(self):
+        self.store = Store()
+        load(self.store, SLOTS, ACCEPTANCE, datetime(2026, 11, 28, tzinfo=timezone.utc))
+
+    def test_names_rebuilt_from_the_graph_are_the_loaders(self):
+        names = graph_checks.store_issuer_names(self.store.db, CIKS)
+        self.assertEqual(set(names.names), set(issuer_names(SLOTS, ACCEPTANCE)))
+        self.assertEqual({n.name for n in names.registrant("amd")}, {"ADVANCED MICRO DEVICES INC"})
+
+    def test_counts_by_check_type_and_reason(self):
+        report = graph_checks.run(self.store.db, graph_checks.store_issuer_names(self.store.db, CIKS))
+        self.assertEqual(report["assertions"], 5)
+        entity, temporal = report["checks"]["entity"], report["checks"]["temporal"]
+        self.assertEqual(entity["owns"]["outcomes"], {"pass": 1, "fail": 1, "not_checked": 0})
+        self.assertEqual(entity["owns"]["reasons"]["name_not_artefact fail name_is_bare_year"], 1)
+        self.assertEqual(entity["competes_with"]["reasons"]["business_name_held_on_date pass matched_name_held_on_date"], 1)
+        self.assertEqual(temporal["competes_with"]["outcomes"], {"pass": 1, "fail": 1, "not_checked": 0})
+        self.assertEqual(temporal["owns"]["outcomes"], {"pass": 0, "fail": 0, "not_checked": 2})
+        self.assertEqual(sorted((f["check"], f["counterparty"], tuple(f["reasons"])) for f in report["failures"]),
+                         [("entity", "2019", ("name_is_bare_year",)), ("temporal", "Intel", ("rivalry_cannot_be_proposed",))])
+        self.assertIn("rivalry_cannot_be_proposed", graph_checks.summary(report))
+
+    def test_without_names_their_rules_are_not_checked(self):
+        report = graph_checks.run(self.store.db, None)
+        self.assertEqual(report["checks"]["entity"]["supplies_to"]["outcomes"], {"pass": 0, "fail": 0, "not_checked": 1})
+        self.assertEqual(report["checks"]["entity"]["supplies_to"]["reasons"]["resolution_reproduces not_checked no_dated_names"], 1)
+
+
+class ReadOnlyTest(unittest.TestCase):
+    def test_main_reads_a_file_it_cannot_write_and_writes_its_report(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path, out = Path(folder) / "graph.sqlite", Path(folder) / "report.json"
+            store = Store(str(path))
+            load(store, SLOTS, ACCEPTANCE, datetime(2026, 11, 28, tzinfo=timezone.utc))
+            store.db.close()
+            before = path.read_bytes()
+            db = graph_checks.open_read_only(path)
+            with self.assertRaises(sqlite3.OperationalError):
+                db.execute("CREATE TABLE written (x)")
+            db.close()
+            with redirect_stdout(io.StringIO()) as printed:
+                self.assertEqual(graph_checks.main(["--db", str(path), "--out", str(out), "--annotation", folder]), 0)
+            self.assertEqual(path.read_bytes(), before)
+            self.assertIn("3 documents without a CIK", printed.getvalue())
+            self.assertEqual(json.loads(out.read_text())["assertions"], 5)
+
+    def test_a_missing_database_is_never_created(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaises(FileNotFoundError):
+                graph_checks.open_read_only(Path(folder) / "absent.sqlite")
+            self.assertFalse((Path(folder) / "absent.sqlite").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
