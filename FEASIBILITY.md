@@ -701,6 +701,24 @@ before it starts.
     matches a 2019 mention), with one wrong match. 26 rows newly resolve and await the owner's verdict; if all are right,
     coverage is 95/114 (83%). Matching past registrants is built behind `--past-registrants` but off: on the saved
     histories it resolves only Altera, Atmel, IDT, Microsemi and Cavium, which the owner judged should_abstain.
+  - *All-years graph, rebuilt* (step 10). Two corpus passes over all 741 filings, written beside the kept ones:
+    `semis_all_links_decisions.json` (the decisions on past claims only) and `semis_all_links_fixed.json` (with steps 5
+    to 8), loaded into `graph/semis_all_decisions.sqlite` and `graph/semis_all_fixed.sqlite`, with Gephi views
+    `graph/semis_all_fixed_<cutoff>.gexf`. The decisions alone turn 18 `past` links `current` and change nothing else. The
+    rule fixes take links from 34,506 to 34,498: 43 firm-and-role pairs gone and 42 new. Outside the fresh holdout's firms
+    (whose 39 changed pairs were counted, not read), every change read is right: the third-party links, Texas
+    Instruments' segments, "Stock-based compensation" and cut names are gone, and FormFactor's competitors after a
+    "Pte. Ltd." name are found. Supply edges by status:
+
+    | Cutoff | Old graph, current code | Decisions only | All fixes |
+    | --- | --- | --- | --- |
+    | 2015-01-01 | 646: 267 active, 375 stale | 624: 244 active, 378 stale | 620: 243 active, 375 stale |
+    | 2020-01-01 | 891: 220 active, 664 stale | 856: 205 active, 647 stale | 846: 204 active, 638 stale |
+    | 2025-01-01 | 1,023: 159 active, 857 stale | 981: 160 active, 817 stale | 970: 159 active, 807 stale |
+
+    `stale_links` on the fixed graph: 977 pairs, 731 silent, of which 355 are named again in the issuer's next 10-K (10
+    of them there as a rival or partner) and 376 are not. So about half the silent links are the rules missing a later
+    mention, not a lapse; that is the next recall target.
 - **Pre-registered follow-up: the semantic check on the hybrid's output** (written and committed before it is run).
   - *Why it is not unbiased:* it was chosen after four arms (rules, hybrid, model alone, rules with the check) had been
     scored on the fresh holdout, because their results suggest the combination. Its fresh score is therefore
