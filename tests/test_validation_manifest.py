@@ -1,0 +1,232 @@
+"""The freeze manifest: made for a synthetic study and marked so, refused for a real one while RESEARCH.md is not frozen,
+and failing verification once a pinned file, the graph database, the variant log or an installed version changes. The
+pinned package is a small made-up tree in a temporary folder; the real package is only read."""
+
+import json
+import sqlite3
+import tempfile
+import unittest
+from dataclasses import replace
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+try:
+    import numpy as np
+except ImportError:      # the research code needs numpy; the rest of the suite does not
+    np = None
+
+from linkgraph.core.errors import LinkgraphError
+
+if np is not None:
+    from linkgraph.research import spec
+    from linkgraph.research.evaluate import Variant, evaluate
+    from linkgraph.research.relations import Study
+    from linkgraph.research.synthetic import synthetic_market
+    from linkgraph.store.temporal import Store
+    from linkgraph.validation import manifest as manifests
+    from linkgraph.validation.manifest import (create_manifest, extraction_declarations, manifest_problems,
+                                               pipeline_sources, read_manifest, verify_manifest)
+    from linkgraph.validation.selection import Criteria, save_criteria, select
+    from tests.test_validation_support import ENTRIES, Phase3Folder, market_study, small_tree
+
+
+def file_study(market, path: Path) -> "Study":
+    """The market's graph as a committed database file, opened as a store."""
+    market.store.db.commit()
+    target = sqlite3.connect(path)
+    market.store.db.backup(target)
+    target.close()
+    return Study(market.panel, market.securities, extracted=Store(str(path)))
+
+
+@unittest.skipIf(np is None, "needs numpy")
+class Synthetic(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.market, cls.study = market_study()
+
+    def setUp(self):
+        self.case = Phase3Folder(self.study)
+        self.study = file_study(self.market, self.case.folder / "graph.sqlite")
+        self.made = self.case.freeze(self.study)
+
+    def tearDown(self):
+        self.case.close()
+
+    def problems(self, study=None):
+        return manifest_problems(self.case.manifest, study=study)[1]
+
+    def test_a_synthetic_study_is_frozen_and_marked_so(self):
+        record = read_manifest(self.case.manifest).record
+        self.assertTrue(record["synthetic"])
+        self.assertIn("synthetic", record["statements"][0].lower())
+        self.assertFalse(record["spec_frozen"])
+        self.assertEqual(set(record["sources"]), {"__init__.py", "a.py", "sub/__init__.py", "sub/b.py"})
+        self.assertEqual(record["left_out"]["python"], ["unused.py"])
+        self.assertEqual(record["declared"], {"a.py": {"RULESET": "made_up_v1"}, "sub/b.py": {"METHOD": "made_up_method_v1"},
+                                              "unused.py": {"SCHEMES": ["unused_v1"]}})
+        self.assertEqual(record["selection"]["variant"], self.case.selection.variant)
+        self.assertEqual(record["criteria"]["digest"], self.case.digest)
+        self.assertEqual(record["graphs"]["extracted"]["file"], str((self.case.folder / "graph.sqlite").resolve()))
+        self.assertIsNone(record["graphs"]["conventional"])
+        self.assertEqual(record["extraction"]["model"], None)
+        self.assertEqual(verify_manifest(self.case.manifest, study=self.study).digest, self.made.digest)
+
+    def test_a_manifest_is_never_overwritten(self):
+        before = self.case.manifest.read_bytes()
+        with self.assertRaisesRegex(LinkgraphError, "exists"):
+            self.case.freeze(self.study)
+        self.assertEqual(self.case.manifest.read_bytes(), before)
+
+    def test_a_changed_byte_in_a_pinned_source_file_fails(self):
+        pinned = self.case.tree / "sub" / "b.py"
+        original = pinned.read_bytes()
+        pinned.write_bytes(original.replace(b"json", b"jsom"))
+        self.assertIn("source file sub/b.py changed", self.problems())
+        with self.assertRaisesRegex(LinkgraphError, "does not verify"):
+            verify_manifest(self.case.manifest)
+        pinned.write_bytes(original)
+        self.assertEqual(self.problems(), [])
+
+    def test_a_file_the_pipeline_does_not_import_is_not_pinned(self):
+        (self.case.tree / "unused.py").write_text("SCHEMES = ('unused_v1',)\nX = 2\n")
+        self.assertEqual(self.problems(), [])
+        # A declared name is pinned wherever it is declared, run or not.
+        (self.case.tree / "unused.py").write_text("SCHEMES = ('unused_v2',)\n")
+        self.assertEqual(self.problems(), ["the declared differ from the manifest's"])
+        (self.case.tree / "unused.py").write_text("SCHEMES = ('unused_v1',)\n")
+        (self.case.tree / "a.py").write_text("from .sub import b\nfrom . import unused\nRULESET = 'made_up_v1'\n")
+        self.assertEqual(self.problems(), ["source file a.py changed", "source file unused.py is new"])
+
+    def test_a_changed_graph_database_fails(self):
+        graph = sqlite3.connect(self.case.folder / "graph.sqlite")
+        when = datetime(2026, 1, 1, tzinfo=timezone.utc).isoformat()
+        graph.execute("INSERT INTO documents VALUES ('late', ?, ?, ?, 0)", (when, when, when))
+        graph.commit()
+        graph.close()
+        self.assertIn(f"the extracted graph database {(self.case.folder / 'graph.sqlite').resolve()} changed",
+                      self.problems())
+
+    def test_another_graph_in_the_study_fails(self):
+        self.assertEqual(self.problems(self.study), [])
+        other = synthetic_market(firms=40, links=91, days=1020, seed=3)
+        self.assertIn("the study's graph is not the one the manifest pinned",
+                      self.problems(replace(self.study, extracted=other.store)))
+
+    def test_a_log_line_the_manifest_does_not_cover_fails(self):
+        evaluate(self.study, Variant(baseline="B2", lookback=5), log=self.case.log, end=datetime(2023, 6, 30).date())
+        self.assertEqual(self.problems(),
+                         ["the variant log has 1 line(s) after the manifest that are not this manifest's Phase 3 run"])
+
+    def test_an_edited_log_line_fails(self):
+        lines = self.case.log.read_text().splitlines()
+        lines[0] = lines[0].replace('"recorded_at": "', '"recorded_at": "1')
+        self.case.log.write_text("\n".join(lines) + "\n")
+        self.assertTrue(any("edited or cut" in problem for problem in self.problems()))
+
+    def test_an_installed_version_that_differs_from_its_pin_fails(self):
+        with mock.patch.object(manifests, "installed_version", return_value="0.0.1"):
+            found = self.problems()
+            self.assertIn("installed version differs from its pin", found[0])
+            with self.assertRaisesRegex(LinkgraphError, "differ from their pins"):
+                self.case.freeze(self.study, name="second.json")
+        self.assertEqual(self.problems(), [])
+
+    def test_a_pin_not_installed_is_recorded_and_does_not_fail(self):
+        with open(self.case.tree / "requirements-made-up.txt", "a") as handle:
+            handle.write("no-such-distribution-here==1.0\n")
+        self.assertEqual(self.problems(), ["the requirement pins changed"])
+        made = self.case.freeze(self.study, name="second.json")
+        self.assertIsNone(made.record["requirements"]["installed"]["no-such-distribution-here"])
+        self.assertEqual(made.record["requirements"]["mismatches"], [])
+
+    def test_edited_criteria_or_manifest_fail(self):
+        record = json.loads(self.case.manifest.read_text())
+        record["selection"]["value"] = 1.0
+        edited = self.case.folder / "edited.json"
+        edited.write_text(json.dumps(record))
+        with self.assertRaisesRegex(LinkgraphError, "digest"):
+            verify_manifest(edited)
+        saved = json.loads(self.case.criteria.read_text())
+        self.case.criteria.write_text(json.dumps(saved, indent=2))      # same criteria, other bytes
+        self.assertIn("the selection criteria file changed", self.problems())
+
+    def test_a_study_on_another_panel_is_refused(self):
+        other = Study(replace(self.study.panel, source="another made-up source", synthetic=True), self.study.securities,
+                      extracted=self.study.extracted)
+        with self.assertRaisesRegex(LinkgraphError, "another panel"):
+            self.case.freeze(other, name="second.json")
+
+
+@unittest.skipIf(np is None, "needs numpy")
+class Real(unittest.TestCase):
+    """A synthetic market relabelled as real, evaluated on training days only, which the guard allows before the
+    freeze."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.market = synthetic_market(firms=40, links=90, days=560, seed=4)
+
+    def setUp(self):
+        self.held = tempfile.TemporaryDirectory()
+        self.folder = Path(self.held.name)
+        self.tree = small_tree(self.folder)
+        made_up = file_study(self.market, self.folder / "graph.sqlite")
+        self.study = replace(made_up, panel=replace(made_up.panel, synthetic=False))
+        self.criteria = self.folder / "criteria.json"
+        save_criteria(Criteria("E3", "rank_ic.mean", "train"), self.criteria)
+        self.log = self.folder / "variants.jsonl"
+        self.selection = select([evaluate(self.study, Variant(), log=self.log)], self.criteria, log=self.log)
+
+    def tearDown(self):
+        self.held.cleanup()
+
+    def create(self, study, name="manifest.json"):
+        return create_manifest(self.folder / name, study, self.selection, criteria=self.criteria, root=self.tree,
+                               entries=ENTRIES)
+
+    def test_refused_while_the_specification_is_not_frozen(self):
+        self.assertFalse(spec.FROZEN)
+        with self.assertRaisesRegex(LinkgraphError, "not frozen"):
+            self.create(self.study)
+        self.assertFalse((self.folder / "manifest.json").exists())
+
+    def test_once_frozen_it_needs_a_database_file_and_fails_again_if_the_freeze_is_undone(self):
+        with mock.patch.object(spec, "FROZEN", True):
+            in_memory = replace(self.study, extracted=self.market.store)
+            with self.assertRaisesRegex(LinkgraphError, "database file"):
+                self.create(in_memory)
+            made = self.create(self.study)
+            self.assertFalse(made.synthetic)
+            self.assertTrue(made.record["spec_frozen"])
+            self.assertEqual(manifest_problems(made.path, study=self.study)[1], [])
+        self.assertIn("the manifest is not synthetic and RESEARCH.md is not frozen", manifest_problems(made.path)[1])
+
+
+@unittest.skipIf(np is None, "needs numpy")
+class RealPackage(unittest.TestCase):
+    """Reads the linkgraph package; writes nothing."""
+
+    def test_the_pipeline_closure(self):
+        sources, unresolved = pipeline_sources()
+        self.assertEqual(unresolved, [])
+        for pinned in ("__init__.py", "research/evaluate.py", "store/load.py", "store/temporal.py", "extract/rules.py",
+                       "extract/llm_arm.py", "annotation/corpus_links.py", "annotation/score_relations.py",
+                       "documents/blocks/models.py", "validation/manifest.py", "llm/providers/openai_compatible.py"):
+            self.assertIn(pinned, sources)
+        for left in ("benchmarks/parsing/run.py", "questions/routing.py", "search/bm25.py", "structured/edgartools.py",
+                     "annotation/runbook.py"):
+            self.assertNotIn(left, sources)
+        self.assertFalse(any(name.startswith("tests/") for name in sources))
+
+    def test_the_extraction_model_is_not_declared(self):
+        found = extraction_declarations()
+        self.assertIsNone(found["model"])
+        self.assertEqual(found["files"]["extract/llm_arm.py"]["PROMPT_VERSION"], "relations_v1")
+        self.assertEqual(found["files"]["extract/llm_arm.py"]["MAX_OUTPUT"], 1200)
+        self.assertIn("--model", found["not_recorded"][0])
+
+
+if __name__ == "__main__":
+    unittest.main()
