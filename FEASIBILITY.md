@@ -648,8 +648,11 @@ before it starts.
    resolution sheet: 98.6% precision, 61% coverage (item 7).
 4. Done: the 113 rows of the fresh holdout are labelled, and the frozen rules are scored on them (Phase 1, above).
 5. Done: the model arms ran with gpt-6-luna, and the pre-registered follow-up failed on the fresh holdout (Phase 1,
-   above). Its development-sheet run is partial (5 claims failed) and its first-holdout run is still to come; neither
-   decides. The original instructions follow.
+   above). On the development sheet it gives 80% precision (105/131), 78% recall (105/134) and 78% status, consistent
+   with the fail; 5 claims there got no verdict in three runs, the same ones each time, so the file is scored as it
+   stands. On the first holdout it gives 69% precision (53/77), 88% recall (53/60) and 85% status, with 4 claims
+   unverdicted; that row is not unbiased either, since the hybrid embeds rules changed after that sheet was scored. All
+   three sheets miss 90% precision, so the fail is not a quirk of the fresh sample. The original instructions follow.
    With a model id and key: `runbook models --model openrouter:<model id> --price-as claude-haiku-5-5 --budget 1`, then read
    `labels/runs/compare_arms.md`. It runs the three arms on all three sheets, the fresh holdout included (up to nine times
    the budget). The arms read only the rows' text, so they can run before the fresh sheet is labelled. Their scores on it
