@@ -1,4 +1,4 @@
-"""filings Document to canonical UnstructuredDocument (design section 4). Deterministic: same bytes and ruleset, same
+"""filings Document to canonical UnstructuredDocument. Deterministic: same bytes and ruleset, same
 digest. Text in a filing is written by the issuer and is stored exactly; nothing here acts on it."""
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ _SNIFF_BYTES = 1 << 20
 
 
 def _refuse_non_html(document: Document) -> None:
-    """Plain-text and PDF filings are refused, never parsed as HTML (design section 2)."""
+    """Plain-text and PDF filings are refused, never parsed as HTML."""
     head = document.content[:_SNIFF_BYTES]
     if head[:5] == b"%PDF-":
         raise LinkgraphError(f"{document.ref.name}: a PDF is not supported by {RULESET}")

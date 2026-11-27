@@ -24,7 +24,7 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-# ---------------------------------------------------------------- field domains (design section 6.2)
+# ---------------------------------------------------------------- field domains
 
 class _Check:
     """Field-domain validation. Every failure is an LinkgraphError naming the field and the offending value."""
@@ -90,7 +90,7 @@ class _Check:
 
 
 class _Identity:
-    """Equality and hashing by each type's own identity tuple (design section 6.2), never by dataclass defaults."""
+    """Equality and hashing by each type's own identity tuple, never by dataclass defaults."""
 
     __slots__ = ()
 
@@ -206,7 +206,7 @@ class SourceRef(_Identity):
         return (self.document, self.role, self.filing)
 
     def to_mapping(self) -> dict:
-        """The canonical mapping (design section 6.2): identity first, absent optional keys omitted, never null."""
+        """The canonical mapping: identity first, absent optional keys omitted, never null."""
         out: dict = {"document": self.document.to_mapping(), "name": self.name, "role": self.role}
         if self.size is not None:
             out["size"] = self.size

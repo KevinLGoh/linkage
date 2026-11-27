@@ -1,4 +1,4 @@
-"""U1 metrics (design section 11), scored against development ground truth only.
+"""U1 metrics, scored against development ground truth only.
 
 Anchors are matched after removing whitespace. "found" means the anchor's text sits inside one block; "exact" means the
 block is that text and nothing more, ignoring a leading bullet or footnote marker. A candidate that finds text but merges

@@ -1,4 +1,4 @@
-"""Block rules, ruleset unstructured_v2 (design sections 4 to 6): tree to ordered blocks plus an account of everything left
+"""Block rules, ruleset unstructured_v2: tree to ordered blocks plus an account of everything left
 out. Rules read signals and document shape only, never financial meaning. They read the tree type and nothing
 parser-specific, so benchmarks/parsing/ can run them over other parsers' trees as a differential check."""
 

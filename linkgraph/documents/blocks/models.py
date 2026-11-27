@@ -1,4 +1,4 @@
-"""The canonical data contract of documents/blocks/ (docs/foundation/DESIGN.md section 4). Mappings are returned, never
+"""The canonical data contract of documents/blocks/. Mappings are returned, never
 rendered; the digest is over the canonical JSON of the mapping, so it has no timestamps and no process state."""
 
 from __future__ import annotations

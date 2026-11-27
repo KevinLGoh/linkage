@@ -1,5 +1,4 @@
-"""Lines that repeat in a filing, read from its raw bytes, as a worklist for `repeated` labels
-(docs/foundation/REPEATED_LINES.md).
+"""Lines that repeat in a filing, read from its raw bytes, as a worklist for `repeated` labels.
 
     python3 -m linkgraph.annotation.repeated_lines path/to/document.htm                  # the worklist
     python3 -m linkgraph.annotation.repeated_lines path/to/document.htm --context        # and what surrounds each copy

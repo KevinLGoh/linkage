@@ -2,7 +2,7 @@
 
 The cache owns its import-time configuration (CACHE_DIR, CACHE_TTL) and the integrity-checked reader and writer. The
 transport reads all of it through this module object (`_cache.<name>`), so patching `sources.sec.cache.<name>` takes
-effect exactly as patching `core.<name>` did (design section 4, edit 2)."""
+effect exactly as patching `core.<name>` did."""
 
 from __future__ import annotations
 

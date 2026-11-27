@@ -1,4 +1,4 @@
-"""Other parsers' trees for the benchmark and the differential test (design section 11). lxml and BeautifulSoup do not
+"""Other parsers' trees for the benchmark and the differential test. lxml and BeautifulSoup do not
 expose text positions, so theirs stay None rather than being estimated, and they are never imported by the product."""
 
 from __future__ import annotations

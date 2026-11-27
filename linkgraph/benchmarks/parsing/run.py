@@ -1,4 +1,4 @@
-"""Run one U1 candidate over the development corpus (design section 11). Holdout documents are refused.
+"""Run one U1 candidate over the development corpus. Holdout documents are refused.
 
     python3 -m linkgraph.benchmarks.parsing.run --candidate stdlib --out results/stdlib.json
 

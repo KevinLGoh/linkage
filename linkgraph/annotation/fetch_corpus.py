@@ -1,4 +1,4 @@
-"""Benchmark corpus for the document foundation (docs/foundation/DESIGN.md section 9).
+"""Benchmark corpus for the document foundation.
 
 Resolves each slot to one real filing, fetches its documents through sources/sec/, and pins accession and
 SHA-256 in annotation/manifest.json. The holdout is drawn from the slot list alone, before anything is fetched, so no

@@ -1,4 +1,4 @@
-"""The validation invariants of design section 8, as pure checks over a document and its bytes. Each returns problems, an
+"""The validation invariants, as pure checks over a document and its bytes. Each returns problems, an
 empty list meaning the invariant holds. They read the source again independently of the block rules' choices."""
 
 from __future__ import annotations

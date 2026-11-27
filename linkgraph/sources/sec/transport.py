@@ -2,7 +2,7 @@
 
 Security posture, because this package is driven by an LLM: only https://*.sec.gov may be fetched, and agents never
 supply raw URLs. The transport reads the cache through its module object (`_cache.<name>`), never a captured
-from-import, so the cache's configuration and helpers stay single patch seams (design section 4, edit 2)."""
+from-import, so the cache's configuration and helpers stay single patch seams."""
 
 from __future__ import annotations
 
