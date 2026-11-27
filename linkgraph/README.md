@@ -6,8 +6,9 @@ checking that a quoted passage is in the filing. Extraction, entity resolution, 
 and everything in "Use the graph" are still to be written.
 
 Run from `linkage/`, because the package is imported by name. It needs Python 3.12 and the standard library only, except
-for `search/dense.py` (see `requirements-dense.txt`) and `benchmarks/parsing/` (lxml, BeautifulSoup and edgartools as
-optional candidates).
+for `search/dense.py` (see `requirements-dense.txt`), Leiden communities in the Gephi export (see
+`requirements-communities.txt`; without them the export uses Louvain and says so) and `benchmarks/parsing/` (lxml,
+BeautifulSoup and edgartools as optional candidates).
 
 ```python
 from linkgraph import filing

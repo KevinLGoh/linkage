@@ -11,7 +11,7 @@ schema and queries, `load.py` fills it from the semiconductor corpus, `export.py
 python -m linkgraph.store.load [--replace]                     # semis_links.json → annotation/graph/semis.sqlite
 python -m linkgraph.store.load --db linkgraph/annotation/graph/semis_all.sqlite --links linkgraph/annotation/semis_all_links.json \
     --manifest linkgraph/annotation/semis_all_manifest.json --replace     # the all-years graph, kept apart
-python -m linkgraph.store.export --cutoff 2020-01-01 [--include-owns] [--include-prose-roles]
+python -m linkgraph.store.export --cutoff 2020-01-01 [--include-owns] [--include-prose-roles] [--communities auto|leiden|louvain]
 ```
 
 ## Tables
@@ -177,23 +177,34 @@ Edges whose state is `unknown` (only negations, perhaps with proposals) or `prop
 partners named in prose describe the industry, not the supply chain. Without `--out`, the file name gains `_owns` and
 `_prose` to match.
 
-Communities come from Louvain modularity optimisation (`communities.py`, pure Python) on the undirected exported graph:
-both directions of a pair add their weights, and each edge weighs its evidence count, floored at 1 like the GEXF weight.
-Nodes and candidate communities are visited in sorted order, a node moves only for a strictly positive gain, ties go to
-the smallest community, and communities are numbered by size, so a rerun gives the same file under any hash seed.
-Louvain can return a community that is internally disconnected (none are, at the three cutoffs below, in either graph). **Leiden**, which
-guarantees connected communities, **is still the planned method**; it needs a graph package the owner has not approved.
+Communities come from **Leiden** (`leiden()` in `communities.py`, with `igraph` and `leidenalg` pinned in
+`linkgraph/requirements-communities.txt`) when those packages are installed, and otherwise from **Louvain** in pure Python.
+`--communities auto|leiden|louvain` chooses (auto by default), and the method and package versions are printed and written
+into the file's description, so a view never changes method silently. Both run on the undirected exported graph: both
+directions of a pair add their weights, and each edge weighs its evidence count, floored at 1 like the GEXF weight.
 
-Customer and supplier edges only:
+- **Leiden:** nodes in sorted order, the two directions summed into one edge in sorted order, a fixed seed (20261127), and
+  iterations until no node moves. It guarantees connected communities.
+- **Louvain:** nodes and candidate communities are visited in sorted order, a node moves only for a strictly positive gain,
+  and ties go to the smallest community. It can return a disconnected community, though none is at these cutoffs.
 
-| Graph | Cutoff | Nodes | Edges | Communities | Modularity | Largest |
-| --- | --- | --- | --- | --- | --- | --- |
-| 69 filings | 2015-01-01 | 103 | 117 | 10 | 0.716 | 23, 14, 13 |
-| 69 filings | 2020-01-01 | 160 | 201 | 11 | 0.672 | 33, 26, 21 |
-| 69 filings | 2025-01-01 | 176 | 227 | 10 | 0.654 | 43, 25, 23 |
-| All years | 2015-01-01 | 451 | 648 | 17 | 0.671 | 59, 53, 51 |
-| All years | 2020-01-01 | 622 | 893 | 19 | 0.664 | 92, 66, 61 |
-| All years | 2025-01-01 | 704 | 1,025 | 16 | 0.666 | 100, 77, 70 |
+Both number communities by size, then by their smallest member, so a rerun gives the same file under any hash seed.
+
+Customer and supplier edges only. The owner installed the pinned packages on 27 November 2026, so exports now use Leiden,
+`runbook` stages included; the Gephi files in `graph/` are Leiden's, byte-identical whether exported in the owner's Python
+or a fresh environment with the same versions. Louvain's figures are kept for comparison (`--communities louvain`):
+
+| Graph | Cutoff | Nodes | Edges | Louvain: communities, modularity, largest | Leiden: communities, modularity, largest |
+| --- | --- | --- | --- | --- | --- |
+| 69 filings | 2015-01-01 | 103 | 117 | 10, 0.716, 23 14 13 | 10, 0.718, 23 14 14 |
+| 69 filings | 2020-01-01 | 161 | 201 | 11, 0.676, 33 26 21 | 11, 0.676, 33 26 21 |
+| 69 filings | 2025-01-01 | 177 | 227 | 10, 0.658, 43 25 23 | 10, 0.658, 43 26 24 |
+| All years | 2015-01-01 | 450 | 646 | 17, 0.671, 59 53 51 | 17, 0.672, 60 55 55 |
+| All years | 2020-01-01 | 621 | 891 | 19, 0.666, 92 68 61 | 20, 0.667, 67 62 58 |
+| All years | 2025-01-01 | 704 | 1,023 | 16, 0.667, 100 79 70 | 19, 0.664, 77 77 68 |
+
+No community is disconnected under either method. Modularity agrees within 0.003; on the all-years graph Leiden splits the
+largest Louvain communities, giving more even ones.
 
 ## Known gaps
 

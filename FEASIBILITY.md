@@ -15,8 +15,8 @@ Status: **measured**, **in progress**, **not started**, or **needs a decision** 
 | 3 | Select initial companies | Enough usable relationship disclosures exist | Measured |
 | 4 | Collect historical filings | Enough usable relationship disclosures exist | Measured (rules-only first pass) |
 | 5 | Annotate evaluation examples | Extraction tested | Measured: 167 development rows labelled by the owner |
-| 6 | Benchmark extraction | Extraction tested | Measured: rules alone 64% precision, 60% recall on the holdout; model arms not yet run |
-| 7 | Test entity resolution | Historical identities resolve reliably | Built; needs the owner's fetch and verdicts |
+| 6 | Benchmark extraction | Extraction tested | Measured: rules alone 64% precision, 60% recall on the holdout, and 64% and 69% on the fresh holdout; model arms not yet run |
+| 7 | Test entity resolution | Historical identities resolve reliably | Measured: 98.6% precision (70 of 71), 61% coverage of resolvable mentions (70 of 114) |
 | 8 | Build a temporal prototype | Critical point-in-time tests pass | Measured: 13 of 13 tests pass |
 | 9 | Measure graph coverage | Enough tradable relationships to justify expanding | Measured for links; tradability needs item 1 |
 | 10 | Measure extraction economics | The project fits the available budget | Measured, except cost per verified link |
@@ -305,12 +305,32 @@ Marvell) span several CIKs; and EDGAR shows a registrant's current name. Many co
 (Samsung, Foxconn, Huawei, Kingston) and have no SEC registrant to resolve to. They stay in the graph unresolved to a
 security, as the plan allows.
 
-**Waiting on:** the owner runs the fetch, which needs the SEC User-Agent, then judges the sheet:
+**Measured** (27 November 2026, from the owner's verdicts on all 297 mentions in `labels/resolution_dev.csv`):
 
-```bash
-python3 -m linkgraph.annotation.runbook resolve           # fetch, write the sheet again while unjudged, rebuild the graph
-python3 -m linkgraph.annotation.resolve_semis --score     # after the verdict column is filled
-```
+| Measure | Result |
+| --- | --- |
+| Precision: resolved mentions that name the right registrant | 70 of 71 (98.6%; 95% interval 92.4–99.8%); by mention count, 356 of 357 |
+| Coverage: mentions that should resolve and do | 70 of 114 (61%; 52–70%) |
+| Abstained | 226 of 297: 183 judged right to abstain, 43 that should have resolved |
+
+The one wrong match is "ESG", sent to a small registrant, ESG Inc. The score covers `resolve_semis`'s exact-name matching
+on the sampled corpus's non-holdout mentions, not the graph loader's prefix matching. It meets the plan's 98% on the point
+estimate only: the interval's lower end is 92%, and one more error would put it under 98%.
+
+Coverage is the weak side. The 43 misses, tallied by cause from the resolver's own inputs (read-only):
+
+| Cause | Misses | Examples |
+| --- | --- | --- |
+| No SEC name matches, even with the state suffix and "Incorporated" removed: aliases, abbreviations, foreign firms | 22 | TSMC, ASML, NXP, Cisco, "Marvell" |
+| One candidate would match once the state suffix ("QUALCOMM INC/DE" reads as "qualcomm de") or "Incorporated" is removed | 12 | Qualcomm, Applied Materials, Linear Technology, Synaptics, Cypress |
+| An SEC name matches, but its registrant is outside the candidate pool, which holds only today's tickers and the corpus | 8 | Google (the pre-Alphabet registrant), Dell, Seagate, Ericsson |
+| Several candidates | 1 | Broadcom |
+
+The middle rows count names that would match, not matches checked right.
+
+These are left unfixed: the verdicts make this sheet the resolver's first unbiased score, and a fix tuned on it would need
+a new sheet to be measured. The holdout businesses' mentions, left off this sheet, are that source. A fix belongs in
+`resolve_semis.py`, not in `score_relations.py`'s `LEGAL`, which the extraction scorer uses.
 
 **Company master** (`linkgraph/store/master.py`): one entity per business, with each registrant's CIK dated from its first to
 its last 10-K, today's ticker, and its EDGAR name. Dated former names come in once `resolve_semis --fetch` has saved the
@@ -342,9 +362,10 @@ become 1,649 relationships from 69 filings: customer and supplier links as `supp
 since the rival and partner rules added `competes_with` and `partners_with`). Every
 document's times are stored as reconstructed. A proposed link is stored as a proposal, which never reads as active. Each
 assertion keeps its raw names, method, original status and position in its filing, and position decides order within one
-filing. `linkgraph/store/export.py` writes a Gephi (GEXF) view of the graph at any cutoff, with communities from Louvain
-modularity in plain Python (`store/communities.py`); Leiden, which guarantees connected communities, needs a package not yet
-approved:
+filing. `linkgraph/store/export.py` writes a Gephi (GEXF) view of the graph at any cutoff, with communities from Leiden when
+`igraph` and `leidenalg` are installed (`linkgraph/requirements-communities.txt`), else from Louvain in plain Python
+(`store/communities.py`); the community counts below and in Phase 1's all-years table are Louvain's (`SCHEMA.md` gives
+Leiden's beside them):
 
 | Cutoff | Nodes | Customer and supplier edges | Active | Stale | Ended | Communities |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -417,7 +438,7 @@ evidence row by row:
 | Suitable data is actually accessible | No WRDS or terminal access. Free sources cover factors, industries, identities and fundamentals, but not delisted prices | **Not met** for Phase 2 as planned; not needed for Phase 1 |
 | Enough usable relationship disclosures exist | Every 10-K parses; at least 41 of 69 name a major customer; 24 of 26 registrants name one in some year; 57 of 69 subsidiary lists have 10 or more entities | **Met** |
 | Accuracy looks achievable at reasonable cost | Rules alone on the first holdout: 64% precision and 60% recall of customers and suppliers (99% and 96% on the development rows they were tuned on). On the fresh holdout, unseen firms scored once with the rules frozen: 64% precision and 69% recall (52% and 56% weighted); EX-21 counts within 6%. The hybrid costs about $9 per 4,000 filings, but has not been run | **Not met by rules alone**, now confirmed on a fresh holdout; open until a model arm is scored |
-| Historical identities resolve reliably | The resolver and its rules are built; registrant chains and name changes found; precision not yet measured | **Open**: fetch and verdicts (item 7) |
+| Historical identities resolve reliably | Owner's verdicts on 297 mentions: 70 of 71 resolved mentions right (98.6%; 95% interval 92.4–99.8%), 70 of 114 resolvable mentions found (61%), the rest abstained; registrant chains and name changes are dated | **Met on the point estimate** for precision, not established: one more error would put it under 98%. Coverage is low (item 7) |
 | Critical point-in-time tests pass | 13 of 13, including the plan's example and every update rule | **Met** |
 | Enough tradable relationships to justify expanding | 86% of filings linked, median 3 counterparties; tradable share not yet known | **Partly met**: needs items 1 and 7 |
 | The project fits the available budget | Owner's budget (27 November 2026): $0 wherever possible, $10 at most, data subscriptions included. Rules are free; the hybrid on Haiku 5.5 costs about $9 per 4,000 filings; this round's model arms are capped at $9 (`--budget 1`, nine runs) and should cost cents; a model on every passage ($30–740) does not fit, and neither does a paid price source | **Met** for Phase 1 with rules or the hybrid on Haiku-class models. Phase 2 must use free price data, so it runs as an exploratory test with its survivorship bias stated |
@@ -578,9 +599,8 @@ before it starts.
 
 1. Done: the 167 development rows and the 103 first-holdout rows are labelled and scored.
 2. Done: the SEC fetches, by the runbook.
-3. Done: `runbook resolve` fetched the histories, wrote `labels/resolution_dev.csv` again and rebuilt the graph (Phase 1,
-   above). Still to do: fill its verdict column (right, wrong, should_abstain or should_resolve) for the 297 mentions, then
-   run `python3 -m linkgraph.annotation.resolve_semis --score`.
+3. Done: `runbook resolve` fetched the histories and rebuilt the graph, and the owner judged all 297 mentions of the
+   resolution sheet: 98.6% precision, 61% coverage (item 7).
 4. Done: the 113 rows of the fresh holdout are labelled, and the frozen rules are scored on them (Phase 1, above).
 5. With a model id and key: `runbook models --model openrouter:<model id> --price-as claude-haiku-5-5 --budget 1`, then read
    `labels/runs/compare_arms.md`. It runs the three arms on all three sheets, the fresh holdout included (up to nine times
