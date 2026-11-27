@@ -16,7 +16,7 @@ from typing import Any, Iterator
 NAME = (r"[A-Z][A-Za-z0-9&.'-]*(?:\s+(?:[A-Z][A-Za-z0-9&.'-]*|[a-z][a-z0-9-]*(?=\s+(?:Inc|Corp|Corporation|Ltd|Limited|Co|Company)\b)"
         r"|(?:plc|llc|inc|ltd|corp|gmbh|ag|nv|bv)\.?(?![a-z])|of"
         # "and" after a legal form starts the next firm: "Samsung Electronics Company Limited and Taiwan Semiconductor ..."
-        r"|(?<!Limited\s)(?<!Ltd\.\s)(?<!Inc\.\s)(?<!Corporation\s)(?<!Incorporated\s)and|&)){0,5}")
+        r"|(?<!Limited\s)(?<!Ltd\.\s)(?<!Inc\.\s)(?<!Corporation\s)(?<!Incorporated\s)(?<!Bhd\.\s)and|&)){0,5}")
 # The last firm may keep its legal form after a comma: "Avnet, Inc. and Arrow Electronics, Inc., accounted for 15% and 10%".
 LIST = rf"{NAME}(?:\s*[;,]\s*(?:and\s+)?{NAME})*(?:,?\s+and\s+{NAME})?(?:,\s+(?:Inc|Ltd|Corp|Co|LLC|Limited|Incorporated)\b\.?)?"
 # What may stand between a list of names and its verb: a dash, an adverb, a relative pronoun.
@@ -174,9 +174,20 @@ israel india americas emea apac pacific middle east africa russia ukraine world 
 asian american belarus canada mexico brazil vietnam malaysia philippines thailand indonesia france italy netherlands ireland
 switzerland
 """.split())
+# A name made only of these words is a business segment or a section, not a firm: Texas Instruments' "Analog and Embedded
+# Processing represented 86 percent of revenue", "as reflected in Item 1. Business, accounted for 92%". Nothing in such a
+# sentence tells a segment from a customer, so this is a list, of the words development filings show; "Analog Devices" is
+# still a name.
+SEGMENTS = frozenset("analog embedded processing business".split())
 LEGAL_ONLY = frozenset("inc inc. ltd ltd. llc corp corp. co co. company limited plc ag gmbh s.a. n.v.".split())
-# Not after the abbreviations in company names, as in "Weikeng Industrial Co. Ltd".
-SENTENCE_END = re.compile(r"(?<=[.!?])(?<!\bCo\.)(?<!\bInc\.)(?<!\bLtd\.)(?<!\bCorp\.)(?<!\bNo\.)(?<!U\.S\.)\s+(?=[A-Z(\u201c\"])")
+# Not after the abbreviations in company names, as in "Weikeng Industrial Co. Ltd", nor before a legal form, which never
+# starts a sentence: "Orly Electronics Sdn. Bhd.", "Bexa Systems Pte. Ltd.".
+SENTENCE_END = re.compile(r"(?<=[.!?])(?<!\bCo\.)(?<!\bInc\.)(?<!\bLtd\.)(?<!\bCorp\.)(?<!\bNo\.)(?<!U\.S\.)\s+(?=[A-Z(\u201c\"])"
+                          r"(?!(?:Ltd|Inc|Corp|LLC|Pte|Sdn|Bhd)\b|Co\.)")
+# A short form in quotes after a name, as in 'Apple Inc. ("Apple")', is not part of it.
+SHORT_FORM = re.compile(r"\s*\((?:the\s+)?[\"\u201c][^\"\u201c\u201d()]{1,60}[\"\u201d]\)")
+# A descriptor before a name, as in "China-based Orly Mobile", is not part of it.
+BASED = re.compile(r"^[\w.&'-]+-based\s+")
 PERCENT = re.compile(r"(\d{1,3}(?:\.\d+)?)\s?%|\b(\d{1,3}(?:\.\d+)?|ten)\s+percent", re.IGNORECASE)
 # One figure, or a range: "7% to 9%", "10-15%", "between 10% and 15%".
 FIGURE = re.compile(r"(?:\bbetween\s+(\d{1,3}(?:\.\d+)?)\s?%?\s+and\s+|\b(\d{1,3}(?:\.\d+)?)\s?%?\s*(?:-|–|to)\s*)?"
@@ -257,10 +268,13 @@ def _names(capture: str) -> list[str]:
     parts = re.split(r"\s*;\s*|,\s+and\s+|\s+and\s+(?=[A-Z])|,\s+(?=[A-Z])", capture)
     out = []
     for part in parts:
-        name = re.sub(r"^and\s+|\s+(?:of|and|&)$", "", part.strip(" .,;'"))
+        name = re.sub(r"^and\s+|\s+(?:of|and|&)$", "", SHORT_FORM.sub("", part).strip(" .,;'"))
+        name = BASED.sub("", name)
         words = name.lower().split()
-        if len(name) < 2 or not words or words[0].rstrip(".,'") in NOT_A_NAME or words[-1].endswith("-based") or all(w in LEGAL_ONLY for w in words) \
-                or all(w.rstrip(".,'") in PLACES | {"and"} for w in words):
+        # A slash joins alternatives: "Customer/licensee" is a customer.
+        if len(name) < 2 or not words or words[0].rstrip(".,'").split("/")[0] in NOT_A_NAME or words[-1].endswith("-based") \
+                or all(w in LEGAL_ONLY for w in words) or all(w.rstrip(".,'") in PLACES | {"and"} for w in words) \
+                or all(w.rstrip(".,'") in SEGMENTS for w in words):
             continue
         out.append(name)
     return out
@@ -618,8 +632,9 @@ def extract_table(rows: list[str], context: str, issuer: str = "") -> list[Candi
 
 
 # A firm's name ending in its legal form, the boundary between cells that the table reader joins with spaces.
-LEGAL_ENDING = re.compile(r"[A-Z][\w&.'-]*(?:\s+(?!(?:Company\s+)?(?:Limited|Ltd\.|Inc\.|Corporation|Corp\.?)(?:\s|$))[\w&.,'-]+){0,8}?\s+"
-                          r"(?:Company\s+Limited|Co\.,\s+Ltd\.|Limited|Ltd\.|Inc\.|Corporation|Corp\.?)(?=\s|$)")
+LEGAL_ENDING = re.compile(r"[A-Z][\w&.'-]*(?:\s+(?!(?:Company\s+)?(?:Limited|Ltd\.|Inc\.|Corporation|Corp\.?|Bhd\.)(?:\s|$))"
+                          r"[\w&.,'-]+){0,8}?\s+(?:Company\s+Limited|Co\.,\s+Ltd\.|Limited|Ltd\.|Inc\.|Corporation|Corp\.?|Bhd\.)"
+                          r"(?=\s|$)")
 TABLE_THRESHOLD = re.compile(r"\b((?:more than|greater than|over|at least)\s+)?(\d{1,3})\s?%", re.IGNORECASE)
 
 
@@ -656,7 +671,7 @@ def _transposed_customers(rows: list[str], intro: str, issuer: str, base: str) -
         # Footnotes ("* Less than 10%", "(1) Includes ...") and figures are not rows of firms.
         if not text or not text[0].isalpha() or "%" in text or ANONYMOUS_ROW.search(text) or CELL.fullmatch(text):
             continue
-        cells = _row_cells(text, columns)
+        cells = _row_cells(SHORT_FORM.sub("", text), columns)
         # One row read wrongly would misname a firm, so a table with any unreadable row gives nothing and goes to the model.
         if cells is None:
             return []
