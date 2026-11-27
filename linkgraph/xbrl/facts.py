@@ -100,6 +100,53 @@ def _normalise_format(fmt: str) -> str:
     return re.sub(r"[-_]", "", (fmt or "").split(":", 1)[-1]).lower()
 
 
+# ixt-sec:numwordsen as SEC's EDGAR renderer defines it (numwordsenPattern and text2num in the transform module of
+# Arelle's EDGAR plugin). The grammar is the definition: a capital only as a word's first letter, nothing above
+# quintillion, no digits. A spelling outside it has no value.
+_WORD_DASH = "[֊־‐‑‒–—―﹘﹣－-]"
+_TO_19 = ("([Oo]ne|[Tt](wo|hree|en|welve|hirteen)|[Ff](our(teen)?|ive|ifteen)|[Ss](ix(teen)?|even(teen)?)"
+          "|[Ee](ight(een)?|leven)|[Nn]ine(teen)?)")
+_TENS = ("([Tt](wenty|hirty)|[Ff](orty|ifty)|[Ss](ixty|eventy)|[Ee]ighty|[Nn]inety)"
+         rf"(({_WORD_DASH}|\s+)([Oo]ne|[Tt](wo|hree)|[Ff](our|ive)|[Ss](ix|even)|[Ee]ight|[Nn]ine))?")
+_TO_99 = f"({_TO_19}|{_TENS})"
+_HUNDREDS = rf"({_TO_19}\s+[Hh]undred(\s+(and\s+)?{_TO_99})?)"
+_TO_999 = f"({_HUNDREDS}|{_TO_99})"
+_NUMBER_IN_WORDS = re.compile(
+    r"^[ \t\n\r]*(("
+    + "".join(rf"({_TO_999}\s+{word}(\s*,\s*|\s+|$))?"
+              for word in ("[Qq]uintillion", "[Qq]uadrillion", "[Tt]rillion", "[Bb]illion", "[Mm]illion"))
+    + rf"(({_TO_999}\s+[Tt]housand((\s*,\s*|\s+)({_HUNDREDS}|(and\s+)?{_TO_99}))?)|{_HUNDREDS}|{_TO_99})?)"
+    + r"|[Zz]ero|[Nn]o(ne)?|[Nn]il)[ \t\n\r]*$")
+_WORD_VALUES = {
+    "no": 0, "none": 0, "nil": 0, "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+    "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+    "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+    "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+}
+_WORD_MAGNITUDES = {"thousand": 10 ** 3, "million": 10 ** 6, "billion": 10 ** 9, "trillion": 10 ** 12,
+                    "quadrillion": 10 ** 15, "quintillion": 10 ** 18}
+
+
+def _number_in_words(raw: str) -> int | None:
+    """The integer ixt-sec:numwordsen gives for a number written in English words, or None for any other spelling."""
+    if not _NUMBER_IN_WORDS.match(raw):
+        return None
+    spoken = re.sub(r",|\sand\s", " ", raw.strip().lower())
+    words = [word for word in re.split(rf"(?:\s|{_WORD_DASH})+", spoken) if word]
+    if not words:
+        # Every part of the grammar is optional, so it matches text with no words in it.
+        return None
+    total = group = 0
+    for word in words:
+        if word == "hundred":
+            group *= 100
+        elif word in _WORD_MAGNITUDES:
+            total, group = total + group * _WORD_MAGNITUDES[word], 0
+        else:
+            group += _WORD_VALUES[word]
+    return total + group
+
+
 def apply_transform(raw: str, fmt: str) -> tuple[Decimal | None, str]:
     """
     Turn an Inline XBRL fact's displayed content into its lexical value.
@@ -131,6 +178,10 @@ def apply_transform(raw: str, fmt: str) -> tuple[Decimal | None, str]:
         return Decimal(0), "applied"
     if name in _FIXED_EMPTY:
         return None, "applied"
+    if name == "numwordsen":
+        # A spelling the registry does not have is reported like a format that is not implemented: no value.
+        number = _number_in_words(raw or "")
+        return (None, "unsupported_format") if number is None else (Decimal(number), "applied")
 
     if name in _COMMA_DECIMAL:
         cleaned = re.sub(f"[.{re.escape(_GROUPING)}]", "", text).replace(",", ".")
@@ -237,6 +288,7 @@ def _measure_name(text: str, namespaces: dict[str, str] | None = None) -> str:
 
 ISO4217_NS = "http://www.xbrl.org/2003/iso4217"
 XBRLI_NS = "http://www.xbrl.org/2003/instance"
+XSI_NS = "http://www.w3.org/2001/XMLSchema-instance"
 
 
 def _measure_ns(text: str, namespaces: dict[str, str]) -> str:
@@ -514,7 +566,7 @@ class _InlineParser(HTMLParser):
                 "sign": a.get("sign", ""),
                 "decimals": a.get("decimals", ""),
                 "format": a.get("format", ""),
-                "xsi_nil": a.get("xsi:nil", "").lower() == "true",
+                "xsi_nil": self._is_nil(a),
                 "source_element_id": a.get("id", ""),
                 "numeric": tag in self.NUMERIC,
                 "is_hidden": self._hidden_depth > 0,
@@ -525,6 +577,17 @@ class _InlineParser(HTMLParser):
             # figures inside it. It has no raw_text until it closes, and one that never closes is left out (close()).
             self.facts.append(fact)
             self._open.append([fact, 0, [], 0, self.NUMERIC | self.NON_NUMERIC])
+
+    def _is_nil(self, attributes: dict[str, str]) -> bool:
+        """Whether a fact carries nil="true" in the XML Schema instance namespace. The namespace its prefix is bound
+        to decides (a prefix is an alias); the usual prefix alone decides only when it is unbound."""
+        for key, value in attributes.items():
+            prefix, _, local = key.rpartition(":")
+            if local == "nil" and prefix and value.lower() == "true":
+                namespace = self.namespaces.get(prefix, "")
+                if namespace == XSI_NS or (not namespace and prefix == "xsi"):
+                    return True
+        return False
 
     def handle_data(self, data: str) -> None:
         # The text of a fact is all the text inside it, that of the facts inside it included, as it was before.
@@ -888,7 +951,7 @@ def parse_xbrl_instance(xml: str, meta: dict[str, Any] | None = None,
             original = el.tag.split("}", 1)[1] if "}" in el.tag else el.tag
             prefix = prefixes.get(uri, "")
             qname = f"{prefix}:{original}" if prefix else original
-            nil = (el.get("{http://www.w3.org/2001/XMLSchema-instance}nil") or "").lower() == "true"
+            nil = (el.get(f"{{{XSI_NS}}}nil") or "").lower() == "true"
             raw_facts.append(
                 {
                     "qname": qname,
