@@ -437,7 +437,7 @@ evidence row by row:
 | --- | --- | --- |
 | Suitable data is actually accessible | No WRDS or terminal access. Free sources cover factors, industries, identities and fundamentals, but not delisted prices | **Not met** for Phase 2 as planned; not needed for Phase 1 |
 | Enough usable relationship disclosures exist | Every 10-K parses; at least 41 of 69 name a major customer; 24 of 26 registrants name one in some year; 57 of 69 subsidiary lists have 10 or more entities | **Met** |
-| Accuracy looks achievable at reasonable cost | Rules alone on the first holdout: 64% precision and 60% recall of customers and suppliers (99% and 96% on the development rows they were tuned on). On the fresh holdout, unseen firms scored once with the rules frozen: 64% precision and 69% recall (52% and 56% weighted); EX-21 counts within 6%. With gpt-6-luna (reasoning off) on the fresh holdout: hybrid 58% and 88%, model alone 45% and 92%, rules with the semantic check 93% and 65%; all three runs on all three sheets cost $0.066. A hybrid costs about $9 per 4,000 filings at these prices | **Not met**: no arm reaches both 90% and 75%. One pre-registered follow-up is open (Phase 1) |
+| Accuracy looks achievable at reasonable cost | Rules alone on the first holdout: 64% precision and 60% recall of customers and suppliers (99% and 96% on the development rows they were tuned on). On the fresh holdout, unseen firms scored once with the rules frozen: 64% precision and 69% recall (52% and 56% weighted); EX-21 counts within 6%. With gpt-6-luna (reasoning off) on the fresh holdout: hybrid 58% and 88%, model alone 45% and 92%, rules with the semantic check 93% and 65%; all three runs on all three sheets cost $0.066. A hybrid costs about $9 per 4,000 filings at these prices | **Not met**: no arm reaches both 90% and 75%, and the pre-registered check on the hybrid's output failed (75% precision, 87% recall) |
 | Historical identities resolve reliably | Owner's verdicts on 297 mentions: 70 of 71 resolved mentions right (98.6%; 95% interval 92.4–99.8%), 70 of 114 resolvable mentions found (61%), the rest abstained; registrant chains and name changes are dated | **Met on the point estimate** for precision, not established: one more error would put it under 98%. Coverage is low (item 7) |
 | Critical point-in-time tests pass | 13 of 13, including the plan's example and every update rule | **Met** |
 | Enough tradable relationships to justify expanding | 86% of filings linked, median 3 counterparties; tradable share not yet known | **Partly met**: needs items 1 and 7 |
@@ -601,6 +601,16 @@ before it starts.
     two sheets are reported but do not decide.
   - *What a pass means:* a provisional candidate for Phase 1's extraction method, to be confirmed on a new draw. A fail
     leaves Gate 0's accuracy row not met.
+  - *Result (27 November 2026): fail.* On the fresh holdout the check kept 96 of the hybrid's 126 claims. Of the claims
+    it judged, it dropped no true link (72 of 72 kept) but kept 24 of 52 false ones (46%, against 12.5% of the rules'
+    false links); one true and one false claim got no verdict. Precision 75.0% (72/96; 95%
+    interval 65–83%), recall 86.7% (72/83; 78–92%), status 72.2% (52/72); weighted 50% and 83%. Precision and status miss
+    their thresholds, so the rule fails on two of its three conditions. Two claims got no valid verdict after two runs
+    and are dropped; kept with the hybrid's own status they would give 74.5%, 88.0% and 72.6%, so the verdict does not
+    depend on them. A likely cause, not a tested one: by a simpler match than the scorer's, 16 of 20 kept false links are
+    the model's own, not the rules', and the same model checking them finds them plausible. The projection from the
+    rules' output did not allow for that. The run appears in `labels/runs/compare_arms.md` marked "chosen after
+    scoring" (`labels/relations_fresh_post_hoc.json`), so the report never shows it as unbiased.
 - **Resolution sheet, regenerated:** subsidiaries are now left off, being the issuer's own entities, so it holds 297
   mentions of customers, suppliers, rivals and partners, 72 of them resolved to one registrant. The submission histories
   were fetched for the earlier, longer list, so some new matches show no registrant name yet: run `runbook resolve`
@@ -637,8 +647,9 @@ before it starts.
 3. Done: `runbook resolve` fetched the histories and rebuilt the graph, and the owner judged all 297 mentions of the
    resolution sheet: 98.6% precision, 61% coverage (item 7).
 4. Done: the 113 rows of the fresh holdout are labelled, and the frozen rules are scored on them (Phase 1, above).
-5. Done: the model arms ran with gpt-6-luna (Phase 1, above). Still to do: the pre-registered follow-up, three `verify`
-   commands on the hybrid's output. The original instructions for the stage follow.
+5. Done: the model arms ran with gpt-6-luna, and the pre-registered follow-up failed on the fresh holdout (Phase 1,
+   above). Its development-sheet run is partial (5 claims failed) and its first-holdout run is still to come; neither
+   decides. The original instructions follow.
    With a model id and key: `runbook models --model openrouter:<model id> --price-as claude-haiku-5-5 --budget 1`, then read
    `labels/runs/compare_arms.md`. It runs the three arms on all three sheets, the fresh holdout included (up to nine times
    the budget). The arms read only the rows' text, so they can run before the fresh sheet is labelled. Their scores on it
