@@ -5,9 +5,9 @@ registrant, or abstain.
     python3 -m linkgraph.annotation.resolve_semis             # offline: writes labels/resolution_dev.csv to be judged
     python3 -m linkgraph.annotation.resolve_semis --score     # the judged sheet, then its rows resolved again by this code
 
-Candidates are registrants with a ticker today (company_tickers.json) and the corpus's own registrants, and with
---past-registrants also registrants whose saved submission history shows an annual report, each under every name SEC lists
-for it, current and former (cik-lookup-data.txt). SEC names are compared without their state of incorporation
+Candidates are registrants with a ticker today (company_tickers.json), the corpus's own registrants, and past registrants
+whose saved submission history shows an annual report, each under every name SEC lists for it, current and former
+(cik-lookup-data.txt). SEC names are compared without their state of incorporation
 ("QUALCOMM INC/DE"). A mention resolves only when exactly one candidate went by its name on the filing date, from the
 registrant's submission history, or when `ALIASES` names one registrant for it on that date; otherwise it abstains. Holdout
 businesses' mentions are left out of the sheet."""
@@ -337,11 +337,8 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fetch", action="store_true")
     mode.add_argument("--score", action="store_true")
-    # Off by default: on the judged sheet, the past registrants whose histories are saved resolve only rows the owner judged
-    # should_abstain.
-    parser.add_argument("--past-registrants", action="store_true",
-                        help="also match registrants outside today's tickers and the corpus whose saved history shows "
-                             "an annual report")
+    parser.add_argument("--no-past-registrants", action="store_false", dest="past_registrants",
+                        help="exclude registrants outside today's tickers and the corpus")
     args = parser.parse_args(argv)
     if args.fetch:
         return fetch()

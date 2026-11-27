@@ -9,7 +9,7 @@ from pathlib import Path
 
 from linkgraph.store import Store
 from linkgraph.store.export import GEXF_NS, communities, edges, export, parse_cutoff
-from linkgraph.store.load import load
+from linkgraph.store.load import IssuerName, Resolver, load
 
 INGESTED = datetime(2026, 11, 27, tzinfo=timezone.utc)
 ISSUERS = {"nvidia": "NVIDIA CORP", "amkor": "AMKOR TECHNOLOGY, INC.", "qualcomm": "QUALCOMM INC/DE", "amd": "ADVANCED MICRO DEVICES INC",
@@ -122,6 +122,11 @@ class DirectionTest(Loaded):
     def test_a_three_letter_state_suffix_is_dropped(self):
         self.build(link("amkor_2019", "Diodes Incorporated"))
         self.assertEqual(self.relationships(), {("business:amkor", "business:diodes")})
+
+    def test_an_adr_facility_is_not_the_foreign_issuer(self):
+        resolver = Resolver([IssuerName("murata", "MURATA MANUFACTURING CO., LTD./ADR")])
+        self.assertEqual(resolver.node("Murata Manufacturing", "customer", "amkor", "2019-01-01"),
+                         "name:murata-manufacturing")
 
     def test_one_filing_repeating_a_link_adds_evidence_not_edges(self):
         self.build(link("nvidia_2019", "Dell Inc.", exposure="12% revenue"), link("nvidia_2019", "Dell", exposure="named"),

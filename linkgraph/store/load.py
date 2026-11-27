@@ -32,13 +32,15 @@ DEFAULT_MANIFEST = ANNOTATION / "semis_manifest.json"
 # A proposal is stored but never reads as active: see `state()`.
 KIND = {"current": "asserts", "past": "asserts", "unclear": "asserts", "terminated": "terminates", "negated": "negates",
         "proposed": "proposes"}
-# EDGAR conformed names end in a state of incorporation ("QUALCOMM INC/DE", "LINEAR TECHNOLOGY CORP /CA/", "DIODES INC /DEL/").
-STATE_SUFFIX = re.compile(r"\s*/[A-Z]{2,3}/?\s*$")
+# EDGAR conformed names end in a state of incorporation ("QUALCOMM INC/DE", "LINEAR TECHNOLOGY CORP /CA/"). An ADR
+# suffix names the depositary facility's filer, not the foreign issuer, so that whole name is ineligible for issuer matching.
+STATE_SUFFIX = re.compile(r"\s*/(?!ADR/?\s*$)[A-Z]{2,3}/?\s*$")
+ADR_SUFFIX = re.compile(r"\s*/ADR/?\s*$")
 FOOTNOTE = re.compile(r"\(\s*\d*\s*\)")
 
 
 def issuer_words(name: str) -> tuple[str, ...]:
-    return words(STATE_SUFFIX.sub("", name))
+    return () if ADR_SUFFIX.search(name) else words(STATE_SUFFIX.sub("", name))
 
 
 def entity_words(name: str) -> tuple[str, ...]:

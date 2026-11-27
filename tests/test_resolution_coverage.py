@@ -148,7 +148,7 @@ class PastRegistrantsTest(Fixture):
         self.assertEqual(resolve_semis.past_registrants(resolve_semis._pool()), {"0001288776"})
         self.assertEqual(self.resolved({("arrow",): mention("Arrow", "2016-01-01")}, past=True), {"Arrow": ("", "no candidate")})
 
-    def test_past_registrants_are_off_by_default(self):
+    def test_past_registrants_can_be_excluded(self):
         self.assertEqual(self.resolved({("google",): mention("Google", "2014-11-25")}), {"Google": ("", "no candidate")})
 
     def test_fetch_saves_the_histories_of_outside_registrants_with_a_mentioned_name(self):
