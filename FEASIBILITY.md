@@ -461,8 +461,8 @@ before it starts.
   positions, not text. On the original corpus one cell moved, in one Sherwin-Williams table, and the output baseline was
   re-recorded after that difference was checked (the old one is kept beside it). Every link in the corpus now passes its
   quote check. Marks in the middle of a cell's text still go to its end.
-- **Known extraction faults seen only in holdout filings**, left until the model arms have run on the fresh holdout, since the
-  hybrid's code tag includes the rules: a table's year header read as a
+- **Known extraction faults seen only in holdout filings**, held while the rules were frozen for the fresh holdout (the
+  hybrid's code tag includes the rules) and now open to fix: a table's year header read as a
   firm, a short form in quotes kept in a name (`Apple Inc. ("Apple")`), "Customer/licensee (x)" rows, a name cut at
   "Sdn. Bhd.", and "China-based".
 
@@ -532,7 +532,7 @@ before it starts.
     plan's abstain-rather-than-force rule asks. Most refer to the acquirer's unit or the past acquisition.
   - `DIODES INC /DEL/` kept "del" in its name; 4 mentions of Diodes Incorporated now reach Diodes.
   - Not a resolution fault: Texas Instruments' segment "Analog" is extracted as a customer (4 links) and matches Analog
-    Devices. It is left for the rules, frozen until the model arms have run on the fresh holdout.
+    Devices. It is left for the rules, now unfrozen (see the closed fresh holdout below).
 - **The fresh holdout, drawn:** `labels/relations_fresh.csv`, 113 rows from 26 of the prototype registrants and 96 of their
   filings, drawn after the rules were frozen (the hash is saved beside it), with nobody having read it. No rule has seen
   these firms. The development and first holdout sheets can never draw from them, and the corpus pass marks their filings as
@@ -589,6 +589,10 @@ before it starts.
   request and its check lost 2 claims, so those two rows understate recall slightly. On the first holdout only the plain
   model row is unbiased; the rules and everything built on them were scored there before.
 
+- **The fresh holdout is closed** (owner's decision, 27 November 2026). No second model, such as Claude Haiku 5.5 with
+  reasoning, is run on it, and the rules unfreeze. Six arms have now been scored there, so nothing more run on it counts
+  as unbiased; its frozen rules row and the model runs under the recorded tags keep their figures. Any improved
+  extraction method, rules or model, is measured on a new draw of firms no one has labelled.
 - **Pre-registered follow-up: the semantic check on the hybrid's output** (written and committed before it is run).
   - *Why it is not unbiased:* it was chosen after four arms (rules, hybrid, model alone, rules with the check) had been
     scored on the fresh holdout, because their results suggest the combination. Its fresh score is therefore
