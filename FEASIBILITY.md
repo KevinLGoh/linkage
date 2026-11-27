@@ -444,23 +444,52 @@ before it starts.
 
 ### Phase 1, started
 
-- **All years:** `fetch_semis --all-years` fetches every original 10-K and 10-KT (the transition report a fiscal-year change
-  leaves) of 2009–2025 for the 26 registrants into `semis_all_manifest.json`, reusing the 69 already pinned; `corpus_links --manifest semis_all_manifest.json --links
-  semis_all_links.json` then extracts them, saving each filing as it finishes, so a crash loses at most one filing and a
-  rerun carries on.
-- **The 50-company prototype:** `PROTOTYPE_ANCHORS` in `fetch_semis.py` proposes 27 more registrants, among them seven acquired
-  firms by CIK. None is checked yet: `fetch_semis --survey --set prototype` checks them, and `--all-years --set prototype`
-  fetches them.
-- **Graph:** the store loader, the Gephi export and the company master above.
+- **All years, fetched** (27 November 2026, by the owner's runbook run): every original 10-K and 10-KT of 2009–2025 for the
+  26 core registrants and the 27 prototype registrants, 741 filings pinned in `semis_all_manifest.json`, the 69 sampled ones
+  reused. The prototype survey checked every identifier: all 27 resolve, with IDT under EDGAR's current name, Renesas
+  Electronics America, after Renesas bought it in 2019.
+- **All years, extracted** with the current rules: 34,106 candidate links, every one passing its quote check. They give
+  6,592 customer and supplier links and 22,679 subsidiaries. 641 of 741 filings (86.5%) have a customer or supplier link,
+  with a median of 4 counterparties a filing. The hybrid would route about 25 passages a filing.
+- **All years, as a graph** (`graph/semis_all.sqlite`, kept apart from the 69-filing graph above): 6,282 relationships.
+
+  | Cutoff | Nodes | Customer and supplier edges | Active | Stale | Ended | Communities |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 1 January 2015 | 452 | 648 | 268 | 376 | 4 | 17 |
+  | 1 January 2020 | 621 | 892 | 220 | 665 | 5 | 18 |
+  | 1 January 2025 | 703 | 1,024 | 159 | 858 | 5 | 16 |
+
+  Rivals and partners, exported on request (`--include-prose-roles`), take the 2025 view to 1,044 nodes and 1,719 edges.
+  Most edges are stale even with every year present: a link no 10-K repeats within 15 months. Whether those links lapsed or
+  the rules missed them in later years is for the fresh holdout and the model arms to show.
+- **The fresh holdout, drawn:** `labels/relations_fresh.csv`, 113 rows from 26 of the prototype registrants and 96 of their
+  filings, drawn after the rules were frozen (the hash is saved beside it), with nobody having read it. No rule has seen
+  these firms. The development and first holdout sheets can never draw from them, and the corpus pass marks their filings as
+  held out.
+- **Resolution sheet, regenerated:** subsidiaries are now left off, being the issuer's own entities, so it holds 297
+  mentions of customers, suppliers, rivals and partners, 72 of them resolved to one registrant. The submission histories
+  were fetched for the earlier, longer list, so some new matches show no registrant name yet: run `resolve_semis --fetch`
+  once more before judging.
+- **Extraction after the holdout:** exposure is read per firm, the latest period and its own base (agreement on matched
+  development links rose from 66% to 100%, in-sample), and new rules read rivals ("we compete with", "our competitors
+  include") and partners (joint ventures, alliances, proposed mergers) where the issuer is a party. No labelled
+  development row has a named rival or partner, so their precision is measured only on the fresh holdout.
+- **Fixed on the way:**
+  - A routing pattern for all-capital names could split a run of capitals in exponentially many ways. It hung the all-years
+    pass for an hour on one filing. It is rewritten, and the corpus pass now skips and reports a filing that runs over
+    5 minutes, so a rerun retries it.
+  - Two fetches run at once had collided on the same temporary files. A fetch and the runbook now each hold a lock.
+  - The quote checker read only the sampled manifest; it now reads the all-years one too.
+- **Runbook:** `python3 -m linkgraph.annotation.runbook sec resolve models` runs the owner's commands in order, checks each
+  result, and stops at the first failure with what to fix.
 
 ### What the owner does next
 
-1. Done: the 167 development rows are labelled and scored.
-2. Done: the 103 holdout rows are labelled and scored once.
-3. Before Phase 2: choose how it gets prices with delisted firms (item 1), and the E2 benchmark (item 2).
-4. Run `resolve_semis --fetch`, then fill the verdict column in `resolution_dev.csv`.
-5. Choose the model and budget, then run `hybrid`, `llm_arm` and `verify` on both labelled sheets, and read `compare_arms`.
-6. With `SEC_USER_AGENT` set: `fetch_semis --survey --set prototype` (check `name_matches` and `first_year`), then
-   `fetch_semis --all-years`, `fetch_semis --all-years --set prototype`, `fetch_semis --verify --all-years`, and
-   `corpus_links --manifest semis_all_manifest.json --links semis_all_links.json`.
+1. Done: the 167 development rows and the 103 first-holdout rows are labelled and scored.
+2. Done: the SEC fetches, by the runbook.
+3. Run `resolve_semis --fetch` once more, then fill the verdict column in `resolution_dev.csv` and run `resolve_semis --score`.
+4. Label the 113 rows of the fresh holdout, `labels/relations_fresh.csv`, the same way.
+5. With a model id and key: `runbook models --model openrouter:<model id> --price-as claude-haiku-5-5 --budget 1`, then read
+   `labels/runs/compare_arms.md`.
+6. Before Phase 2: choose how it gets prices with delisted firms (item 1), and the E2 benchmark (item 2).
 7. Review `RESEARCH.md`, replace its WRDS fields with the chosen sources, and sign it off.
