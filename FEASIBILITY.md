@@ -621,10 +621,30 @@ before it starts.
   - *Left wrong:* Avago's 2014 "definitive agreement for Intel to acquire" gives a partner LSI; Intel's "supply from IMFT"
     gives Micron a supplier; HTC carries a share it splits with Samsung; newly found customers whose share stands nearer
     another firm (Samsung and Hon Hai beside Apple) carry none; a firm named only as "revenues from HTC constituted ..."
-    is not read, like a product line. Statuses still ignore the filing's year, so "in fiscal 2017, Samsung accounted for
-    12%" in a 2019 filing reads as current, not past.
+    is not read, like a product line. (Statuses by year followed; see the next item.)
   - *Not evidence:* the first holdout's gains (57 of 57 right and 57 of 60 found, against 45 of 49 and 45 of 60) are on
     a sheet the rules were corrected against. The improved rules are measured only on a new draw of unseen firms.
+- **Statuses by year** (branch `feat/phase-1-status-by-year`). ANNOTATION.md labels a link `past` when "it gives a figure
+  only for an earlier year". The rules now know each filing's fiscal year, from its period of report (that date's year, or
+  the year before for a period ending in the first week of January); this agrees with the filing's own
+  `dei:DocumentFiscalYearFocus` on 226 of the 228 inline-XBRL filings, and the two that differ tag a year two before their
+  period. A customer or supplier link whose share is given only for an earlier year is `past`; the years are those the
+  share pairing already finds, kept inside the share's semicolon clause, so "...Apple constituted more than 10%; and in
+  fiscal 2011, revenues from HTC ..." leaves Apple current. A link with no share, or a share with no year, keeps the
+  sentence's status. For one firm, a current share beats a past one, but a past share still beats a mention without one.
+  - *Read sheets:* development statuses 121 of 127 right, from 116, with none lost and exposure still 124 of 124 (Cisco,
+    Samsung, Huawei, Jabil, Intel and HP now `past`); the first holdout unchanged at 57 of 57. Of the six left, three are
+    out of scope (Huawei `unclear`, Varian and Novellus `terminated`), and three are Cypress's fiscal 2013 10-K giving
+    shares "for fiscal 2011" only, labelled `current`; the rule follows ANNOTATION.md there, so those labels look like a
+    slip, left for the owner to decide.
+  - *Corpus* (the 326 filings as before, against the last accepted pass): 138 links turn from `current` to `past` and
+    nothing else changes, no firm gone or new and no exposure changed. A sample read is right, and none turns on a year
+    used as an agreement's name. In nine filings every link with a share turns `past`; each reports only earlier years
+    there ("In 2015, Apple Inc. accounted for approximately 11 percent" in Texas Instruments' fiscal 2016 10-K), so none
+    points to a wrong fiscal year.
+  - *Not covered:* customer tables keep their own status; the graph loader stores `past` and `current` alike as
+    assertions, so the graph's active and stale counts do not change until it treats a past share differently, which is
+    the owner's call.
 - **The fresh holdout is closed** (owner's decision, 27 November 2026). No second model, such as Claude Haiku 5.5 with
   reasoning, is run on it, and the rules unfreeze. Six arms have now been scored there, so nothing more run on it counts
   as unbiased; its frozen rules row and the model runs under the recorded tags keep their figures. Any improved
