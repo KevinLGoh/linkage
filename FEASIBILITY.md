@@ -453,7 +453,7 @@ before it starts.
 - **All years, extracted** with the current rules: 34,106 candidate links, every one passing its quote check. They give
   6,592 customer and supplier links and 22,679 subsidiaries. 641 of 741 filings (86.5%) have a customer or supplier link,
   with a median of 4 counterparties a filing. The hybrid would route about 25 passages a filing.
-- **All years, as a graph** (`graph/semis_all.sqlite`, kept apart from the 69-filing graph above): 6,293 relationships,
+- **All years, as a graph** (`graph/semis_all.sqlite`, kept apart from the 69-filing graph above): 6,294 relationships,
   rebuilt with dated names (below).
 
   | Cutoff | Nodes | Customer and supplier edges | Active | Stale | Ended | Communities |
@@ -463,7 +463,7 @@ before it starts.
   | 1 January 2025 | 704 | 1,025 | 159 | 859 | 5 | 16 |
 
   Two edges in 2020 and 2025 are conflicted (asserted and denied), so the status columns sum to two fewer. Rivals and
-  partners, exported on request (`--include-prose-roles`), take the 2025 view to 1,049 nodes and 1,729 edges.
+  partners, exported on request (`--include-prose-roles`), take the 2025 view to 1,049 nodes and 1,730 edges.
 - **What the stale edges are** (`python3 -m linkgraph.annotation.stale_links`). Most edges are stale even with every year
   present: a link no 10-K repeats within 15 months. Reading each of the 1,045 customer and supplier pairs (one business and
   one counterparty it names) through the business's own run of 10-Ks:
@@ -486,8 +486,11 @@ before it starts.
 - **Names dated for matching.** A counterparty now matches a corpus business only on a name that held on the mentioning
   filing's date (`SCHEMA.md`, Node identity). Links had carried EDGAR's current names, undated, which gave two faults:
   - The 122 ambiguous mentions were all one name, `Broadcom`, matching both Broadcom Corp. and the Avago–Broadcom chain.
-    By date, 92 now go to Broadcom and 24 to Broadcom Corp. (one of them wrongly: MaxLinear's February 2016 "Broadcom Ltd",
-    inside Broadcom Corp.'s 456-day tail), and 6 from the 2016 handover stay a name node. No mention is ambiguous now.
+    By date, 92 now go to Broadcom and 23 to Broadcom Corp., and 7 from the 2016 handover stay a name node. No mention is
+    ambiguous now. One of the 7 is MaxLinear's February 2016 "Broadcom Ltd", inside Broadcom Corp.'s 456-day tail: a
+    match is now dropped when a US legal form meets a business that only ever had foreign ones, or the reverse. It moves
+    that one mention and nothing else. Capping the tail at the next holder's start, as first planned, could not work:
+    Broadcom Ltd's first 10-K comes after the tail ends.
   - IDT's filings carry EDGAR's current name, Renesas Electronics America, so 88 mentions of Renesas, a rival, resolved to
     IDT. The 38 after IDT's last 10-K no longer do. The other 50 are expected to stop once IDT's submission history is
     saved: `resolve_semis --fetch` now also saves the corpus registrants' own histories. Their former names should also let
@@ -522,7 +525,8 @@ before it starts.
     time growing far faster than the text. It catches the pattern that hung the pass. Among the 88 current patterns it finds
     one: the customer and role patterns' shared name span is quadratic on long comma lists of capitalised names (0.08 s on
     2,000 characters, so seconds on a very long list, not hours). It is recorded as known and left while `rules.py` is
-    frozen; the test fails on any new slow pattern.
+    frozen; the test fails on any new slow pattern. `runbook sec` runs the check before the corpus pass and lists any slow
+    pattern among its warnings, without stopping.
 - **Runbook:** `python3 -m linkgraph.annotation.runbook sec resolve models` runs the owner's commands in order, checks each
   result, and stops at the first failure with what to fix.
 
@@ -536,6 +540,8 @@ before it starts.
    fetch (`runbook sec` or `store.load --replace`) so IDT's former names take effect.
 4. Label the 113 rows of the fresh holdout, `labels/relations_fresh.csv`, the same way.
 5. With a model id and key: `runbook models --model openrouter:<model id> --price-as claude-haiku-5-5 --budget 1`, then read
-   `labels/runs/compare_arms.md`.
+   `labels/runs/compare_arms.md`. It runs the three arms on all three sheets, the fresh holdout included (up to nine times
+   the budget). The arms read only the rows' text, so they can run before the fresh sheet is labelled. Their scores on it
+   appear once it is. The first comparison after labelling is the fresh sheet's one unbiased score of the rules.
 6. Before Phase 2: choose how it gets prices with delisted firms (item 1), and the E2 benchmark (item 2).
 7. Review `RESEARCH.md`, replace its WRDS fields with the chosen sources, and sign it off.

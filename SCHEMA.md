@@ -82,6 +82,12 @@ A counterparty becomes a corpus business by name, on the date of the filing that
   So `Broadcom` is Broadcom Corp. in 2014, nobody between May and December 2016, and Broadcom from its December 2016
   10-K. Once IDT's history is saved, Renesas Electronics America, a name EDGAR gave IDT after its last 10-K, never counts,
   so mentions of Renesas, a rival, stop resolving to IDT. Until then the current name holds throughout.
+- A match is dropped, leaving a name node, when the mention's legal form is of the other family from every name the
+  business has had: a US form (Inc, Incorporated, Corp, Corporation) against only foreign ones (Ltd, Limited, Pte, plc, NV,
+  AG, GmbH, SA, BV), or the reverse (`form_family()` in load.py). Filings write Inc. and Corporation for each other, so a
+  form within one family, or none, says nothing. So MaxLinear's February 2016 "Broadcom Ltd", inside Broadcom Corp.'s
+  456-day tail, stays a name node. The first form in the mention decides, so a run-together list takes the form of the
+  firm it starts with. Counted as `names of another legal form`: 1 in the all-years graph, 0 in the sampled.
 - A subsidiary maps to a business only when its full name, legal form included, equals one of that business's names, on
   any date, and never to its own parent. So `NVIDIA Ltd` under NVIDIA stays a subsidiary node, while `Xilinx, Inc` under AMD becomes
   `business:xilinx`.
@@ -193,8 +199,8 @@ Customer and supplier edges only:
 - Corpus businesses are matched on dated names, but other counterparties are name nodes with no dates. Aliases such as
   Foxconn and Hon Hai, and spellings such as Apple and Apple Computer, stay apart.
 - A business's name holds for 456 days after its registrant's last 10-K, so a new firm taking the name in that window is
-  read as the old one: MaxLinear's February 2016 "Broadcom Ltd" resolves to Broadcom Corp. Mentions after the window,
-  often of an acquired firm's unit (AMD's Xilinx, Analog Devices' Linear), stay name nodes.
+  read as the old one unless its legal form tells them apart. Mentions after the window, often of an acquired firm's unit
+  (AMD's Xilinx, Analog Devices' Linear), stay name nodes.
 - Abbreviations (`IDT`) and names a registrant never filed under do not match.
 - Name nodes inherit extraction noise: truncated names (`Bhd`, `Interactive Entertainment LLC`), years and phrases
   (`2019`, `China-based`) and run-together lists become nodes.
