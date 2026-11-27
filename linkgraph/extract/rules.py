@@ -63,19 +63,42 @@ PURCHASED_FROM = re.compile(rf"\b(?:purchased?|purchases|bought|procured?)\b(?:(
                             rf"business(?:es)?|operations|divisions?|facilit(?:y|ies))\b)[^.;]){{0,80}}?\bfrom\s+({LIST})")
 # A sentence about securities bought ("the auction rate securities we purchased from UBS") is not about supplies.
 SECURITIES = re.compile(r"\b(?:securities|ARS|auction rate|bonds|debentures|shares|stock)\b")
+RELY_ON = re.compile(rf"\b(?:rely|relies|depend|depends)\s+(?:primarily\s+|heavily\s+|substantially\s+|solely\s+|exclusively\s+)?"
+                     rf"(?:on|upon)\s+({NAME})")
+# Not "supply agreement with": it does not say who supplies whom.
+# Not an "asset purchase agreement": that buys a business, not supplies.
+SUPPLY_AGREEMENT = re.compile(rf"\b(?<!asset )(?<!stock )(?<!share )(?<!equity )(?:foundry|wafer|purchase|sourcing)\s+"
+                              rf"(?:arrangements?|agreements?|contracts?|relationships?)\s+with\s+({LIST})")
+SUPPLY_FROM = re.compile(rf"\bsupply\s+(?:of\s+[^.;]{{0,40}}?\s+)?from\s+({NAME})")
 SUPPLIER_PATTERNS = (
-    re.compile(rf"\b(?:rely|relies|depend|depends)\s+(?:primarily\s+|heavily\s+|substantially\s+|solely\s+|exclusively\s+)?"
-               rf"(?:on|upon)\s+({NAME})"),
+    RELY_ON,
     re.compile(rf"({NAME})(?:\s*\([^)]{{0,60}}\))?,?\s+(?:manufactures|fabricates|produces|supplies|assembles)\s+"
                r"(?:all|substantially all|most|the majority|a significant portion|a substantial portion)\s+of\s+our"),
     re.compile(rf"\b(?:foundr(?:y|ies)|wafer suppliers?|suppliers?|subcontractors?),?\s+(?:including|such as)\s+({LIST})"),
-    # Not "supply agreement with": it does not say who supplies whom.
-    # Not an "asset purchase agreement": that buys a business, not supplies.
-    re.compile(rf"\b(?<!asset )(?<!stock )(?<!share )(?<!equity )(?:foundry|wafer|purchase|sourcing)\s+"
-               rf"(?:arrangements?|agreements?|contracts?|relationships?)\s+with\s+({LIST})"),
+    SUPPLY_AGREEMENT,
     PURCHASED_FROM,
-    re.compile(rf"\bsupply\s+(?:of\s+[^.;]{{0,40}}?\s+)?from\s+({NAME})"),
+    SUPPLY_FROM,
 )
+# These supply patterns do not say who takes the supply, so a possessive on the supply itself or the nearest subject before
+# the verb in its clause decides: "our supply from Inotera" is the issuer's; "Intel's supply from IMFT", "Intel notified us
+# of its election to receive supply from IMFT" and "IMFT depends on Micron" are another firm's, and give the issuer no
+# supplier. "Its" is passed over for the subject it refers to, and "us" is an object. With no subject at all, the issuer's is
+# assumed, as a 10-K speaks for its issuer.
+SUPPLY_WITHOUT_TAKER = (RELY_ON, SUPPLY_AGREEMENT, PURCHASED_FROM, SUPPLY_FROM)
+ISSUER_ACTOR = re.compile(r"\b(?:[Ww]e|[Oo]ur|[Tt]he Company)\b")
+NAMED_SUBJECT = re.compile(rf"(?<![\w&.'-])({NAME})\s+(?:(?:has|have|had|will|would|may|also)\s+)?"
+                           rf"(?P<verb>[a-z]+ed|relies|depends|receives|buys|sources|obtains)\b")
+# Any other verb makes a subject only after a comma ("In 2009, Qimonda filed ..."): at a sentence's start, a capitalised word
+# before a verb is as often a noun ("Shipments increased").
+TAKING_VERBS = frozenset("""
+agreed elected notified entered signed committed contracted received purchased bought sourced obtained procured ordered
+relied depended relies depends receives buys sources obtains
+""".split())
+NAMED_POSSESSIVE = re.compile(rf"(?<![\w&.'-])({NAME})['’]s\s+(?:[\w-]+\s+){{0,2}}$")
+PASSIVE_AGENT = re.compile(rf"\bby\s+(?:us|the Company|({NAME}))\s+from\b")
+# "Wafers purchased from Inotera": the word before a participle followed by "from" is what was bought, not who bought it.
+PARTICIPLE_FROM = re.compile(r"\w+ed\s+from\b")
+WORD = re.compile(r"\w+")
 # Rivals and partners are read only where the issuer is a party: "we compete with", "our competitors include", "our joint
 # venture with". Others' relationships ("Mubadala's joint venture with", "a joint venture between Fujitsu and UMC") give nothing.
 FIRST_PERSON = r"(?:[Ww]e|[Tt]he Company|[Oo]ur|[Ii]ts)"
@@ -101,8 +124,12 @@ _OWN_ARTICLE = rf"(?:(?:\b[Ww]e\b|\b[Tt]he Company\b)[^.;]{{0,80}}?\b(?:an?|the|
 AGREEMENT = re.compile(rf"\b(?:[Ww]e|[Tt]he Company)\s+(?:\w+\s+){{0,2}}?(?:entered into|signed|executed)\s+(?:a|an|the)\s+"
                        rf"(?i:merger agreement|agreement and plan of merger|definitive agreement)(?:\s+(?:to acquire|with))?\s+({NAME})")
 # An agreement the issuer made to acquire a firm, however it is worded: "the agreement we entered into during 2022 to acquire
-# Tower". Like AGREEMENT, a proposed partner, or terminated if the sentence says so.
-ACQUISITION = re.compile(rf"\b(?:[Ww]e|[Tt]he Company)\b[^.;]{{0,80}}?\bagreement\b[^.;]{{0,60}}?\bto acquire\s+({NAME})")
+# Tower". Like AGREEMENT, a proposed partner, or terminated if the sentence says so. An acquirer named before "to acquire" is
+# the party: in "a definitive agreement for Intel to acquire LSI's Axxia business" or "under which Micron agreed to acquire
+# Numonyx", the target is another firm's acquisition, not the issuer's partner.
+ACQUISITION = re.compile(rf"\b(?:[Ww]e|[Tt]he Company)\b[^.;]{{0,80}}?\bagreement\b[^.;]{{0,60}}?"
+                         rf"(?:\b(?P<for>for\s+)?(?P<party>{NAME})\s+(?(for)|(?:(?:has|had)\s+)?(?:agreed|proposed|offered)\s+))?"
+                         rf"\bto acquire\s+(?P<name>{NAME})")
 PARTNER_PATTERNS = (
     re.compile(rf"{_OWN_ARTICLE}joint ventures?(?:\s+(?:relationship|arrangement|company|entity))?\s+with\s+({LIST})"),
     # Two parties or more: "a joint venture between Amkor, Toshiba and J-Devices' predecessor, Nakaya Microdevices".
@@ -564,6 +591,25 @@ def _agreement_status(sentence: str) -> str:
     return "terminated" if TERMINATED.search(sentence) else "proposed"
 
 
+def _taken_by_another(text: str, match: re.Match[str], own: str) -> bool:
+    """Whether a supply match's taker is a firm other than the issuer, whose name starts with own (SUPPLY_WITHOUT_TAKER): a
+    passive agent ("wafers purchased by us from Inotera"), else a possessive just before the match, else the nearest subject
+    up to the match's verb in its clause. A capitalised word that is not a name ("Sales", "Total") is passed over."""
+    def another(name: str) -> bool:
+        names = _names(name)
+        return bool(names) and not any(own and n.lower().split()[0] == own for n in names)
+    if agent := PASSIVE_AGENT.search(text, match.start(), match.end()):
+        return agent.group(1) is not None and another(agent.group(1))
+    if (owner := NAMED_POSSESSIVE.search(text, 0, match.start())) and _names(owner.group(1)):
+        return another(owner.group(1))
+    clause_start = text.rfind(";", 0, match.start()) + 1
+    verb_end = match.start() if PARTICIPLE_FROM.match(text, match.start()) else WORD.match(text, match.start()).end()
+    actors = [(m.start(), False) for m in ISSUER_ACTOR.finditer(text, clause_start, verb_end)]
+    actors += [(m.start(), another(m.group(1))) for m in NAMED_SUBJECT.finditer(text, clause_start, verb_end)
+               if _names(m.group(1)) and (m.group("verb") in TAKING_VERBS or text[clause_start:m.start()].rstrip().endswith(","))]
+    return max(actors, default=(0, False))[1]
+
+
 def extract(text: str, issuer: str = "", fiscal_year: int | None = None) -> list[Candidate]:
     """Every candidate in the passage, one per (counterparty, role): customers, suppliers, competitors and partners. Each
     quotes the first sentence that names it, or a later one that gives it a stronger exposure, a current one before a past
@@ -588,8 +634,10 @@ def extract(text: str, issuer: str = "", fiscal_year: int | None = None) -> list
                     if pattern is PURCHASED_FROM and SECURITIES.search(sentence):
                         continue
                     for match in _matches(pattern, variant):
-                        if "party" in pattern.groupindex and match.group("party") not in ("us", "the Company") \
-                                and not is_issuer(match.group("party")):
+                        party = match.groupdict().get("party")
+                        if party is not None and party not in ("us", "the Company") and not is_issuer(party):
+                            continue
+                        if pattern in SUPPLY_WITHOUT_TAKER and _taken_by_another(variant, match, own):
                             continue
                         group = "name" if "name" in pattern.groupindex else 1
                         # Any list can run past a sentence break that SENTENCE_END keeps after "Corp.": "... WIN Semiconductor Corp. We".
