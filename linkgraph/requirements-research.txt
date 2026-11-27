@@ -1,0 +1,3 @@
+# Optional: only the signal research code (linkgraph/research/) needs this. It reads no market data until the owner puts files on disk.
+# The version is the one the research tests ran on in the project's .venv; they also pass on numpy 1.26.4.
+numpy==2.5.4
