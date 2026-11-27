@@ -1,6 +1,6 @@
 """The owner's Phase 1 commands as stages, each result checked before the next (FEASIBILITY.md, What the owner does next).
 
-    python -m linkgraph.annotation.runbook sec [--accept-survey]     # needs SEC_USER_AGENT: fetch, extract, load, export
+    python -m linkgraph.annotation.runbook sec [--accept-survey]     # needs SEC_USER_AGENT: fetch, check patterns, extract, load, export
     python -m linkgraph.annotation.runbook resolve                    # needs SEC_USER_AGENT: writes labels/resolution_dev.csv
     python -m linkgraph.annotation.runbook models --model SPEC --budget USD [--price-as PROFILE]
     python -m linkgraph.annotation.runbook all --model SPEC --budget USD [--dry-run]     # sec, resolve, models
@@ -9,7 +9,7 @@ Each command runs its module as a subprocess from the project root, so it behave
 stops at the first command that exits non-zero or leaves an expected file missing, and says what to fix. --dry-run prints
 every command and runs and checks nothing. A stage can be run again: the fetches resume from their manifests,
 corpus_links from its partial file, the model arms from their caches, and the store is rebuilt with --replace. --budget
-caps each model run, so the models stage may spend up to six times it.
+caps each model run, so the models stage may spend up to nine times it: three arms on three sheets.
 
 The all-years graph goes to graph/semis_all.sqlite and graph/semis_all_<cutoff>.gexf, beside the sampled corpus's graph."""
 
@@ -39,7 +39,9 @@ ALL_LINKS = "semis_all_links.json"
 DB = GRAPH / "semis_all.sqlite"
 CUTOFFS = ("2015-01-01", "2020-01-01", "2025-01-01")
 RESOLUTION = LABELS / "resolution_dev.csv"
-SHEETS = (LABELS / "relations_dev.csv", LABELS / "relations_holdout.csv")
+# The fresh holdout runs before it is labelled: the arms read each row's text, never its labels, so their predictions
+# stay unbiased and are scored once the labels are in.
+SHEETS = (LABELS / "relations_dev.csv", LABELS / "relations_holdout.csv", LABELS / "relations_fresh.csv")
 REPORT = RUNS / "compare_arms.md"
 STAGES = ("sec", "resolve", "models")
 
@@ -52,6 +54,7 @@ LLM_ARM = "linkgraph.extract.llm_arm"
 VERIFY = "linkgraph.extract.verify"
 LOAD = "linkgraph.store.load"
 EXPORT = "linkgraph.store.export"
+PATTERNS = "linkgraph.extract.pattern_speed"
 
 # The study period starts in 2009, so a registrant whose first 10-K came after 2016 is either young or a newer registrant
 # that took over the ticker; either way the owner looks before fetching it.
@@ -60,6 +63,8 @@ PREDICTIONS = re.compile(r"Predictions: (.+)$", re.MULTILINE)
 STOPPED = re.compile(r"^Stopped before .*$", re.MULTILINE)
 FAILED = re.compile(r"\b(\d+) failed\b")
 PARTIAL = re.compile(r"^Partial: .*$", re.MULTILINE)
+SLOW_PATTERN = re.compile(r"^.+: (?:did not finish in the timeout|\d+ times slower on text) .*$", re.MULTILINE)
+PATTERNS_CHECKED = re.compile(r"^\d+ patterns checked; \d+ slow$", re.MULTILINE)
 
 Runner = Callable[[list[str], Path], tuple[int, str]]
 
@@ -161,6 +166,7 @@ class Runbook:
                           "failed; then run the stage again")
         self.command(FETCH, "--verify", "--all-years")
         self.command(FETCH, "--verify")
+        self.check_patterns()
         self.command(CORPUS, "--manifest", ALL_MANIFEST_NAME, "--links", ALL_LINKS, outputs=(ANNOTATION / ALL_LINKS,))
         self.command(CORPUS, "--links", ALL_LINKS, "--summary")
         self.command(LOAD, "--db", DB, "--links", ANNOTATION / ALL_LINKS, "--manifest", ANNOTATION / ALL_MANIFEST_NAME,
@@ -170,6 +176,16 @@ class Runbook:
             self.command(EXPORT, "--db", DB, "--cutoff", cutoff, "--out", out, outputs=(out,))
         self.next_steps.append(f"Open {GRAPH}/semis_all_*.gexf in Gephi. The prototype registrants, now fetched, are the "
                                "source for a fresh holdout (FEASIBILITY.md, section 6).")
+
+    def check_patterns(self) -> None:
+        """Warn, never stop, on a slow extraction pattern before the corpus pass: slowness costs time, not correctness, and a
+        known slow pattern stays while the rules are frozen. The pass itself skips a filing that runs over its limit."""
+        output = self.command(PATTERNS, may_fail=True)
+        if self.dry_run:
+            return
+        self.warnings += [f"pattern_speed: {line}" for line in SLOW_PATTERN.findall(output)]
+        if not PATTERNS_CHECKED.search(output):
+            self.warnings.append("pattern_speed: the check did not finish; read its output above")
 
     def check_survey(self) -> None:
         rows = json.loads((self.root / SURVEY).read_text(encoding="utf-8"))

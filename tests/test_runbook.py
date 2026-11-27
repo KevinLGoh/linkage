@@ -9,14 +9,14 @@ import unittest
 from pathlib import Path
 
 from linkgraph.annotation import runbook
-from linkgraph.annotation.runbook import (COMPARE, CORPUS, EXPORT, FETCH, HYBRID, LLM_ARM, LOAD, RESOLVE, RESOLUTION, RUNS,
-                                          SURVEY, VERIFY, survey_problems)
+from linkgraph.annotation.runbook import (COMPARE, CORPUS, EXPORT, FETCH, HYBRID, LLM_ARM, LOAD, PATTERNS, RESOLVE,
+                                          RESOLUTION, RUNS, SURVEY, VERIFY, survey_problems)
 
 AGENT = {"SEC_USER_AGENT": "Test Runner test@example.com"}
 MODEL = ["--model", "openrouter:test/model", "--budget", "1", "--price-as", "claude-haiku-5-5"]
 ROW = {"key": "lattice", "role": "designer", "identifier": "LSCC", "cik": "0000855658", "edgar_name": "LATTICE SEMICONDUCTOR CORP",
        "name_matches": True, "ten_k_count": 30, "first_year": 1995, "last_year": 2025, "html_ten_ks": 25, "foreign_forms": []}
-ORDER = [FETCH] * 5 + [CORPUS] * 2 + [LOAD] + [EXPORT] * 3 + [RESOLVE] * 2 + [HYBRID, LLM_ARM, VERIFY] * 2 + [COMPARE]
+ORDER = [FETCH] * 5 + [PATTERNS] + [CORPUS] * 2 + [LOAD] + [EXPORT] * 3 + [RESOLVE] * 2 + [HYBRID, LLM_ARM, VERIFY] * 3 + [COMPARE]
 
 
 def flag(args, name):
@@ -43,6 +43,8 @@ class FakeRunner:
         if module in self.fail:
             return 1, "Traceback: it broke\n"
         output = self.printed.get(module, "")
+        if module == PATTERNS and module not in self.printed:
+            output = "88 patterns checked; 0 slow\n"
         if module in self.silent:
             if module in (HYBRID, LLM_ARM):
                 output += f"Predictions: {self.root / RUNS / 'never_written.json'}\n"
@@ -109,6 +111,22 @@ class RunbookTest(unittest.TestCase):
         lock.unlink()
         self.assertEqual(self.run_book(["all", *MODEL], FakeRunner(self.root))[0], 0)
         self.assertFalse(lock.exists())
+
+    def test_a_slow_pattern_warns_and_the_corpus_pass_still_runs(self):
+        slow = ("linkgraph.extract.rules.CUSTOMER_PATTERNS: 62 times slower on text 8 times longer, on repeated 'Abc, ': '(x)'\n"
+                "88 patterns checked; 1 slow\n")
+        fake = FakeRunner(self.root, printed={PATTERNS: slow})
+        code, out = self.run_book(["sec"], fake)
+        self.assertEqual(code, 0, out)
+        self.assertIn(CORPUS, fake.modules())
+        self.assertIn("warning: pattern_speed: linkgraph.extract.rules.CUSTOMER_PATTERNS: 62 times slower", out)
+
+    def test_a_pattern_check_that_breaks_warns_and_does_not_stop(self):
+        fake = FakeRunner(self.root, fail={PATTERNS})
+        code, out = self.run_book(["sec"], fake)
+        self.assertEqual(code, 0, out)
+        self.assertIn(LOAD, fake.modules())
+        self.assertIn("warning: pattern_speed: the check did not finish", out)
 
     def test_a_failing_command_stops_the_run_and_later_stages(self):
         fake = FakeRunner(self.root, fail={CORPUS})
