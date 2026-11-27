@@ -589,6 +589,42 @@ before it starts.
   request and its check lost 2 claims, so those two rows understate recall slightly. On the first holdout only the plain
   model row is unbiased; the rules and everything built on them were scored there before.
 
+- **Rules fixed after the fresh holdout closed** (branch `feat/phase-1-rule-fixes`). Every fix came from the development
+  sheet, the first holdout, or unlabelled rule output on filings of firms outside the fresh holdout; nothing on the fresh
+  holdout was read or scored. Each fix has synthetic tests, the development sheet loses no true link (127 of 128 right,
+  127 of 134 found, exposure 124 of 124, as before), and the slow-pattern check flags only the known pattern.
+  - *Recall:* rival lists with a kind of firm before them ("compete with contract foundries, such as ...", "companies such
+    as") and a business segment's own rivals ("QCT's competitors include"; only a short all-capital code counts, so
+    another firm's rivals give nothing); customer tables with firms under year columns, read by their cells, with any
+    unsplittable row sending the table to the model as before; "and" after a legal form starting the next firm; "revenues
+    from" firms with a legal form; "our existing customer, X"; joint ventures with several parties; "we invested in X, a
+    joint venture"; agreements to acquire, however worded.
+  - *Precision:* no supplier from securities, shares, stakes, facilities or businesses bought, or from asset, stock and
+    share purchase agreements; no customer or supplier from a sentence about a person; process technologies (SOI, SiGe)
+    and more countries (Belarus, Canada, Malaysia) are not firms; "revenue from Data Center accounted for 52%" no longer
+    gives a customer "Center"; "devices that include X" names a product, not a customer; a list stops at a sentence break.
+  - *Checked on the corpus* (eight passes, the last with the final rules; 326 filings: those outside both holdouts plus the
+    first holdout's firms, read long ago; the fresh holdout's firms excluded). Against the original rules, counting links
+    whose firm, by `same_firm`, is new or gone in that filing, so renames do not count and a firm repeated in one filing
+    counts each time: 273 rival, 116 customer, 45 supplier and 24 partner links new; 30 customer and 64 supplier links
+    gone; no status changed; three exposures changed, Lam's 2009 Samsung share rightly (19%, from that year's sentence),
+    HTC's wrongly (the 26% it shares with Samsung), and one harmless duplicate. Every link gone in the first holdout's
+    firms was read, and a sample elsewhere: all junk (auction-rate securities from UBS, executives' former employers,
+    share purchases from Powerchip and Qimonda, J-Devices' acquisitions, "Ultrabook", "SOI", "RoHS", fragments such as
+    "Inc. To", "TC" and "G Electronics"). The new links read are real (Nvidia's substrate and memory suppliers, Lam's and
+    KLA's rivals, Qualcomm's customers OPPO, Xiaomi and HTC, acquisitions such as Mellanox, NXP and Veoneer). The passes
+    caught six faults of the fixes themselves, each fixed and tested before the last pass: Broadcom Corp.'s 27 customers
+    dropped, Xilinx's foundry list dropped ("He Jian" read as a pronoun), second firms after "and" dropped, respective
+    shares mispaired after a list ending in ", Inc.", a fragment "Ltd. James J", and HTC skipped. The segment rule fires
+    only on Qualcomm's QCT (185 rivals), and the table reader finds only KLA's real customers (Intel, Samsung, TSMC,
+    Micron).
+  - *Left wrong:* Avago's 2014 "definitive agreement for Intel to acquire" gives a partner LSI; Intel's "supply from IMFT"
+    gives Micron a supplier; HTC carries a share it splits with Samsung; newly found customers whose share stands nearer
+    another firm (Samsung and Hon Hai beside Apple) carry none; a firm named only as "revenues from HTC constituted ..."
+    is not read, like a product line. Statuses still ignore the filing's year, so "in fiscal 2017, Samsung accounted for
+    12%" in a 2019 filing reads as current, not past.
+  - *Not evidence:* the first holdout's gains (57 of 57 right and 57 of 60 found, against 45 of 49 and 45 of 60) are on
+    a sheet the rules were corrected against. The improved rules are measured only on a new draw of unseen firms.
 - **The fresh holdout is closed** (owner's decision, 27 November 2026). No second model, such as Claude Haiku 5.5 with
   reasoning, is run on it, and the rules unfreeze. Six arms have now been scored there, so nothing more run on it counts
   as unbiased; its frozen rules row and the model runs under the recorded tags keep their figures. Any improved
