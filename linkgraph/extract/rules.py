@@ -29,7 +29,12 @@ ASIDE = re.compile(r"\s*\([^()]{0,300}\)")
 # Not after "from": "our supply from Inotera accounted for 38%" describes a supplier, and in "revenue from Data Center
 # accounted for 52%" the match that starts at "Center" is a product line (FROM_PHRASE).
 # It starts at a word's start, never inside one: "revenues from HTC constituted" gives no "TC".
-SHARE_SUBJECT = re.compile(rf"(?<!from )(?<![\w&.'-])({LIST})(?:\s*\([^)]{{0,80}}\))?{BEFORE_VERB}{SHARE_VERB}")
+# Where no share follows a list, the second branch consumes its names, with group 1 empty, so the search does not start
+# again at each name inside it, which made the pattern quadratic in the list's length. Nothing is lost: a list from a
+# later name with a share after it is also the tail of a list from the first. The branch ignores "from", since "from"
+# stops a list starting at that word without making the names after it fail.
+_SHARE_TAIL = rf"(?:\s*\([^)]{{0,80}}\))?{BEFORE_VERB}{SHARE_VERB}"
+SHARE_SUBJECT = re.compile(rf"(?<![\w&.'-])(?:(?<!from )({LIST}){_SHARE_TAIL}|(?!{LIST}{_SHARE_TAIL})(?:{NAME}\s*[;,]\s*(?:and\s+)?)+)")
 FROM_PHRASE = re.compile(r"\bfrom\s+(?:[A-Z][\w&.'-]*\s+)+$")
 CUSTOMER_PATTERNS = (
     # "Revenue from Data Center" names a product line, not a buyer, so only "to" counts.
@@ -695,9 +700,13 @@ ROLE_PATTERNS = (("customer", (*CUSTOMER_PATTERNS, POSSESSIVE_SHARE)), ("supplie
 def _matches(pattern: re.Pattern[str], text: str) -> Iterator[re.Match[str]]:
     """The pattern's matches, but a share match that starts inside a "from" phrase ("revenue from Data Center accounted")
     is skipped and the search resumes one character after its start, so a firm after it in the same list is still tried:
-    in "revenues from Samsung Electronics and HTC comprised 26%", HTC."""
+    in "revenues from Samsung Electronics and HTC comprised 26%", HTC. A share match with no list is a run of names that
+    no share follows, skipped whole."""
     position = 0
     while (match := pattern.search(text, position)) is not None:
+        if pattern is SHARE_SUBJECT and match.group(1) is None:
+            position = match.end()
+            continue
         if pattern is SHARE_SUBJECT and FROM_PHRASE.search(text[:match.start(1)]):
             position = match.start(1) + 1
             continue
