@@ -93,11 +93,11 @@ class CompareArmsTest(unittest.TestCase):
         (self.labels / "relations_holdout.csv").unlink()
         self.assertIn("No sheet at", compare_arms.sheet_report(self.labels, "relations_holdout"))
 
-    def test_approximate_weights_and_holdout_notes(self):
+    def test_holdout_notes(self):
         self.add_runs("relations_holdout")
         self.write_pools("relations_holdout", "0" * 64)
         text, rows = self.table("relations_holdout")
-        self.assertIn("weighted figures are approximate", text)
+        self.assertNotIn("approximate", text)
         self.assertIn("no longer unbiased", text)
         self.assertIn("rules, live (scored before)", rows)
         self.assertIn("llm_v1_m", rows)

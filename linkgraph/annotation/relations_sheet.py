@@ -161,8 +161,9 @@ def draw(root: Path) -> list[dict[str, Any]]:
 
 
 def stratum(row: dict[str, Any]) -> str | None:
-    """The population a passage row belongs to for weighting: the first frame's filters, else whether the current rules find
-    a candidate, else the random remainder of Items 1, 1A, 7 and 8. None for a passage no frame could draw."""
+    """The pool a passage joins when a sheet is drawn: the first frame's filters, else whether the current rules find a
+    candidate, else the random remainder of Items 1, 1A, 7 and 8. None for a passage no frame could draw. Scoring weights a
+    drawn row by its frame instead, as this changes with the rules."""
     if row.get("frame") == TABLES_FRAME:
         return TABLES_FRAME
     frame = frame_of(row)

@@ -94,9 +94,10 @@ def exposure_key(text: str) -> str:
 
 
 def stratum_weights(rows: list[dict[str, str]], pool_sizes: dict[str, int]) -> dict[str, float]:
-    """Row id to the number of population passages it stands for: its stratum's pool size over the labelled rows in it."""
-    from .relations_sheet import stratum
-    strata = {r["row_id"]: stratum(r) for r in rows if r["frame"] != "ex21" and parse(r.get("relationships", "")) is not None}
+    """Row id to the number of population passages it stands for: its stratum's pool size over the labelled rows in it.
+
+    A row's stratum is its sheet frame, the pool it was drawn from, so the weights do not move when extract/rules.py does."""
+    strata = {r["row_id"]: r["frame"] for r in rows if r["frame"] != "ex21" and parse(r.get("relationships", "")) is not None}
     sampled = Counter(strata.values())
     return {row_id: pool_sizes.get(name, 0) / sampled[name] if name else 0.0 for row_id, name in strata.items()}
 
@@ -240,8 +241,6 @@ def main(argv: list[str] | None = None) -> int:
     if pools_path.exists():
         pools = json.loads(pools_path.read_text(encoding="utf-8"))
         weights = stratum_weights(rows, pools["pool_sizes"])
-        if pools["rules_sha256"] != rules_sha256():
-            print("Note: extract/rules.py changed since the pools were counted, so the weighted figures are approximate.")
     frozen = args.sheet.with_name(f"predictions_rules_{args.sheet.stem.removeprefix('relations_')}.json")
     if not args.predictions and frozen.exists() and json.loads(frozen.read_text(encoding="utf-8")).get("rules_sha256") != rules_sha256():
         print(f"Note: extract/rules.py changed since the rules were frozen on this sheet, so this rules score is not unbiased; "
