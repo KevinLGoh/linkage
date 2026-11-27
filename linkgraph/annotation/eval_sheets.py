@@ -293,3 +293,317 @@ def draw_documents(entries: list[dict[str, Any]], count: int = DEFAULT_DOCUMENTS
             fresh = [e for e in left if business(e["anchor"]) not in used]
             chosen.append(rng.choice(fresh or left))
     return chosen
+
+
+def _table_text(content: bytes, block: Any, encoding: str) -> str:
+    """Every line of a table as the table reader displays it, or its bare text where the reader does not read it as a table.
+    Column labels are left out: the reader may normalise them ("line_item"), and header_lines hold them as displayed."""
+    view = reader.read_table(content, block.start, block.end, encoding)
+    if view is None:
+        return _flat(html.unescape(_TAG.sub(" ", content[block.start:block.end].decode(encoding, "replace"))))
+    lines = [*view.header_lines, *(reader.row_text(r) for r in view.rows)]
+    return ROW_SEPARATOR.join(["", *(line for line in lines if line.strip())])
+
+
+def recall_rows(root: Path, entry: Mapping[str, Any], all_sections: bool = True) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The document's passages and tables in scope, in order, then its EX-21, and counts of what it holds by section."""
+    primary = entry["documents"][0]
+    raw = (root / primary["path"]).read_bytes()
+    document = blocks.extract(refs.Document.of(primary["url"], primary["name"], raw, refs.FilingId(entry["cik"], entry["accession"])),
+                              role="primary_html")
+    narrative = passages.extract_narrative([document], form="10-K")
+    content, _ = delivery.without_delivery_script(raw)
+    customer = {row["narrative_id"]: row for row in table_rows(root, entry)}
+    base = {"slot": entry["slot"], "filing_date": entry["filing_date"], "issuer": entry["company"]}
+    rows, by_section = [], Counter()
+    for block in narrative.blocks:
+        if block.kind == "heading":
+            continue
+        section = block.section_key or ""
+        by_section[section] += 1
+        if not all_sections and section not in RANDOM_SECTIONS:
+            continue
+        if block.kind == "table":
+            text = customer[block.narrative_id]["text"] if block.narrative_id in customer else _table_text(content, block, document.encoding)
+            frame = TABLES_FRAME
+        else:
+            text, frame = _flat(block.text), RECALL_FRAME
+        if text.strip(" |"):
+            rows.append({**base, "frame": frame, "document": block.document, "section": section,
+                         "heading": " > ".join(block.heading_path), "narrative_id": block.narrative_id, "text": text})
+    exhibit = ex21_row(root, entry)
+    if exhibit:
+        rows.append({**exhibit, "frame": "ex21"})
+    info = {"passages_by_section": dict(sorted(by_section.items())), "rows": len(rows),
+            "tables": sum(r["frame"] == TABLES_FRAME for r in rows),
+            "customer_tables": sum(r["frame"] == TABLES_FRAME and r["narrative_id"] in customer for r in rows),
+            "sections_missing": sorted(RANDOM_SECTIONS - set(by_section))}
+    return rows, info
+
+
+@dataclass
+class RecallDraw:
+    rows: list[dict[str, Any]]
+    documents: dict[str, Any]
+
+
+def draw_recall(root: Path, entries: list[dict[str, Any]], count: int = DEFAULT_DOCUMENTS, seed: int = RECALL_SEED,
+                all_sections: bool = True, prefix: str = "d",
+                read: Callable[..., tuple[list[dict[str, Any]], dict[str, Any]]] | None = None) -> RecallDraw:
+    read = read or recall_rows
+    chosen = draw_documents(entries, count, seed)
+    band_sizes = Counter(year_band(e["filing_date"]) for e in entries)
+    band_drawn = Counter(year_band(e["filing_date"]) for e in chosen)
+    rows, documents = [], []
+    for entry in chosen:
+        found, info = read(root, entry, all_sections)
+        rows += found
+        band = year_band(entry["filing_date"])
+        documents.append({"slot": entry["slot"], "accession": entry["accession"], "cik": entry["cik"], "company": entry["company"],
+                          **_meta(entry), "filing_date": entry["filing_date"],
+                          "paths": [d["path"] for d in entry["documents"]], "weight": band_sizes[band] / band_drawn[band], **info})
+    width = max(4, len(str(len(rows))))
+    rows = [{**row, "row_id": f"{prefix}{i:0{width}d}", "relationships": "", "notes": ""} for i, row in enumerate(rows, 1)]
+    return RecallDraw(rows, {"seed": seed, "all_sections": all_sections, "item_sections": sorted(RANDOM_SECTIONS),
+                             "eligible_filings": len(entries), "eligible_by_band": dict(sorted(band_sizes.items())),
+                             "documents": documents})
+
+
+def all_mentions(links: Mapping[str, Any]) -> dict[tuple[str, ...], dict[str, Any]]:
+    """resolve_semis.mentions over the all-years links, every filing included."""
+    out: dict[tuple[str, ...], dict[str, Any]] = {}
+    for _, filing in sorted(links.items()):
+        for link in filing["links"]:
+            key = words(link["counterparty"])
+            if link["role"] == "subsidiary" or not key:
+                continue
+            entry = out.setdefault(key, {"variants": Counter(), "roles": set(), "first_filing": link["filing_date"]})
+            entry["variants"][link["counterparty"]] += 1
+            entry["roles"].add(link["role"])
+            entry["first_filing"] = min(entry["first_filing"], link["filing_date"])
+    return out
+
+
+def judged_keys(rows: Iterable[Mapping[str, str]]) -> set[tuple[str, ...]]:
+    """The words keys and the resolver's matching keys of mentions already on a resolution sheet."""
+    out: set[tuple[str, ...]] = set()
+    for row in rows:
+        key = words(row["mention"])
+        out |= {key, resolve_semis._matchable(key)}
+    return out
+
+
+def draw_mentions(found: Mapping[tuple[str, ...], dict[str, Any]], judged: set[tuple[str, ...]], size: int = 0,
+                  seed: int = RESOLUTION_SEED) -> dict[tuple[str, ...], dict[str, Any]]:
+    """Every mention not judged before, or with `size`, a sample in proportion to the year band of its first filing."""
+    new = {k: v for k, v in found.items() if k not in judged and resolve_semis._matchable(k) not in judged}
+    if not size or size >= len(new):
+        return dict(sorted(new.items()))
+    rng = random.Random(seed)
+    by_band: dict[str, list[tuple[str, ...]]] = defaultdict(list)
+    for key in sorted(new):
+        by_band[year_band(new[key]["first_filing"])].append(key)
+    pools = {b: len(keys) for b, keys in by_band.items()}
+    chosen = [k for band, n in sorted(allocate(size, pools, pools).items()) for k in rng.sample(by_band[band], n)]
+    return {k: new[k] for k in sorted(chosen)}
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def resolve_with_current_code(found: Mapping[tuple[str, ...], dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The sheet rows as resolve_semis writes them, with past registrants, and what the answers depend on."""
+    past = resolve_semis.past_registrants(resolve_semis._pool())
+    names = resolve_semis._candidate_names(past)
+    rows = resolve_semis.resolve(dict(found), names, past, resolve_semis._listed())
+    history = resolve_semis.NAMES / "submissions"
+    by_key = {words(r["mention"]): r["mention"] for r in rows}
+    missing = {by_key[k]: sorted(c for c in names.get(resolve_semis._matchable(k), ()) if not (history / f"CIK{c}.json").exists())
+               for k in found}
+    digest = hashlib.sha256()
+    for path in sorted(history.glob("CIK*.json")):
+        digest.update(path.name.encode() + b"\0" + path.read_bytes() + b"\0")
+    inputs = {name: _sha256(resolve_semis.NAMES / name) for name in ("cik-lookup-data.txt", "company_tickers.json")}
+    return rows, {"inputs_sha256": {**inputs, "submissions": digest.hexdigest()},
+                  "candidates_without_history": {m: c for m, c in sorted(missing.items()) if c}}
+
+
+def resolver_hashes(package: Path = arm_tags.PACKAGE) -> dict[str, str]:
+    return {name: _sha256(package / name) for name in RESOLVER_SOURCES}
+
+
+def tags_record(sheet_name: str, recorded: str) -> dict[str, Any]:
+    return {"recorded": recorded,
+            "note": f"The model arms' code tags (extract/arm_tags.py) and the rules' hash when {sheet_name} was drawn, before any row "
+                    "was labelled. Runs under these tags are its unbiased model scores. Written once.",
+            "tags": arm_tags.current(), "rules_sha256": rules_sha256()}
+
+
+def _json(data: Any) -> str:
+    return json.dumps(data, indent=1, ensure_ascii=False) + "\n"
+
+
+def _refuse_existing(paths: Iterable[Path]) -> None:
+    existing = [str(p) for p in paths if p.exists()]
+    if existing:
+        raise SystemExit(f"{', '.join(existing)} exist(s) and may hold labels or a freeze; choose another --out or --name")
+
+
+def freeze_rules(sheet: Path, predictions: Path) -> None:
+    """score_relations --save, unchanged: the rules' predictions on every row but the EX-21 lists, under the rules' hash."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        code = score_relations.main([str(sheet), "--save", str(predictions)])
+    if code:
+        raise SystemExit(f"score_relations could not save {predictions}")
+
+
+def relations_paths(out: Path, name: str) -> tuple[Path, Path, Path, Path]:
+    stem = f"relations_{name}"
+    return out / f"{stem}.csv", out / f"{stem}_pools.json", out / f"predictions_rules_{name}.json", out / f"{stem}_arm_tags.json"
+
+
+def write_relations(out: Path, name: str, draw: Draw, recorded: str) -> list[Path]:
+    sheet, pools, predictions, tags = relations_paths(out, name)
+    _refuse_existing((sheet, pools, predictions, tags))
+    out.mkdir(parents=True, exist_ok=True)
+    _write(sheet, draw.rows)
+    pools.write_text(_json(draw.pools), encoding="utf-8")
+    freeze_rules(sheet, predictions)
+    tags.write_text(_json(tags_record(sheet.name, recorded)), encoding="utf-8")
+    return [sheet, pools, predictions, tags]
+
+
+def write_recall(out: Path, name: str, draw: RecallDraw, recorded: str, links_path: Path | None) -> list[Path]:
+    sheet, _, predictions, tags = relations_paths(out, name)
+    documents = out / f"relations_{name}_documents.json"
+    _refuse_existing((sheet, predictions, tags, documents))
+    record = dict(draw.documents)
+    if links_path is not None and links_path.exists():
+        links = json.loads(links_path.read_text(encoding="utf-8"))
+        slots = [d["slot"] for d in record["documents"]]
+        record["links_sha256"] = _sha256(links_path)
+        record["pipeline_links"] = {slot: links.get(slot, {}).get("links", []) for slot in slots}
+    out.mkdir(parents=True, exist_ok=True)
+    _write(sheet, draw.rows)
+    documents.write_text(_json(record), encoding="utf-8")
+    freeze_rules(sheet, predictions)
+    tags.write_text(_json(tags_record(sheet.name, recorded)), encoding="utf-8")
+    return [sheet, documents, predictions, tags]
+
+
+def write_resolution(out: Path, name: str, rows: list[dict[str, Any]], record: dict[str, Any], recorded: str) -> list[Path]:
+    sheet, freeze = out / f"resolution_{name}.csv", out / f"resolution_{name}_freeze.json"
+    _refuse_existing((sheet, freeze))
+    out.mkdir(parents=True, exist_ok=True)
+    with sheet.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=resolve_semis.COLUMNS)
+        writer.writeheader()
+        writer.writerows({c: row.get(c, "") for c in resolve_semis.COLUMNS} for row in rows)
+    predictions = {r["mention"]: {k: r[k] for k in ("cik", "registrant", "basis", "candidates")} for r in rows}
+    freeze.write_text(_json({"recorded": recorded,
+                             "note": f"The resolver's answers on {sheet.name} when it was drawn, before any verdict, with the hashes of "
+                                     "its code and the SEC name files it read. Written once.",
+                             "resolver_sha256": resolver_hashes(), **record, "predictions": predictions}), encoding="utf-8")
+    return [sheet, freeze]
+
+
+def score_resolution(sheet: Path, with_past: bool = True) -> int:
+    """resolve_semis --score on another sheet: its score() reads the module's SHEET, set here for the call only."""
+    saved = resolve_semis.SHEET
+    resolve_semis.SHEET = sheet
+    try:
+        return resolve_semis.score(with_past)
+    finally:
+        resolve_semis.SHEET = saved
+
+
+def _eligible(args: argparse.Namespace) -> tuple[dict[str, Any], Exclusions, list[dict[str, Any]]]:
+    manifest = json.loads((args.root / ALL_MANIFEST_NAME).read_text(encoding="utf-8"))
+    sheets = [args.labels / name for name in LABELLED_SHEETS] + list(args.exclude_sheet)
+    exclusions = read_exclusions(sheets, pinned_slots(args.root), args.exclude_registrants)
+    entries = eligible_entries(manifest, exclusions)
+    print(f"Eligible: {len(entries)} filings of {len({business(e['anchor']) for e in entries})} businesses "
+          f"(excluded: {len(exclusions.registrants)} businesses, {len(exclusions.slots)} filings on {len(sheets)} sheets).")
+    return manifest, exclusions, entries
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    for command in ("relations", "recall", "resolution"):
+        sub = commands.add_parser(command)
+        sub.add_argument("--out", type=Path, required=True, help="directory for the sheet and its freeze")
+        sub.add_argument("--root", type=Path, default=ROOT, help="the annotation directory the manifests and filings are in")
+        sub.add_argument("--labels", type=Path, default=ROOT / "labels", help="where the labelled sheets are read from")
+        sub.add_argument("--seed", type=int)
+        sub.add_argument("--name", default="recall" if command == "recall" else "eval")
+        if command != "resolution":
+            sub.add_argument("--exclude-sheet", type=Path, action="append", default=[], help="another sheet whose filings to leave out")
+            sub.add_argument("--exclude-registrants", type=lambda s: [x for x in s.split(",") if x], default=[],
+                             help="comma-separated registrants (manifest anchors) to leave out, beside the tuned ones")
+        if command == "relations":
+            sub.add_argument("--size", type=int, default=DEFAULT_SIZE)
+        if command == "recall":
+            sub.add_argument("--documents", type=int, default=DEFAULT_DOCUMENTS)
+            sub.add_argument("--item-sections", action="store_false", dest="all_sections", help="list only Items 1, 1A, 7 and 8")
+        if command == "resolution":
+            sub.add_argument("--size", type=int, default=0, help="mentions to sample; 0 takes every new mention")
+            sub.add_argument("--allow-missing-histories", action="store_true",
+                             help="draw even when a candidate's SEC history is not saved (listed in the freeze)")
+    scorer = commands.add_parser("score-resolution")
+    scorer.add_argument("sheet", type=Path)
+    scorer.add_argument("--no-past-registrants", action="store_false", dest="past_registrants")
+    args = parser.parse_args(argv)
+    recorded = date.today().isoformat()
+    if args.command == "score-resolution":
+        return score_resolution(args.sheet, args.past_registrants)
+    if args.command == "relations":
+        if not SIZE_RANGE[0] <= args.size <= SIZE_RANGE[1]:
+            parser.error(f"--size must be from {SIZE_RANGE[0]} to {SIZE_RANGE[1]}, the plan's evaluation sample")
+        _refuse_existing(relations_paths(args.out, args.name))
+        _, exclusions, entries = _eligible(args)
+        draw = draw_relations(relations_population(args.root, entries), exclusions, args.size,
+                              RELATIONS_SEED if args.seed is None else args.seed)
+        draw.pools["eligibility"] = {"filings": len(entries), "businesses": sorted({business(e["anchor"]) for e in entries}),
+                                     "excluded_businesses": sorted(exclusions.registrants),
+                                     "excluded_sheets": [Path(s).name for s in exclusions.sheets],
+                                     "excluded_filings_on_sheets": len(exclusions.slots)}
+        written = write_relations(args.out, args.name, draw, recorded)
+        drawn = Counter(r["frame"] for r in draw.rows)
+        print(f"{len(draw.rows)} rows to {written[0]}: {dict(drawn)}. Pool sizes: {draw.pools['pool_sizes']}")
+        return 0
+    if args.command == "recall":
+        if args.documents < 1:
+            parser.error("--documents must be at least 1")
+        sheet, _, predictions, tags = relations_paths(args.out, args.name)
+        _refuse_existing((sheet, predictions, tags))
+        _, _, entries = _eligible(args)
+        draw = draw_recall(args.root, entries, args.documents, RECALL_SEED if args.seed is None else args.seed, args.all_sections)
+        written = write_recall(args.out, args.name, draw, recorded, args.root / LINKS)
+        print(f"{len(draw.rows)} rows from {len(draw.documents['documents'])} documents to {written[0]}: "
+              f"{dict(Counter(r['frame'] for r in draw.rows))}")
+        return 0
+    if args.size < 0:
+        parser.error("--size must be 0 (every new mention) or more")
+    _refuse_existing((args.out / f"resolution_{args.name}.csv", args.out / f"resolution_{args.name}_freeze.json"))
+    labelled = args.labels / LABELLED_RESOLUTION
+    if not labelled.exists():
+        raise SystemExit(f"{labelled} does not exist; its mentions must be excluded")
+    links_path = args.root / LINKS
+    found = all_mentions(json.loads(links_path.read_text(encoding="utf-8")))
+    chosen = draw_mentions(found, judged_keys(read_sheet(labelled)), args.size, RESOLUTION_SEED if args.seed is None else args.seed)
+    rows, record = resolve_with_current_code(chosen)
+    unsaved = record["candidates_without_history"]
+    if unsaved and not args.allow_missing_histories:
+        raise SystemExit(f"{len(unsaved)} mention(s) have a candidate whose SEC history is not saved, so their answers would not "
+                         "test the dated-name rules; save those histories first, or pass --allow-missing-histories. Nothing written.")
+    record ={"links_sha256": _sha256(links_path), "mentions_in_links": len(found), **record}
+    written = write_resolution(args.out, args.name, rows, record, recorded)
+    print(f"{len(rows)} of {len(found)} mentions to {written[0]}: {dict(Counter(r['basis'] for r in rows))}; "
+          f"{len(record['candidates_without_history'])} with a candidate whose SEC history is not saved")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
