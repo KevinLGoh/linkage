@@ -86,7 +86,7 @@ class State:
 @dataclass(frozen=True)
 class Provenance:
     """How an assertion was extracted, as the extractor reported it. Stored with the assertion and written once with it;
-    `state()` does not read it."""
+    `state()` reads only `source_status` to keep historical claims from changing present state."""
     method: str | None = None         # text, table, xbrl, ex21 or llm
     role: str | None = None           # the counterparty's role as extracted: customer, supplier, subsidiary, competitor or partner
     source_status: str | None = None  # the extractor's own status, before mapping to a kind
@@ -97,7 +97,8 @@ class Provenance:
     source_check: bool | None = None
 
 
-_VISIBLE = ("SELECT a.relationship_id, a.id, a.kind, a.supersedes, a.valid_from, a.valid_to, a.exposure, d.published_at "
+_VISIBLE = ("SELECT a.relationship_id, a.id, a.kind, a.supersedes, a.valid_from, a.valid_to, a.exposure, a.source_status, "
+            "d.published_at "
             "FROM assertions a JOIN documents d ON d.id = a.document_id WHERE d.available_at <= ? {} "
             "ORDER BY a.relationship_id, d.published_at, a.ordinal, a.id")
 
@@ -114,14 +115,21 @@ def _derive(relationship_id: int, cutoff: datetime, visible: list[sqlite3.Row]) 
     if not decisive:
         return State(relationship_id, at, "proposed", claims=tuple(row["id"] for row in claims))
     positive = [row for row in decisive if row["kind"] in ("asserts", "corrects")]
-    latest = decisive[-1]
-    last_confirmed = max((row["published_at"] for row in positive), default=None)
+    confirming = [row for row in positive if row["source_status"] != "past"]
+    # A past claim proves that the link existed, but says nothing about its state when the filing became available.
+    # Keep it as evidence without letting it refresh, reactivate, or conflict with a present-state claim.
+    stateful = [row for row in decisive
+                if row["kind"] not in ("asserts", "corrects") or row["source_status"] != "past"]
+    latest = stateful[-1] if stateful else None
+    last_confirmed = max((row["published_at"] for row in confirming), default=None)
     exposures = tuple((row["id"], row["exposure"]) for row in positive if row["exposure"])
     common = dict(valid_from=min((r["valid_from"] for r in positive if r["valid_from"]), default=None),
                   last_confirmed_at=last_confirmed, evidence_count=len(positive), exposures=exposures,
                   claims=tuple(row["id"] for row in claims))
-    if any(row["kind"] == "negates" for row in decisive) and positive:
+    if any(row["kind"] == "negates" for row in stateful) and confirming:
         return State(relationship_id, at, "conflicted", **common)
+    if latest is None:
+        return State(relationship_id, at, "stale", **common)
     if latest["kind"] == "terminates":
         return State(relationship_id, at, "ended", **{**common, "valid_to": latest["valid_to"]})
     if latest["kind"] == "negates":
