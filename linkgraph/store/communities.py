@@ -1,8 +1,10 @@
-"""Deterministic Louvain community detection (Blondel et al., 2008) in pure Python, for the Gephi export.
+"""Deterministic community detection for the Gephi export: Leiden (Traag et al., 2019) when its packages are installed,
+else Louvain (Blondel et al., 2008) in pure Python.
 
-Louvain can return a community that is internally disconnected; Leiden (Traag et al., 2019) refines communities so each is
-connected, but needs a graph package that has not been approved. Results here depend only on the graph: nodes and
-candidate communities are visited in sorted order and ties are broken by the smallest label, never by hash order."""
+Louvain can return a community that is internally disconnected; Leiden refines communities so each is connected. Leiden
+needs `igraph` and `leidenalg` (`linkgraph/requirements-communities.txt`); without them `detect` falls back to Louvain and
+says so. Results depend only on the graph: nodes are taken in sorted order, Leiden runs from a fixed seed to convergence,
+and communities are numbered by size, never by hash order."""
 
 from __future__ import annotations
 
@@ -54,8 +56,7 @@ def louvain(nodes: Iterable[str], edges: Iterable[tuple[str, str, float]], resol
     groups: dict[int, list[str]] = defaultdict(list)
     for name, label in zip(names, membership):
         groups[label].append(name)
-    ranked = sorted(groups.values(), key=lambda group: (-len(group), group[0]))
-    return {name: rank for rank, group in enumerate(ranked) for name in group}
+    return _ranked(groups.values())
 
 
 def _one_level(adjacency: list[dict[int, float]], inner: list[float], resolution: float) -> list[int] | None:
@@ -88,6 +89,53 @@ def _one_level(adjacency: list[dict[int, float]], inner: list[float], resolution
                 community[i] = best
                 moved = moved_any = True
     return community if moved_any else None
+
+
+LEIDEN_SEED = 20261127
+
+
+def _ranked(groups: Iterable[list[str]]) -> dict[str, int]:
+    ranked = sorted((sorted(group) for group in groups), key=lambda group: (-len(group), group[0]))
+    return {name: rank for rank, group in enumerate(ranked) for name in group}
+
+
+def leiden(nodes: Iterable[str], edges: Iterable[tuple[str, str, float]], seed: int = LEIDEN_SEED) -> dict[str, int]:
+    """Leiden communities maximising modularity on the undirected graph, numbered like `louvain`'s. Parallel and reverse
+    edges are summed into one weighted edge, in sorted order, and the run iterates until no node moves. Raises ImportError
+    without igraph and leidenalg."""
+    import igraph
+    import leidenalg
+    edges = list(edges)
+    names = sorted(set(nodes) | {n for a, b, _ in edges for n in (a, b)})
+    index = {name: i for i, name in enumerate(names)}
+    weight: dict[tuple[int, int], float] = defaultdict(float)
+    for a, b, w in edges:
+        i, j = sorted((index[a], index[b]))
+        weight[(i, j)] += w
+    pairs = sorted(weight)
+    graph = igraph.Graph(n=len(names), edges=pairs, directed=False)
+    partition = leidenalg.find_partition(graph, leidenalg.ModularityVertexPartition, weights=[weight[p] for p in pairs],
+                                         n_iterations=-1, seed=seed)
+    groups: dict[int, list[str]] = defaultdict(list)
+    for name, label in zip(names, partition.membership):
+        groups[label].append(name)
+    return _ranked(groups.values())
+
+
+def detect(nodes: Iterable[str], edges: Iterable[tuple[str, str, float]], method: str = "auto") -> tuple[dict[str, int], str]:
+    """Communities and the method that found them, with its package versions: Leiden when installed (or required, with
+    method "leiden"), else Louvain (or forced, with "louvain")."""
+    nodes, edges = list(nodes), list(edges)
+    if method in ("auto", "leiden"):
+        try:
+            import igraph
+            import leidenalg
+        except ImportError:
+            if method == "leiden":
+                raise
+        else:
+            return leiden(nodes, edges), f"Leiden (leidenalg {leidenalg.version}, igraph {igraph.__version__}, seed {LEIDEN_SEED})"
+    return louvain(nodes, edges), "Louvain (pure Python)"
 
 
 def modularity(community: dict[str, int], edges: Iterable[tuple[str, str, float]], resolution: float = 1.0) -> float:

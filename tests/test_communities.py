@@ -1,4 +1,5 @@
-"""Deterministic Louvain communities for the Gephi export."""
+"""Deterministic Louvain and Leiden communities for the Gephi export. Leiden's tests run only where igraph and leidenalg
+are installed (linkgraph/requirements-communities.txt)."""
 
 import itertools
 import os
@@ -8,7 +9,14 @@ import sys
 import unittest
 from pathlib import Path
 
-from linkgraph.store.communities import louvain, modularity
+from linkgraph.store.communities import detect, leiden, louvain, modularity
+
+try:
+    import igraph  # noqa: F401
+    import leidenalg  # noqa: F401
+    HAVE_LEIDEN = True
+except ImportError:
+    HAVE_LEIDEN = False
 
 
 def clique(prefix: str, size: int) -> list[tuple[str, str, float]]:
@@ -62,6 +70,67 @@ class LouvainTest(unittest.TestCase):
         found = louvain([], clique("small", 3) + clique("big", 6))
         self.assertEqual(found["big0"], 0)
         self.assertEqual(found["small0"], 1)
+
+
+
+@unittest.skipUnless(HAVE_LEIDEN, "igraph and leidenalg are not installed")
+class LeidenTest(unittest.TestCase):
+    def test_two_cliques_joined_by_one_edge_are_two_communities(self):
+        edges = clique("a", 5) + clique("b", 4) + [("a0", "b0", 1)]
+        found = leiden([], edges)
+        self.assertEqual({found[f"a{i}"] for i in range(5)}, {0})
+        self.assertEqual({found[f"b{i}"] for i in range(4)}, {1})
+
+    def test_results_do_not_depend_on_input_order_or_direction(self):
+        rng = random.Random(3)
+        nodes = [f"n{i:02d}" for i in range(60)]
+        edges = [(a, b, rng.randint(1, 4)) for a, b in itertools.combinations(nodes, 2) if rng.random() < 0.08]
+        first = leiden(nodes, edges)
+        flipped = [(b, a, w) for a, b, w in reversed(edges)]
+        self.assertEqual(leiden(reversed(nodes), flipped), first)
+        self.assertGreaterEqual(modularity(first, edges), modularity(louvain(nodes, edges), edges) - 0.02)
+
+    def test_results_do_not_depend_on_the_hash_seed(self):
+        script = ("import random, itertools; from linkgraph.store.communities import leiden; r = random.Random(3); "
+                  "nodes = [f'n{i}' for i in range(60)]; "
+                  "edges = [(a, b, r.randint(1, 4)) for a, b in itertools.combinations(nodes, 2) if r.random() < 0.08]; "
+                  "print(sorted(leiden(set(nodes), edges).items()))")
+        root = Path(__file__).resolve().parent.parent
+        outputs = {subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True, cwd=root,
+                                  env={**os.environ, "PYTHONHASHSEED": seed}).stdout for seed in ("1", "2", "3")}
+        self.assertEqual(len(outputs), 1)
+
+    def test_every_community_is_connected(self):
+        rng = random.Random(7)
+        nodes = [f"n{i:03d}" for i in range(150)]
+        edges = [(a, b, 1) for a, b in itertools.combinations(nodes, 2) if rng.random() < 0.03]
+        found = leiden(nodes, edges)
+        neighbours = {n: set() for n in nodes}
+        for a, b, _ in edges:
+            neighbours[a].add(b)
+            neighbours[b].add(a)
+        for label in set(found.values()):
+            members = {n for n, c in found.items() if c == label}
+            reached, stack = {min(members)}, [min(members)]
+            while stack:
+                for m in neighbours[stack.pop()] & members - reached:
+                    reached.add(m)
+                    stack.append(m)
+            self.assertEqual(reached, members)
+
+
+class DetectTest(unittest.TestCase):
+    def test_the_method_is_named_and_louvain_can_be_forced(self):
+        edges = clique("a", 4) + clique("b", 4) + [("a0", "b0", 1)]
+        found, method = detect([], edges, "louvain")
+        self.assertEqual((found, method), (louvain([], edges), "Louvain (pure Python)"))
+        found, method = detect([], edges)
+        self.assertTrue(method.startswith("Leiden" if HAVE_LEIDEN else "Louvain"))
+
+    @unittest.skipIf(HAVE_LEIDEN, "igraph and leidenalg are installed")
+    def test_requiring_leiden_without_its_packages_fails(self):
+        with self.assertRaises(ImportError):
+            detect([], clique("a", 3), "leiden")
 
 
 if __name__ == "__main__":

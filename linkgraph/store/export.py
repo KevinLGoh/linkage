@@ -1,11 +1,12 @@
 """Export the graph as knowable at a cutoff to GEXF 1.3, for Gephi.
 
     python -m linkgraph.store.export [--db PATH] --cutoff YYYY-MM-DD [--out FILE.gexf] [--include-owns] [--include-prose-roles]
+                                     [--communities auto|leiden|louvain]
 
 Edges are the store's `snapshot(cutoff)`, so a later filing cannot change an earlier view. A relationship with only
 negating evidence, or only proposals, is left out. `owns` edges are left out unless asked for: the 2,500 Exhibit 21
-subsidiaries swamp the customer and supplier links. Communities come from deterministic Louvain (communities.py), a
-stand-in for Leiden."""
+subsidiaries swamp the customer and supplier links. Communities come from Leiden when igraph and leidenalg are installed,
+else from deterministic Louvain (communities.py); the method is printed and written into the file's description."""
 
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from .communities import louvain
+from .communities import detect
 from .load import DEFAULT_DB, STATE_SUFFIX
 from .temporal import Store
 
@@ -88,17 +89,20 @@ def labels(store: Store, cutoff: datetime, nodes: set[str]) -> dict[str, str]:
     return out
 
 
-def communities(nodes: set[str], links: list[Edge]) -> dict[str, int]:
-    """Louvain communities of the undirected graph, each edge weighted like the GEXF weight: its evidence count, floored
-    at 1 so an edge known only from a termination still counts. Numbered from 0 by size, largest first."""
-    return louvain(nodes, [(link.source, link.target, max(1, link.evidence_count)) for link in links])
+def communities(nodes: set[str], links: list[Edge], method: str = "auto") -> tuple[dict[str, int], str]:
+    """Communities of the undirected graph and the method that found them (`communities.detect`), each edge weighted like
+    the GEXF weight: its evidence count, floored at 1 so an edge known only from a termination still counts. Numbered from 0
+    by size, largest first."""
+    return detect(nodes, [(link.source, link.target, max(1, link.evidence_count)) for link in links], method)
 
 
-def gexf(links: list[Edge], names: dict[str, str], community: dict[str, int], cutoff: datetime) -> ET.ElementTree:
+def gexf(links: list[Edge], names: dict[str, str], community: dict[str, int], cutoff: datetime,
+         method: str = "") -> ET.ElementTree:
     root = ET.Element("gexf", {"xmlns": GEXF_NS, "version": "1.3"})
     meta = ET.SubElement(root, "meta")
     ET.SubElement(meta, "creator").text = "linkgraph.store.export"
-    ET.SubElement(meta, "description").text = f"Company links knowable at {cutoff.isoformat()}"
+    ET.SubElement(meta, "description").text = (f"Company links knowable at {cutoff.isoformat()}"
+                                               + (f"; communities by {method}" if method else ""))
     graph = ET.SubElement(root, "graph", {"mode": "static", "defaultedgetype": "directed"})
     for cls, fields in (("node", (("kind", "string"), ("sector", "string"), ("community", "integer"))),
                         ("edge", (("relation", "string"), ("status", "string"), ("evidence_count", "integer"),
@@ -131,14 +135,14 @@ def gexf(links: list[Edge], names: dict[str, str], community: dict[str, int], cu
     return ET.ElementTree(root)
 
 
-def export(store: Store, cutoff: datetime, out: Path, include_owns: bool = False,
-           include_prose: bool = False) -> tuple[list[Edge], dict[str, str], dict[str, int]]:
+def export(store: Store, cutoff: datetime, out: Path, include_owns: bool = False, include_prose: bool = False,
+           method: str = "auto") -> tuple[list[Edge], dict[str, str], dict[str, int], str]:
     links = edges(store, cutoff, include_owns, include_prose)
     nodes = {n for link in links for n in (link.source, link.target)}
     names = labels(store, cutoff, nodes)
-    community = communities(nodes, links)
-    gexf(links, names, community, cutoff).write(out, encoding="utf-8", xml_declaration=True)
-    return links, names, community
+    community, found_by = communities(nodes, links, method)
+    gexf(links, names, community, cutoff, found_by).write(out, encoding="utf-8", xml_declaration=True)
+    return links, names, community, found_by
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -148,6 +152,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, help="default: semis_<cutoff>.gexf next to the database")
     parser.add_argument("--include-owns", action="store_true", help="also export Exhibit 21 ownership edges")
     parser.add_argument("--include-prose-roles", action="store_true", help="also export competitor and partner edges")
+    parser.add_argument("--communities", choices=("auto", "leiden", "louvain"), default="auto",
+                        help="auto: Leiden when igraph and leidenalg are installed, else Louvain (default: %(default)s)")
     args = parser.parse_args(argv)
     if not args.db.exists():
         print(f"{args.db} not found; build it with python -m linkgraph.store.load", file=sys.stderr)
@@ -155,11 +161,12 @@ def main(argv: list[str] | None = None) -> int:
     cutoff = parse_cutoff(args.cutoff)
     suffix = ("_owns" if args.include_owns else "") + ("_prose" if args.include_prose_roles else "")
     out = args.out or args.db.parent / f"semis_{args.cutoff[:10]}{suffix}.gexf"
-    links, names, community = export(Store(str(args.db)), cutoff, out, args.include_owns, args.include_prose_roles)
+    links, names, community, found_by = export(Store(str(args.db)), cutoff, out, args.include_owns, args.include_prose_roles,
+                                               args.communities)
     print(f"cutoff {cutoff.isoformat()}: {len(names)} nodes, {len(links)} edges")
     print("edges: " + ", ".join(f"{k} {v}" for k, v in sorted(Counter((e.type, e.status) for e in links).items())))
     sizes = Counter(community.values())
-    print(f"communities: {len(sizes)}")
+    print(f"communities: {len(sizes)}, by {found_by}")
     for index, size in sorted(sizes.items(), key=lambda item: (-item[1], item[0]))[:5]:
         members = sorted((n for n, c in community.items() if c == index), key=lambda n: (not n.startswith("business:"), n))
         print(f"  {index}: {size} nodes, e.g. {', '.join(names[n] for n in members[:6])}")

@@ -230,8 +230,9 @@ class ExportTest(Loaded):
     def test_communities_are_deterministic_and_ranked_by_size(self):
         links = edges(self.store, parse_cutoff("2020-01-01"))
         nodes = {n for e in links for n in (e.source, e.target)}
-        first = communities(nodes, links)
-        self.assertEqual(first, communities(set(sorted(nodes, reverse=True)), list(reversed(links))))
+        first, method = communities(nodes, links)
+        self.assertEqual(first, communities(set(sorted(nodes, reverse=True)), list(reversed(links)))[0])
+        self.assertTrue(method.startswith(("Leiden", "Louvain")))
         self.assertEqual(first["business:amkor"], first["name:apple"])
         self.assertNotEqual(first["business:amkor"], first["business:nvidia"])
         self.assertEqual(first["business:amkor"], 0)
