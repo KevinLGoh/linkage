@@ -61,7 +61,8 @@ def mentions() -> dict[tuple[str, ...], dict[str, Any]]:
     for filing in links.values():
         if filing["holdout"]:
             continue
-        for link in filing["links"]:
+        # Subsidiaries are the issuer's own entities, which almost never trade; the test is of the firms it deals with.
+        for link in (l for l in filing["links"] if l["role"] != "subsidiary"):
             key = words(link["counterparty"])
             if not key:
                 continue
