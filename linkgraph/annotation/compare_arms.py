@@ -134,8 +134,6 @@ def sheet_report(labels: Path, stem: str, root: Path = ROOT) -> str:
     if pools_path.exists():
         pools = json.loads(pools_path.read_text(encoding="utf-8"))
         weights = stratum_weights(rows, pools["pool_sizes"])
-        if pools.get("rules_sha256") != rules_sha256():
-            lines.append("extract/rules.py changed since this sheet's pools were counted, so the weighted figures are approximate.")
     else:
         lines.append(f"No {pools_path.name}, so there are no weighted figures.")
     sheet_arms = arms(labels, stem)

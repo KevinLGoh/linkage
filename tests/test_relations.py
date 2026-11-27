@@ -83,6 +83,21 @@ class ScoreTest(unittest.TestCase):
         # Acme is a false positive standing for nine passages; Dell, in r001, for one.
         self.assertEqual(weighted["precision"], "1.0/11.0 (9%)")
 
+    def test_stratum_weights_do_not_depend_on_the_rules(self):
+        from unittest import mock
+        from linkgraph.annotation.score_relations import stratum_weights
+        plain = "We design and sell integrated circuits through our network of distributors and our own sales force worldwide."
+        rows = [row("r001", "random", "none", plain), row("r002", "rules_v2", "none", plain), row("r003", "random", "none", plain)]
+        pools = {"random": 100, "rules_v2": 10}
+        found = [rules.Candidate(counterparty="Acme Corp.", role="customer", status="current", exposure="", quote=plain)]
+        weights = []
+        for extracted in ([], found):
+            with mock.patch.object(rules, "extract", return_value=extracted) as extract:
+                weights.append(stratum_weights(rows, pools))
+            extract.assert_not_called()
+        self.assertEqual(weights[0], weights[1])
+        self.assertEqual(weights[0], {"r001": 50.0, "r002": 10.0, "r003": 50.0})
+
     def test_exposure_key(self):
         from linkgraph.annotation.score_relations import exposure_key
         self.assertEqual(exposure_key("25 % of net revenue"), exposure_key("25.0% revenue"))
