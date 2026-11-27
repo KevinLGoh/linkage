@@ -17,8 +17,10 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import os
 import re
 import sys
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -116,7 +118,8 @@ PROTOTYPE_ANCHORS = (
     Anchor("atmel", "acquired", "872448", "ATMEL"),
     Anchor("fairchild", "acquired", "1036960", "FAIRCHILD SEMICONDUCTOR"),
     Anchor("microsemi", "acquired", "310568", "MICROSEMI"),
-    Anchor("idt", "acquired", "703361", "INTEGRATED DEVICE TECHNOLOGY"),
+    # EDGAR gives today's name: Renesas bought Integrated Device Technology in 2019 and renamed the registrant.
+    Anchor("idt", "acquired", "703361", "Renesas Electronics America"),
     Anchor("cavium", "acquired", "1175609", "CAVIUM"),
 )
 ANCHOR_SETS = {"core": ANCHORS, "prototype": PROTOTYPE_ANCHORS}
@@ -351,6 +354,24 @@ def verify(root: Path, name: str = MANIFEST_NAME) -> int:
     return 1 if bad or not checked else 0
 
 
+@contextmanager
+def exclusive(root: Path, name: str):
+    """Hold a lock while a fetch writes the named manifest. Two fetches at once would write the same temporary files and
+    overwrite each other's manifest saves, so a second one is refused."""
+    lock = root / f".{name}.lock"
+    try:
+        handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        raise SystemExit(f"Another fetch is writing {name} ({lock} exists). Wait for it to finish. If none is running, "
+                         "delete that file and run again.") from None
+    try:
+        os.write(handle, f"{os.getpid()}\n".encode())
+        os.close(handle)
+        yield
+    finally:
+        lock.unlink(missing_ok=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     mode = parser.add_mutually_exclusive_group()
@@ -369,10 +390,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.verify:
         return verify(args.root, ALL_MANIFEST_NAME if args.all_years else MANIFEST_NAME)
     if args.all_years:
-        return fetch_all_years(args.root, ANCHOR_SETS[args.set])
+        with exclusive(args.root, ALL_MANIFEST_NAME):
+            return fetch_all_years(args.root, ANCHOR_SETS[args.set])
     if args.set != "core":
         parser.error(f"{MANIFEST_NAME} holds the core set only; use --all-years for --set {args.set}")
-    return fetch(args.root)
+    with exclusive(args.root, MANIFEST_NAME):
+        return fetch(args.root)
 
 
 if __name__ == "__main__":

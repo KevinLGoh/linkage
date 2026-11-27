@@ -28,6 +28,20 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual([f["filing_date"] for f in chosen], ["2009-01-05", "2017-03-01", "2024-02-01", "2025-12-31"])
 
 
+class LockTest(unittest.TestCase):
+    def test_a_second_fetch_on_one_manifest_is_refused(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with fetch_semis.exclusive(root, "m.json"):
+                with self.assertRaises(SystemExit):
+                    with fetch_semis.exclusive(root, "m.json"):
+                        pass
+                with fetch_semis.exclusive(root, "other.json"):
+                    pass
+            self.assertEqual(list(root.iterdir()), [])
+
+
 class TransitionReportTest(unittest.TestCase):
     def test_only_the_all_years_mode_asks_for_10kt(self):
         with mock.patch.object(fetch_semis.index, "list_filings", return_value=[]) as listed:
