@@ -1,0 +1,4 @@
+# The structured branch (linkgraph/structured) needs edgartools. It is pinned exactly: its output feeds stored results, and
+# structured/edgartools.py refuses any other version. Move the pin only with a rerun of the section join and the fact
+# comparison on the corpus. Install with: python3 -m pip install -r linkgraph/requirements-structured.txt
+edgartools==6.4.0
