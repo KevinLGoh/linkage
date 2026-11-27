@@ -125,6 +125,33 @@ class CompareArmsTest(unittest.TestCase):
     def test_a_fresh_sheet_without_a_freeze_says_so(self):
         self.assertIn("the rules were not frozen on this sheet", self.table("relations_fresh")[0])
 
+    def add_run(self, stem, name):
+        runs = self.labels / "runs" / stem
+        runs.mkdir(parents=True, exist_ok=True)
+        (runs / f"{name}.json").write_text(json.dumps(LLM))
+
+    def test_on_the_fresh_sheet_runs_under_later_code_are_marked(self):
+        from linkgraph.extract import arm_tags
+        recorded = arm_tags.current()
+        (self.labels / "relations_fresh_arm_tags.json").write_text(json.dumps({"tags": recorded}))
+        self.add_run("relations_fresh", f"hybrid_v1_m_{recorded['hybrid']}")
+        self.add_run("relations_fresh", "hybrid_v1_m_code-0123456789ab")
+        text, rows = self.table("relations_fresh")
+        self.assertIn(f"hybrid_v1_m_{recorded['hybrid']}", rows)
+        self.assertIn("hybrid_v1_m_code-0123456789ab (code changed since the freeze)", rows)
+        self.assertIn("the unmarked runs are its unbiased model scores", text)
+
+    def test_on_other_sheets_runs_under_older_code_are_marked(self):
+        from linkgraph.extract import arm_tags
+        self.add_run("relations_dev", f"llm_v1_m_{arm_tags.tag('llm')}")
+        self.add_run("relations_dev", "llm_v1_m_code-0123456789ab")
+        rows = self.table()[1]
+        self.assertIn(f"llm_v1_m_{arm_tags.tag('llm')}", rows)
+        self.assertIn("llm_v1_m_code-0123456789ab (older code)", rows)
+
+    def test_without_recorded_tags_the_fresh_sheet_says_so(self):
+        self.assertIn("no model run is known to be unbiased", self.table("relations_fresh")[0])
+
     def test_ex21_summary(self):
         errors = [{"labelled": 10, "counted": 10, "listed": 9, "relative_error": 0.0, "listed_error": 0.1},
                   {"labelled": 20, "counted": 23, "listed": 20, "relative_error": 0.15, "listed_error": 0.0}]

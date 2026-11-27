@@ -3,7 +3,8 @@
     python3 -m linkgraph.annotation.compare_arms [--out report.md]
 
 The arms are the live rules, the saved rules predictions (development sheet only), and every predictions file under
-labels/runs/<sheet stem>/: model runs (llm_*, hybrid_*) and semantic-check outputs (*.verified.json). The headline figures
+labels/runs/<sheet stem>/: model runs (llm_*, hybrid_*) and semantic-check outputs (*.verified.json), each named with the
+code tag it ran under (extract/arm_tags.py), so runs under older code are kept and marked. The headline figures
 are score_relations.supply_scores: named customers and suppliers only. A file that cannot be read gets a row saying why,
 since other runs may be writing their files while this one reads them."""
 
@@ -16,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..extract import rules
+from ..extract import arm_tags, rules
 from .check_relations import ROOT, parse, read_sheet
 from .relations_sheet import rules_sha256
 from .score_relations import Predictor, rules_predictor, stratum_weights, subsidiary_errors, supply_scores
@@ -30,6 +31,9 @@ SAVED_RULES = {"relations_dev": (("rules, frozen", "predictions_rules_frozen.jso
 # The rules' predictions on a sheet drawn after the rules were frozen, saved before any of it was labelled. However often the
 # sheet is scored, and however the rules change afterwards, these stay the one unbiased rules score on it.
 FROZEN = {"relations_fresh": "predictions_rules_fresh.json"}
+# The model arms' code tags (extract/arm_tags.py) recorded on such a sheet before any of it was labelled: runs under these
+# tags are its unbiased model scores, and runs under later code are kept beside them, marked.
+FROZEN_TAGS = {"relations_fresh": "relations_fresh_arm_tags.json"}
 FIELDS = ("counterparty", "role", "status", "exposure", "quote")
 COLUMNS = ("Arm", "Rows", "Precision", "Recall", "Precision, weighted", "Recall, weighted", "Status", "Exposure", "All roles recall",
            "All roles, weighted")
@@ -145,6 +149,16 @@ def sheet_report(labels: Path, stem: str, root: Path = ROOT) -> str:
             lines.append("extract/rules.py changed since the rules were frozen on this sheet: only \"rules, frozen\" is an unbiased "
                          "rules score here, and hybrid runs embed the live rules." if changed else
                          "The live rules are the ones frozen on this sheet, so both rules rows are its unbiased score.")
+    reference, mark = set(arm_tags.current().values()), " (older code)"
+    if stem in FROZEN_TAGS:
+        recorded = labels / FROZEN_TAGS[stem]
+        if recorded.exists():
+            reference = set(json.loads(recorded.read_text(encoding="utf-8"))["tags"].values())
+            mark = " (code changed since the freeze)"
+            lines.append("A model run marked \"code changed since the freeze\" ran under code changed after this sheet was frozen; "
+                         "the unmarked runs are its unbiased model scores.")
+        else:
+            lines.append(f"No {recorded.name}: no model run is known to be unbiased on this sheet.")
     lines += ["", "| " + " | ".join(COLUMNS) + " |", "|" + "---|" * len(COLUMNS)]
     for arm in sheet_arms:
         cells = arm_cells(arm, rows, weights)
@@ -152,6 +166,8 @@ def sheet_report(labels: Path, stem: str, root: Path = ROOT) -> str:
             cells[0] += " (scored before)"
         if changed and arm.name == "rules, live":
             cells[0] += " (changed since the freeze)"
+        if not arm_tags.tags_in(arm.name) <= reference:
+            cells[0] += mark
         lines.append("| " + " | ".join(cells) + " |")
     lines.append("")
     if any(r["frame"] == "ex21" for r in labelled):
