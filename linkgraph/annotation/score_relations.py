@@ -24,8 +24,7 @@ from ..core import refs
 from ..documents import blocks
 from ..extract import rules
 from ..extract.subsidiaries import subsidiaries
-from .check_relations import DEFAULT_SHEET, ROOT, parse, read_sheet
-from .fetch_semis import MANIFEST_NAME
+from .check_relations import DEFAULT_SHEET, ROOT, parse, pinned_slots, read_sheet
 from .measure_semis import subsidiary_rows
 from .relations_sheet import ROW_SEPARATOR, TABLES_FRAME, rules_sha256
 
@@ -185,7 +184,7 @@ def supply_scores(rows: list[dict[str, str]], predict: Predictor,
 
 def subsidiary_errors(rows: list[dict[str, str]], root: Path = ROOT) -> list[dict[str, Any]]:
     """The rule count of each labelled subsidiary list against the labelled count."""
-    manifest = json.loads((root / MANIFEST_NAME).read_text(encoding="utf-8"))["slots"]
+    manifest = pinned_slots(root)
     out = []
     for row in rows:
         gold = parse(row.get("relationships", ""))

@@ -4,6 +4,7 @@
     python3 -m linkgraph.annotation.relations_sheet --add-rules-frame    # appends the rules_v2 frame and the pool sizes
     python3 -m linkgraph.annotation.relations_sheet --add-tables-frame   # appends the tables frame and recounts the pools
     python3 -m linkgraph.annotation.relations_sheet --draw-holdout       # the holdout sheet, once the rules are frozen
+    python3 -m linkgraph.annotation.relations_sheet --draw-fresh-holdout # a fresh one from the prototype registrants
 
 The holdout businesses are drawn from the business list and HOLDOUT_SEED alone, before any passage is read, and no row comes
 from them. Offline: it reads only the bytes pinned in semis_manifest.json."""
@@ -26,7 +27,7 @@ from ..extract import rules
 from ..extract.tables import customer_tables
 from ..sources.sec import delivery
 from .check_truth import squeeze
-from .fetch_semis import ANCHORS, MANIFEST_NAME
+from .fetch_semis import ALL_MANIFEST_NAME, ANCHORS, MANIFEST_NAME, PROTOTYPE_ANCHORS
 from .measure_semis import CUSTOMER, PERCENT, REVENUE, _named
 
 HOLDOUT_SEED = 20261127
@@ -39,8 +40,11 @@ RULES_FRAME, RULES_FRAME_SIZE, RULES_SEED = "rules_v2", 20, 20261129
 # The holdout sheet: the same frames from the five held-out businesses, drawn once the rules were frozen. Its filings are
 # fewer, so its frames are smaller.
 HOLDOUT_SHEET = Path("labels") / "relations_holdout.csv"
-HOLDOUT_POOLS = Path("labels") / "relations_holdout_pools.json"
 HOLDOUT_SAMPLE_SEED = 20261201
+# The fresh holdout: the prototype registrants, which no rule has seen, from the all-years manifest. The first holdout was
+# used once its score had shaped the rules.
+FRESH_SHEET = Path("labels") / "relations_fresh.csv"
+FRESH_SAMPLE_SEED = 20261202
 HOLDOUT_FRAME_SIZES = {"rule_named": 25, "rule_unnamed": 15, "hard": 20, "random": 30, "ex21": 5, "rules_v2": 10, "tables": 8}
 # Customer tables, whose passages carry no text: the introducing sentence and the rows, joined by ROW_SEPARATOR.
 TABLES_FRAME, TABLES_FRAME_SIZE, TABLES_SEED = "tables", 10, 20261130
@@ -164,7 +168,8 @@ def stratum(row: dict[str, Any]) -> str | None:
     frame = frame_of(row)
     if frame:
         return frame
-    if rules.extract(row["text"], row["issuer"]):
+    # Customer and supplier candidates only: the strata were drawn before the rules read rivals and partners.
+    if any(c.role in ("customer", "supplier") for c in rules.extract(row["text"], row["issuer"])):
         return RULES_FRAME
     return "random" if row["section"] in RANDOM_SECTIONS and len(row["text"]) >= 80 else None
 
@@ -187,14 +192,29 @@ def table_rows(root: Path, entry: dict[str, Any]) -> list[dict[str, Any]]:
             for t in customer_tables(narrative, content, document.encoding)]
 
 
-def strata(root: Path, held_out: bool = False) -> dict[str, list[dict[str, Any]]]:
-    """Every row each frame could draw, from the development filings, or with `held_out` from the holdout businesses'."""
-    manifest = json.loads((root / MANIFEST_NAME).read_text(encoding="utf-8"))
-    held = holdout_businesses()
-    pools: dict[str, list[dict[str, Any]]] = {}
+def select_entries(manifest: dict[str, Any], held_out: bool = False, businesses: set[str] | None = None) -> list[dict[str, Any]]:
+    """The pinned filings a sheet draws from: the development businesses', the holdout businesses' with `held_out`, or,
+    given `businesses`, exactly theirs."""
+    held, fresh = holdout_businesses(), fresh_businesses()
+    out = []
     for _, entry in sorted(manifest["slots"].items()):
-        if entry.get("status") != "ok" or (business(entry["anchor"]) in held) != held_out:
-            continue
+        name = business(entry["anchor"])
+        if businesses is not None:
+            chosen = name in businesses
+        else:
+            # The prototype registrants are kept for the fresh holdout, so neither earlier sheet may draw from them.
+            chosen = name not in fresh and (name in held) == held_out
+        if entry.get("status") == "ok" and chosen:
+            out.append(entry)
+    return out
+
+
+def strata(root: Path, held_out: bool = False, manifest_name: str = MANIFEST_NAME,
+           businesses: set[str] | None = None) -> dict[str, list[dict[str, Any]]]:
+    """Every row each frame could draw, from the filings `select_entries` chooses."""
+    manifest = json.loads((root / manifest_name).read_text(encoding="utf-8"))
+    pools: dict[str, list[dict[str, Any]]] = {}
+    for entry in select_entries(manifest, held_out, businesses):
         for row in filing_passages(root, entry):
             name = stratum(row)
             if name:
@@ -219,19 +239,31 @@ def _write_pools(root: Path, pools: dict[str, list[dict[str, Any]]]) -> dict[str
     return sizes
 
 
-def draw_holdout(root: Path) -> int:
-    """Write the holdout sheet. It prints counts only, so drawing it does not show its passages."""
-    path = root / HOLDOUT_SHEET
+def fresh_businesses() -> set[str]:
+    return {business(anchor.key) for anchor in PROTOTYPE_ANCHORS}
+
+
+def draw_holdout(root: Path, sheet: Path = HOLDOUT_SHEET, manifest_name: str = MANIFEST_NAME, businesses: set[str] | None = None,
+                 seed: int = HOLDOUT_SAMPLE_SEED, prefix: str = "h") -> int:
+    """Write a holdout sheet, by default the first one, from the holdout businesses. It prints counts only, so drawing it
+    does not show its passages."""
+    path = root / sheet
     if path.exists():
         raise SystemExit(f"{path} exists and may hold labels; move it away to draw again")
-    pools = strata(root, held_out=True)
-    rng = random.Random(HOLDOUT_SAMPLE_SEED)
+    if businesses is not None:
+        if not (root / manifest_name).exists():
+            raise SystemExit(f"{manifest_name} does not exist yet: run fetch_semis --all-years --set prototype first")
+        manifest = json.loads((root / manifest_name).read_text(encoding="utf-8"))
+        if not select_entries(manifest, businesses=businesses):
+            raise SystemExit(f"{manifest_name} has no pinned filing of these businesses yet; fetch them first")
+    pools = strata(root, held_out=True, manifest_name=manifest_name, businesses=businesses)
+    rng = random.Random(seed)
     seen: set[str] = set()
     rows = [{**row, "frame": frame} for frame, size in HOLDOUT_FRAME_SIZES.items() for row in _take(pools.get(frame, []), size, rng, seen)]
     rng.shuffle(rows)
-    _write(path, [{**row, "row_id": f"h{i:03d}", "relationships": "", "notes": ""} for i, row in enumerate(rows, 1)])
+    _write(path, [{**row, "row_id": f"{prefix}{i:03d}", "relationships": "", "notes": ""} for i, row in enumerate(rows, 1)])
     sizes = {name: len(pool) for name, pool in sorted(pools.items())}
-    (root / HOLDOUT_POOLS).write_text(json.dumps({"rules_sha256": rules_sha256(), "pool_sizes": sizes}, indent=1) + "\n",
+    (root / sheet.with_name(sheet.stem + "_pools.json")).write_text(json.dumps({"rules_sha256": rules_sha256(), "pool_sizes": sizes}, indent=1) + "\n",
                                       encoding="utf-8")
     counts = {frame: sum(1 for r in rows if r["frame"] == frame) for frame in HOLDOUT_FRAME_SIZES}
     print(f"{len(rows)} rows to {path}: {counts}. Pool sizes: {sizes}")
@@ -281,9 +313,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--add-rules-frame", action="store_true", help="append the rules_v2 frame and write the pool sizes")
     parser.add_argument("--add-tables-frame", action="store_true", help="append the tables frame and recount the pool sizes")
     parser.add_argument("--draw-holdout", action="store_true", help="write the holdout sheet; prints counts only")
+    parser.add_argument("--draw-fresh-holdout", action="store_true",
+                        help="write the fresh holdout from the prototype registrants in --manifest; prints counts only")
+    parser.add_argument("--manifest", default=ALL_MANIFEST_NAME, help="manifest for --draw-fresh-holdout (default: %(default)s)")
     args = parser.parse_args(argv)
     if args.draw_holdout:
         return draw_holdout(args.root)
+    if args.draw_fresh_holdout:
+        return draw_holdout(args.root, FRESH_SHEET, args.manifest, fresh_businesses(), FRESH_SAMPLE_SEED, "f")
     if args.add_rules_frame:
         return add_rules_frame(args.root)
     if args.add_tables_frame:

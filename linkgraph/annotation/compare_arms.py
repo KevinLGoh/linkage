@@ -22,7 +22,7 @@ from .relations_sheet import rules_sha256
 from .score_relations import Predictor, rules_predictor, stratum_weights, subsidiary_errors, supply_scores
 
 LABELS = ROOT / "labels"
-SHEETS = ("relations_dev", "relations_holdout")
+SHEETS = ("relations_dev", "relations_holdout", "relations_fresh")
 HOLDOUT = "relations_holdout"
 SAVED_RULES = {"relations_dev": (("rules, frozen", "predictions_rules_frozen.json"), ("rules, baseline", "predictions_rules_baseline.json"),
                                  ("rules, with tables", "predictions_rules_tables.json"))}
@@ -149,9 +149,11 @@ def report(labels: Path = LABELS, root: Path = ROOT, stems: tuple[str, ...] = SH
     head = ["# Extraction arms", "",
             f"Live rules: extract/rules.py sha256 {rules_sha256()[:12]}. Precision and recall cover named customers and suppliers; "
             "status and exposure are judged on matched links; all roles recall adds partners, competitors, parents and subsidiaries "
-            "named in prose, which no arm targets yet. Unweighted cells give counts; weighted ones weight each row by its stratum's "
+            "named in prose, which only the model arms and the newest rules for rivals and partners target. Unweighted cells give counts; weighted ones weight each row by its stratum's "
             "pool. Rows is the labelled passage rows an arm answered.", ""]
-    return "\n".join(head) + "\n" + "\n".join(sheet_report(labels, stem, root) for stem in stems)
+    # The fresh holdout appears once it has been drawn.
+    present = [stem for stem in stems if (labels / f"{stem}.csv").exists()]
+    return "\n".join(head) + "\n" + "\n".join(sheet_report(labels, stem, root) for stem in present)
 
 
 def main(argv: list[str] | None = None) -> int:

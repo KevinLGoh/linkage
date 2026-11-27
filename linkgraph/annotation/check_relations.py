@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Callable
 
 from .check_truth import document_text, squeeze
-from .fetch_semis import MANIFEST_NAME
+from .fetch_semis import ALL_MANIFEST_NAME, MANIFEST_NAME
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_SHEET = ROOT / "labels" / "relations_dev.csv"
@@ -79,9 +79,20 @@ def read_sheet(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(handle))
 
 
+def pinned_slots(root: Path) -> dict[str, dict]:
+    """Every pinned filing by slot, from the sampled manifest and, once fetched, the all-years one, which the fresh holdout
+    draws from. A filing in both has the same slot and pins in each."""
+    slots: dict[str, dict] = {}
+    for name in (ALL_MANIFEST_NAME, MANIFEST_NAME):
+        path = root / name
+        if path.exists():
+            slots.update(json.loads(path.read_text(encoding="utf-8"))["slots"])
+    return slots
+
+
 def _document_texts(root: Path) -> Callable[[str, str], str]:
     """A reader of each pinned document's squeezed text, by slot and name, reading each file once."""
-    manifest = json.loads((root / MANIFEST_NAME).read_text(encoding="utf-8"))["slots"]
+    manifest = pinned_slots(root)
     texts: dict[tuple[str, str], str] = {}
 
     def text(slot: str, name: str) -> str:
