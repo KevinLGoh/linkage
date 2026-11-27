@@ -6,8 +6,9 @@ checking that a quoted passage is in the filing. Extraction, entity resolution, 
 and everything in "Use the graph" are still to be written.
 
 Run from `linkage/`, because the package is imported by name. It needs Python 3.12 and the standard library only, except
-for `search/dense.py` (see `requirements-dense.txt`) and `benchmarks/parsing/` (lxml, BeautifulSoup and edgartools as
-optional candidates).
+for `search/dense.py` (see `requirements-dense.txt`), Leiden communities in the Gephi export (see
+`requirements-communities.txt`; without them the export uses Louvain and says so) and `benchmarks/parsing/` (lxml,
+BeautifulSoup and edgartools as optional candidates).
 
 ```python
 from linkgraph import filing
@@ -34,7 +35,9 @@ filing.read_table(accession="0000104169-17-000021", ticker="WMT", narrative_id="
 | `checks/` | Verify assertions | Check 1 of 4, the source check: a quote is in the named passage or table row |
 | `filing.py` | Verify assertions | One filing end to end: `load`, `exhibits`, and `read_table` and `verify_citations` on the filing or one exhibit |
 | `llm/` | Extract links | One interface to a hosted or local model; cost per request |
-| `annotation/` | Phase 0 annotation | Label file checkers and the corpus fetcher |
+| `extract/` | Extract links | The benchmark arms: rules on a passage's text and tables, an LLM through one frozen prompt, the hybrid of the two, and a model's semantic check of each claim |
+| `store/` | Store | The bitemporal relationship store on SQLite (`temporal.py`), its loader from extracted links, a Gephi export, and the company master |
+| `annotation/` | Phase 0 annotation | Label file checkers, the corpus fetchers, and the semiconductor corpus's labelling, scoring and coverage scripts |
 | `benchmarks/parsing/` | Parse and chunk | Run other parsers' trees through the same block rules; add Docling here |
 | `docs/foundation/` | | How the parsing and search were designed and measured |
 
@@ -51,6 +54,8 @@ Each can be exported in the shell or written as `NAME=value` in a `.env` file, i
 - `LINKGRAPH_LLM_CONTEXT_TOKENS`: the context length of a model with no profile in `llm/model.py`. Required for a local
   server.
 - `LINKGRAPH_LLM_OUTPUT_TOKENS`: the most output tokens such a model writes in one reply, when under 32,000.
+- `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `DASHSCOPE_API_KEY`: the key of the provider named in
+  `--model`, for the extraction arms. Local servers need none, only `<PROVIDER>_BASE_URL` when not on their default address.
 
 The model for search by meaning is installed with
 `python -c 'from linkgraph.search import dense; dense.install_model()'`.
@@ -113,5 +118,7 @@ digests and stored identifiers.
   more lines joined into one row, and with no scales. PDF exhibits are still not read:
   `load_exhibits` names each one in a note.
 - `sources/` has SEC only. GLEIF, OpenFIGI and market data need their own clients.
-- `annotation/manifest.json` and the slots in `fetch_corpus.py` describe the corpus that `docs/foundation/` measured, not a
-  semiconductor one. The corpus would go in `annotation/filings/`, where `benchmarks/parsing/run.py` looks for it.
+- `annotation/manifest.json` and the slots in `fetch_corpus.py` describe the corpus that `docs/foundation/` measured. The
+  semiconductor corpus has its own fetcher, `fetch_semis.py`, and manifest, `semis_manifest.json`. Its filings are in
+  `annotation/filings/semis/`, apart from the development split, and `measure_semis.py` counts their disclosures by rules
+  alone. Neither has truth files, so `benchmarks/parsing/run.py` does not score them.

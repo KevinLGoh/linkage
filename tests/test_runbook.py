@@ -1,0 +1,294 @@
+"""The owner's runbook, with every command stood in for by a fake runner in a temporary project root. Offline."""
+
+import contextlib
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from linkgraph.annotation import runbook
+from linkgraph.annotation.runbook import (COMPARE, CORPUS, EXPORT, FETCH, HYBRID, LLM_ARM, LOAD, PATTERNS, RESOLVE,
+                                          RESOLUTION, RUNS, SURVEY, VERIFY, survey_problems)
+
+AGENT = {"SEC_USER_AGENT": "Test Runner test@example.com"}
+MODEL = ["--model", "openrouter:test/model", "--budget", "1", "--price-as", "claude-haiku-5-5"]
+ROW = {"key": "lattice", "role": "designer", "identifier": "LSCC", "cik": "0000855658", "edgar_name": "LATTICE SEMICONDUCTOR CORP",
+       "name_matches": True, "ten_k_count": 30, "first_year": 1995, "last_year": 2025, "html_ten_ks": 25, "foreign_forms": []}
+ORDER = [FETCH] * 5 + [PATTERNS] + [CORPUS] * 2 + [LOAD] + [EXPORT] * 3 + [RESOLVE] * 2 + [LOAD] + [EXPORT] * 3 + [HYBRID, LLM_ARM, VERIFY] * 3 + [COMPARE]
+
+
+def flag(args, name):
+    return args[args.index(name) + 1]
+
+
+class FakeRunner:
+    """Writes what each module would write and prints what it would print. `fail` names modules that exit 1, `silent` the
+    ones that exit 0 without writing their file, and `printed` extra output per module."""
+
+    def __init__(self, root, survey=(ROW,), fail=(), silent=(), printed=None, written=None):
+        self.root, self.survey, self.fail, self.silent, self.printed = root, survey, set(fail), set(silent), printed or {}
+        self.written = written or {}
+        self.calls = []
+
+    def write(self, path, text="x"):
+        path = self.root / path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def __call__(self, argv, cwd):
+        module, args = argv[2], argv[3:]
+        self.calls.append((module, args))
+        if module in self.fail:
+            return 1, "Traceback: it broke\n"
+        output = self.printed.get(module, "")
+        if module == PATTERNS and module not in self.printed:
+            output = "88 patterns checked; 0 slow\n"
+        if module in self.silent:
+            if module in (HYBRID, LLM_ARM):
+                output += f"Predictions: {self.root / RUNS / 'never_written.json'}\n"
+            return 0, output
+        if module == FETCH and "--survey" in args:
+            self.write(SURVEY, json.dumps(list(self.survey)))
+        elif module == CORPUS and "--summary" not in args:
+            self.write(runbook.ANNOTATION / flag(args, "--links"))
+        elif module == LOAD:
+            self.write(flag(args, "--db"))
+        elif module in (EXPORT, COMPARE):
+            self.write(flag(args, "--out"))
+        elif module == RESOLVE:
+            if "--fetch" in args:
+                self.write(runbook.ANNOTATION / "sec_names" / "cik-lookup-data.txt")
+            else:
+                self.write(RESOLUTION, self.written.get(RESOLVE, "x"))
+        elif module in (HYBRID, LLM_ARM):
+            output += f"Predictions: {self.write(RUNS / Path(args[0]).stem / (module.rpartition('.')[2] + '.json'))}\n"
+        elif module == VERIFY:
+            output += f"Verified predictions: {self.write(RUNS / Path(args[0]).stem / 'rules_m_code-000000000000.verified.json')}\n"
+        return 0, output
+
+    def modules(self):
+        return [module for module, _ in self.calls]
+
+
+class RunbookTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+
+    def run_book(self, argv, runner, environ=AGENT):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = runbook.main(argv, runner=runner, environ=environ, root=self.root)
+        return code, out.getvalue()
+
+    def test_dry_run_lists_every_command_in_order_and_runs_none(self):
+        fake = FakeRunner(self.root)
+        code, out = self.run_book(["all", *MODEL, "--dry-run"], fake, environ={})
+        self.assertEqual(code, 0)
+        self.assertEqual(fake.calls, [])
+        commands = [line[2:].split() for line in out.splitlines() if line.startswith("$ ")]
+        self.assertEqual([c[2] for c in commands], ORDER)
+        self.assertEqual(commands[0][3:], ["--survey", "--set", "prototype"])
+        self.assertIn("--price-as", commands[-2])
+        self.assertFalse(any(self.root.iterdir()))
+
+    def test_a_full_run_runs_the_same_commands_and_passes(self):
+        fake = FakeRunner(self.root)
+        code, out = self.run_book(["all", *MODEL], fake)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(fake.modules(), ORDER)
+        self.assertIn(f"{len(ORDER)} command(s) ran.", out)
+        self.assertIn("--score", out)
+
+    def test_a_second_runbook_is_refused_and_the_lock_is_released(self):
+        lock = self.root / "linkgraph" / "annotation" / ".runbook.lock"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_text("1\n")
+        fake = FakeRunner(self.root)
+        code, out = self.run_book(["all", *MODEL], fake)
+        self.assertEqual((code, fake.modules()), (1, []))
+        self.assertIn("Another runbook is running", out)
+        lock.unlink()
+        self.assertEqual(self.run_book(["all", *MODEL], FakeRunner(self.root))[0], 0)
+        self.assertFalse(lock.exists())
+
+    def test_a_slow_pattern_warns_and_the_corpus_pass_still_runs(self):
+        slow = ("linkgraph.extract.rules.CUSTOMER_PATTERNS: 62 times slower on text 8 times longer, on repeated 'Abc, ': '(x)'\n"
+                "88 patterns checked; 1 slow\n")
+        fake = FakeRunner(self.root, printed={PATTERNS: slow})
+        code, out = self.run_book(["sec"], fake)
+        self.assertEqual(code, 0, out)
+        self.assertIn(CORPUS, fake.modules())
+        self.assertIn("warning: pattern_speed: linkgraph.extract.rules.CUSTOMER_PATTERNS: 62 times slower", out)
+
+    def test_a_pattern_check_that_breaks_warns_and_does_not_stop(self):
+        fake = FakeRunner(self.root, fail={PATTERNS})
+        code, out = self.run_book(["sec"], fake)
+        self.assertEqual(code, 0, out)
+        self.assertIn(LOAD, fake.modules())
+        self.assertIn("warning: pattern_speed: the check did not finish", out)
+
+    def test_a_failing_command_stops_the_run_and_later_stages(self):
+        fake = FakeRunner(self.root, fail={CORPUS})
+        code, out = self.run_book(["sec", "resolve"], fake)
+        self.assertEqual(code, 1)
+        self.assertEqual(fake.modules()[-1], CORPUS)
+        self.assertNotIn(LOAD, fake.modules())
+        self.assertNotIn(RESOLVE, fake.modules())
+        self.assertIn("STOPPED in sec", out)
+        self.assertIn("Not run: resolve", out)
+
+        fake = FakeRunner(self.root, fail={HYBRID})
+        code, out = self.run_book(["resolve", "models", *MODEL], fake)
+        self.assertEqual(code, 1)
+        self.assertIn("STOPPED in models", out)
+        self.assertIn("then run: python -m linkgraph.annotation.resolve_semis --score", out)
+
+    def test_a_name_mismatch_stops_the_survey_until_accepted(self):
+        mismatch = {**ROW, "key": "onto", "edgar_name": "NANOMETRICS INC", "name_matches": False}
+        fake = FakeRunner(self.root, survey=(ROW, mismatch))
+        code, out = self.run_book(["sec"], fake)
+        self.assertEqual(code, 1)
+        self.assertEqual(len(fake.calls), 1)
+        self.assertIn("NANOMETRICS INC  <- EDGAR name does not contain the expected name", out)
+        self.assertIn("--accept-survey", out)
+
+        (self.root / SURVEY).unlink()        # so the second survey is fresh even where file times are coarse
+        fake = FakeRunner(self.root, survey=(ROW, mismatch))
+        code, out = self.run_book(["sec", "--accept-survey"], fake)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(fake.calls[1], (FETCH, ["--all-years"]))
+        self.assertIn("warning: survey: accepted after checking: onto", out)
+
+    def test_a_survey_error_stops_even_when_accepted(self):
+        fake = FakeRunner(self.root, survey=(ROW, {"key": "atmel", "role": "acquired", "identifier": "872448", "error": "no such CIK"}))
+        code, out = self.run_book(["sec", "--accept-survey"], fake)
+        self.assertEqual(code, 1)
+        self.assertEqual(len(fake.calls), 1)
+        self.assertIn("could not read atmel", out)
+
+    def test_a_survey_that_writes_nothing_stops(self):
+        fake = FakeRunner(self.root, fail={FETCH})
+        code, out = self.run_book(["sec"], fake)
+        self.assertEqual(code, 1)
+        self.assertIn("did not write", out)
+
+    def test_survey_rules(self):
+        self.assertEqual(survey_problems(ROW), [])
+        self.assertEqual(survey_problems({**ROW, "first_year": 2021}), ["short history: first 10-K in 2021"])
+        self.assertEqual(survey_problems({**ROW, "first_year": None, "html_ten_ks": 0}),
+                         ["no HTML 10-K", "short history: first 10-K in None"])
+
+    def test_models_refuses_to_start_without_a_model_and_budget(self):
+        for argv in (["models"], ["models", "--model", "m"], ["models", "--budget", "1"], ["all", "--budget", "1"],
+                     ["models", "--model", "m", "--budget", "0"], ["models", *MODEL, "--price-as", "no-such-profile"],
+                     ["models", "--model", "openrouter:test/model", "--budget", "1"]):
+            fake = FakeRunner(self.root)
+            with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.run_book(argv, fake)
+            self.assertEqual(fake.calls, [])
+
+    def test_a_missing_output_file_is_a_failure(self):
+        fake = FakeRunner(self.root, silent={LOAD})
+        code, out = self.run_book(["sec"], fake)
+        self.assertEqual(code, 1)
+        self.assertIn("semis_all.sqlite is missing", out)
+        self.assertNotIn(EXPORT, fake.modules())
+
+        fake = FakeRunner(self.root, silent={HYBRID})
+        code, out = self.run_book(["models", *MODEL], fake)
+        self.assertEqual(code, 1)
+        self.assertIn("never_written.json is missing", out)
+        self.assertEqual(fake.modules(), [HYBRID])
+
+    def test_a_missing_user_agent_stops_sec_before_any_command(self):
+        fake = FakeRunner(self.root)
+        code, out = self.run_book(["sec"], fake, environ={})
+        self.assertEqual(code, 1)
+        self.assertEqual(fake.calls, [])
+        self.assertIn("SEC_USER_AGENT", out)
+
+    def test_an_existing_resolution_sheet_is_left_alone(self):
+        (self.root / RESOLUTION).parent.mkdir(parents=True)
+        (self.root / RESOLUTION).write_text("mention,verdict\nApple,right\n", encoding="utf-8")
+        fake = FakeRunner(self.root)
+        code, out = self.run_book(["resolve"], fake)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(fake.calls, [(RESOLVE, ["--fetch"])])
+        self.assertIn("already holds verdicts or notes", out)
+        self.assertIn("graph was not rebuilt", out)
+
+    def sheet(self, *rows, header="mention,cik,verdict,notes"):
+        path = self.root / RESOLUTION
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\ufeff" + "\n".join((header, *rows)) + "\n", encoding="utf-8")
+        return path
+
+    def test_a_sheet_with_notes_only_counts_as_judged(self):
+        path = self.sheet("Apple,,,looks like Apple Inc.")
+        code, out = self.run_book(["resolve"], FakeRunner(self.root))
+        self.assertEqual(code, 0, out)
+        self.assertIn("already holds verdicts or notes", out)
+        self.assertIn("looks like Apple Inc.", path.read_text(encoding="utf-8"))
+
+    def test_an_unjudged_sheet_is_written_again_and_the_graph_rebuilt(self):
+        self.sheet("Apple,0000320193,,", "Foxconn,,,")
+        (self.root / runbook.ANNOTATION / runbook.ALL_LINKS).write_text("{}")
+        fake = FakeRunner(self.root, written={RESOLVE: "mention,cik,verdict,notes\nApple,0000320193,,\nFoxconn,0000000007,,\n"})
+        code, out = self.run_book(["resolve"], fake)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(fake.modules(), [RESOLVE, RESOLVE, LOAD] + [EXPORT] * 3)
+        self.assertIn("2 -> 2 mention(s), 1 -> 2 resolved, 1 row(s) changed", out)
+        self.assertIn("Foxconn,0000000007", (self.root / RESOLUTION).read_text(encoding="utf-8"))
+        self.assertEqual(sorted(p.name for p in (self.root / RESOLUTION).parent.iterdir()), ["resolution_dev.csv"])
+
+    def test_a_failed_regeneration_puts_the_old_sheet_back(self):
+        path = self.sheet("Apple,0000320193,,")
+        before = path.read_bytes()
+
+        class FailsToWrite(FakeRunner):
+            def __call__(self, argv, cwd):
+                if argv[2] == RESOLVE and "--fetch" not in argv:
+                    self.calls.append((argv[2], argv[3:]))
+                    return 1, "Traceback: it broke\n"
+                return super().__call__(argv, cwd)
+        code, out = self.run_book(["resolve"], FailsToWrite(self.root))
+        self.assertEqual(code, 1)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(sorted(p.name for p in path.parent.iterdir()), ["resolution_dev.csv"])
+
+    def test_a_dry_run_moves_no_sheet(self):
+        path = self.sheet("Apple,0000320193,,")
+        code, out = self.run_book(["resolve", "--dry-run"], FakeRunner(self.root), environ={})
+        self.assertEqual(code, 0, out)
+        self.assertEqual(sorted(p.name for p in path.parent.iterdir()), ["resolution_dev.csv"])
+        self.assertIn("first moves aside", out)
+
+    def test_the_real_runner_echoes_and_captures_output(self):
+        echoed = io.StringIO()
+        with contextlib.redirect_stdout(echoed):
+            result = runbook.run_subprocess([sys.executable, "-c", "print('hi'); raise SystemExit(3)"], self.root)
+        self.assertEqual(result, (3, "hi\n"))
+        self.assertEqual(echoed.getvalue(), "hi\n")
+
+    def test_partial_model_runs_are_warned_about(self):
+        fake = FakeRunner(self.root, printed={
+            HYBRID: "Stopped before the batch starting d001: it could pass the budget of $1.00.\n"
+                    "3 passage(s) routed, 1 request(s), $0.9, 0 failed, 0 unsupported quote(s) dropped.\n",
+            LLM_ARM: "5 request(s), $0.1, 0 unsupported quote(s) dropped, 2 failed reply(ies), not cached.\n",
+            VERIFY: "Partial: 1 claim(s) failed and 0 unverified were dropped; scoring this file understates recall.\n"})
+        code, out = self.run_book(["models", *MODEL], fake)
+        self.assertEqual(code, 0, out)
+        self.assertIn("warning: hybrid on relations_dev: Stopped before the batch starting d001", out)
+        self.assertIn("warning: llm_arm on relations_holdout: 2 failed", out)
+        self.assertIn("warning: verify on relations_dev: Partial: 1 claim(s) failed", out)
+        self.assertNotIn("0 failed", out.split("== summary ==")[1])
+        self.assertIn("Some model runs were partial", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

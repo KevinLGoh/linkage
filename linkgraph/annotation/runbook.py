@@ -1,0 +1,362 @@
+"""The owner's Phase 1 commands as stages, each result checked before the next (FEASIBILITY.md, What the owner does next).
+
+    python -m linkgraph.annotation.runbook sec [--accept-survey]     # needs SEC_USER_AGENT: fetch, check patterns, extract, load, export
+    python -m linkgraph.annotation.runbook resolve                    # needs SEC_USER_AGENT: fetch, resolution sheet, graph
+    python -m linkgraph.annotation.runbook models --model SPEC --budget USD [--price-as PROFILE]
+    python -m linkgraph.annotation.runbook all --model SPEC --budget USD [--dry-run]     # sec, resolve, models
+
+Each command runs its module as a subprocess from the project root, so it behaves exactly as when typed by hand. The run
+stops at the first command that exits non-zero or leaves an expected file missing, and says what to fix. --dry-run prints
+every command and runs and checks nothing. A stage can be run again: the fetches resume from their manifests,
+corpus_links from its partial file, the model arms from their caches, and the store is rebuilt with --replace. --budget
+caps each model run, so the models stage may spend up to nine times it: three arms on three sheets.
+
+The all-years graph goes to graph/semis_all.sqlite and graph/semis_all_<cutoff>.gexf, beside the sampled corpus's graph."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from ..core.env import PROJECT_ROOT
+from ..llm.model import PROFILES, ModelConfigError, resolve
+from .fetch_semis import ALL_MANIFEST_NAME, PROTOTYPE_SURVEY_NAME
+
+ANNOTATION = Path("linkgraph/annotation")
+LABELS = ANNOTATION / "labels"
+RUNS = LABELS / "runs"
+GRAPH = ANNOTATION / "graph"
+SURVEY = ANNOTATION / PROTOTYPE_SURVEY_NAME
+ALL_LINKS = "semis_all_links.json"
+DB = GRAPH / "semis_all.sqlite"
+CUTOFFS = ("2015-01-01", "2020-01-01", "2025-01-01")
+RESOLUTION = LABELS / "resolution_dev.csv"
+# The fresh holdout runs before it is labelled: the arms read each row's text, never its labels, so their predictions
+# stay unbiased and are scored once the labels are in.
+SHEETS = (LABELS / "relations_dev.csv", LABELS / "relations_holdout.csv", LABELS / "relations_fresh.csv")
+REPORT = RUNS / "compare_arms.md"
+STAGES = ("sec", "resolve", "models")
+
+FETCH = "linkgraph.annotation.fetch_semis"
+CORPUS = "linkgraph.annotation.corpus_links"
+RESOLVE = "linkgraph.annotation.resolve_semis"
+COMPARE = "linkgraph.annotation.compare_arms"
+HYBRID = "linkgraph.extract.hybrid"
+LLM_ARM = "linkgraph.extract.llm_arm"
+VERIFY = "linkgraph.extract.verify"
+LOAD = "linkgraph.store.load"
+EXPORT = "linkgraph.store.export"
+PATTERNS = "linkgraph.extract.pattern_speed"
+
+# The study period starts in 2009, so a registrant whose first 10-K came after 2016 is either young or a newer registrant
+# that took over the ticker; either way the owner looks before fetching it.
+LATE_START = 2016
+PREDICTIONS = re.compile(r"[Pp]redictions: (.+)$", re.MULTILINE)       # "Verified predictions:" from verify
+STOPPED = re.compile(r"^Stopped before .*$", re.MULTILINE)
+FAILED = re.compile(r"\b(\d+) failed\b")
+PARTIAL = re.compile(r"^Partial: .*$", re.MULTILINE)
+SLOW_PATTERN = re.compile(r"^.+: (?:did not finish in the timeout|\d+ times slower on text) .*$", re.MULTILINE)
+PATTERNS_CHECKED = re.compile(r"^\d+ patterns checked; \d+ slow$", re.MULTILINE)
+
+Runner = Callable[[list[str], Path], tuple[int, str]]
+
+
+class Stopped(Exception):
+    """A check failed; the message says what to fix."""
+
+
+def run_subprocess(argv: list[str], cwd: Path) -> tuple[int, str]:
+    """Run a command, echoing its output as it comes, and return its exit code and output (stderr included)."""
+    lines = []
+    with subprocess.Popen(argv, cwd=cwd, env={**os.environ, "PYTHONUNBUFFERED": "1"}, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True) as process:
+        for line in process.stdout:
+            print(line, end="", flush=True)
+            lines.append(line)
+    return process.returncode, "".join(lines)
+
+
+def _sheet_rows(path: Path) -> list[dict[str, str]]:
+    # utf-8-sig: a sheet saved by Excel starts with a byte-order mark.
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def survey_problems(row: dict) -> list[str]:
+    if "error" in row:
+        return [f"survey failed: {row['error']}"]
+    problems = []
+    if not row.get("name_matches"):
+        problems.append("EDGAR name does not contain the expected name")
+    if not row.get("html_ten_ks"):
+        problems.append("no HTML 10-K")
+    if row.get("first_year") is None or row["first_year"] > LATE_START:
+        problems.append(f"short history: first 10-K in {row.get('first_year')}")
+    return problems
+
+
+def partial_warnings(output: str) -> list[str]:
+    """What a model run printed about work it did not finish: a budget stop, failed replies, or a partial check."""
+    found = STOPPED.findall(output)
+    found += [f"{n} failed" for n in FAILED.findall(output) if int(n)]
+    return found + PARTIAL.findall(output)
+
+
+@dataclass
+class Runbook:
+    root: Path = PROJECT_ROOT
+    runner: Runner = run_subprocess
+    environ: Mapping[str, str] = field(default_factory=lambda: os.environ)
+    dry_run: bool = False
+    accept_survey: bool = False
+    model: str | None = None
+    budget: float | None = None
+    price_as: str | None = None
+    ran: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    next_steps: list[str] = field(default_factory=list)
+
+    def command(self, module: str, *args: object, outputs: tuple[Path, ...] = (), may_fail: bool = False,
+                hint: str = "read its output above, fix the cause and run the stage again") -> str:
+        """Run one module and return its output; stop on a non-zero exit (unless `may_fail`) or a missing output."""
+        words = ["-m", module, *map(str, args)]
+        shown = shlex.join(["python", *words])
+        print(f"$ {shown}", flush=True)
+        if self.dry_run:
+            return ""
+        code, output = self.runner([sys.executable, *words], self.root)
+        if code and not may_fail:
+            raise Stopped(f"`{shown}` exited {code}: {hint}")
+        for path in outputs:
+            if not (self.root / path).exists():
+                raise Stopped(f"`{shown}` finished but {path} is missing")
+        self.ran.append(shown)
+        return output
+
+    def require_user_agent(self, stage: str) -> None:
+        if self.environ.get("SEC_USER_AGENT", "").strip():
+            return
+        message = (f"{stage} needs SEC_USER_AGENT, a name and contact email SEC asks for: "
+                   'export SEC_USER_AGENT="Your Name you@example.com", or put that line in .env')
+        if not self.dry_run:
+            raise Stopped(message)
+        print(f"(note: {message})")
+
+    def _mtime(self, path: Path) -> int | None:
+        target = self.root / path
+        return target.stat().st_mtime_ns if target.exists() else None
+
+    def sec(self) -> None:
+        self.require_user_agent("sec")
+        before = self._mtime(SURVEY)
+        # The survey exits 1 when an anchor fails but still writes every row, and the rows say more than the exit code.
+        self.command(FETCH, "--survey", "--set", "prototype", may_fail=True)
+        if self.dry_run:
+            print(f"  (then checks {SURVEY}, and stops on a flagged row unless --accept-survey)")
+        else:
+            if self._mtime(SURVEY) in (None, before):
+                raise Stopped(f"the prototype survey did not write {SURVEY}: read its output above")
+            self.check_survey()
+        self.command(FETCH, "--all-years")
+        self.command(FETCH, "--all-years", "--set", "prototype",
+                     hint="read the error above: an anchor whose EDGAR name does not contain its expected_name is refused "
+                          "(correct it in fetch_semis.PROTOTYPE_ANCHORS), another fetch may be running, or the network "
+                          "failed; then run the stage again")
+        self.command(FETCH, "--verify", "--all-years")
+        self.command(FETCH, "--verify")
+        self.check_patterns()
+        self.command(CORPUS, "--manifest", ALL_MANIFEST_NAME, "--links", ALL_LINKS, outputs=(ANNOTATION / ALL_LINKS,))
+        self.command(CORPUS, "--links", ALL_LINKS, "--summary")
+        self.build_graph()
+        self.next_steps.append(f"Open {GRAPH}/semis_all_*.gexf in Gephi. The prototype registrants, now fetched, are the "
+                               "source for a fresh holdout (FEASIBILITY.md, section 6).")
+
+    def check_patterns(self) -> None:
+        """Warn, never stop, on a slow extraction pattern before the corpus pass: slowness costs time, not correctness, and a
+        known slow pattern stays while the rules are frozen. The pass itself skips a filing that runs over its limit."""
+        output = self.command(PATTERNS, may_fail=True)
+        if self.dry_run:
+            return
+        self.warnings += [f"pattern_speed: {line}" for line in SLOW_PATTERN.findall(output)]
+        if not PATTERNS_CHECKED.search(output):
+            self.warnings.append("pattern_speed: the check did not finish; read its output above")
+
+    def check_survey(self) -> None:
+        rows = json.loads((self.root / SURVEY).read_text(encoding="utf-8"))
+        flagged, failed = [], []
+        print(f"\nPrototype survey ({SURVEY}):")
+        for row in rows:
+            problems = survey_problems(row)
+            if "error" in row:
+                failed.append(row["key"])
+                print(f"  {row['key']:18} {row['identifier']:10} {problems[0]}")
+                continue
+            print(f"  {row['key']:18} {row['cik']} {row['first_year']}-{row['last_year']} {row['ten_k_count']:3} 10-Ks "
+                  f"{row['edgar_name']}" + (f"  <- {'; '.join(problems)}" if problems else ""))
+            if problems:
+                flagged.append(row["key"])
+        if failed:
+            raise Stopped(f"the survey could not read {', '.join(failed)}: see each row's error above. Fix a wrong "
+                          "identifier in fetch_semis.PROTOTYPE_ANCHORS, or SEC access, and run the stage again")
+        if flagged and not self.accept_survey:
+            raise Stopped(f"check {', '.join(flagged)} on EDGAR (marked above). Fix any wrong identifier or expected_name "
+                          "in fetch_semis.PROTOTYPE_ANCHORS, or, if they are right, run the stage again with --accept-survey")
+        if flagged:
+            self.warnings.append(f"survey: accepted after checking: {', '.join(flagged)}")
+
+    def resolve(self) -> None:
+        self.require_user_agent("resolve")
+        self.command(RESOLVE, "--fetch", outputs=(ANNOTATION / "sec_names" / "cik-lookup-data.txt",))
+        self.write_resolution_sheet()
+        # The fetch saves the corpus registrants' name histories, which date the names the graph matches them under.
+        if self.dry_run or (self.root / ANNOTATION / ALL_LINKS).exists():
+            self.build_graph()
+        else:
+            self.warnings.append(f"resolve: {ANNOTATION / ALL_LINKS} is missing, so the graph was not rebuilt; run the sec stage")
+        self.next_steps.append(f"Fill the verdict column of {RESOLUTION} (right, wrong, should_abstain or should_resolve), "
+                               f"then run: python -m {RESOLVE} --score")
+
+    def write_resolution_sheet(self) -> None:
+        """Write the sheet afresh from what the fetch saved, unless anyone has judged it. resolve_semis refuses to overwrite
+        a sheet, so an unjudged one, which holds nothing but what regeneration rebuilds, is moved aside first and put back
+        if regeneration fails."""
+        sheet = self.root / RESOLUTION
+        if self.dry_run:
+            self.command(RESOLVE, outputs=(RESOLUTION,))
+            print(f"  (first moves aside a {RESOLUTION} with no verdicts or notes; leaves a judged one as it is)")
+            return
+        if not sheet.exists():
+            self.command(RESOLVE, outputs=(RESOLUTION,))
+            return
+        old = _sheet_rows(sheet)
+        if any((row.get("verdict") or "").strip() or (row.get("notes") or "").strip() for row in old):
+            print(f"{RESOLUTION} already holds verdicts or notes; left as it is.")
+            return
+        aside = sheet.with_name(sheet.stem + ".unjudged" + sheet.suffix)
+        sheet.replace(aside)
+        try:
+            self.command(RESOLVE, outputs=(RESOLUTION,))
+        except BaseException:       # Ctrl-C included, so the sheet is never left moved aside
+            aside.replace(sheet)
+            raise
+        new = _sheet_rows(sheet)
+        aside.unlink()      # unjudged and generated, so nothing is lost; the committed copy is in git
+        resolved = lambda rows: sum(1 for row in rows if (row.get("cik") or "").strip())
+        changed = sum(a != b for a, b in zip(old, new)) + abs(len(old) - len(new))
+        print(f"{RESOLUTION} written again: {len(old)} -> {len(new)} mention(s), {resolved(old)} -> {resolved(new)} resolved, "
+              f"{changed} row(s) changed.")
+
+    def build_graph(self) -> None:
+        self.command(LOAD, "--db", DB, "--links", ANNOTATION / ALL_LINKS, "--manifest", ANNOTATION / ALL_MANIFEST_NAME,
+                     "--replace", outputs=(DB,))
+        for cutoff in CUTOFFS:
+            out = GRAPH / f"semis_all_{cutoff}.gexf"
+            self.command(EXPORT, "--db", DB, "--cutoff", cutoff, "--out", out, outputs=(out,))
+
+    def models(self) -> None:
+        spend = ["--model", self.model, "--budget", str(self.budget), *(["--price-as", self.price_as] if self.price_as else [])]
+        for sheet in SHEETS:
+            self.model_run(HYBRID, sheet, *spend)
+            self.model_run(LLM_ARM, sheet, *spend)
+            self.model_run(VERIFY, sheet, "--rules", *spend)
+        self.command(COMPARE, "--out", REPORT, outputs=(REPORT,))
+        self.next_steps.append(f"Read {REPORT}: the plain LLM arm is the only unbiased one on the used holdout.")
+        if any(w.startswith(("hybrid", "llm_arm", "verify")) for w in self.warnings):
+            self.next_steps.append("Some model runs were partial: run models again, with a larger --budget if one stopped "
+                                   "at the budget. Answers already given are cached and cost nothing.")
+
+    def model_run(self, module: str, sheet: Path, *args: object) -> None:
+        """Each arm prints the file it wrote, whose name carries the model and the code version (extract/arm_tags.py)."""
+        output = self.command(module, sheet, *args)
+        if self.dry_run:
+            return
+        name = module.rpartition(".")[2]
+        printed = PREDICTIONS.search(output)
+        if not printed:
+            raise Stopped(f"{name} on {sheet.stem} printed no predictions path: read its output above")
+        path = Path(printed.group(1).strip())
+        if not (self.root / path).exists():
+            raise Stopped(f"{name} on {sheet.stem} finished but {path} is missing")
+        self.warnings += [f"{name} on {sheet.stem}: {w}" for w in partial_warnings(output)]
+
+
+def main(argv: list[str] | None = None, runner: Runner = run_subprocess, environ: Mapping[str, str] | None = None,
+         root: Path = PROJECT_ROOT) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("stage", nargs="+", choices=(*STAGES, "all"))
+    parser.add_argument("--dry-run", action="store_true", help="print the commands; run and check nothing")
+    parser.add_argument("--accept-survey", action="store_true", help="go on past flagged survey rows, once checked by hand")
+    parser.add_argument("--model", help="SPEC for the model arms, such as openrouter:<model id>")
+    parser.add_argument("--budget", type=float, help="most US$ each model run may spend")
+    parser.add_argument("--price-as", help="a profile in llm/model.py whose prices enforce the budget")
+    args = parser.parse_args(argv)
+    stages = list(dict.fromkeys(s for given in args.stage for s in (STAGES if given == "all" else (given,))))
+    if "models" in stages:
+        if not args.model or args.budget is None:
+            parser.error("models needs --model SPEC and --budget USD (the most each of its six runs may spend)")
+        if args.budget <= 0:
+            parser.error("--budget must be more than 0: a run stops before any request that could pass it")
+        if args.price_as and args.price_as not in PROFILES:
+            parser.error(f"--price-as {args.price_as}: not a profile in llm/model.py; one of {', '.join(sorted(PROFILES))}")
+        try:
+            profile = resolve(args.model)[2]
+        except ModelConfigError as exc:
+            parser.error(str(exc))
+        if not args.price_as and (profile is None or not profile.priced):
+            parser.error(f"{args.model}: no prices known here, so --budget cannot be enforced; pass --price-as, such as claude-haiku-5-5")
+    book = Runbook(root=root, runner=runner, environ=os.environ if environ is None else environ, dry_run=args.dry_run,
+                   accept_survey=args.accept_survey, model=args.model, budget=args.budget, price_as=args.price_as)
+    if args.dry_run:
+        print(f"Dry run: nothing runs. python is {sys.executable}, run from {root}.")
+        return run_stages(book, stages, args.dry_run)
+    lock = root / "linkgraph" / "annotation" / ".runbook.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        print(f"Another runbook is running ({lock} exists). Wait for it to finish. If none is running, delete that file and run again.")
+        return 1
+    os.write(handle, f"{os.getpid()}\n".encode())
+    os.close(handle)
+    try:
+        return run_stages(book, stages, args.dry_run)
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def run_stages(book: "Runbook", stages: list[str], dry_run: bool) -> int:
+    for index, stage in enumerate(stages):
+        print(f"\n== {stage} ==", flush=True)
+        try:
+            getattr(book, stage)()
+        except Stopped as stop:
+            print(f"\nSTOPPED in {stage}: {stop}")
+            print(f"{len(book.ran)} command(s) finished before it. Not run: {', '.join(stages[index + 1:]) or 'nothing'}.")
+            summary(book)
+            return 1
+    print("\n== summary ==")
+    print(f"{len(book.ran)} command(s) ran." if not dry_run else "Dry run: no command ran.")
+    summary(book)
+    return 0
+
+
+def summary(book: Runbook) -> None:
+    for warning in book.warnings:
+        print(f"warning: {warning}")
+    if book.next_steps:
+        print("Next:")
+        for step in book.next_steps:
+            print(f"- {step}")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

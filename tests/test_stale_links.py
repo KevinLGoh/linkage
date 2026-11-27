@@ -1,0 +1,51 @@
+"""Sorting supply pairs into current, stopped, respelled and silent, on a small synthetic graph."""
+
+import unittest
+from datetime import datetime, timezone
+
+from linkgraph.annotation.stale_links import classify
+from linkgraph.store import Store
+from linkgraph.store.load import load
+
+
+def link(slot: str, counterparty: str, role: str = "customer") -> dict:
+    anchor, year = slot.rsplit("_", 1)
+    return {"slot": slot, "anchor": anchor, "business": anchor, "issuer": anchor.upper(), "issuer_cik": "1",
+            "filing_date": f"{year}-02-20", "available_at": f"{year}-02-20T21:30:00+00:00", "counterparty": counterparty,
+            "role": role, "status": "current", "exposure": "", "quote": "q", "narrative_id": "n", "source": "text",
+            "source_check": True}
+
+
+class ClassifyTest(unittest.TestCase):
+    def setUp(self):
+        slots = {f"nvidia_{year}": {"links": []} for year in range(2014, 2018)} | {"amkor_2014": {"links": []}}
+        for slot, name in (("nvidia_2014", "Dell"), ("nvidia_2016", "Dell"), ("nvidia_2017", "Dell"),
+                           ("nvidia_2014", "Foo Corp"), ("nvidia_2014", "Bar"), ("nvidia_2015", "Bar"),
+                           ("nvidia_2014", "Apple"), ("nvidia_2017", "Apple Computer"), ("amkor_2014", "Baz")):
+            slots[slot]["links"].append(link(slot, name))
+        slots["nvidia_2016"]["links"].append(link("nvidia_2016", "Bar", "competitor"))
+        store = Store()
+        load(store, slots, {slot: f"{slot[-4:]}-02-20T21:00:00.000Z" for slot in slots}, datetime(2026, 1, 1, tzinfo=timezone.utc))
+        texts = {"nvidia_2015": "dell", "nvidia_2016": "bar", "nvidia_2017": ""}
+        self.counts = classify(store.db, lambda slot: f" {texts.get(slot, '')} ")
+
+    def test_pairs_are_sorted_by_what_follows_their_last_assertion(self):
+        self.assertEqual(self.counts["pairs"], 6)
+        self.assertEqual(self.counts["in the latest 10-K"], 2)            # Dell, Apple Computer
+        self.assertEqual(self.counts["issuer stopped filing"], 1)         # Amkor's Baz
+        self.assertEqual(self.counts["named under another spelling"], 1)  # Apple, later Apple Computer
+        self.assertEqual(self.counts["silent"], 2)                        # Foo, Bar
+
+    def test_silent_pairs_are_split_by_whether_the_next_10k_names_them(self):
+        self.assertEqual(self.counts["silent, named in the next 10-K"], 1)       # Bar, named in 2016
+        self.assertEqual(self.counts["silent, not named in the next 10-K"], 1)   # Foo
+        self.assertEqual(self.counts["silent, seen in one 10-K only"], 1)
+        self.assertEqual(self.counts["silent, named in the next 10-K, there as a rival or partner"], 1)   # Bar, 2016
+
+    def test_a_gap_year_is_tested_for_the_name(self):
+        self.assertEqual(self.counts["pairs with a gap"], 1)
+        self.assertEqual(self.counts["gap years, counterparty named"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

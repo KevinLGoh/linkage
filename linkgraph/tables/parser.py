@@ -99,6 +99,7 @@ class _TableReader(HTMLParser):
         self._cell: dict[str, Any] | None = None
         self._buf: list[str] = []
         self._sup: list[str] = []
+        self._lead: list[str] = []      # the superscript text that came before any of the cell's own text
         self._in_sup = False
         self._sup_tags: list[str] = []
         self._outside: list[str] = []
@@ -129,7 +130,7 @@ class _TableReader(HTMLParser):
                 "header": tag == "th",
                 "bold": _css_bold(a.get("style", "")),
             }
-            self._buf, self._sup = [], []
+            self._buf, self._sup, self._lead = [], [], []
         elif tag == "ix:nonfraction" and self._cell is not None:
             # The filer's own statement of what the figure in this cell is: its concept, its unit and the power of
             # ten it is shown in. Two figures tagged in one cell are two facts, and the cell is then left to the
@@ -183,8 +184,8 @@ class _TableReader(HTMLParser):
         preceding = re.sub(r"\s+", " ", "".join(before)).strip()[-self.CONTEXT_CHARS:]
         before.clear()
         self._said.append([preceding])
-        self._held.append((self._row, self._cell, self._buf, self._sup, self._in_sup, self._sup_tags))
-        self._row, self._cell, self._buf, self._sup, self._in_sup, self._sup_tags = None, None, [], [], False, []
+        self._held.append((self._row, self._cell, self._buf, self._sup, self._lead, self._in_sup, self._sup_tags))
+        self._row, self._cell, self._buf, self._sup, self._lead, self._in_sup, self._sup_tags = None, None, [], [], [], False, []
         self._stack.append([])
         self._contexts.append(preceding)
         self._rows = self._stack[-1]
@@ -198,11 +199,13 @@ class _TableReader(HTMLParser):
         if rows:
             self.tables.append({"rows": rows, "preceding_text": context})
         self._rows = self._stack[-1] if self._stack else None
-        self._row, self._cell, self._buf, self._sup, self._in_sup, self._sup_tags = self._held.pop()
+        self._row, self._cell, self._buf, self._sup, self._lead, self._in_sup, self._sup_tags = self._held.pop()
 
     def handle_data(self, data: str) -> None:
         if self._cell is not None:
             (self._sup if self._in_sup else self._buf).append(data)
+            if self._in_sup and not "".join(self._buf).strip():
+                self._lead.append(data)
         (self._said[-1] if self._said else self._outside).append(data)
 
     def _flush_cell(self) -> None:
@@ -210,10 +213,14 @@ class _TableReader(HTMLParser):
             return
         self._cell["text"] = re.sub(r"\s+", " ", "".join(self._buf)).strip()
         self._cell["footnote"] = re.sub(r"\s+", " ", "".join(self._sup)).strip()
+        # Kept only where a mark comes before the cell's text, so every other cell has the keys it always had.
+        lead = re.sub(r"\s+", " ", "".join(self._lead)).strip()
+        if lead and self._cell["text"]:
+            self._cell["footnote_before"] = lead
         if self._row is not None:
             self._row.append(self._cell)
         self._cell = None
-        self._buf, self._sup = [], []
+        self._buf, self._sup, self._lead = [], [], []
 
     def _flush_row(self) -> None:
         self._flush_cell()
@@ -270,6 +277,7 @@ def build_matrix(rows: list[list[dict[str, Any]]]) -> list[list[dict[str, Any]]]
                     occupied[(r + dr, col + dc)] = {
                         "text": cell["text"],
                         "footnote": cell.get("footnote", ""),
+                        **({"footnote_before": cell["footnote_before"]} if "footnote_before" in cell else {}),
                         "class": cell["class"],
                         "header": cell["header"],
                         "bold": cell.get("bold", False),

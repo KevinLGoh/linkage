@@ -66,6 +66,7 @@ My first version passed every corpus check above and was still poor. Those check
 | Value and label in one cell, as in `$ 11.0 Net earnings` | The question writer | Fixed |
 | 53 tables lost their rows, because all were read as headers | Probing why tables failed | Fixed |
 | Superscript note marks dropped, so a figure could not be linked to its note | The `lxml` row check | Fixed |
+| A superscript mark before a cell's text shown after it, as in Applied Materials' `... 3 S.C.Si`, so a quote from the row was not in the filing | The semiconductor corpus quote check | Fixed: a mark before the text stays before it |
 | A stray symbol, as in `741 $` then `163` | A Costco answering agent | Fixed |
 
 The audit now also counts cells holding two numbers: 1.9% of 345,341. In the sample I read, those are single values in the filing, such as `5.95-7.95%` and `001-32395`, but that sample is not exhaustive.

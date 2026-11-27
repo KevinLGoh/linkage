@@ -1,0 +1,4 @@
+# Optional: Leiden communities for the Gephi export (store/communities.py). Without these the export uses its pure-Python
+# Louvain and says so. Install outside any sandbox with: python3 -m pip install -r linkgraph/requirements-communities.txt
+igraph==0.11.8
+leidenalg==0.10.2

@@ -1,0 +1,267 @@
+"""Load the semiconductor corpus links (semis_links.json) into the point-in-time store.
+
+    python -m linkgraph.store.load [--db PATH] [--links FILE] [--manifest FILE] [--replace]
+
+One document per 10-K slot, one relationship per (source, target, type) and one assertion per extracted link, so a link
+repeated across filings or within one filing adds evidence, not edges. Until entity resolution exists, a corpus business is
+`business:<key>` and any other counterparty is `name:<normalised words>`. Offline: it reads the two JSON files and whatever
+submission histories `resolve_semis --fetch` has saved."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any, Iterable, Mapping
+
+from ..annotation.relations_sheet import business
+from ..annotation.score_relations import same_firm, words
+from .master import STILL_FILING_WITHIN, SUBMISSIONS, registrant_names
+from .temporal import Provenance, Store, available_from_acceptance
+
+ANNOTATION = Path(__file__).resolve().parent.parent / "annotation"
+DEFAULT_DB = ANNOTATION / "graph" / "semis.sqlite"
+DEFAULT_LINKS = ANNOTATION / "semis_links.json"
+DEFAULT_MANIFEST = ANNOTATION / "semis_manifest.json"
+
+# A proposal is stored but never reads as active: see `state()`.
+KIND = {"current": "asserts", "past": "asserts", "unclear": "asserts", "terminated": "terminates", "negated": "negates",
+        "proposed": "proposes"}
+# EDGAR conformed names end in a state of incorporation ("QUALCOMM INC/DE", "LINEAR TECHNOLOGY CORP /CA/", "DIODES INC /DEL/").
+STATE_SUFFIX = re.compile(r"\s*/[A-Z]{2,3}/?\s*$")
+FOOTNOTE = re.compile(r"\(\s*\d*\s*\)")
+
+
+def issuer_words(name: str) -> tuple[str, ...]:
+    return words(STATE_SUFFIX.sub("", name))
+
+
+def entity_words(name: str) -> tuple[str, ...]:
+    """Like `words` but keeping the legal form, so "NVIDIA GmbH" and "NVIDIA Ltd" stay two subsidiaries. Exhibit 21
+    footnote markers such as "(13)" are dropped."""
+    return tuple(re.sub(r"[^a-z0-9& ]", " ", FOOTNOTE.sub(" ", STATE_SUFFIX.sub("", name)).lower()).split())
+
+
+@dataclass(frozen=True)
+class IssuerName:
+    """A name a corpus business is matched under, on ISO dates from `valid_from` to `valid_to` inclusive; None is open."""
+    business: str
+    name: str
+    valid_from: str | None = None
+    valid_to: str | None = None
+
+    def holds_on(self, on: str) -> bool:
+        return (self.valid_from is None or self.valid_from <= on) and (self.valid_to is None or on <= self.valid_to)
+
+
+def _later(a: str | None, b: str | None) -> str | None:
+    return max(a, b) if a and b else a or b
+
+
+def _earlier(a: str | None, b: str | None) -> str | None:
+    return min(a, b) if a and b else a or b
+
+
+def issuer_names(slots: Mapping[str, Mapping[str, Any]], acceptance: Mapping[str, str],
+                 submissions: Mapping[str, Mapping[str, Any]] | None = None) -> list[IssuerName]:
+    """The dated names of every registrant in `slots`, which `Resolver` matches counterparties against.
+
+    Links carry EDGAR's current name, which can belong to a later owner: IDT's filings all read "Renesas Electronics America",
+    so every mention of Renesas, a rival, would match IDT. So a name counts only on dates its registrant could be meant by it:
+    - From the registrant's first 10-K, or with no start for the first registrant of its business (Avago, not Broadcom Inc.).
+    - To its last 10-K plus `STILL_FILING_WITHIN`, or with no end while it still files.
+    - Within the name's own dates when the registrant's submission history is saved (`submissions`, by 10-digit CIK), and
+      only if the name was in use on one of the registrant's own filings, so a name taken after the last 10-K never counts.
+    So "Broadcom" means Broadcom Corp. in 2014, nobody in mid-2016, and Broadcom Inc. from its first 10-K."""
+    filed: dict[str, list[str]] = defaultdict(list)
+    current: dict[str, tuple[str, str]] = {}
+    for slot, entry in slots.items():
+        filed[slot.rsplit("_", 1)[0]].append(acceptance[slot][:10])
+        for link in entry["links"][:1]:
+            current[link["anchor"]] = (link["issuer"], str(link.get("issuer_cik") or "").zfill(10))
+    newest = date.fromisoformat(max(d for dates in filed.values() for d in dates))
+    by_business: dict[str, list[str]] = defaultdict(list)
+    for anchor in current:
+        by_business[business(anchor)].append(anchor)
+    out = []
+    for key, anchors in sorted(by_business.items()):
+        first_registrant = min(anchors, key=lambda a: (min(filed[a]), a))
+        for anchor in sorted(anchors):
+            first, last = min(filed[anchor]), max(filed[anchor])
+            start = None if anchor == first_registrant else first
+            still_filing = date.fromisoformat(last) >= newest - STILL_FILING_WITHIN
+            end = None if still_filing else (date.fromisoformat(last) + STILL_FILING_WITHIN).isoformat()
+            name, cik = current[anchor]
+            for used, since, until, _ in registrant_names(name, (submissions or {}).get(cik)):
+                held = IssuerName(key, used, since, until)
+                if any(held.holds_on(d) for d in filed[anchor]):
+                    out.append(IssuerName(key, used, _later(start, since), _earlier(end, until)))
+    return out
+
+
+# Legal forms by family. Filings write a US firm's Inc. as Corporation and back freely, so only a US form against a foreign one
+# says the mention names another legal entity: "Broadcom Ltd" in February 2016 is not Broadcom Corp.
+US_FORMS = {"inc", "incorporated", "corp", "corporation"}
+FOREIGN_FORMS = {"ltd", "limited", "pte", "plc", "nv", "ag", "gmbh", "sa", "bv"}
+
+
+def form_family(name: str) -> str | None:
+    """"us" or "foreign" from the first legal form in the name, or None when it has neither. The first, so a run-together
+    list ("Lam Research Corporation Applied Materials Inc And ASML Holding NV") takes the form of the firm it starts with."""
+    for word in re.sub(r"[^a-z0-9 ]", " ", STATE_SUFFIX.sub("", name).lower()).split():
+        if word in US_FORMS:
+            return "us"
+        if word in FOREIGN_FORMS:
+            return "foreign"
+    return None
+
+
+class Resolver:
+    """Maps a counterparty name to a node id. A customer, supplier, competitor or partner is a corpus business when `same_firm`
+    matches one of its names that holds on the mentioning filing's date (`issuer_names`); when several businesses match, only
+    an identical normalised name decides, else it stays a name node. The match is dropped, leaving a name node, when the
+    mention's legal form is of the other family from every name the business has had, on any date. A subsidiary is a legal entity: it is a corpus business
+    only when its name, legal form included, equals one of that business's names, on any date, and the business is not the
+    parent itself."""
+
+    def __init__(self, issuers: Iterable[IssuerName]) -> None:
+        names: dict[str, list[tuple[tuple[str, ...], IssuerName]]] = defaultdict(list)
+        entities: dict[str, set[tuple[str, ...]]] = defaultdict(set)
+        families: dict[str, set[str | None]] = defaultdict(set)
+        for issuer in issuers:
+            if issuer_words(issuer.name):
+                names[issuer.business].append((issuer_words(issuer.name), issuer))
+                entities[issuer.business].add(entity_words(issuer.name))
+                families[issuer.business].add(form_family(issuer.name))
+        self.names, self.entities, self.families = dict(names), dict(entities), dict(families)
+        self.ambiguous: Counter[str] = Counter()
+        self.other_form: Counter[str] = Counter()
+
+    def _business(self, key: str, counterparty: str, name: tuple[str, ...]) -> str:
+        family, known = form_family(counterparty), self.families[key]
+        if family is not None and None not in known and family not in known:
+            self.other_form[" ".join(name)] += 1
+            return "name:" + "-".join(name)
+        return f"business:{key}"
+
+    def node(self, counterparty: str, role: str, parent: str, on: str) -> str | None:
+        if role == "subsidiary":
+            entity = entity_words(counterparty)
+            if not entity or not words(counterparty):
+                return None
+            match = sorted(key for key, forms in self.entities.items() if entity in forms and key != parent)
+            return f"business:{match[0]}" if len(match) == 1 else "name:" + "-".join(entity)
+        name = words(counterparty)
+        if not name:
+            return None
+        held = {key: {form for form, issuer in forms if issuer.holds_on(on[:10])} for key, forms in self.names.items()}
+        loose = sorted(key for key, forms in held.items() if any(same_firm(" ".join(name), " ".join(f)) for f in forms))
+        exact = [key for key in loose if name in held[key]]
+        if len(loose) == 1:
+            return self._business(loose[0], counterparty, name)
+        if len(loose) > 1:
+            if len(exact) == 1:
+                return self._business(exact[0], counterparty, name)
+            self.ambiguous[" ".join(name)] += 1
+        return "name:" + "-".join(name)
+
+
+def edge(link: dict[str, Any], issuer_node: str, counterparty_node: str) -> tuple[str, str, str]:
+    """(source, target, type): supplies_to runs from supplier to customer, owns from parent to subsidiary.
+
+    competes_with and partners_with are symmetric in meaning but stored directed, from the filing's issuer (the firm that
+    states the rivalry or partnership) to the counterparty it names. So A's filing naming B and B's filing naming A give
+    two relationships, one per point of view, and a reader wanting the undirected link takes either direction."""
+    if link["role"] == "customer":
+        return issuer_node, counterparty_node, "supplies_to"
+    if link["role"] == "supplier":
+        return counterparty_node, issuer_node, "supplies_to"
+    if link["role"] == "subsidiary":
+        return issuer_node, counterparty_node, "owns"
+    if link["role"] == "competitor":
+        return issuer_node, counterparty_node, "competes_with"
+    if link["role"] == "partner":
+        return issuer_node, counterparty_node, "partners_with"
+    raise ValueError(f"unknown role {link['role']!r}")
+
+
+def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, str], ingested_at: datetime,
+         submissions: Mapping[str, Mapping[str, Any]] | None = None) -> Counter[str]:
+    """Write one document per slot and one assertion per loadable link; returns counts of what was written and skipped.
+    `slots` has the shape of semis_links.json, `acceptance` maps each slot to EDGAR's acceptanceDateTime (UTC), and
+    `submissions` holds saved EDGAR submission histories by 10-digit CIK, for dated former names. Each assertion's ordinal
+    is the link's position in its slot's list, counted before any skips."""
+    resolver = Resolver(issuer_names(slots, acceptance, submissions))
+    counts: Counter[str] = Counter()
+    for slot in sorted(slots):
+        published = datetime.fromisoformat(acceptance[slot].replace("Z", "+00:00"))
+        available = {link["available_at"] for link in slots[slot]["links"]}
+        if len(available) > 1:
+            raise ValueError(f"{slot}: links disagree on available_at: {sorted(available)}")
+        available_at = datetime.fromisoformat(available.pop()) if available else available_from_acceptance(acceptance[slot])
+        store.document(slot, published, available_at, ingested_at, availability_observed=False)
+        counts["documents"] += 1
+        for ordinal, link in enumerate(slots[slot]["links"]):
+            kind = KIND.get(link["status"])
+            if kind is None:
+                counts[f"skipped {link['status']}"] += 1
+                continue
+            parent = business(link["anchor"])
+            counterparty = resolver.node(link["counterparty"], link["role"], parent, acceptance[slot])
+            if counterparty is None:
+                counts["skipped unnamed"] += 1
+                continue
+            source, target, type = edge(link, f"business:{parent}", counterparty)
+            if source == target:
+                counts["skipped self-link"] += 1
+                continue
+            provenance = Provenance(method=link["source"], role=link["role"], source_status=link["status"],
+                                    raw_issuer=link["issuer"], raw_counterparty=link["counterparty"],
+                                    narrative_id=link.get("narrative_id") or None, jurisdiction=link.get("jurisdiction"),
+                                    source_check=link.get("source_check"))
+            store.assert_(store.relationship(source, target, type), slot, kind, link["quote"],
+                          exposure=link.get("exposure") or None, ordinal=ordinal, confidence=link.get("confidence"),
+                          provenance=provenance)
+            counts[f"assertions {kind}"] += 1
+    counts["relationships"] = store.db.execute("SELECT COUNT(*) FROM relationships").fetchone()[0]
+    counts["ambiguous names"] = sum(resolver.ambiguous.values())
+    counts["names of another legal form"] = sum(resolver.other_form.values())
+    store.db.commit()
+    return counts
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--db", type=Path, default=DEFAULT_DB)
+    parser.add_argument("--links", type=Path, default=DEFAULT_LINKS)
+    parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    parser.add_argument("--replace", action="store_true", help="delete an existing database first; it is never appended to")
+    parser.add_argument("--ingested-at", type=datetime.fromisoformat, help="ISO time with zone; default: now")
+    args = parser.parse_args(argv)
+    if args.db.exists():
+        if not args.replace:
+            print(f"{args.db} exists; documents are written once, so pass --replace to rebuild it", file=sys.stderr)
+            return 1
+        args.db.unlink()
+    args.db.parent.mkdir(parents=True, exist_ok=True)
+    slots = json.loads(args.links.read_text())
+    manifest = json.loads(args.manifest.read_text())["slots"]
+    acceptance = {slot: manifest[slot]["acceptance_datetime"] for slot in slots}
+    submissions = {path.stem.removeprefix("CIK"): json.loads(path.read_text(encoding="utf-8"))
+                   for path in sorted((ANNOTATION / SUBMISSIONS).glob("CIK*.json"))}
+    store = Store(str(args.db))
+    counts = load(store, slots, acceptance, args.ingested_at or datetime.now(timezone.utc).replace(microsecond=0), submissions)
+    print(f"links read: {sum(len(s['links']) for s in slots.values())}")
+    for key in sorted(counts):
+        print(f"{key}: {counts[key]}")
+    print(f"wrote {args.db}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
