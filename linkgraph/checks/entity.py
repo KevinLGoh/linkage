@@ -316,3 +316,208 @@ def resolution_reproduces(claim: Claim, names: NameIndex | None) -> Finding | No
     if again == node:
         return Finding(rule, PASS, "stored_node_reproduced")
     return Finding(rule, FAIL, "stored_node_differs")
+
+
+# Each artefact test names one kind of artefact the schema's Known gaps lists or the all-years graph shows. They are found by
+# form, never by length: GF, ZTE and NXP are firms.
+
+LEGAL_FORMS = (US_FORMS | FOREIGN_FORMS | {"llc", "lp", "llp", "co", "company", "sdn", "bhd", "srl", "sarl", "kk", "ab", "oy",
+                                           "spa", "ltda", "sas", "pty", "oyj", "asa", "as", "se"})
+# Forms that never begin a name. NV, AG, SA, AB and the like also stand for words, as in "NV Computing Mexico" under NVIDIA.
+LEADING_FORMS = {"inc", "incorporated", "corp", "corporation", "ltd", "limited", "llc", "llp", "lp", "plc", "gmbh", "pte",
+                 "bhd", "sdn", "co"}
+
+
+def _form_words(name: str) -> list[str]:
+    # Dotted abbreviations are one word: "S.A." is "SA", "N.V." is "NV".
+    undotted = re.sub(r"\b([A-Za-z])\.(?=[A-Za-z]\b)", r"\1", name)
+    return [w.lower() for w in _tokens(undotted)]
+
+
+def is_bare_year(name: str) -> bool:
+    return re.fullmatch(r"\W*(?:19|20)\d\d\W*", name) is not None
+
+
+def has_no_letters(name: str) -> bool:
+    return not any(c.isalpha() for c in name)
+
+
+def is_legal_form_only(name: str) -> bool:
+    found = _form_words(name)
+    return bool(found) and all(w in LEGAL_FORMS for w in found)
+
+
+def starts_with_legal_form(name: str) -> bool:
+    """The tail of a name cut in two: "Ltd. (Samsung)", "Inc.'s"."""
+    found = _form_words(name)
+    return bool(found) and found[0] in LEADING_FORMS
+
+
+def is_descriptor_phrase(name: str) -> bool:
+    """"China-based", "U.S.-headquartered": a description of a firm, not a name."""
+    return re.search(r"\w-(?:based|headquartered|owned|listed)\b", name, re.IGNORECASE) is not None
+
+
+def has_unbalanced_parenthesis(name: str) -> bool:
+    """A name cut from a longer text: "Asia (primarily in Korea", "France)", "Light Engine Ltd. (see Note"."""
+    return name.count("(") != name.count(")")
+
+
+def starts_lowercase(name: str) -> bool:
+    """A first word with no capital letter at all: "compensation", "c/o Visma", "of Incorporation or Organization", "(as of
+    February 21, 2020)". eSilicon and innoCOMM keep a capital, so they are names."""
+    first = name.lstrip("([{\"'“‘ ").split()
+    word = first[0] if first else ""
+    return bool(word) and word[0].isalpha() and word[0].islower() and not any(c.isupper() for c in word)
+
+
+PLACEHOLDER = re.compile(r"(?:all\s+)?others?(?:\s+customers?)?|customers?|distributors?|distributor sales|"
+                         r"(?:customer|distributor|value-added reseller|reseller|oem|odm)\s+[a-z0-9]|"
+                         r"[a-z0-9]\s*\((?:customer|distributor|value-added reseller|reseller|oem|odm)\)|"
+                         r"(?:u\.?s\.?|domestic|international|foreign)\s+(?:oems|customers|distributors)|"
+                         r"oems|odms|osats|idms|fabless|foundries", re.IGNORECASE)
+
+
+def is_placeholder(name: str) -> bool:
+    """An anonymised or pooled counterparty: "Distributor A", "C (distributor)", "Other Customer", "U.S. OEMs", "OSATs"."""
+    return PLACEHOLDER.fullmatch(name.strip(" .,;:")) is not None
+
+
+# Places a revenue-by-region table or an Exhibit 21 jurisdiction column gives, read as a name. A hand list, so not complete.
+PLACES = {"usa", "us", "u s", "u s a", "united states", "united states of america", "america", "americas", "north america",
+          "south america", "latin america", "europe", "emea", "asia", "asia pacific", "asia other", "apac", "rest of world",
+          "rest of the world", "other countries", "japan", "china", "p r china", "korea", "south korea", "taiwan", "singapore",
+          "india", "germany", "france", "finland", "united kingdom", "uk", "u k", "england", "scotland", "ireland", "netherlands",
+          "the netherlands", "belgium", "luxembourg", "switzerland", "austria", "italy", "spain", "sweden", "norway", "denmark",
+          "israel", "canada", "mexico", "brazil", "hong kong", "malaysia", "thailand", "philippines", "vietnam", "indonesia",
+          "australia", "cayman islands", "bermuda", *(state.lower() for state in US_STATES.values())}
+
+
+def is_region(name: str) -> bool:
+    """A geography, not a firm: "USA", "Finland", "Asia-Other", "Thailand", "Delaware"."""
+    return " ".join(re.findall(r"[^\W_]+", name.lower())) in PLACES
+
+
+def is_possessive(name: str) -> bool:
+    """A name cut before the noun it owned, "LFoundry's", or with a jurisdiction cut after its first word, "Intel China Ltd.
+    People’s". Either makes a node apart from the plain name."""
+    return re.search(r"['’]s$", name.strip()) is not None
+
+
+PAGE_FURNITURE = re.compile(r"\bquicklinks\b|\bclick here\b|\btable of contents\b", re.IGNORECASE)
+
+
+def is_page_furniture(name: str) -> bool:
+    """Navigation text of the filing's web page read as a name: "QuickLinks -- Click here to rapidly navigate through this
+    document"."""
+    return PAGE_FURNITURE.search(name) is not None
+
+
+SEGMENT = re.compile(r"consumer|industrial|computing|communications?|automotive|enterprise|networking|storage|mobile|wireless|"
+                     r"data center|government|defense|aerospace|medical|semiconductor products", re.IGNORECASE)
+
+
+def is_market_segment(name: str) -> bool:
+    """A market or segment, not a firm: "Consumer", "Industrial", "Semiconductor Products"."""
+    return SEGMENT.fullmatch(name.strip(" .,;:")) is not None
+
+
+LINE_ITEM_WORDS = {"percentage", "percent", "total", "interest", "impairment", "amortization", "gain", "loss", "losses",
+                   "deferred", "income", "severance", "restructuring", "depreciation", "revenue", "revenues", "net", "cost",
+                   "costs", "compensation", "acquisition"}
+
+
+def is_line_item(name: str) -> bool:
+    """A financial statement line read as a customer row: "Gain on divestitures", "Percentage of total revenue". Found by its
+    first word from a short list, so it misses line items that start otherwise. A legal form in the name keeps it a firm."""
+    found = _form_words(name)
+    return bool(found) and found[0] in LINE_ITEM_WORDS and not any(w in LEGAL_FORMS for w in found)
+
+
+DESCRIPTOR_CLAUSE = re.compile(r",\s+an?\s+(?:[\w’'.-]+\s+){0,8}?(?:corporation|company|partnership|limited liability)\b|"
+                               r"\b(?:organized|incorporated|established) under the laws\b|%\s+ownership of\b|"
+                               r"\band its subsidiar(?:y|ies)\b|\bc/o\b", re.IGNORECASE)
+
+
+def has_descriptor_clause(name: str) -> bool:
+    """An Exhibit 21 entry kept with its description, so it becomes a node apart from the plain name: "High Temperature
+    Engineering Corporation, a Delaware corporation", "60% ownership of Amkor Technology Philippines"."""
+    return DESCRIPTOR_CLAUSE.search(name) is not None
+
+
+def has_footnote_digit(name: str) -> bool:
+    """A footnote number run into the last word, "Arris1", "Cisco2", which makes a node apart from "Arris"."""
+    return re.search(r"(?<![\w-])[A-Z][a-z]{2,}\d$", name.strip()) is not None
+
+
+# Legal forms that make a name a firm's when it also holds a header word: "Dash Acquisition Subsidiary, LLC".
+FIRM_FORMS = LEADING_FORMS | {"company", "bv", "nv", "ag", "sa", "sarl", "srl", "kk", "ab", "oy", "spa", "ltda", "pty"}
+COLUMN_HEADER = re.compile(r"\bjurisdictions?\b|\b(?:of|or)\s+(?:incorporation|organi[sz]ation|formation)\b|"
+                           r"\b(?:incorporation|organi[sz]ation)\s*(?:or|/)|\bformation\b|\bsubsidiaries\b|^subsidiary\b|"
+                           r"\bregistrant\W?s?\b|\bname of\b|\bentity name\b|^(?:incorporation|organi[sz]ation)$", re.IGNORECASE)
+CUT_HEADER = re.compile(r"\bstate of(?: other)?\s*$", re.IGNORECASE)
+
+
+def is_column_header(name: str) -> bool:
+    """An Exhibit 21 title or column heading read as a subsidiary: "LIST OF REGISTRANT'S SUBSIDIARIES", "Subsidiary
+    Jurisdiction of Organization", "European Subsidiaries"; or a name with the next column's heading run on, "Zentri, Inc.
+    State of"."""
+    if CUT_HEADER.search(name):
+        return True
+    return COLUMN_HEADER.search(name) is not None and not any(w in FIRM_FORMS for w in _form_words(name))
+
+
+SENTENCE = re.compile(r":\s*$|^\W*(?:the following|note\b|we\b|our\b)", re.IGNORECASE)
+VERB = re.compile(r"\b(?:are|is|owns|denotes|have|has)\b")
+
+
+def is_sentence(name: str) -> bool:
+    """A sentence or a list's lead-in read as a name: "The following are the subsidiaries of Atmel Corporation:", "We do not
+    have any significant subsidiaries". Verbs count in lower case only, so "IS" stays a possible initialism."""
+    return SENTENCE.search(name) is not None or VERB.search(name) is not None
+
+
+ARTEFACTS: tuple[tuple[str, Callable[[str], bool]], ...] = (
+    ("name_is_bare_year", is_bare_year),
+    ("name_has_no_letters", has_no_letters),
+    ("name_is_legal_form_only", is_legal_form_only),
+    ("name_starts_with_legal_form", starts_with_legal_form),
+    ("name_is_descriptor_phrase", is_descriptor_phrase),
+    ("name_has_unbalanced_parenthesis", has_unbalanced_parenthesis),
+    ("name_starts_lowercase", starts_lowercase),
+    ("name_is_placeholder", is_placeholder),
+    ("name_is_region", is_region),
+    ("name_is_market_segment", is_market_segment),
+    ("name_is_line_item", is_line_item),
+    ("name_has_descriptor_clause", has_descriptor_clause),
+    ("name_has_footnote_digit", has_footnote_digit),
+    ("name_is_column_header", is_column_header),
+    ("name_is_sentence", is_sentence),
+    ("name_is_possessive", is_possessive),
+    ("name_is_page_furniture", is_page_furniture),
+)
+
+
+def name_not_artefact(claim: Claim) -> Finding:
+    """The name is none of `ARTEFACTS`; the first that matches is the reason. A pass says only that these forms are absent."""
+    name = (claim.raw_counterparty or "").strip()
+    if not name:
+        return Finding("name_not_artefact", NOT_CHECKED, "no_counterparty_name")
+    for reason, test in ARTEFACTS:
+        if test(name):
+            return Finding("name_not_artefact", FAIL, reason)
+    return Finding("name_not_artefact", PASS, "name_has_no_artefact_form")
+
+
+def check(claim: Claim, names: NameIndex | None = None) -> Verdict:
+    """The entity check of one assertion. Without `names`, the rules that need dated names are not_checked."""
+    return verdict("entity", (
+        name_in_quote(claim),
+        filer_is_party(claim),
+        counterparty_is_other_node(claim),
+        name_not_artefact(claim),
+        not_filers_own_name(claim, names),
+        business_name_held_on_date(claim, names),
+        legal_form_agrees(claim, names),
+        resolution_reproduces(claim, names),
+    ))
