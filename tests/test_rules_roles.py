@@ -156,6 +156,39 @@ class CustomerListTest(unittest.TestCase):
                          {"Orly Mobile"})
 
 
+class PeriodStatusTest(unittest.TestCase):
+    def statuses(self, text: str, fiscal_year: int | None = 2019) -> dict[str, str]:
+        return {c.counterparty: c.status for c in rules.extract(text, "Example Corp", fiscal_year) if c.role == "customer"}
+
+    def test_a_share_for_an_earlier_year_only_is_past(self):
+        self.assertEqual(self.statuses("In fiscal 2017, Orly Mobile and Penn Devices accounted for 12% and 10% of our net revenue, "
+                                       "respectively."), {"Orly Mobile": "past", "Penn Devices": "past"})
+        self.assertEqual(self.statuses("Customer concentrations included net sales to Orly Mobile of 10% for 2019, net sales to "
+                                       "Penn Devices of 10% and 12% for 2018 and 2017, respectively, and net sales to Vire Labs of "
+                                       "10% for 2018."), {"Orly Mobile": "current", "Penn Devices": "past", "Vire Labs": "past"})
+
+    def test_a_years_clause_ends_at_its_semicolon(self):
+        self.assertEqual(self.statuses("In fiscal 2019 and 2018, revenues from suppliers to Orly Mobile Inc. constituted more than "
+                                       "10% of revenues; and in fiscal 2017, revenues from Penn Devices Inc. constituted more than "
+                                       "10% of revenues."), {"Orly Mobile Inc": "current", "Penn Devices Inc": "past"})
+
+    def test_a_comparison_or_no_known_year_keeps_current(self):
+        self.assertEqual(self.statuses("Orly Mobile accounted for 20% of revenue, compared with 18% in fiscal 2018."),
+                         {"Orly Mobile": "current"})
+        self.assertEqual(self.statuses("In fiscal 2017, Orly Mobile accounted for 12% of revenue.", None), {"Orly Mobile": "current"})
+
+    def test_a_current_share_wins_and_a_past_share_beats_a_mention(self):
+        self.assertEqual(self.statuses("Orly Mobile accounted for 19% of revenue for fiscal 2019. Orly Mobile accounted for 24% of "
+                                       "revenue for fiscal 2018."), {"Orly Mobile": "current"})
+        [link] = [c for c in rules.extract("Net sales to Orly Mobile were 10% for 2018. Substantially all of our sales to Orly "
+                                           "Mobile are in our storage segment.", "Example Corp", 2019) if c.role == "customer"]
+        self.assertEqual((link.status, link.exposure), ("past", "10% revenue"))
+
+    def test_the_fiscal_year_of_a_period_of_report(self):
+        self.assertEqual([rules.fiscal_year_of(d) for d in ("2019-09-27", "2020-01-26", "2011-01-02", "", None)],
+                         [2019, 2020, 2010, None, None])
+
+
 class NotSupplyTest(unittest.TestCase):
     def found(self, text: str) -> set[tuple[str, str]]:
         return {(c.counterparty, c.role) for c in rules.extract(text) if c.role in ("customer", "supplier")}

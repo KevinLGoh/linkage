@@ -56,11 +56,22 @@ def predictions_json(rules_hash: str, saved: dict[str, list[dict[str, str]]]) ->
     return f'{{\n "rules_sha256": {json.dumps(rules_hash)},\n "predictions": {{\n{rows}\n }}\n}}\n'
 
 
+_FISCAL_YEARS: dict[str, int | None] = {}
+
+
+def slot_fiscal_year(slot: str) -> int | None:
+    """The fiscal year of a pinned filing, from its period of report; None for a slot no manifest pins (a test's "x_2024")."""
+    if not _FISCAL_YEARS:
+        _FISCAL_YEARS.update({name: rules.fiscal_year_of(entry.get("report_date")) for name, entry in pinned_slots(ROOT).items()})
+        _FISCAL_YEARS.setdefault("", None)
+    return _FISCAL_YEARS.get(slot)
+
+
 def rules_predictor(row: dict[str, str]) -> list[rules.Candidate]:
     if row["frame"] == TABLES_FRAME:
         intro, *table = row["text"].split(ROW_SEPARATOR)
         return rules.extract_table(table, intro, row["issuer"])
-    return rules.extract(row["text"], row["issuer"])
+    return rules.extract(row["text"], row["issuer"], slot_fiscal_year(row.get("slot", "")))
 
 
 def saved_predictor(path: Path) -> Predictor:
