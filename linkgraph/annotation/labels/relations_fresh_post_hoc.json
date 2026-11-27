@@ -1,6 +1,7 @@
 {
  "note": "Arms first run on relations_fresh.csv after other arms had been scored on it, chosen because of those scores (FEASIBILITY.md, the pre-registered follow-up). Their scores here are provisional until a new draw confirms them.",
  "arms": [
-  "hybrid_relations_batch_v1_gpt-6-luna_code-ace7ec110cba_gpt-6-luna_code-ec04f5aff621.verified"
+  "hybrid_relations_batch_v1_gpt-6-luna_code-ace7ec110cba_gpt-6-luna_code-ec04f5aff621.verified",
+  "rules_improved_code-43a7666fdbd"
  ]
 }
