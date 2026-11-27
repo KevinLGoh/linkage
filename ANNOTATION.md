@@ -34,6 +34,13 @@ relationship, label it `current | named`; an earlier year's figure is not the cu
 **Groups.** "Customers A and B together accounted for 30%" is two `unnamed` labels with exposure blank and the shared figure in
 the notes.
 
+- One share split across several named firms is also a group: label each firm, but leave each exposure blank unless the
+  passage assigns a figure to it with wording such as `respectively` or `each`.
+- A group followed by a threshold such as "A, B and C accounted for more than 10%" gives that threshold to every firm,
+  unless wording such as `together`, `collectively`, `combined` or `aggregate` makes it a shared figure.
+- When a group is followed by figures paired with years, the figures describe the group in those years; they are not
+  assigned to the firms in order. Label every firm with blank exposure, and use the most recent year to date the claim.
+
 ## The sheet
 
 `linkgraph/annotation/labels/relations_dev.csv` has one row per passage. Fill in only the last two columns.

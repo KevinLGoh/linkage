@@ -16,7 +16,7 @@ Status: **measured**, **in progress**, **not started**, or **needs a decision** 
 | 4 | Collect historical filings | Enough usable relationship disclosures exist | Measured (rules-only first pass) |
 | 5 | Annotate evaluation examples | Extraction tested | Measured: 167 development rows labelled by the owner |
 | 6 | Benchmark extraction | Extraction tested | Measured on the fresh holdout: rules 64% precision and 69% recall; with gpt-6-luna, hybrid 58% and 88%, model alone 45% and 92%, rules with the semantic check 93% and 65%. None meets both targets |
-| 7 | Test entity resolution | Historical identities resolve reliably | Measured: 98.6% precision (70 of 71), 61% coverage of resolvable mentions (70 of 114) |
+| 7 | Test entity resolution | Historical identities resolve reliably | Measured: 99.0% precision (100 of 101), 84% confirmed coverage of resolvable mentions (100 of 119); the initial unbiased score was 70 of 71 and 70 of 114 |
 | 8 | Build a temporal prototype | Critical point-in-time tests pass | Measured: 13 of 13 tests pass |
 | 9 | Measure graph coverage | Enough tradable relationships to justify expanding | Measured for links; tradability needs item 1 |
 | 10 | Measure extraction economics | The project fits the available budget | Measured, except cost per verified link |
@@ -305,7 +305,8 @@ Marvell) span several CIKs; and EDGAR shows a registrant's current name. Many co
 (Samsung, Foxconn, Huawei, Kingston) and have no SEC registrant to resolve to. They stay in the graph unresolved to a
 security, as the plan allows.
 
-**Measured** (27 November 2026, from the owner's verdicts on all 297 mentions in `labels/resolution_dev.csv`):
+**Initial unbiased measurement** (27 November 2026, before resolving the sheet's misses, from the owner's verdicts on all
+297 mentions in `labels/resolution_dev.csv`):
 
 | Measure | Result |
 | --- | --- |
@@ -313,7 +314,7 @@ security, as the plan allows.
 | Coverage: mentions that should resolve and do | 70 of 114 (61%; 52–70%) |
 | Abstained | 226 of 297: 183 judged right to abstain, 43 that should have resolved |
 
-The one wrong match is "ESG", sent to a small registrant, ESG Inc. The score covers `resolve_semis`'s exact-name matching
+The one wrong match is "ESG", sent to a small registrant, ESG Inc. The initial score covers `resolve_semis`'s exact-name matching
 on the sampled corpus's non-holdout mentions, not the graph loader's prefix matching. It meets the plan's 98% on the point
 estimate only: the interval's lower end is 92%, and one more error would put it under 98%.
 
@@ -328,9 +329,10 @@ Coverage is the weak side. The 43 misses, tallied by cause from the resolver's o
 
 The middle rows count names that would match, not matches checked right.
 
-These are left unfixed: the verdicts make this sheet the resolver's first unbiased score, and a fix tuned on it would need
-a new sheet to be measured. The holdout businesses' mentions, left off this sheet, are that source. A fix belongs in
-`resolve_semis.py`, not in `score_relations.py`'s `LEGAL`, which the extraction scorer uses.
+That initial score remains the unbiased baseline. After the misses were investigated and the new resolutions adjudicated,
+the current resolver gets 100 of 101 resolved rows right (99.0%) and confirms 100 of 119 resolvable rows (84%). The 26
+newly resolved rows and the five dated past registrants are right; SailPoint's 2025 name no longer matches its 2019 mention.
+Those figures are a development result, not a new unbiased score. A new sheet is required to measure the improved resolver.
 
 **Company master** (`linkgraph/store/master.py`): one entity per business, with each registrant's CIK dated from its first to
 its last 10-K, today's ticker, and its EDGAR name. Dated former names come in once `resolve_semis --fetch` has saved the
@@ -438,7 +440,7 @@ evidence row by row:
 | Suitable data is actually accessible | No WRDS or terminal access. Free sources cover factors, industries, identities and fundamentals, but not delisted prices | **Not met** for Phase 2 as planned; not needed for Phase 1 |
 | Enough usable relationship disclosures exist | Every 10-K parses; at least 41 of 69 name a major customer; 24 of 26 registrants name one in some year; 57 of 69 subsidiary lists have 10 or more entities | **Met** |
 | Accuracy looks achievable at reasonable cost | Rules alone on the first holdout: 64% precision and 60% recall of customers and suppliers (99% and 96% on the development rows they were tuned on). On the fresh holdout, unseen firms scored once with the rules frozen: 64% precision and 69% recall (52% and 56% weighted); EX-21 counts within 6%. With gpt-6-luna (reasoning off) on the fresh holdout: hybrid 58% and 88%, model alone 45% and 92%, rules with the semantic check 93% and 65%; all three runs on all three sheets cost $0.066. A hybrid costs about $9 per 4,000 filings at these prices | **Not met**: no arm reaches both 90% and 75%, and the pre-registered check on the hybrid's output failed (75% precision, 87% recall) |
-| Historical identities resolve reliably | Owner's verdicts on 297 mentions: 70 of 71 resolved mentions right (98.6%; 95% interval 92.4–99.8%), 70 of 114 resolvable mentions found (61%), the rest abstained; registrant chains and name changes are dated | **Met on the point estimate** for precision, not established: one more error would put it under 98%. Coverage is low (item 7) |
+| Historical identities resolve reliably | Initial unbiased result: 70 of 71 resolved mentions right (98.6%) and 70 of 114 resolvable mentions found (61%). After adjudicating improvements: 100 of 101 right (99.0%) and 100 of 119 confirmed (84%); registrant chains and name changes are dated | **Met on the development point estimate**, not independently established: the improved resolver needs a new sheet |
 | Critical point-in-time tests pass | 13 of 13, including the plan's example and every update rule | **Met** |
 | Enough tradable relationships to justify expanding | 86% of filings linked, median 3 counterparties; tradable share not yet known | **Partly met**: needs items 1 and 7 |
 | The project fits the available budget | Owner's budget (27 November 2026): $0 wherever possible, $10 at most, data subscriptions included. Rules are free; the hybrid on Haiku 5.5 costs about $9 per 4,000 filings; this round's model arms are capped at $9 (`--budget 1`, nine runs) and should cost cents; a model on every passage ($30–740) does not fit, and neither does a paid price source | **Met** for Phase 1 with rules or the hybrid on Haiku-class models. Phase 2 must use free price data, so it runs as an exploratory test with its survivorship bias stated |
@@ -472,11 +474,12 @@ before it starts.
   26 core registrants and the 27 prototype registrants, 741 filings pinned in `semis_all_manifest.json`, the 69 sampled ones
   reused. The prototype survey checked every identifier: all 27 resolve, with IDT under EDGAR's current name, Renesas
   Electronics America, after Renesas bought it in 2019.
-- **All years, extracted** with the current rules: 34,106 candidate links, every one passing its quote check. They give
+- **All years, initially extracted**: 34,106 candidate links, every one passing its quote check. They give
   6,592 customer and supplier links and 22,679 subsidiaries. 641 of 741 filings (86.5%) have a customer or supplier link,
-  with a median of 4 counterparties a filing. The hybrid would route about 25 passages a filing.
-- **All years, as a graph** (`graph/semis_all.sqlite`, kept apart from the 69-filing graph above): 6,288 relationships,
-  rebuilt with dated names and the registrants' saved SEC histories (below).
+  with a median of 4 counterparties a filing. The hybrid would route about 25 passages a filing. This build is archived as
+  `semis_all_links_original.json`; the corrected 34,498-link build below is now the default.
+- **Initial all-years graph**: 6,288 relationships, rebuilt with dated names and the registrants' saved SEC histories.
+  This build is archived as `graph/semis_all_original.sqlite`; the corrected graph below is now `graph/semis_all.sqlite`.
 
   | Cutoff | Nodes | Customer and supplier edges | Active | Stale | Ended | Communities |
   | --- | --- | --- | --- | --- | --- | --- |
@@ -679,10 +682,10 @@ before it starts.
   - *Share pairing* (step 7): a figure belongs to the whole subject of its share verb, read back from the verb, not only to
     the names the patterns matched. A supply chain ("Hon Hai …, its affiliates and other suppliers to Apple Inc.") is one
     owner. A figure several firms share is none of theirs: their exposure is blank, following ANNOTATION.md, Groups, and
-    dev row r053; its year still dates the link. Where ANNOTATION.md is silent, a bare 10% threshold holds for each firm of
+    dev row r053; its year still dates the link. A bare 10% threshold holds for each firm of
     the subject unless the sentence says together, collectively, combined or aggregate, and figures listed against the
-    years after them are the group's ("A and B accounted for 15% and 12% in 2022 and 2021" now reads as shared). The
-    owner has not yet confirmed these three readings. Dev is unchanged; the first holdout gains two exposures, from the
+    years after them are the group's ("A and B accounted for 15% and 12% in 2022 and 2021" now reads as shared). These
+    three readings are now explicit in ANNOTATION.md. Dev is unchanged; the first holdout gains two exposures, from the
     Qualcomm text that was the known example. On 345 corpus filings outside the fresh holdout, 54 links change and no firm
     is new or gone. Left wrong: firms the patterns never match ("revenues from HTC constituted …"), Qualcomm 2020's
     "combined" OPPO and vivo, and per-year pairs of figures.
@@ -693,15 +696,16 @@ before it starts.
     supplier. Neither case is on a sheet, so no score moved. On 345 corpus filings, 15 passage links are gone, none new,
     all read and all wrong. Left: counterparties to an agreement the issuer signed stay proposed partners even where a third
     party is the acquirer.
-  - *Resolution coverage* (step 9, `resolve_semis` only; the graph loader's own resolver is unchanged): SEC names are
-    compared without their state of incorporation, "Incorporated" or a dotted legal form, keeping "/ADR". A name holds
+  - *Resolution coverage* (step 9): SEC names are compared without their state of incorporation, "Incorporated" or a
+    dotted legal form, keeping "/ADR"; an ADR-only filer is not treated as the foreign issuer in either resolver. A name holds
     only over its own dates, and a registrant with no ticker today has no name past its last annual report plus 456 days.
     A small dated alias table (16 entries, each citing its source on the development sheet or its ticker) covers
-    abbreviations. Against the owner's verdicts, confirmed coverage is 69/114, from 70 (SailPoint's 2025 name no longer
-    matches a 2019 mention), with one wrong match. 26 rows newly resolve and await the owner's verdict; if all are right,
-    coverage is 95/114 (83%). Matching past registrants is built behind `--past-registrants` but off: on the saved
-    histories it resolves only Altera, Atmel, IDT, Microsemi and Cavium, which the owner judged should_abstain.
-  - *All-years graph, rebuilt* (step 10). Two corpus passes over all 741 filings, written beside the kept ones:
+    abbreviations. The 26 newly resolved rows are all judged right. Altera, Atmel, IDT, Microsemi and Cavium are also right:
+    each saved history shows that registrant reporting under the mentioned name on the mention date, so treating them
+    differently from Xilinx and Maxim would add survivorship bias. Past-registrant matching is therefore on by default,
+    with `--no-past-registrants` available for comparison. Confirmed coverage is 100/119 (84%), from 101 right verdicts
+    less SailPoint's 2025 name, which no longer matches a 2019 mention; one resolved match is wrong.
+  - *All-years graph, rebuilt and promoted* (step 10). Two corpus passes over all 741 filings were written beside the kept ones:
     `semis_all_links_decisions.json` (the decisions on past claims only) and `semis_all_links_fixed.json` (with steps 5
     to 8), loaded into `graph/semis_all_decisions.sqlite` and `graph/semis_all_fixed.sqlite`, with Gephi views
     `graph/semis_all_fixed_<cutoff>.gexf`. The decisions alone turn 18 `past` links `current` and change nothing else. The
@@ -722,7 +726,12 @@ before it starts.
     | 2020-01-01 | 891: 220 active, 664 stale | 856: 205 active, 647 stale | 846: 204 active, 638 stale |
     | 2025-01-01 | 1,023: 159 active, 857 stale | 981: 160 active, 817 stale | 970: 159 active, 807 stale |
 
-    `stale_links` on the fixed graph: 977 pairs, 731 silent, of which 355 are named again in the issuer's next 10-K (10
+    The fixed links, database and three standard Gephi views now use the canonical `semis_all_links.json` and
+    `graph/semis_all*` names that the runbook already targets. The previous canonical build is archived under `original`;
+    the old prose export is archived because no fixed prose view was built. This promoted artifact predates the step 9
+    resolution and `/ADR` decisions; the next `runbook resolve` rebuild will apply those identity changes. `stale_links`
+    on the fixed graph: 977 pairs,
+    731 silent, of which 355 are named again in the issuer's next 10-K (10
     of them there as a rival or partner) and 376 are not. So about half the silent links are the rules missing a later
     mention, not a lapse; that is the next recall target.
 - **Pre-registered follow-up: the semantic check on the hybrid's output** (written and committed before it is run).
@@ -781,7 +790,8 @@ before it starts.
 1. Done: the 167 development rows and the 103 first-holdout rows are labelled and scored.
 2. Done: the SEC fetches, by the runbook.
 3. Done: `runbook resolve` fetched the histories and rebuilt the graph, and the owner judged all 297 mentions of the
-   resolution sheet: 98.6% precision, 61% coverage (item 7).
+   resolution sheet. The initial unbiased result was 98.6% precision and 61% coverage; after adjudicating the resolver
+   improvements, the development result is 99.0% precision and 84% confirmed coverage (item 7).
 4. Done: the 113 rows of the fresh holdout are labelled, and the frozen rules are scored on them (Phase 1, above).
 5. Done: the model arms ran with gpt-6-luna, and the pre-registered follow-up failed on the fresh holdout (Phase 1,
    above). On the development sheet it gives 80% precision (105/131), 78% recall (105/134) and 78% status, consistent

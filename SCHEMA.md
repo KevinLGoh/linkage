@@ -72,6 +72,8 @@ A counterparty becomes a corpus business by name, on the date of the filing that
   holds on the filing's acceptance date, after the EDGAR state suffix (`/DE`, `/CA/`, `/DEL/`) is removed. If several
   businesses match, only an identical normalised name decides; otherwise it stays a `name:` node and is counted as
   ambiguous.
+- `/ADR` is not a state suffix and is never stripped. It identifies a depositary facility's filer rather than the foreign
+  issuer, so an ADR-only SEC name is excluded from issuer matching in both the graph and resolution benchmark.
 - A business's names are dated (`issuer_names()` in load.py). Links carry EDGAR's current name, which can belong to a later
   owner, so each registrant's name holds:
   - from its first 10-K, or with no start for the first registrant of its business (Avago, not Broadcom Inc.);
@@ -98,7 +100,7 @@ A counterparty becomes a corpus business by name, on the date of the filing that
 | Graph | Business nodes | Name nodes | Joining two businesses | Ambiguous mentions |
 | --- | --- | --- | --- | --- |
 | 69 sampled filings (`semis.sqlite`) | 23 | 1,685 | 18 `supplies_to`, 1 `owns`, 45 `competes_with`, 3 `partners_with` | 0 |
-| 741 filings, all years (`semis_all.sqlite`) | 50 | 5,283 | 52 `supplies_to`, 3 `owns`, 172 `competes_with`, 17 `partners_with` | 0 (122 before names were dated) |
+| 741 filings, all years (`semis_all.sqlite`) | 50 | 5,275 | 51 `supplies_to`, 3 `owns`, 192 `competes_with`, 18 `partners_with` | 0 (122 before names were dated) |
 
 ## Extracted status to assertion kind
 
