@@ -263,6 +263,34 @@ def _stronger(a: Strength, b: Strength) -> bool:
     return a[2:] > b[2:]
 
 
+def _better(a: tuple[Candidate, Strength], b: tuple[Candidate, Strength]) -> bool:
+    """Whether a is the link to keep over b for one firm: a current share over a past one, as ANNOTATION.md labels the most
+    recent period, then the stronger exposure. A past share still beats a mention with no share at all."""
+    if a[1][0] == b[1][0] == 2.0 and (a[0].status == "past") != (b[0].status == "past"):
+        return b[0].status == "past"
+    return _stronger(a[1], b[1])
+
+
+def _period_status(status: str, role: str, strength: Strength, fiscal_year: int | None) -> str:
+    """Past, when a customer's or supplier's share is given only for a year before the filing's fiscal year: "In fiscal
+    2017, Samsung accounted for 12%" in a fiscal 2019 10-K. A share with no year, or none without a known fiscal year,
+    keeps the status the sentence gives."""
+    if status == "current" and fiscal_year and role in ("customer", "supplier") and strength[0] == 2.0 and 0 < strength[1] < fiscal_year:
+        return "past"
+    return status
+
+
+def fiscal_year_of(report_date: str | None) -> int | None:
+    """The fiscal year a 10-K covers, from its period of report: that date's year, but the year before for a period ending in
+    the first week of January ("fiscal 2010" ended January 2, 2011). It agrees with the filing's own dei:DocumentFiscalYearFocus
+    on 226 of the 228 inline-XBRL filings of the corpus."""
+    match = re.match(r"(\d{4})-(\d{2})-(\d{2})", report_date or "")
+    if not match:
+        return None
+    year, month, day = (int(part) for part in match.groups())
+    return year - 1 if month == 1 and day <= 7 else year
+
+
 def _without_tails(candidates: list[tuple[Candidate, Strength]]) -> list[Candidate]:
     """One candidate per firm and role: the fullest of names that differ only in legal suffixes, and none that is the start or
     the tail of another, as "Avnet" of "Avnet Electronics" or "Systems Inc." of "Cisco Systems Inc.". The one kept carries the
@@ -273,7 +301,7 @@ def _without_tails(candidates: list[tuple[Candidate, Strength]]) -> list[Candida
         key = (_key_words(c.counterparty), c.role)
         if key not in fullest or len(c.counterparty) > len(fullest[key][0].counterparty):
             fullest[key] = (c, strength)
-        if key not in best or _stronger(strength, best[key][1]):
+        if key not in best or _better((c, strength), best[key]):
             best[key] = (c, strength)
     keys = list(fullest)
 
@@ -287,7 +315,7 @@ def _without_tails(candidates: list[tuple[Candidate, Strength]]) -> list[Candida
             continue
         while target is not None and longer(target) is not None:
             target = longer(target)
-        if target is not None and _stronger(best[key][1], best[target][1]):
+        if target is not None and _better(best[key], best[target]):
             best[target] = best[key]
     out = []
     for key in keys:
@@ -354,7 +382,11 @@ def _exposure(text: str, role: str, name: str, hit: tuple[int, int, list[str]], 
                      default=(0, hit[2]), key=lambda pair: pair[0])[1]
         index = next((k for k, n in enumerate(owners) if _same_name(name, n)), 0)
         values = figures["values"]
-        years = [int(y) for y in YEAR.findall(after)] or [int(y) for y in YEAR.findall(text, lists[i - 1]["end"] if i else 0, figures["start"])]
+        # A figure's years stay inside its clause: in "...Apple Inc. constituted more than 10%; and in fiscal 2011, revenues
+        # from HTC ...", 2011 is HTC's year, not Apple's.
+        clause_start = text.rfind(";", 0, figures["start"]) + 1
+        years = [int(y) for y in YEAR.findall(after.split(";")[0])] or \
+            [int(y) for y in YEAR.findall(text, max(lists[i - 1]["end"] if i else 0, clause_start), figures["start"])]
         if len(owners) > 1 and len(values) == len(owners):
             value = values[index]
         elif len(owners) > 1 and (len(values) > 1 or not EACH.search(text)):
@@ -533,10 +565,11 @@ def _agreement_status(sentence: str) -> str:
     return "terminated" if TERMINATED.search(sentence) else "proposed"
 
 
-def extract(text: str, issuer: str = "") -> list[Candidate]:
+def extract(text: str, issuer: str = "", fiscal_year: int | None = None) -> list[Candidate]:
     """Every candidate in the passage, one per (counterparty, role): customers, suppliers, competitors and partners. Each
-    quotes the first sentence that names it, or a later one that gives it a stronger exposure. The issuer's own name is never
-    a counterparty."""
+    quotes the first sentence that names it, or a later one that gives it a stronger exposure, a current one before a past
+    one. With the filing's fiscal year, a share given only for an earlier year is past. The issuer's own name is never a
+    counterparty."""
     own = issuer.lower().split()[0] if issuer else ""
 
     def is_issuer(name: str) -> bool:
@@ -578,6 +611,7 @@ def extract(text: str, issuer: str = "") -> list[Candidate]:
                     else:
                         exposure, strength = "named", (0.0,)
                     status = _agreement_status(sentence) if pattern in (AGREEMENT, ACQUISITION) else _status(sentence)
+                    status = _period_status(status, role, strength, fiscal_year)
                     found.append((Candidate(name, role, status, exposure, sentence), strength, pattern is POSSESSIVE_SHARE))
     # One per name and role before merging names: the first sentence, unless a later one gives a stronger exposure.
     named = [c for c, _, weight_only in found if not weight_only]
@@ -586,6 +620,6 @@ def extract(text: str, issuer: str = "") -> list[Candidate]:
         if weight_only and not any(n.role == c.role and _same_name(n.counterparty, c.counterparty) for n in named):
             continue
         key = (c.counterparty.lower(), c.role)
-        if key not in first or _stronger(strength, first[key][1]):
+        if key not in first or _better((c, strength), first[key]):
             first[key] = (c, strength)
     return _without_tails(list(first.values()))

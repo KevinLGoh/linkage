@@ -56,7 +56,8 @@ def filing_links(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
     content, _ = delivery.without_delivery_script(raw)
     tables = list(customer_tables(narrative, content, document.encoding))
     started = time.perf_counter()
-    found = [(p, c, "text") for p in texts for c in rules.extract(p.text, entry["company"])]
+    year = rules.fiscal_year_of(entry.get("report_date"))
+    found = [(p, c, "text") for p in texts for c in rules.extract(p.text, entry["company"], year)]
     found += [(t.passage, c, "table") for t in tables for c in rules.extract_table(list(t.rows), t.context, entry["company"])]
     rule_seconds = time.perf_counter() - started
     by_id = {p.narrative_id: p for p in narrative.blocks}
