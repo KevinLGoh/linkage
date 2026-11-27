@@ -56,6 +56,31 @@ class ResumeTest(unittest.TestCase):
         self.run_pass(again)
         self.assertEqual(again.seen, ["c_2014"])
 
+    def test_prototype_filings_are_marked_as_held_out(self):
+        from linkgraph.annotation.relations_sheet import fresh_businesses
+        manifest(self.root, ["a_2014"])
+        data = json.loads((self.root / "m.json").read_text())
+        data["slots"]["p_2014"] = {"slot": "p_2014", "anchor": sorted(fresh_businesses())[0], "status": "ok"}
+        (self.root / "m.json").write_text(json.dumps(data))
+        filings = self.run_pass(Processor())
+        self.assertEqual((filings["a_2014"]["holdout"], filings["p_2014"]["holdout"]), (False, True))
+
+    def test_a_stuck_filing_is_skipped_reported_and_retried(self):
+        import time
+
+        class Stuck(Processor):
+            def __call__(self, root, entry):
+                if entry["slot"] == "b_2014":
+                    time.sleep(5)
+                return super().__call__(root, entry)
+        with self.assertRaises(SystemExit):
+            with mock.patch("builtins.print"):
+                corpus_links.run(self.root, "m.json", "l.json", Stuck(), limit=1)
+        self.assertFalse((self.root / "l.json").exists())
+        again = Processor()
+        self.run_pass(again)
+        self.assertEqual(again.seen, ["b_2014"])
+
     def test_results_of_other_rules_are_not_mixed_in(self):
         self.partial.write_text(json.dumps({"rules_sha256": "0" * 64}) + "\n", encoding="utf-8")
         with self.assertRaises(SystemExit):

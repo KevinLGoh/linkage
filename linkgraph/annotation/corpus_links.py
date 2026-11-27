@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import signal
 import sys
 import time
 from collections import Counter, defaultdict
@@ -32,7 +33,7 @@ from ..sources.sec import delivery
 from ..store.temporal import EASTERN, available_from_acceptance
 from .fetch_semis import MANIFEST_NAME
 from .measure_semis import named_member, xbrl_customers
-from .relations_sheet import business, frame_of, holdout_businesses, rules_sha256
+from .relations_sheet import business, frame_of, fresh_businesses, holdout_businesses, rules_sha256
 
 LINKS_NAME = "semis_links.json"
 # One request reads about this many passage tokens when a whole filing is sent in pieces.
@@ -183,13 +184,29 @@ def _resume(partial: Path) -> dict[str, Any]:
     return done
 
 
-def run(root: Path, manifest_name: str, links_name: str, process: Any = filing_links) -> dict[str, Any]:
+# A filing normally takes about a second. One that runs for minutes means a pattern is stuck, so it is skipped, reported and
+# left out of the partial file, so the rest carry on and a rerun tries it again.
+FILING_SECONDS = 300
+
+
+class FilingTimeout(Exception):
+    pass
+
+
+def _alarm(signum: int, frame: Any) -> None:
+    raise FilingTimeout
+
+
+def run(root: Path, manifest_name: str, links_name: str, process: Any = filing_links,
+        limit: int = FILING_SECONDS) -> dict[str, Any]:
     """Every pinned filing's links, saved one filing at a time to `<links>.partial.jsonl`, so a crash loses at most the
     filing in hand and a rerun carries on. The links file is written, and the partial file removed, only when all are done."""
     manifest = json.loads((root / manifest_name).read_text(encoding="utf-8"))
-    held = holdout_businesses()
+    # Both holdouts: the first one's businesses and the prototype registrants kept for the fresh one.
+    held = holdout_businesses() | fresh_businesses()
     partial = root / f"{links_name}.partial.jsonl"
     filings = _resume(partial)
+    timed_out: list[str] = []
     if filings:
         print(f"Resuming: {len(filings)} filing(s) already done in {partial}", flush=True)
     else:
@@ -199,7 +216,17 @@ def run(root: Path, manifest_name: str, links_name: str, process: Any = filing_l
             if entry.get("status") != "ok" or slot in filings:
                 continue
             started = time.perf_counter()
-            result = process(root, entry)
+            previous = signal.signal(signal.SIGALRM, _alarm)
+            signal.alarm(limit)
+            try:
+                result = process(root, entry)
+            except FilingTimeout:
+                timed_out.append(slot)
+                print(f"{slot:24} TIMEOUT after {limit}s: skipped; a rerun tries it again", flush=True)
+                continue
+            finally:
+                signal.alarm(0)
+                signal.signal(signal.SIGALRM, previous)
             result["economics"]["total_seconds"] = round(time.perf_counter() - started, 2)
             result["holdout"] = business(entry["anchor"]) in held
             filings[slot] = result
@@ -209,6 +236,9 @@ def run(root: Path, manifest_name: str, links_name: str, process: Any = filing_l
             print(f"{slot:24} text={counts['text']:3} table={counts['table']:2} xbrl={counts['xbrl']:2} ex21={counts['ex21']:3} "
                   f"source_check_failed={sum(not l['source_check'] for l in result['links'])} "
                   f"{result['economics']['total_seconds']:5.1f}s", flush=True)
+    if timed_out:
+        raise SystemExit(f"{len(timed_out)} filing(s) timed out ({', '.join(timed_out)}); the rest are saved in {partial}. "
+                         "Fix the cause and run again: it resumes there.")
     filings = dict(sorted(filings.items()))
     (root / links_name).write_text(json.dumps(filings, indent=1) + "\n", encoding="utf-8")
     partial.unlink()
