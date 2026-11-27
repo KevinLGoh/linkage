@@ -1,0 +1,1480 @@
+{
+ "f001": [],
+ "f002": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "major",
+   "quote": "a sole source or a limited group of suppliers"
+  }
+ ],
+ "f003": [
+  {
+   "counterparty": "Seoul Semiconductor Co., Ltd",
+   "role": "customer",
+   "status": "past",
+   "exposure": "13% revenue",
+   "quote": "revenues from sales to Seoul Semiconductor Co., Ltd represented 13%"
+  },
+  {
+   "counterparty": "Arrow Electronics, Inc.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "11% revenue",
+   "quote": "revenues from sales to Arrow Electronics, Inc. represented 11%"
+  }
+ ],
+ "f004": [],
+ "f005": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "",
+   "quote": "our third-party suppliers"
+  }
+ ],
+ "f006": [],
+ "f007": [
+  {
+   "counterparty": "Flash Ventures",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "$83 million investment impairment; $121 million adverse purchase commitments",
+   "quote": "charges in 2008 for the impairment of our investments in Flash Ventures of ($83) million and for adverse purchase commitments of ($121) million associated with under-utilization of Flash Ventures\u2019 capacity"
+  },
+  {
+   "counterparty": "Toshiba",
+   "role": "partner",
+   "status": "past",
+   "exposure": "portion of manufacturing capacity",
+   "quote": "sell a portion of our manufacturing capacity in Flash Ventures to Toshiba"
+  }
+ ],
+ "f008": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "major",
+   "quote": "The world\u2019s leading makers of smartphones, tablets, notebooks, laptops, peripherals, and Internet-of-Things (\u201cIoT\u201d) devices rely on LitePoint technology"
+  }
+ ],
+ "f009": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "79.7% revenue fiscal 2010; 81.9% revenue fiscal 2009",
+   "quote": "Sales of our products to customers outside the United States have accounted for a significant part of our revenues."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "certain of our South Korean customers purchase through their North American subsidiaries."
+  }
+ ],
+ "f010": [
+  {
+   "counterparty": "Apple Inc.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "13% revenues",
+   "quote": "In fiscal year 2012, Apple Inc. accounted for 13% of the Company\u2019s total revenues."
+  },
+  {
+   "counterparty": "Samsung Electronics Co., Ltd.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "10% revenues",
+   "quote": "In fiscal year 2011, Samsung Electronics Co., Ltd. accounted for 10% of the Company\u2019s total revenues."
+  }
+ ],
+ "f011": [
+  {
+   "counterparty": "Taiwan Semiconductor Manufacturing Co. Ltd",
+   "role": "customer",
+   "status": "current",
+   "exposure": "13.4% revenue",
+   "quote": "sales to Taiwan Semiconductor Manufacturing Co. Ltd and SK Hynix Inc. accounted for 13.4% and 13.1%, respectively, of the Company\u2019s revenue"
+  },
+  {
+   "counterparty": "SK Hynix Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "13.1% revenue",
+   "quote": "sales to Taiwan Semiconductor Manufacturing Co. Ltd and SK Hynix Inc. accounted for 13.4% and 13.1%, respectively, of the Company\u2019s revenue"
+  },
+  {
+   "counterparty": "SK Hynix Inc.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "12.2% revenue",
+   "quote": "In 2018, sales to SK Hynix Inc. accounted for 12.2% of the Company\u2019s revenue"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "negated",
+   "exposure": "",
+   "quote": "No individual end user customer accounted for more than 10% of the Company\u2019s revenue in 2017"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "negated",
+   "exposure": "",
+   "quote": "The Company does not have purchase contracts with any of its customers that obligate them to continue to purchase its products."
+  }
+ ],
+ "f012": [],
+ "f013": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "named",
+   "quote": "one of our customers in China in 2018"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "named",
+   "quote": "another of our customers in China"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "51% revenue",
+   "quote": "Revenue from distributors and end customers in China represented approximately 51% of our total revenue in 2018"
+  }
+ ],
+ "f014": [
+  {
+   "counterparty": "Taiwan Semiconductor Manufacturing Company Ltd.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "12% revenue in 2021; 15% revenue in 2020",
+   "quote": "revenues from Taiwan Semiconductor Manufacturing Company Ltd., a customer of Teradyne\u2019s Semiconductor Test segment, accounted for 12% and 15%, respectively, of Teradyne\u2019s consolidated revenues"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "19% revenue in 2021; 25% revenue in 2020; 10% revenue in 2019",
+   "quote": "revenues driven by one OEM customer, combining direct sales to that customer with sales to the customer\u2019s OSATs"
+  }
+ ],
+ "f015": [
+  {
+   "counterparty": "Fujitsu Semiconductor Limited",
+   "role": "subsidiary",
+   "status": "past",
+   "exposure": "40% equity",
+   "quote": "remaining 40% equity"
+  },
+  {
+   "counterparty": "ON Semiconductor Aizu Co. Ltd.",
+   "role": "subsidiary",
+   "status": "current",
+   "exposure": "major",
+   "quote": "OSA became a wholly-owned subsidiary of the Company"
+  }
+ ],
+ "f016": [],
+ "f017": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "under 10% revenue",
+   "quote": "Revenue for this distributor"
+  }
+ ],
+ "f018": [
+  {
+   "counterparty": "Samsung Electronics Co., Ltd.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "10% or more net revenue",
+   "quote": "Sales to Samsung Electronics Co., Ltd. and its affiliates, Sanshin Electronics Co., Ltd., and Wisewheel Electronics Co., Ltd. accounted for 10% or more of our net revenue in fiscal 2017."
+  },
+  {
+   "counterparty": "Sanshin Electronics Co., Ltd.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "10% or more net revenue",
+   "quote": "Sales to Samsung Electronics Co., Ltd. and its affiliates, Sanshin Electronics Co., Ltd., and Wisewheel Electronics Co., Ltd. accounted for 10% or more of our net revenue in fiscal 2017."
+  },
+  {
+   "counterparty": "Wisewheel Electronics Co., Ltd.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "10% or more net revenue",
+   "quote": "Sales to Samsung Electronics Co., Ltd. and its affiliates, Sanshin Electronics Co., Ltd., and Wisewheel Electronics Co., Ltd. accounted for 10% or more of our net revenue in fiscal 2017."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "approximately 24% revenue",
+   "quote": "During fiscal 2017, we had one OEM customer that integrates our discrete display products into its mobile products and that represented approximately 24% of our revenue"
+  }
+ ],
+ "f019": [],
+ "f020": [],
+ "f021": [
+  {
+   "counterparty": "Samsung*",
+   "role": "customer",
+   "status": "current",
+   "exposure": "19% revenue",
+   "quote": "Samsung* 19 %"
+  },
+  {
+   "counterparty": "Edom Technology",
+   "role": "customer",
+   "status": "current",
+   "exposure": "22% revenue",
+   "quote": "Edom Technology 22 %"
+  },
+  {
+   "counterparty": "Avnet",
+   "role": "customer",
+   "status": "current",
+   "exposure": "11% revenue",
+   "quote": "Avnet 11 %"
+  },
+  {
+   "counterparty": "Macnica",
+   "role": "customer",
+   "status": "current",
+   "exposure": "10% revenue",
+   "quote": "Macnica ** 10 %"
+  }
+ ],
+ "f023": [],
+ "f024": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "major",
+   "quote": "multiple third-party foundries"
+  }
+ ],
+ "f025": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "",
+   "quote": "our customers\u2019 demand for our products"
+  }
+ ],
+ "f026": [
+  {
+   "counterparty": "Apple Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "19% revenue",
+   "quote": "Apple Inc. (\u201cApple\u201d) accounted for 19%"
+  }
+ ],
+ "f028": [],
+ "f029": [
+  {
+   "counterparty": "Apple Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "10% revenue",
+   "quote": "revenues from Apple Inc. accounted for 10% of our consolidated net revenues"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "29% revenue",
+   "quote": "our three largest customers in aggregate accounted for 29%"
+  }
+ ],
+ "f030": [
+  {
+   "counterparty": "Distributor A",
+   "role": "customer",
+   "status": "current",
+   "exposure": "24% receivables",
+   "quote": "Distributor A 24 % 24 %"
+  },
+  {
+   "counterparty": "Distributor B",
+   "role": "customer",
+   "status": "current",
+   "exposure": "21% receivables",
+   "quote": "Distributor B 21 % 11 %"
+  },
+  {
+   "counterparty": "Value-added reseller A",
+   "role": "customer",
+   "status": "current",
+   "exposure": "13% receivables",
+   "quote": "Value-added reseller A 13 % 13 %"
+  },
+  {
+   "counterparty": "Direct customer A",
+   "role": "customer",
+   "status": "current",
+   "exposure": "10% receivables",
+   "quote": "Direct customer A 10 % *"
+  }
+ ],
+ "f031": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "",
+   "quote": "by third-party wafer fabricators"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "",
+   "quote": "sold to customers globally"
+  }
+ ],
+ "f032": [
+  {
+   "counterparty": "Arrow Electronics (Arrow)",
+   "role": "customer",
+   "status": "current",
+   "exposure": "30% net revenues in fiscal 2019; 28% in 2018; 14% in 2017",
+   "quote": "Revenue from products sold to Arrow accounted for 30%, 28% and 14% of net revenues"
+  },
+  {
+   "counterparty": "Macnica, Inc. (Macnica)",
+   "role": "customer",
+   "status": "current",
+   "exposure": "10% net revenues in fiscal 2019; less than 10% in other periods presented",
+   "quote": "Revenue from products sold to Macnica accounted for 10% of net revenues in fiscal 2019 and less than 10% in other periods presented."
+  },
+  {
+   "counterparty": "Apple, Inc.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "approximately 12% net revenues in fiscal 2017",
+   "quote": "In fiscal 2017, sales to Apple, Inc., one of our end customers, accounted for approximately 12% of net revenues."
+  }
+ ],
+ "f033": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "",
+   "quote": "We currently depend on third-party suppliers to provide us with wafers for our products."
+  }
+ ],
+ "f034": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "current customers"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "new customers"
+  }
+ ],
+ "f035": [
+  {
+   "counterparty": "Samsung Electronics Co. Ltd.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "16% revenue (2018); 16% (2017); 19% (2016)",
+   "quote": "Revenue from Samsung Electronics Co. Ltd. accounted for approximately 16%, 16% and 19% of our total revenues"
+  },
+  {
+   "counterparty": "United Microelectronics Corp. Co. Ltd.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "15% revenue (2018); 16% (2017); 17% (2016)",
+   "quote": "revenue from United Microelectronics Corp. Co. Ltd. accounted for approximately 15%, 16% and 17% of our total revenues"
+  }
+ ],
+ "f036": [],
+ "f037": [],
+ "f038": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "64% revenue",
+   "quote": "Sales to distributors accounted for approximately 52% of our revenue in 2023, 58% of our revenue in 2022 and 64% of our revenue in 2021."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "58% revenue",
+   "quote": "Sales to distributors accounted for approximately 52% of our revenue in 2023, 58% of our revenue in 2022 and 64% of our revenue in 2021."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "52% revenue",
+   "quote": "Sales to distributors accounted for approximately 52% of our revenue in 2023, 58% of our revenue in 2022 and 64% of our revenue in 2021."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "12% revenue",
+   "quote": "We had one distributor whose revenue accounted for approximately 12% and 13% of the total revenue for the years ended December 31, 2022 and 2021, respectively."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "13% revenue",
+   "quote": "We had one distributor whose revenue accounted for approximately 12% and 13% of the total revenue for the years ended December 31, 2022 and 2021, respectively."
+  }
+ ],
+ "f039": [],
+ "f040": [],
+ "f041": [],
+ "f042": [],
+ "f043": [
+  {
+   "counterparty": "Edom Technology",
+   "role": "customer",
+   "status": "current",
+   "exposure": "33% accounts receivable",
+   "quote": "Edom Technology 33 %"
+  },
+  {
+   "counterparty": "Avnet",
+   "role": "customer",
+   "status": "current",
+   "exposure": "14% accounts receivable",
+   "quote": "Avnet 14 %"
+  },
+  {
+   "counterparty": "Flextronics",
+   "role": "customer",
+   "status": "current",
+   "exposure": "12% accounts receivable",
+   "quote": "Flextronics ** 12 %"
+  }
+ ],
+ "f044": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "",
+   "quote": "transferring a portion of our shared accounting functions in the United States to a third party"
+  }
+ ],
+ "f045": [],
+ "f046": [],
+ "f047": [
+  {
+   "counterparty": "Sanshin Electronics Co., Ltd.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "10% or more of net revenue",
+   "quote": "Sales to Samsung Electronics Co., Ltd. and its affiliates, Sanshin Electronics Co., Ltd., and Fuhrmeister Electronics Co., Ltd. accounted for 10% or more of our net revenue in fiscal 2016."
+  },
+  {
+   "counterparty": "Fuhrmeister Electronics Co., Ltd.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "10% or more of net revenue",
+   "quote": "Sales to Samsung Electronics Co., Ltd. and its affiliates, Sanshin Electronics Co., Ltd., and Fuhrmeister Electronics Co., Ltd. accounted for 10% or more of our net revenue in fiscal 2016."
+  }
+ ],
+ "f048": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "12% total revenue",
+   "quote": "revenues from one customer accounted for approximately 12% of total revenue"
+  }
+ ],
+ "f049": [
+  {
+   "counterparty": "Samsung Electronics Co., Ltd.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "19% revenue",
+   "quote": "Samsung Electronics Co., Ltd. accounted for 19% of our total revenue"
+  },
+  {
+   "counterparty": "Huawei Technologies Co. Ltd",
+   "role": "customer",
+   "status": "past",
+   "exposure": "12% revenue",
+   "quote": "Huawei Technologies Co. Ltd accounted for 12% of our total revenue"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "unclear",
+   "exposure": "45% revenue",
+   "quote": "our top five end customers accounted for approximately 45% of our total revenue"
+  }
+ ],
+ "f050": [],
+ "f051": [],
+ "f052": [
+  {
+   "counterparty": "Flextronics",
+   "role": "customer",
+   "status": "current",
+   "exposure": "13% gross accounts receivable",
+   "quote": "Flextronics * 13 %"
+  },
+  {
+   "counterparty": "Honhai",
+   "role": "customer",
+   "status": "current",
+   "exposure": "11% gross accounts receivable",
+   "quote": "Honhai * 11 %"
+  }
+ ],
+ "f053": [],
+ "f054": [],
+ "f055": [],
+ "f056": [],
+ "f057": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "",
+   "quote": "provide customers with price protection and other incentives or reimbursements"
+  }
+ ],
+ "f058": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "major",
+   "quote": "A significant portion of our total revenues is derived from customers outside the United States."
+  }
+ ],
+ "f059": [],
+ "f060": [],
+ "f061": [
+  {
+   "counterparty": "Arrow Electronics",
+   "role": "customer",
+   "status": "current",
+   "exposure": "21% revenue",
+   "quote": "Arrow Electronics 21 %"
+  },
+  {
+   "counterparty": "Edom Technology",
+   "role": "customer",
+   "status": "current",
+   "exposure": "17% revenue",
+   "quote": "Edom Technology 17 %"
+  },
+  {
+   "counterparty": "Avnet",
+   "role": "customer",
+   "status": "current",
+   "exposure": "14% revenue",
+   "quote": "Avnet * 14 %"
+  }
+ ],
+ "f062": [],
+ "f063": [],
+ "f064": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "some",
+   "quote": "we negotiate and procure some of our component requirements in U.S. dollars from non-U.S. based vendors"
+  },
+  {
+   "counterparty": "Flash Ventures",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "named",
+   "quote": "our purchases of flash-based memory from Flash Ventures"
+  },
+  {
+   "counterparty": "Flash Ventures",
+   "role": "partner",
+   "status": "current",
+   "exposure": "named",
+   "quote": "our investment in Flash Ventures"
+  }
+ ],
+ "f065": [
+  {
+   "counterparty": "Samsung",
+   "role": "customer",
+   "status": "current",
+   "exposure": "more than 10% revenue in 2013 and 2012; significant portion of licensing revenue expected",
+   "quote": "revenues from Samsung accounted for more than 10% or more of our revenue"
+  },
+  {
+   "counterparty": "Samsung",
+   "role": "partner",
+   "status": "current",
+   "exposure": "10 years",
+   "quote": "We extended our license agreement with Samsung in December 2013 for ten years"
+  },
+  {
+   "counterparty": "Elpida",
+   "role": "customer",
+   "status": "past",
+   "exposure": "10% or more revenue in 2011",
+   "quote": "revenues from Elpida, NVIDIA and Samsung, each accounted for 10% or more of our revenue"
+  },
+  {
+   "counterparty": "NVIDIA",
+   "role": "customer",
+   "status": "past",
+   "exposure": "10% or more revenue in 2011",
+   "quote": "revenues from Elpida, NVIDIA and Samsung, each accounted for 10% or more of our revenue"
+  },
+  {
+   "counterparty": "SK hynix",
+   "role": "partner",
+   "status": "current",
+   "exposure": "significant portion of licensing revenue expected",
+   "quote": "entered into settlement agreements with each of SK hynix and Micron"
+  },
+  {
+   "counterparty": "Micron",
+   "role": "partner",
+   "status": "current",
+   "exposure": "significant portion of licensing revenue expected",
+   "quote": "entered into settlement agreements with each of SK hynix and Micron"
+  },
+  {
+   "counterparty": "Micron",
+   "role": "parent",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Micron had acquired"
+  }
+ ],
+ "f066": [],
+ "f067": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "35% net sales (2014); 35% (2013); 47% (2012)",
+   "quote": "our original equipment manufacturer (\u201cOEM\u201d) and electronic manufacturing services (\u201cEMS\u201d) customers together accounted for 35%, 35% and 47% of net sales"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "65% net sales (2014); 65% (2013); 53% (2012)",
+   "quote": "our global network of distributors accounted for 65%, 65% and 53% of net sales"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "majority of BCD net sales",
+   "quote": "the majority of BCD net sales are to distributors"
+  }
+ ],
+ "f069": [],
+ "f070": [],
+ "f071": [],
+ "f072": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "named",
+   "quote": "one of our customers in China"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "one of our China customers"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "unclear",
+   "exposure": "",
+   "quote": "Our customers or suppliers could also become subject to U.S. regulatory scrutiny or export restrictions."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "unclear",
+   "exposure": "",
+   "quote": "If any of our other customers or suppliers become subject to sanctions or other regulatory scrutiny"
+  }
+ ],
+ "f073": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "28% revenue",
+   "quote": "one customer accounted for 28% of fiscal 2014 net revenue"
+  }
+ ],
+ "f074": [
+  {
+   "counterparty": "Elpida Memory",
+   "role": "customer",
+   "status": "current",
+   "exposure": "18.2% revenue",
+   "quote": "Elpida Memory(1) 18.2 %"
+  },
+  {
+   "counterparty": "Hynix Semiconductor",
+   "role": "customer",
+   "status": "current",
+   "exposure": "16.3% revenue",
+   "quote": "Hynix Semiconductor(2) 16.3"
+  },
+  {
+   "counterparty": "Samsung",
+   "role": "customer",
+   "status": "current",
+   "exposure": "11.2% revenue",
+   "quote": "Samsung(3) 11.2"
+  },
+  {
+   "counterparty": "Micron Semiconductor",
+   "role": "customer",
+   "status": "current",
+   "exposure": "10.2% revenue",
+   "quote": "Micron Semiconductor(4) 10.2"
+  }
+ ],
+ "f075": [
+  {
+   "counterparty": "unnamed",
+   "role": "competitor",
+   "status": "unclear",
+   "exposure": "named",
+   "quote": "our competitors may be able to challenge, design around or legitimately use the proprietary technology embedded in our systems"
+  }
+ ],
+ "f076": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "major",
+   "quote": "a significant portion of the communications between our personnel, customers, and suppliers"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "major",
+   "quote": "a significant portion of the communications between our personnel, customers, and suppliers"
+  }
+ ],
+ "f077": [],
+ "f078": [
+  {
+   "counterparty": "Arrow",
+   "role": "customer",
+   "status": "current",
+   "exposure": "18% receivables (2010); 36% receivables (2009)",
+   "quote": "accounts receivable from Arrow"
+  },
+  {
+   "counterparty": "Macnica",
+   "role": "customer",
+   "status": "current",
+   "exposure": "51% receivables (2010); 21% receivables (2009)",
+   "quote": "accounts receivable from Arrow, Macnica"
+  },
+  {
+   "counterparty": "Avnet, Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "12% receivables (2010); 14% receivables (2009)",
+   "quote": "Avnet, Inc. including its affiliates (\u201cAvnet\u201d)"
+  }
+ ],
+ "f079": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "majority of systems",
+   "quote": "Payment for the majority of our systems have 80-90% of the invoice amount due within 30 days"
+  }
+ ],
+ "f080": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "85.8% total revenue",
+   "quote": "accounted for 85.8% of total revenue in 2024"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "81.0% total system revenue",
+   "quote": "represented 81.0% of total system revenue in 2024"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "proposed",
+   "exposure": "significant portion of total sales",
+   "quote": "we expect that sales to Chinese customers (both global and domestic Chinese chip manufacturers) will continue to represent a significant portion of our total sales"
+  }
+ ],
+ "f081": [
+  {
+   "counterparty": "external foundries",
+   "role": "supplier",
+   "status": "proposed",
+   "exposure": "named",
+   "quote": "to external foundries"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "partner",
+   "status": "current",
+   "exposure": "named",
+   "quote": "our outsourced assembly and test partners"
+  }
+ ],
+ "f082": [
+  {
+   "counterparty": "SMI",
+   "role": "subsidiary",
+   "status": "current",
+   "exposure": "$6.1 million revenue",
+   "quote": "$6.1 million of revenue attributable to the acquisition of SMI"
+  }
+ ],
+ "f083": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "92.6% total revenue in 2021",
+   "quote": "International sales, including export sales from our U.S. manufacturing facilities to non-U.S. customers and sales by our non-U.S. subsidiaries, accounted for 92.6% of total revenue in 2021."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "83.9% total system revenue in 2021",
+   "quote": "Ion implanter system shipments to customers in Asia represented 83.9% of total system revenue in 2021."
+  },
+  {
+   "counterparty": "Chinese customers",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "we expect that sales to Chinese customers (both global and domestic Chinese chip manufacturers) will continue to increase in coming years"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "major",
+   "quote": "one of our major Chinese customers"
+  },
+  {
+   "counterparty": "Advanced Ion Beam Technology, Inc.",
+   "role": "supplier",
+   "status": "proposed",
+   "exposure": "named",
+   "quote": "would change suppliers to non-US vendors, such as Advanced Ion Beam Technology, Inc."
+  },
+  {
+   "counterparty": "Nissin Ion Equipment Co., Ltd.",
+   "role": "supplier",
+   "status": "proposed",
+   "exposure": "named",
+   "quote": "would change suppliers to non-US vendors, such as Advanced Ion Beam Technology, Inc., Nissin Ion Equipment Co., Ltd."
+  },
+  {
+   "counterparty": "Sumitomo Heavy Industries Ion Technology Co., Ltd.",
+   "role": "supplier",
+   "status": "proposed",
+   "exposure": "named",
+   "quote": "would change suppliers to non-US vendors, such as Advanced Ion Beam Technology, Inc., Nissin Ion Equipment Co., Ltd. and Sumitomo Heavy Industries Ion Technology Co., Ltd."
+  },
+  {
+   "counterparty": "CETC Electronics Equipment Group Co., Ltd.",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "is developing ion implanters for the Chinese domestic market"
+  }
+ ],
+ "f084": [
+  {
+   "counterparty": "Applied Materials",
+   "role": "customer",
+   "status": "current",
+   "exposure": "17%, 14% and 14% of net sales for the years 2013, 2012 and 2011",
+   "quote": "Applied Materials accounted for approximately 17%, 14% and 14%"
+  },
+  {
+   "counterparty": "Lam Research",
+   "role": "customer",
+   "status": "current",
+   "exposure": "12%, 10% and 9% of net sales for the years 2013, 2012 and 2011",
+   "quote": "Lam Research accounted for 12%, 10% and 9%"
+  }
+ ],
+ "f085": [],
+ "f086": [],
+ "f087": [
+  {
+   "counterparty": "ESI",
+   "role": "subsidiary",
+   "status": "current",
+   "exposure": "named",
+   "quote": "our acquisition in February 2019 of ESI"
+  }
+ ],
+ "f088": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "94% net revenue (2014); 93% net revenue (2013)",
+   "quote": "Products shipped to Asia accounted for 94% of our net revenue in the year ended December 31, 2014 and 93% of our net revenue in the year ended December 31, 2013."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "7% net revenue (2014); 9% net revenue (2013)",
+   "quote": "Products shipped to Japan accounted for 7% of our net revenue in the year ended December 31, 2014 and 9% of our net revenue in the year ended December 31, 2013."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "71% net revenue (2014); 68% net revenue (2013)",
+   "quote": "Products shipped to China and Taiwan accounted for 71% and 6%, respectively, of our net revenue in the year ended December 31, 2014."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "6% net revenue (2014); 8% net revenue (2013)",
+   "quote": "Products shipped to China and Taiwan accounted for 71% and 6%, respectively, of our net revenue in the year ended December 31, 2014."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "68% net revenue (2013); 8% net revenue (2013)",
+   "quote": "Products shipped to China and Taiwan accounted for 68% and 8%, respectively, of our net revenue in the year ended December 31, 2013."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "major",
+   "quote": "sales to Asian set top box manufacturers"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "major",
+   "quote": "sales to Asian ODM\u2019s and contract manufacturers"
+  }
+ ],
+ "f089": [],
+ "f090": [],
+ "f091": [
+  {
+   "counterparty": "Customer A",
+   "role": "customer",
+   "status": "current",
+   "exposure": "14% revenue",
+   "quote": "Customer A * * 14 %"
+  },
+  {
+   "counterparty": "Customer B",
+   "role": "customer",
+   "status": "current",
+   "exposure": "11% revenue",
+   "quote": "Customer B * * 11 %"
+  },
+  {
+   "counterparty": "Customer C",
+   "role": "customer",
+   "status": "past",
+   "exposure": "10% revenue",
+   "quote": "Customer C * 10 % *"
+  },
+  {
+   "counterparty": "Customer D",
+   "role": "customer",
+   "status": "past",
+   "exposure": "14% revenue",
+   "quote": "Customer D 14 % * *"
+  },
+  {
+   "counterparty": "Customer E",
+   "role": "customer",
+   "status": "past",
+   "exposure": "11% revenue",
+   "quote": "Customer E 11 % * *"
+  }
+ ],
+ "f092": [
+  {
+   "counterparty": "Unisem",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "25% manufacturing costs (2009; combined contract manufacturers)",
+   "quote": "including Unisem, ASE, KEC, MagnaChip, Phenitec, Amkor and PSI, accounted for approximately 25%"
+  },
+  {
+   "counterparty": "ASE",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "25% manufacturing costs (2009; combined contract manufacturers)",
+   "quote": "including Unisem, ASE, KEC, MagnaChip, Phenitec, Amkor and PSI, accounted for approximately 25%"
+  },
+  {
+   "counterparty": "KEC",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "25% manufacturing costs (2009; combined contract manufacturers)",
+   "quote": "including Unisem, ASE, KEC, MagnaChip, Phenitec, Amkor and PSI, accounted for approximately 25%"
+  },
+  {
+   "counterparty": "MagnaChip",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "25% manufacturing costs (2009; combined contract manufacturers)",
+   "quote": "including Unisem, ASE, KEC, MagnaChip, Phenitec, Amkor and PSI, accounted for approximately 25%"
+  },
+  {
+   "counterparty": "Phenitec",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "25% manufacturing costs (2009; combined contract manufacturers)",
+   "quote": "including Unisem, ASE, KEC, MagnaChip, Phenitec, Amkor and PSI, accounted for approximately 25%"
+  },
+  {
+   "counterparty": "Amkor",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "25% manufacturing costs (2009; combined contract manufacturers)",
+   "quote": "including Unisem, ASE, KEC, MagnaChip, Phenitec, Amkor and PSI, accounted for approximately 25%"
+  },
+  {
+   "counterparty": "PSI",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "25% manufacturing costs (2009; combined contract manufacturers)",
+   "quote": "including Unisem, ASE, KEC, MagnaChip, Phenitec, Amkor and PSI, accounted for approximately 25%"
+  }
+ ],
+ "f093": [],
+ "f094": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "",
+   "quote": "some of our component suppliers may increase the price they charge for their components"
+  },
+  {
+   "counterparty": "Flash Ventures",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "",
+   "quote": "our purchases of NAND-flash memory from Flash Ventures"
+  },
+  {
+   "counterparty": "Flash Ventures",
+   "role": "partner",
+   "status": "current",
+   "exposure": "",
+   "quote": "our investment in Flash Ventures"
+  }
+ ],
+ "f095": [
+  {
+   "counterparty": "Arrow",
+   "role": "customer",
+   "status": "current",
+   "exposure": "36% receivables (Dec. 28, 2024); 29% receivables (Dec. 30, 2023)",
+   "quote": "Arrow accounted for approximately 36% and 29%"
+  },
+  {
+   "counterparty": "Weikeng",
+   "role": "customer",
+   "status": "current",
+   "exposure": "45% receivables (Dec. 28, 2024); 36% receivables (Dec. 30, 2023)",
+   "quote": "Weikeng accounted for approximately 45% and 36%"
+  },
+  {
+   "counterparty": "Future",
+   "role": "customer",
+   "status": "past",
+   "exposure": "18% receivables (Dec. 30, 2023)",
+   "quote": "Future accounted for approximately 18% of net accounts receivable at December 30, 2023"
+  }
+ ],
+ "f096": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "major",
+   "quote": "we rely on third-party vendors to manufacture the ICs we design"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "major",
+   "quote": "currently rely on Asian third-party assembly subcontractors"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "major",
+   "quote": "rely on these offshore subcontractors for a substantial portion of the testing requirements"
+  }
+ ],
+ "f097": [
+  {
+   "counterparty": "unnamed",
+   "role": "partner",
+   "status": "proposed",
+   "exposure": "",
+   "quote": "create such arrangements"
+  }
+ ],
+ "f098": [
+  {
+   "counterparty": "Alphabet Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Our end-customers are primarily original equipment manufacturers (\"OEMs\") and their suppliers, including Alphabet Inc."
+  },
+  {
+   "counterparty": "Cisco Systems, Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Cisco Systems, Inc."
+  },
+  {
+   "counterparty": "Huawei Technologies Co., Ltd.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Huawei Technologies Co., Ltd."
+  },
+  {
+   "counterparty": "LG Electronics",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "LG Electronics"
+  },
+  {
+   "counterparty": "Sharp Corporation",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Sharp Corporation"
+  },
+  {
+   "counterparty": "Itron, Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Itron, Inc."
+  },
+  {
+   "counterparty": "Sonova International",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Sonova International"
+  },
+  {
+   "counterparty": "Samsung Electronics Co. Ltd.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Samsung Electronics Co. Ltd."
+  },
+  {
+   "counterparty": "ZTE Corporation",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "ZTE Corporation"
+  }
+ ],
+ "f099": [
+  {
+   "counterparty": "A (distributor)",
+   "role": "customer",
+   "status": "current",
+   "exposure": "22% revenue; 17% receivables; 22% revenue; 25% receivables; 16% revenue",
+   "quote": "A (distributor) 22 % 17 % 22 % 25 % 16 %"
+  },
+  {
+   "counterparty": "B (distributor)",
+   "role": "customer",
+   "status": "current",
+   "exposure": "10% revenue; 16% receivables",
+   "quote": "B (distributor) 10 % * * 16 % *"
+  },
+  {
+   "counterparty": "C (distributor)",
+   "role": "customer",
+   "status": "current",
+   "exposure": "10% revenue",
+   "quote": "C (distributor) * 10 % * * *"
+  },
+  {
+   "counterparty": "D (value-added reseller)",
+   "role": "customer",
+   "status": "current",
+   "exposure": "15% receivables",
+   "quote": "D (value-added reseller) * * * * 15 %"
+  }
+ ],
+ "f100": [
+  {
+   "counterparty": "unnamed",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "",
+   "quote": "we compete with companies that manufacture and sell LED chips and LED components"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "",
+   "quote": "we compete with companies that manufacture and sell traditional and LED lighting products"
+  }
+ ],
+ "f102": [
+  {
+   "counterparty": "TSMC",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "49% revenue",
+   "quote": "49% of our fiscal year 2009 revenue was from products fabricated at third-party wafer-fabrication facilities, primarily TSMC."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "major",
+   "quote": "assembly and test subcontractors and on third-party wafer fabricators to supply most of our wafers"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "these suppliers often provide manufacturing services to our competitors"
+  }
+ ],
+ "f103": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "57.4% net revenue in 2014; 50.3% in 2013; 46.7% in 2012",
+   "quote": "We received an aggregate of approximately 57.4%, 50.3% and 46.7% of our net revenue from our top five customers"
+  },
+  {
+   "counterparty": "Cisco Systems, Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "18.6% and 24.3% net revenue in 2013 and 2012; together with named others 44.4% in 2014",
+   "quote": "Cisco Systems, Inc. accounted for 18.6% and 24.3% of our net revenue in 2013 and 2012, respectively."
+  },
+  {
+   "counterparty": "Nokia Solutions and Networks",
+   "role": "customer",
+   "status": "current",
+   "exposure": "together with Cisco Systems, Inc. and Amazon.com, Inc., 44.4% net revenue in 2014",
+   "quote": "Cisco Systems, Inc., Nokia Solutions and Networks and Amazon.com, Inc., together accounted for 44.4% of our net revenue in 2014"
+  },
+  {
+   "counterparty": "Amazon.com, Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "together with Cisco Systems, Inc. and Nokia Solutions and Networks, 44.4% net revenue in 2014",
+   "quote": "Cisco Systems, Inc., Nokia Solutions and Networks and Amazon.com, Inc., together accounted for 44.4% of our net revenue in 2014"
+  }
+ ],
+ "f104": [
+  {
+   "counterparty": "Taiwan Semiconductor Manufacturing Company Ltd.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "12% revenues",
+   "quote": "Taiwan Semiconductor Manufacturing Company Ltd. and JA Mitsui Leasing, Ltd. are customers of our Semiconductor Test segment."
+  },
+  {
+   "counterparty": "JA Mitsui Leasing, Ltd.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "12% revenues in 2016; 13% in 2015",
+   "quote": "In 2016, revenues from Taiwan Semiconductor Manufacturing Company Ltd. and JA Mitsui Leasing, Ltd. accounted for 12% and 12%, respectively, of our consolidated revenues."
+  }
+ ],
+ "f105": [
+  {
+   "counterparty": "Uniquest",
+   "role": "customer",
+   "status": "past",
+   "exposure": "16% revenue in fiscal 2015; 10% revenue in fiscal 2013",
+   "quote": "Sales through a distributor, Uniquest, represented approximately 16% and 10%, of the Company's revenues in fiscal 2015 and 2013, respectively."
+  },
+  {
+   "counterparty": "Avnet and its affiliates",
+   "role": "customer",
+   "status": "past",
+   "exposure": "11%, 12% and 10% revenue in fiscal 2015, 2014 and 2013",
+   "quote": "Sales through a distributor, Avnet and its affiliates, represented approximately 11%, 12% and 10% of the Company\u2019s revenues in fiscal 2015, 2014 and 2013, respectively."
+  },
+  {
+   "counterparty": "Maxtek and its affiliates",
+   "role": "customer",
+   "status": "past",
+   "exposure": "13% revenue in fiscal 2013",
+   "quote": "Sales through a distributor, Maxtek and its affiliates, represented approximately 13% of the Company\u2019s revenues in fiscal 2013."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "11% and 10% of accounts receivable as of March 29, 2015",
+   "quote": "As of March 29, 2015, two distributors represented approximately 11% and 10%, respectively of the Company's account receivable."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "15% and 14% of accounts receivable as of March 30, 2014",
+   "quote": "As of March 30, 2014, two distributors represented approximately 15% and 14%, respectively, of the Company's account receivable."
+  }
+ ],
+ "f106": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "36% revenue",
+   "quote": "the Company\u2019s top 10 customers accounted for 36%"
+  },
+  {
+   "counterparty": "Hewlett-Packard Company",
+   "role": "customer",
+   "status": "past",
+   "exposure": "11% revenue",
+   "quote": "Hewlett-Packard Company, accounted for 11% of the Company\u2019s net revenue"
+  }
+ ],
+ "f108": [
+  {
+   "counterparty": "Samsung Electronics Co., Ltd (\u201cSamsung\u201d)",
+   "role": "customer",
+   "status": "past",
+   "exposure": "13% revenue",
+   "quote": "Samsung\u201d) accounted for 13% of the Company\u2019s total revenues"
+  }
+ ],
+ "f109": [],
+ "f110": [],
+ "f111": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "55% sales",
+   "quote": "Sales to customers located in China (including Hong Kong)"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "5% sales",
+   "quote": "Sales to customers located in China (including Hong Kong), South Korea and Vietnam comprised 55%, 5% and 5% of our sales"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "5% sales",
+   "quote": "Sales to customers located in China (including Hong Kong), South Korea and Vietnam comprised 55%, 5% and 5% of our sales"
+  }
+ ],
+ "f112": [
+  {
+   "counterparty": "Nanda",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Nanda is obligated to pay Nanometrics an annual royalty"
+  },
+  {
+   "counterparty": "RTM",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "named",
+   "quote": "the Company acquired certain patents from RTM"
+  },
+  {
+   "counterparty": "RTM",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Nanometrics is required to remit to RTM 100% of the royalty payments received from Nanda"
+  }
+ ],
+ "f113": []
+}

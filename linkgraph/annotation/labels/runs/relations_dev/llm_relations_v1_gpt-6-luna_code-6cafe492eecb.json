@@ -1,0 +1,2165 @@
+{
+ "r001": [
+  {
+   "counterparty": "Foxconn",
+   "role": "customer",
+   "status": "current",
+   "exposure": "20% net revenue",
+   "quote": "Foxconn accounted for 20% of our net revenue"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "57% net revenue",
+   "quote": "Our top ten customers for fiscal year 2014, which included three distributors, collectively accounted for 57% of our net revenue."
+  },
+  {
+   "counterparty": "Apple Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "more than 10% net revenues, fiscal years 2014 and 2013",
+   "quote": "accounted for more than 10% of our net revenues, for both fiscal years 2014 and 2013"
+  },
+  {
+   "counterparty": "Cisco Systems, Inc.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "more than 10% net revenues, fiscal year 2013",
+   "quote": "accounted for more than 10% of our net revenues, for fiscal year 2013"
+  }
+ ],
+ "r002": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "46% net revenue (FY2019); 34% net revenue (FY2018)",
+   "quote": "Sales of products to distributors accounted for 46% and 34% of our net revenue for fiscal years 2019 and 2018, respectively."
+  },
+  {
+   "counterparty": "WT Microelectronics",
+   "role": "customer",
+   "status": "past",
+   "exposure": "17% net revenue (FY2019)",
+   "quote": "Direct sales to WT Microelectronics, a distributor, accounted for 17% of our net revenue for fiscal year 2019."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "more than 30% net revenue (FY2019); more than 40% net revenue (FY2018)",
+   "quote": "our top five end customers through all channels accounted for more than 30% and more than 40% of our net revenue for fiscal years 2019 and 2018, respectively."
+  },
+  {
+   "counterparty": "Apple Inc.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "approximately 20% net revenue (FY2019); approximately 25% net revenue (FY2018)",
+   "quote": "aggregate sales to Apple Inc., through all channels, accounted for approximately 20% of our net revenue for fiscal year 2019 and approximately 25% for fiscal year 2018."
+  }
+ ],
+ "r003": [],
+ "r005": [],
+ "r006": [
+  {
+   "counterparty": "Inphi",
+   "role": "partner",
+   "status": "proposed",
+   "exposure": "named",
+   "quote": "proposed Mergers"
+  }
+ ],
+ "r007": [],
+ "r008": [
+  {
+   "counterparty": "Samsung",
+   "role": "customer",
+   "status": "current",
+   "exposure": "approximately 10% of net revenues",
+   "quote": "sales to Samsung, our largest single end customer (through direct sales and distributors), accounted for approximately 10% of net revenues in fiscal years 2019, 2018 and 2017"
+  }
+ ],
+ "r009": [
+  {
+   "counterparty": "Foxconn",
+   "role": "customer",
+   "status": "current",
+   "exposure": "24% net revenue",
+   "quote": "Foxconn, accounted for 24% of our net revenue"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "46% net revenue",
+   "quote": "our top five direct customers, which also included one distributor, collectively accounted for 46% of our net revenue"
+  },
+  {
+   "counterparty": "Foxconn",
+   "role": "customer",
+   "status": "past",
+   "exposure": "20% net revenue",
+   "quote": "Foxconn accounted for 20% of our net revenue"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "41% net revenue",
+   "quote": "our top five direct customers, which also included two distributors, collectively accounted for 41% of our net revenue"
+  },
+  {
+   "counterparty": "Apple, Inc.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "more than 20% net revenues",
+   "quote": "our aggregate sales to Apple, Inc., when our direct sales to it are combined with our sales to the contract manufacturers that it utilizes (which includes Foxconn), accounted for more than 20% of our net revenues for fiscal year 2015"
+  },
+  {
+   "counterparty": "Cisco Systems Inc.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "more than 10% net revenues",
+   "quote": "our aggregate sales to Cisco Systems Inc., when our direct sales to it are combined with our sales to the contract manufacturers that it utilizes, accounted for more than 10% of our net revenues for fiscal year 2013"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "unclear",
+   "exposure": "major",
+   "quote": "The loss of, or significant decrease in demand from, any of our top ten direct or indirect customers could have a material adverse effect"
+  }
+ ],
+ "r010": [
+  {
+   "counterparty": "Avnet",
+   "role": "customer",
+   "status": "current",
+   "exposure": "46% worldwide net revenues; 55% total net accounts receivable",
+   "quote": "Resale of product through Avnet accounted for 46% of our worldwide net revenues in fiscal 2014"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "majority of sales",
+   "quote": "our remaining distributors"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "our distributors"
+  }
+ ],
+ "r011": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "",
+   "quote": "non-cancellable customer purchase order"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "",
+   "quote": "sales to the Company's distributors"
+  }
+ ],
+ "r012": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "17% total revenues",
+   "quote": "one customer accounted for approximately 17% of total revenues"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "22% total revenues",
+   "quote": "two customers accounted for approximately 22% and 16% of total revenues"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "16% total revenues",
+   "quote": "two customers accounted for approximately 22% and 16% of total revenues"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "21% total revenues",
+   "quote": "four customers accounted for approximately 21%, 12%, 12%, and 11% of total revenues"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "12% total revenues",
+   "quote": "four customers accounted for approximately 21%, 12%, 12%, and 11% of total revenues"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "12% total revenues",
+   "quote": "four customers accounted for approximately 21%, 12%, 12%, and 11% of total revenues"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "11% total revenues",
+   "quote": "four customers accounted for approximately 21%, 12%, 12%, and 11% of total revenues"
+  }
+ ],
+ "r013": [
+  {
+   "counterparty": "Avnet Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "13% revenue",
+   "quote": "Revenue generated through Avnet Inc. and Weikeng Industrial Co. Ltd, two of our distributors, accounted for 13%"
+  },
+  {
+   "counterparty": "Weikeng Industrial Co. Ltd",
+   "role": "customer",
+   "status": "current",
+   "exposure": "11% revenue",
+   "quote": "Weikeng Industrial Co. Ltd, two of our distributors, accounted for 13% and 11%, respectively, of our consolidated revenue for fiscal 2011."
+  },
+  {
+   "counterparty": "Samsung",
+   "role": "customer",
+   "status": "current",
+   "exposure": "10% revenue",
+   "quote": "Shipments to Samsung accounted for 10% of our consolidated revenue for fiscal 2011."
+  }
+ ],
+ "r014": [
+  {
+   "counterparty": "Avnet, Inc. (Avnet)",
+   "role": "customer",
+   "status": "current",
+   "exposure": "46% revenues (FY2014), 46% (FY2013), 48% (FY2012); 55% receivables (2014), 64% (2013)",
+   "quote": "Resale of product through Avnet accounted for 46%, 46% and 48% of the Company\u2019s worldwide net revenues"
+  }
+ ],
+ "r015": [
+  {
+   "counterparty": "unnamed",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "",
+   "quote": "products being offered by a competitor"
+  }
+ ],
+ "r016": [
+  {
+   "counterparty": "GF",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "",
+   "quote": "billings related to wafer purchases"
+  },
+  {
+   "counterparty": "GF",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "",
+   "quote": "our payable to GF"
+  }
+ ],
+ "r017": [],
+ "r018": [],
+ "r019": [],
+ "r020": [],
+ "r021": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "",
+   "quote": "a leading AndroidTM customer reverted to a dual sourcing strategy on core chipsets"
+  }
+ ],
+ "r022": [
+  {
+   "counterparty": "Avnet",
+   "role": "customer",
+   "status": "current",
+   "exposure": "43% revenue in fiscal 2021",
+   "quote": "Avnet 's revenue accounted for 43%"
+  },
+  {
+   "counterparty": "Avnet",
+   "role": "customer",
+   "status": "current",
+   "exposure": "13% receivables as of April 3, 2021",
+   "quote": "Avnet accounted for 13%"
+  },
+  {
+   "counterparty": "Avnet",
+   "role": "customer",
+   "status": "past",
+   "exposure": "31% receivables as of March 28, 2020",
+   "quote": "31% of the Company's total net accounts receivable"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "partner",
+   "status": "current",
+   "exposure": "",
+   "quote": "we partner with our distributors"
+  }
+ ],
+ "r023": [],
+ "r024": [],
+ "r025": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "22% net sales in fiscal 2019; 30% in fiscal 2018; 32% in fiscal 2017",
+   "quote": "Sales to customers in China accounted for approximately 22%, 30% and 32% of our net sales"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "13% net sales in fiscal 2019; 11% in fiscal 2018; 9% in fiscal 2017",
+   "quote": "Sales to customers in Taiwan accounted for approximately 13%, 11% and 9% of our net sales"
+  },
+  {
+   "counterparty": "Microsemi",
+   "role": "subsidiary",
+   "status": "current",
+   "exposure": "named",
+   "quote": "our acquisition of Microsemi"
+  }
+ ],
+ "r026": [
+  {
+   "counterparty": "Avnet, Inc. (Avnet)",
+   "role": "customer",
+   "status": "current",
+   "exposure": "43% revenue in fiscal 2021; 42% in fiscal 2020; 45% in fiscal 2019; 13% receivables as of April 3, 2021; 31% as of March 28, 2020",
+   "quote": "Avnet, Inc. (Avnet) distributes our products worldwide."
+  },
+  {
+   "counterparty": "Avnet, Inc. (Avnet)",
+   "role": "partner",
+   "status": "current",
+   "exposure": "major",
+   "quote": "we partner with our distributors to manage their inventory requirements."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "We also use other regional distributors throughout the world."
+  }
+ ],
+ "r027": [],
+ "r028": [],
+ "r029": [
+  {
+   "counterparty": "Samsung Electronics",
+   "role": "customer",
+   "status": "past",
+   "exposure": "more than ten percent of net revenue",
+   "quote": "Samsung Electronics\u2014each constituted more than ten percent of our net revenue"
+  }
+ ],
+ "r030": [],
+ "r031": [],
+ "r032": [],
+ "r033": [],
+ "r034": [
+  {
+   "counterparty": "Samsung Electronics (\u201cSamsung\u201d)",
+   "role": "customer",
+   "status": "current",
+   "exposure": "12% revenue",
+   "quote": "Samsung Electronics (\u201cSamsung\u201d), an end customer, purchases our products from our distributors and directly from Cypress and accounted for 12% of our consolidated revenue for fiscal 2013."
+  }
+ ],
+ "r035": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "7% to 9% of revenue",
+   "quote": "one of our larger semiconductor equipment customers"
+  }
+ ],
+ "r036": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "negated",
+   "exposure": "10% revenues",
+   "quote": "No other distributor or end customer accounted for more than 10% of the Company's worldwide net revenues"
+  }
+ ],
+ "r037": [
+  {
+   "counterparty": "Samsung",
+   "role": "customer",
+   "status": "current",
+   "exposure": "21.3% revenue",
+   "quote": "sales to Samsung represented 21.3%"
+  },
+  {
+   "counterparty": "Samsung",
+   "role": "customer",
+   "status": "past",
+   "exposure": "17.3% revenue",
+   "quote": "17.3%"
+  },
+  {
+   "counterparty": "Samsung",
+   "role": "customer",
+   "status": "past",
+   "exposure": "10.0% revenue",
+   "quote": "10.0%"
+  },
+  {
+   "counterparty": "Apple",
+   "role": "customer",
+   "status": "current",
+   "exposure": "13.3% revenue",
+   "quote": "sales to Apple represented 13.3%"
+  },
+  {
+   "counterparty": "Apple",
+   "role": "customer",
+   "status": "past",
+   "exposure": "14.6% revenue",
+   "quote": "14.6%"
+  },
+  {
+   "counterparty": "Apple",
+   "role": "customer",
+   "status": "past",
+   "exposure": "13.1% revenue",
+   "quote": "13.1%"
+  }
+ ],
+ "r038": [],
+ "r039": [],
+ "r040": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "major",
+   "quote": "We rely on both single-source and sole-source suppliers"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Our suppliers are under no obligation to provide us with components."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "proposed",
+   "exposure": "",
+   "quote": "qualify replacements from alternative sources of supply."
+  }
+ ],
+ "r041": [],
+ "r042": [
+  {
+   "counterparty": "Avnet Electronics",
+   "role": "customer",
+   "status": "current",
+   "exposure": "17% revenues (2014); 14% (2013); 13% (2012); 15% accounts receivable (2014); 14% (2013)",
+   "quote": "Avnet accounted for 17%, 14% and 13% of revenues in fiscal years 2014, 2013 and 2012, respectively, and 15% and 14% of accounts receivable in fiscal years 2014 and 2013, respectively."
+  },
+  {
+   "counterparty": "Samsung",
+   "role": "customer",
+   "status": "current",
+   "exposure": "20% net revenues (2014); 28% (2013); 20% (2012); 20% accounts receivable (2014); 24% (2013)",
+   "quote": "Sales to Samsung, our largest single end customer (through direct sales and distributors), accounted for approximately 20%, 28% and 20% of net revenues in fiscal years 2014, 2013 and 2012, respectively, and 20% and 24% of accounts receivable as of June 28, 2014 and June 29, 2013, respectively."
+  }
+ ],
+ "r043": [],
+ "r044": [],
+ "r045": [],
+ "r046": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "29% of net sales in fiscal 2014; 27% in fiscal 2013; 24% in fiscal 2012",
+   "quote": "Sales to customers in China, including Hong Kong, accounted for approximately 29% of our net sales in fiscal 2014"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "13% of net sales in fiscal 2014 and fiscal 2013; 15% in fiscal 2012",
+   "quote": "Sales to customers in Taiwan accounted for approximately 13% of our net sales in each of fiscal 2014 and fiscal 2013"
+  }
+ ],
+ "r047": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "major",
+   "quote": "customer orders that are both received and shipped in that same quarter"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "major",
+   "quote": "products are manufactured at foundries"
+  }
+ ],
+ "r048": [
+  {
+   "counterparty": "Samsung",
+   "role": "customer",
+   "status": "past",
+   "exposure": "14.2%, 21.3%, and 17.3% of net revenue",
+   "quote": "sales to Samsung represented 14.2%, 21.3%, and 17.3% of our net revenue"
+  },
+  {
+   "counterparty": "Apple",
+   "role": "customer",
+   "status": "past",
+   "exposure": "14.0%, 13.3%, and 14.6% of net revenue",
+   "quote": "sales to Apple represented 14.0%, 13.3%, and 14.6% of our net revenue"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "44.1%, 48.3% and 46.9% of net revenue",
+   "quote": "Sales to our five largest customers represented 44.1%, 48.3% and 46.9% of our net revenue"
+  }
+ ],
+ "r049": [],
+ "r050": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "major",
+   "quote": "We depend on our CMs"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "",
+   "quote": "our CMs may also cease to, or become unable to, manufacture a component for us"
+  }
+ ],
+ "r051": [],
+ "r052": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "11% revenue",
+   "quote": "Revenue generated through two of our distributors, accounted for 11%"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "10% revenue",
+   "quote": "Revenue generated through two of our distributors, accounted for 11% and 10% respectively"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "12% revenue",
+   "quote": "Shipments to this end customer accounted for 12% of our consolidated revenue"
+  }
+ ],
+ "r053": [
+  {
+   "counterparty": "Hewlett-Packard Company",
+   "role": "customer",
+   "status": "current",
+   "exposure": "58% revenue",
+   "quote": "Five customers, including Hewlett-Packard Company, accounted for approximately 58% of the net revenue attributable to our Computing Solutions segment."
+  },
+  {
+   "counterparty": "Hewlett-Packard",
+   "role": "customer",
+   "status": "current",
+   "exposure": "70% revenue",
+   "quote": "five customers, including Hewlett-Packard, Microsoft and Sony, accounted for approximately 70% of the net revenue attributable to our Graphics and Visual Solutions segment."
+  },
+  {
+   "counterparty": "Microsoft",
+   "role": "customer",
+   "status": "current",
+   "exposure": "70% revenue",
+   "quote": "five customers, including Hewlett-Packard, Microsoft and Sony, accounted for approximately 70% of the net revenue attributable to our Graphics and Visual Solutions segment."
+  },
+  {
+   "counterparty": "Sony",
+   "role": "customer",
+   "status": "current",
+   "exposure": "70% revenue",
+   "quote": "five customers, including Hewlett-Packard, Microsoft and Sony, accounted for approximately 70% of the net revenue attributable to our Graphics and Visual Solutions segment."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "58% revenue",
+   "quote": "Five customers, including Hewlett-Packard Company, accounted for approximately 58% of the net revenue attributable to our Computing Solutions segment."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "70% revenue",
+   "quote": "five customers, including Hewlett-Packard, Microsoft and Sony, accounted for approximately 70% of the net revenue attributable to our Graphics and Visual Solutions segment."
+  }
+ ],
+ "r055": [
+  {
+   "counterparty": "Foxconn",
+   "role": "customer",
+   "status": "past",
+   "exposure": "24% net revenue",
+   "quote": "During fiscal year 2015, Foxconn accounted for 24% of our net revenue."
+  },
+  {
+   "counterparty": "Apple Inc.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "more than 20% net revenues in fiscal year 2015 and more than 15% in fiscal year 2014",
+   "quote": "our aggregate sales to Apple Inc., when our direct sales to it are combined with our sales to the contract manufacturers that it utilizes (which includes Foxconn), accounted for more than 20% of our net revenues in fiscal year 2015 and more than 15% in fiscal year 2014."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "46% net revenue",
+   "quote": "Our top five customers for fiscal year 2015, which included one distributor, collectively accounted for 46% of our net revenue."
+  }
+ ],
+ "r056": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "28% net revenue in fiscal year 2017; 30% in fiscal year 2016",
+   "quote": "Sales to distributors accounted for 28% and 30% of our net revenue"
+  },
+  {
+   "counterparty": "Foxconn",
+   "role": "customer",
+   "status": "current",
+   "exposure": "14% net revenue in fiscal years 2017 and 2016",
+   "quote": "Direct sales to Foxconn accounted for 14% of our net revenue"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "more than 40% net revenue in fiscal year 2017; more than 30% in fiscal year 2016",
+   "quote": "our top five end customers, through all channels, accounted for more than 40% of our net revenue"
+  },
+  {
+   "counterparty": "Apple, Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "more than 20% net revenue in fiscal year 2017; approximately 15% in fiscal year 2016",
+   "quote": "sales to Apple, Inc., through all channels, accounted for more than 20% of our net revenue"
+  }
+ ],
+ "r057": [],
+ "r058": [
+  {
+   "counterparty": "FTC",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "ongoing investigations by the FTC"
+  },
+  {
+   "counterparty": "European Commission",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "ongoing investigations by the FTC and the European Commission"
+  }
+ ],
+ "r059": [],
+ "r060": [],
+ "r061": [],
+ "r062": [
+  {
+   "counterparty": "Taiwan Semiconductor Manufacturing Company",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "named",
+   "quote": "foundry arrangements with Taiwan Semiconductor Manufacturing Company (TSMC)"
+  }
+ ],
+ "r063": [],
+ "r064": [],
+ "r065": [],
+ "r066": [
+  {
+   "counterparty": "Apple",
+   "role": "customer",
+   "status": "current",
+   "exposure": "51% revenue in fiscal 2019; 47% in 2018; 39% in 2017",
+   "quote": "Apple, through sales to multiple distributors, contract manufacturers and direct sales for multiple applications including smartphones, tablets, desktop and notebook computers, watches and other devices, in the aggregate accounted for 51%, 47%, and 39% of the Company\u2019s net revenue, respectively."
+  },
+  {
+   "counterparty": "Samsung",
+   "role": "customer",
+   "status": "past",
+   "exposure": "12% revenue in fiscal 2017 (in aggregate with Huawei)",
+   "quote": "In fiscal 2017, Samsung and Huawei in the aggregate accounted for 12% and 10% of the Company\u2019s net revenue, respectively."
+  },
+  {
+   "counterparty": "Huawei",
+   "role": "customer",
+   "status": "past",
+   "exposure": "10% revenue in fiscal 2017 (in aggregate with Samsung)",
+   "quote": "In fiscal 2017, Samsung and Huawei in the aggregate accounted for 12% and 10% of the Company\u2019s net revenue, respectively."
+  }
+ ],
+ "r067": [],
+ "r068": [
+  {
+   "counterparty": "Inphi",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "The Company and Inphi both have growing positions in carrier and datacenter"
+  },
+  {
+   "counterparty": "Inphi",
+   "role": "subsidiary",
+   "status": "proposed",
+   "exposure": "named",
+   "quote": "we anticipate that Inphi\u2019s high-speed electro-optics platform will add to our storage, networking, compute, and security portfolio"
+  }
+ ],
+ "r069": [],
+ "r070": [
+  {
+   "counterparty": "Avnet",
+   "role": "customer",
+   "status": "current",
+   "exposure": "45% worldwide net revenues in fiscal 2019",
+   "quote": "Avnet 's revenue accounted for 45%"
+  }
+ ],
+ "r071": [
+  {
+   "counterparty": "Kingston",
+   "role": "customer",
+   "status": "past",
+   "exposure": "10% net sales",
+   "quote": "net sales to Kingston of 10% for 2014"
+  },
+  {
+   "counterparty": "Intel",
+   "role": "customer",
+   "status": "past",
+   "exposure": "10% and 12% net sales",
+   "quote": "net sales to Intel of 10% and 12% for 2013 and 2012, respectively"
+  },
+  {
+   "counterparty": "HP",
+   "role": "customer",
+   "status": "past",
+   "exposure": "10% net sales",
+   "quote": "net sales to HP of 10% for 2013"
+  }
+ ],
+ "r072": [],
+ "r073": [],
+ "r074": [
+  {
+   "counterparty": "AIT",
+   "role": "subsidiary",
+   "status": "current",
+   "exposure": "$122.4 million sales in FY2013; $63.8 million in FY2012",
+   "quote": "our acquisition of AIT in July 2012"
+  },
+  {
+   "counterparty": "FEI",
+   "role": "customer",
+   "status": "terminated",
+   "exposure": "named",
+   "quote": "termination of our arrangement with FEI at the end of the first quarter of 2012"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "major",
+   "quote": "one of our larger semiconductor equipment customers"
+  }
+ ],
+ "r075": [],
+ "r076": [],
+ "r078": [
+  {
+   "counterparty": "Avnet Electronics (\u201cAvnet\u201d)",
+   "role": "customer",
+   "status": "current",
+   "exposure": "21%, 22% and 22% of revenues in fiscal years 2021, 2020 and 2019; 28% and 28% of accounts receivable",
+   "quote": "Avnet accounted for 21%, 22% and 22% of revenues"
+  },
+  {
+   "counterparty": "Samsung",
+   "role": "customer",
+   "status": "past",
+   "exposure": "10% of net revenues in fiscal year 2019; 4% and 4% of accounts receivable",
+   "quote": "Samsung, the Company's largest single end customer in 2019"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "negated",
+   "exposure": "10% or more of net revenues",
+   "quote": "No single customer (other than Avnet, WT, and Samsung)"
+  }
+ ],
+ "r081": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "13% consolidated revenues",
+   "quote": "13% of the Company's consolidated revenues"
+  }
+ ],
+ "r082": [],
+ "r083": [
+  {
+   "counterparty": "Avnet, Inc. (Avnet)",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "45% worldwide net revenues fiscal 2019; 43% fiscal 2018; 45% fiscal 2017; 37% total net accounts receivable as of March 30, 2019; 61% as of March 31, 2018",
+   "quote": "Avnet, Inc. (Avnet) distributes the substantial majority of our products worldwide."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "major",
+   "quote": "We also use other regional distributors throughout the world."
+  }
+ ],
+ "r084": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "major",
+   "quote": "we are currently dependent on a limited number of sole-source suppliers"
+  }
+ ],
+ "r085": [],
+ "r086": [
+  {
+   "counterparty": "unnamed",
+   "role": "partner",
+   "status": "current",
+   "exposure": "major",
+   "quote": "other parties have agreed to assume most of the foreseeable costs as well as the primary role in conducting remediation activities"
+  }
+ ],
+ "r087": [],
+ "r088": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "",
+   "quote": "current customer"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "partner",
+   "status": "current",
+   "exposure": "",
+   "quote": "other partnering relationships"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "",
+   "quote": "foundry"
+  }
+ ],
+ "r089": [],
+ "r090": [],
+ "r091": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Android customers"
+  }
+ ],
+ "r092": [],
+ "r093": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "23% net revenue",
+   "quote": "Net revenue from our two largest customers represented 23%"
+  }
+ ],
+ "r094": [
+  {
+   "counterparty": "China, including Hong Kong",
+   "role": "customer",
+   "status": "current",
+   "exposure": "29% net sales in fiscal 2014; 27% in fiscal 2013; 24% in fiscal 2012",
+   "quote": "Sales to customers in China, including Hong Kong, accounted for approximately 29% of our net sales in fiscal 2014"
+  },
+  {
+   "counterparty": "Taiwan",
+   "role": "customer",
+   "status": "current",
+   "exposure": "13% net sales in fiscal 2014 and fiscal 2013; 15% in fiscal 2012",
+   "quote": "Sales to customers in Taiwan accounted for approximately 13% of our net sales in each of fiscal 2014 and fiscal 2013"
+  }
+ ],
+ "r095": [],
+ "r096": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Distributors are customers"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Direct customers are non-distributor customers"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Licensees are customers"
+  }
+ ],
+ "r097": [],
+ "r099": [],
+ "r100": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "",
+   "quote": "absence of revenue related to the products associated with our Tucson office asset sale"
+  }
+ ],
+ "r102": [
+  {
+   "counterparty": "Solomon Systech (Limited) International",
+   "role": "customer",
+   "status": "past",
+   "exposure": "named",
+   "quote": "completed the sale of the mobile touch assets to Solomon Systech (Limited) International"
+  },
+  {
+   "counterparty": "Solomon Systech",
+   "role": "partner",
+   "status": "past",
+   "exposure": "named",
+   "quote": "agreed to provide certain transition services to Solomon Systech"
+  }
+ ],
+ "r103": [],
+ "r104": [],
+ "r105": [],
+ "r106": [
+  {
+   "counterparty": "Rovac Pte, Ltd.",
+   "role": "subsidiary",
+   "status": "past",
+   "exposure": "named",
+   "quote": "the disposal of Rovac Pte, Ltd. in 2022"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "partner",
+   "status": "past",
+   "exposure": "$1.8 million",
+   "quote": "remaining interest held by another shareholder in Rovac"
+  }
+ ],
+ "r107": [],
+ "r108": [
+  {
+   "counterparty": "U.S. government",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "contracts with the U.S. government"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "or its subcontractors"
+  }
+ ],
+ "r109": [],
+ "r110": [],
+ "r111": [],
+ "r113": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "18% revenue",
+   "quote": "One customer accounted for 18% of our consolidated net revenue"
+  }
+ ],
+ "r114": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "25% revenue (FY2014); 28% revenue (FY2013)",
+   "quote": "Sales to distributors accounted for 25% and 28% of our net revenue"
+  },
+  {
+   "counterparty": "Foxconn Technology Group companies",
+   "role": "customer",
+   "status": "past",
+   "exposure": "20% revenue (FY2014); 18% revenue (FY2013)",
+   "quote": "Foxconn Technology Group companies, or Foxconn, accounted for 20% of our net revenue"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "57% revenue (FY2014)",
+   "quote": "our top direct ten customers, which included three distributors, collectively accounted for 57% of our net revenue"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "64% revenue (FY2013)",
+   "quote": "our top ten customers, which included three distributors, collectively accounted for 64% of our net revenue"
+  },
+  {
+   "counterparty": "Apple, Inc.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "more than 10% revenue (FY2014 and FY2013)",
+   "quote": "accounted for more than 10% of our net revenues for both fiscal years 2014 and 2013"
+  },
+  {
+   "counterparty": "Cisco Systems Inc.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "more than 10% revenue (FY2013)",
+   "quote": "accounted for more than 10% of our net revenues for fiscal year 2013"
+  }
+ ],
+ "r115": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "named",
+   "quote": "We depend on foundries to manufacture our semiconductor wafers"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "named",
+   "quote": "contract with independent subcontractors"
+  }
+ ],
+ "r116": [],
+ "r117": [
+  {
+   "counterparty": "Avnet Electronics",
+   "role": "customer",
+   "status": "current",
+   "exposure": "17% revenues in fiscal 2014; 14% in fiscal 2013; 13% in fiscal 2012",
+   "quote": "Our primary distributor is Avnet Electronics which accounted for 17%, 14% and 13% of our revenues"
+  },
+  {
+   "counterparty": "Samsung",
+   "role": "customer",
+   "status": "current",
+   "exposure": "20% net revenues in fiscal 2014; 28% in fiscal 2013; 20% in fiscal 2012",
+   "quote": "Sales to Samsung, our largest single end customer (through direct sales and distributors), accounted for approximately 20%, 28% and 20% of net revenues"
+  }
+ ],
+ "r118": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "major",
+   "quote": "our leading customer"
+  }
+ ],
+ "r119": [
+  {
+   "counterparty": "unnamed",
+   "role": "partner",
+   "status": "current",
+   "exposure": "",
+   "quote": "our manufacturing partners"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "",
+   "quote": "suppliers"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "",
+   "quote": "vendors"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "partner",
+   "status": "current",
+   "exposure": "",
+   "quote": "distributors"
+  }
+ ],
+ "r120": [],
+ "r122": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "28% net revenue in fiscal 2017; 30% in fiscal 2016",
+   "quote": "Sales to distributors accounted for 28% and 30% of our net revenue for fiscal years 2017 and 2016, respectively."
+  },
+  {
+   "counterparty": "Foxconn",
+   "role": "customer",
+   "status": "past",
+   "exposure": "14% net revenue in fiscal years 2017 and 2016",
+   "quote": "Direct sales to Foxconn Technology Group companies (including Hon Hai Precision Industries), together referred to as Foxconn, accounted for 14% of our net revenue for both fiscal years 2017 and 2016."
+  },
+  {
+   "counterparty": "Apple, Inc.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "more than 20% net revenue in fiscal 2017; approximately 15% in fiscal 2016",
+   "quote": "We believe aggregate sales to Apple, Inc., through all channels, accounted for more than 20% of our net revenue for fiscal year 2017 and approximately 15% for fiscal year 2016."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "more than 40% of net revenue for fiscal 2017 and more than 30% for fiscal 2016",
+   "quote": "our top five end customers, through all channels, accounted for more than 40% of our net revenue for fiscal year 2017 and more than 30% for fiscal year 2016"
+  }
+ ],
+ "r123": [],
+ "r124": [],
+ "r125": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "$141.7 million deposits and $3.0 million prepayments in other current assets; $1.3 million deposits and $21.8 million prepayments in other long-term assets",
+   "quote": "to the suppliers in exchange for reserved manufacturing production capacity"
+  }
+ ],
+ "r126": [
+  {
+   "counterparty": "Avnet Electronics",
+   "role": "customer",
+   "status": "current",
+   "exposure": "22% revenue; 25% revenue; 22% revenue; 21% receivables; 22% receivables",
+   "quote": "Avnet accounted for 22%, 25% and 22% of revenues in fiscal years 2019, 2018 and 2017, respectively, and 21% and 22% of accounts receivable as of June 29, 2019 and June 30, 2018, respectively."
+  },
+  {
+   "counterparty": "Samsung",
+   "role": "customer",
+   "status": "current",
+   "exposure": "10% net revenues; 6% and 12% receivables",
+   "quote": "Sales to Samsung, the Company's largest single end customer (through direct sales and distributors), accounted for 10% of net revenues in fiscal years 2019, 2018 and 2017, and 6% and 12% of accounts receivable as of June 29, 2019 and June 30, 2018, respectively."
+  },
+  {
+   "counterparty": "WTMicroelectronics",
+   "role": "customer",
+   "status": "current",
+   "exposure": "11% and 13% receivables",
+   "quote": "One customer, WTMicroelectronics, accounted for 11% and 13% of accounts receivable as of June 29, 2019 and June 30, 2018, respectively."
+  }
+ ],
+ "r128": [
+  {
+   "counterparty": "Lam Research",
+   "role": "customer",
+   "status": "current",
+   "exposure": "56% sales",
+   "quote": "Lam Research and Applied Materials accounting for approximately 56% and 32% of sales, respectively."
+  },
+  {
+   "counterparty": "Applied Materials",
+   "role": "customer",
+   "status": "current",
+   "exposure": "32% sales",
+   "quote": "Lam Research and Applied Materials accounting for approximately 56% and 32% of sales, respectively."
+  },
+  {
+   "counterparty": "ASML",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "our top three customers were Lam Research, Applied Material, and ASML"
+  },
+  {
+   "counterparty": "Lam Research",
+   "role": "customer",
+   "status": "current",
+   "exposure": "major",
+   "quote": "Lam Research and Applied Materials have been our customers for over 10 years."
+  },
+  {
+   "counterparty": "Applied Materials",
+   "role": "customer",
+   "status": "current",
+   "exposure": "major",
+   "quote": "Lam Research and Applied Materials have been our customers for over 10 years."
+  }
+ ],
+ "r129": [
+  {
+   "counterparty": "Ambarella, Inc.",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "suppliers of hardware and software for SoC products"
+  },
+  {
+   "counterparty": "AMD",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "suppliers of hardware and software for SoC products"
+  },
+  {
+   "counterparty": "Broadcom Inc.",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "suppliers of hardware and software for SoC products"
+  },
+  {
+   "counterparty": "Broadcom",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "suppliers of hardware and software for SoC products"
+  },
+  {
+   "counterparty": "Intel",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "suppliers of hardware and software for SoC products"
+  },
+  {
+   "counterparty": "Qualcomm Incorporated",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "suppliers of hardware and software for SoC products"
+  },
+  {
+   "counterparty": "Renesas Electronics Corporation",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "suppliers of hardware and software for SoC products"
+  },
+  {
+   "counterparty": "Samsung",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "suppliers of hardware and software for SoC products"
+  },
+  {
+   "counterparty": "Tesla, Inc.",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "companies with internal teams designing SoC products for their own products and services, such as Tesla, Inc."
+  }
+ ],
+ "r130": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "14% revenue",
+   "quote": "Revenue generated through three of our distributors accounted for 14%"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "10% revenue",
+   "quote": "10%, respectively, of our consolidated revenue for fiscal 2012"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "11% revenue",
+   "quote": "Shipments to one end customer accounted for 11%"
+  }
+ ],
+ "r131": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "80% net sales in fiscal 2019; 85% net sales in fiscal 2018",
+   "quote": "approximately 80% of our net sales were made to foreign customers"
+  },
+  {
+   "counterparty": "China",
+   "role": "customer",
+   "status": "current",
+   "exposure": "22% net sales in fiscal 2019; 30% net sales in fiscal 2018",
+   "quote": "including 22% in China and 13% in Taiwan"
+  },
+  {
+   "counterparty": "Taiwan",
+   "role": "customer",
+   "status": "current",
+   "exposure": "13% net sales in fiscal 2019; 11% net sales in fiscal 2018",
+   "quote": "including 22% in China and 13% in Taiwan"
+  },
+  {
+   "counterparty": "Microsemi",
+   "role": "subsidiary",
+   "status": "current",
+   "exposure": "named",
+   "quote": "our acquisition of Microsemi"
+  }
+ ],
+ "r132": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "37% segment net sales (fiscal 2014); 45% (2013); 32% (2012)",
+   "quote": "Customers in Taiwan accounted for 37 percent, 45 percent and 32 percent of total net sales for the Silicon Systems Group"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "47% segment net sales (fiscal 2014); 37% (2013); 54% (2012)",
+   "quote": "Customers in the United States, China and Korea together contributed 47 percent, 37 percent and 54 percent of the total net sales for this segment"
+  }
+ ],
+ "r133": [],
+ "r134": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "46% revenue (2019); 34% revenue (2018)",
+   "quote": "Sales to distributors accounted for 46% and 34% of our net revenue for fiscal years 2019 and 2018, respectively."
+  },
+  {
+   "counterparty": "WT Microelectronics",
+   "role": "customer",
+   "status": "past",
+   "exposure": "17% revenue (2019)",
+   "quote": "Direct sales to WT Microelectronics accounted for 17% of our net revenue for the fiscal year 2019."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "more than 30% revenue (2019); more than 40% revenue (2018)",
+   "quote": "our top five end customers, through all channels, accounted for more than 30% and more than 40% of our net revenue"
+  },
+  {
+   "counterparty": "Apple Inc.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "approximately 20% revenue (2019); approximately 25% revenue (2018)",
+   "quote": "aggregate sales to Apple Inc., through all channels, accounted for approximately 20% of our net revenue for fiscal year 2019 and approximately 25% for fiscal year 2018"
+  }
+ ],
+ "r135": [],
+ "r136": [],
+ "r137": [
+  {
+   "counterparty": "Customer A",
+   "role": "customer",
+   "status": "current",
+   "exposure": "13% total revenue",
+   "quote": "Sales to one customer, Customer A, represented 13% of total revenue for fiscal year 2024"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "approximately 19% of total revenue",
+   "quote": "One indirect customer which primarily purchases our products through system integrators and distributors, including through Customer A, is estimated to have represented approximately 19% of total revenue for fiscal year 2024"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "partner",
+   "status": "current",
+   "exposure": "major",
+   "quote": "Our operating results depend on sales within our partner network, as well as the ability of these partners to sell products that incorporate our processors."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "our customers may purchase products from our competitors"
+  }
+ ],
+ "r138": [
+  {
+   "counterparty": "Avnet Electronics",
+   "role": "customer",
+   "status": "current",
+   "exposure": "21% revenues in fiscal 2021; 22% in fiscal 2020; 22% in fiscal 2019; 28% accounts receivable at June 26, 2021 and June 27, 2020",
+   "quote": "Avnet accounted for 21%, 22% and 22% of revenues in fiscal years 2021, 2020 and 2019, respectively, and 28% and 28% of accounts receivable"
+  },
+  {
+   "counterparty": "WT Microelectronics",
+   "role": "customer",
+   "status": "current",
+   "exposure": "17% net revenues in fiscal 2021; 13% in fiscal 2020; 33% accounts receivable at June 26, 2021; 22% at June 27, 2020",
+   "quote": "Sales to WT Microelectronics (\"WT\") accounted for 17% and 13% of net revenues in fiscal years 2021 and 2020, respectively, and 33% and 22% of accounts receivable"
+  },
+  {
+   "counterparty": "Samsung",
+   "role": "customer",
+   "status": "past",
+   "exposure": "10% net revenues in fiscal 2019; 4% accounts receivable as of June 26, 2021 and June 27, 2020",
+   "quote": "Sales (through direct sales and distributors) to Samsung, the Company's largest end customer in 2019, accounted for 10% of net revenues in fiscal year 2019 and 4% and 4% of accounts receivable"
+  }
+ ],
+ "r139": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "named",
+   "quote": "our suppliers source from China"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "our customers' products"
+  }
+ ],
+ "r140": [],
+ "r141": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "",
+   "quote": "price increases passed on to us by our suppliers"
+  }
+ ],
+ "r142": [
+  {
+   "counterparty": "unnamed",
+   "role": "partner",
+   "status": "unclear",
+   "exposure": "",
+   "quote": "our business partners"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "",
+   "quote": "our suppliers to deliver expected manufacturing parts and/or services"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "",
+   "quote": "our suppliers or customers"
+  }
+ ],
+ "r143": [],
+ "r144": [],
+ "r145": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "",
+   "quote": "our wafer foundries and assembly and test subcontractors"
+  }
+ ],
+ "r146": [
+  {
+   "counterparty": "ON",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "billing and collection of shipments to ON customers"
+  },
+  {
+   "counterparty": "ON",
+   "role": "partner",
+   "status": "terminated",
+   "exposure": "named",
+   "quote": "the services that we provided under the TSA ended per the terms of the agreement."
+  }
+ ],
+ "r147": [
+  {
+   "counterparty": "Inotera",
+   "role": "supplier",
+   "status": "past",
+   "exposure": "38% of aggregate DRAM gigabit production",
+   "quote": "our supply from Inotera accounted for 38% of our aggregate DRAM gigabit production"
+  }
+ ],
+ "r148": [
+  {
+   "counterparty": "Intel",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "sales to Intel"
+  }
+ ],
+ "r149": [
+  {
+   "counterparty": "Huawei",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "future demand for our products from this customer"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "",
+   "quote": "our customers"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "",
+   "quote": "source components in China"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "",
+   "quote": "reduced supply of critical materials for our products"
+  }
+ ],
+ "r150": [
+  {
+   "counterparty": "Tessera Technologies, Inc.",
+   "role": "competitor",
+   "status": "unclear",
+   "exposure": "named",
+   "quote": "filed a complaint to institute an investigation"
+  },
+  {
+   "counterparty": "Tessera, Inc.",
+   "role": "competitor",
+   "status": "unclear",
+   "exposure": "named",
+   "quote": "filed a complaint to institute an investigation"
+  },
+  {
+   "counterparty": "Invensas Corp.",
+   "role": "competitor",
+   "status": "unclear",
+   "exposure": "named",
+   "quote": "filed a complaint to institute an investigation"
+  },
+  {
+   "counterparty": "Arista Networks, Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "which are customers of the Respondents"
+  },
+  {
+   "counterparty": "ARRIS International plc",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "which are customers of the Respondents"
+  },
+  {
+   "counterparty": "ARRIS Group, Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "which are customers of the Respondents"
+  },
+  {
+   "counterparty": "ARRIS Technology, Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "which are customers of the Respondents"
+  },
+  {
+   "counterparty": "ARRIS Enterprises LLC",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "which are customers of the Respondents"
+  },
+  {
+   "counterparty": "ARRIS Solutions, Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "which are customers of the Respondents"
+  },
+  {
+   "counterparty": "Pace Ltd.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "which are customers of the Respondents"
+  },
+  {
+   "counterparty": "Pace Americas, LLC",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "which are customers of the Respondents"
+  },
+  {
+   "counterparty": "Pace USA, LLC",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "which are customers of the Respondents"
+  },
+  {
+   "counterparty": "ASUSteK Computer Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "which are customers of the Respondents"
+  },
+  {
+   "counterparty": "ASUS Computer International",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "which are customers of the Respondents"
+  },
+  {
+   "counterparty": "Comcast Cable Communications, LLC",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "which are customers of the Respondents"
+  },
+  {
+   "counterparty": "Comcast Cable Communications Management, LLC",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "which are customers of the Respondents"
+  },
+  {
+   "counterparty": "Comcast Business Communications, LLC",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "which are customers of the Respondents"
+  },
+  {
+   "counterparty": "HTC Corporation",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "which are customers of the Respondents"
+  },
+  {
+   "counterparty": "HTC America, Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "which are customers of the Respondents"
+  },
+  {
+   "counterparty": "NETGEAR, Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "which are customers of the Respondents"
+  },
+  {
+   "counterparty": "Technicolor S.A.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "which are customers of the Respondents"
+  },
+  {
+   "counterparty": "Technicolor USA, Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "which are customers of the Respondents"
+  },
+  {
+   "counterparty": "Technicolor Connected Home USA LLC",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "which are customers of the Respondents"
+  }
+ ],
+ "r151": [
+  {
+   "counterparty": "Micron Technology, Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "major",
+   "quote": "Our most significant customers during the fiscal years ending June 30, 2024, June 25, 2023, and June 26, 2022 included Micron Technology, Inc."
+  }
+ ],
+ "r152": [
+  {
+   "counterparty": "Varian",
+   "role": "customer",
+   "status": "past",
+   "exposure": "named",
+   "quote": "one of the Company\u2019s customers"
+  }
+ ],
+ "r153": [
+  {
+   "counterparty": "Novellus Systems, Inc.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "named",
+   "quote": "one of the Company\u2019s customers"
+  },
+  {
+   "counterparty": "Lam Research Corporation",
+   "role": "customer",
+   "status": "unclear",
+   "exposure": "named",
+   "quote": "The sales percentages for Lam for 2012 and 2011 include sales to Novellus."
+  }
+ ],
+ "r154": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "negated",
+   "exposure": "",
+   "quote": "No other distributor or customer had receivable balances that represented more than 10 percent"
+  }
+ ],
+ "r155": [
+  {
+   "counterparty": "Lam Research",
+   "role": "customer",
+   "status": "current",
+   "exposure": "two largest customers by revenue",
+   "quote": "our two largest customers by revenue were Lam Research"
+  },
+  {
+   "counterparty": "Applied Materials",
+   "role": "customer",
+   "status": "current",
+   "exposure": "two largest customers by revenue",
+   "quote": "our two largest customers by revenue were Lam Research and Applied Materials"
+  }
+ ],
+ "r156": [
+  {
+   "counterparty": "Huawei",
+   "role": "customer",
+   "status": "current",
+   "exposure": "12% revenue",
+   "quote": "our sales to Huawei accounted for 12% of our total revenue"
+  }
+ ],
+ "r157": [
+  {
+   "counterparty": "Huawei Technologies Co. Ltd.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "adverse effect on revenue",
+   "quote": "one of our customers"
+  }
+ ],
+ "r158": [
+  {
+   "counterparty": "Western Digital",
+   "role": "customer",
+   "status": "past",
+   "exposure": "12% revenue; 20% revenue; 21% revenue",
+   "quote": "Western Digital 12 % 20 % 21 %"
+  },
+  {
+   "counterparty": "Toshiba",
+   "role": "customer",
+   "status": "past",
+   "exposure": "11% revenue; 14% revenue; 14% revenue",
+   "quote": "Toshiba * 11 % 14 % 14 %"
+  },
+  {
+   "counterparty": "Seagate",
+   "role": "customer",
+   "status": "past",
+   "exposure": "10% revenue; 11% revenue; 9% revenue",
+   "quote": "Seagate 10 % 11 % 9 %"
+  },
+  {
+   "counterparty": "Wintech",
+   "role": "customer",
+   "status": "past",
+   "exposure": "10% revenue",
+   "quote": "Wintech ** 10 % 10 %"
+  }
+ ],
+ "r159": [
+  {
+   "counterparty": "Samsung",
+   "role": "customer",
+   "status": "current",
+   "exposure": "14.2% revenue",
+   "quote": "Samsung 14.2 %"
+  },
+  {
+   "counterparty": "Samsung",
+   "role": "customer",
+   "status": "past",
+   "exposure": "21.3% revenue",
+   "quote": "Samsung 14.2 % 21.3 %"
+  },
+  {
+   "counterparty": "Samsung",
+   "role": "customer",
+   "status": "past",
+   "exposure": "17.3% revenue",
+   "quote": "Samsung 14.2 % 21.3 % 17.3 %"
+  },
+  {
+   "counterparty": "Apple",
+   "role": "customer",
+   "status": "current",
+   "exposure": "14.0% revenue",
+   "quote": "Apple 14.0"
+  },
+  {
+   "counterparty": "Apple",
+   "role": "customer",
+   "status": "past",
+   "exposure": "13.3% revenue",
+   "quote": "Apple 14.0 13.3"
+  },
+  {
+   "counterparty": "Apple",
+   "role": "customer",
+   "status": "past",
+   "exposure": "14.6% revenue",
+   "quote": "Apple 14.0 13.3 14.6"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "44.1% revenue",
+   "quote": "Five largest customers as a group 44.1"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "48.3% revenue",
+   "quote": "Five largest customers as a group 44.1 48.3"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "46.9% revenue",
+   "quote": "Five largest customers as a group 44.1 48.3 46.9"
+  }
+ ],
+ "r160": [
+  {
+   "counterparty": "Customer A",
+   "role": "customer",
+   "status": "current",
+   "exposure": "11% revenue",
+   "quote": "Customer A 11 %"
+  },
+  {
+   "counterparty": "Customer A",
+   "role": "customer",
+   "status": "past",
+   "exposure": "11% revenue",
+   "quote": "Customer A 11 %"
+  },
+  {
+   "counterparty": "Customer B",
+   "role": "customer",
+   "status": "current",
+   "exposure": "10% revenue",
+   "quote": "Customer B 10 %"
+  }
+ ],
+ "r161": [
+  {
+   "counterparty": "Applied Materials",
+   "role": "customer",
+   "status": "current",
+   "exposure": "major; 10% or more of sales; 82%, 79%, and 85% of net sales in 2023, 2022, and 2021, respectively",
+   "quote": "major customers with 10% or more of sales"
+  },
+  {
+   "counterparty": "Lam Research",
+   "role": "customer",
+   "status": "current",
+   "exposure": "major; 10% or more of sales; 82%, 79%, and 85% of net sales in 2023, 2022, and 2021, respectively",
+   "quote": "major customers with 10% or more of sales"
+  },
+  {
+   "counterparty": "ASML",
+   "role": "customer",
+   "status": "current",
+   "exposure": "major; 10% or more of sales; 82%, 79%, and 85% of net sales in 2023, 2022, and 2021, respectively",
+   "quote": "major customers with 10% or more of sales"
+  }
+ ],
+ "r162": [
+  {
+   "counterparty": "Western Digital",
+   "role": "customer",
+   "status": "current",
+   "exposure": "12% revenue",
+   "quote": "Western Digital * * 12 %"
+  },
+  {
+   "counterparty": "Toshiba",
+   "role": "customer",
+   "status": "current",
+   "exposure": "11% revenue",
+   "quote": "Toshiba ** * * 11 %"
+  },
+  {
+   "counterparty": "Seagate",
+   "role": "customer",
+   "status": "current",
+   "exposure": "10% revenue",
+   "quote": "Seagate * * 10 %"
+  },
+  {
+   "counterparty": "Wintech",
+   "role": "customer",
+   "status": "current",
+   "exposure": "13% and 12% revenue",
+   "quote": "Wintech 13 % 12 % *"
+  },
+  {
+   "counterparty": "Toshiba Memory Corporation",
+   "role": "customer",
+   "status": "past",
+   "exposure": "",
+   "quote": "Toshiba divested Toshiba Memory Corporation during fiscal year 2019"
+  }
+ ],
+ "r163": [
+  {
+   "counterparty": "Western Digital",
+   "role": "customer",
+   "status": "current",
+   "exposure": "12% revenue",
+   "quote": "Western Digital 12 %"
+  },
+  {
+   "counterparty": "Toshiba",
+   "role": "customer",
+   "status": "current",
+   "exposure": "11% revenue",
+   "quote": "Toshiba 11 %"
+  },
+  {
+   "counterparty": "Seagate",
+   "role": "customer",
+   "status": "current",
+   "exposure": "10% revenue",
+   "quote": "Seagate 10 %"
+  },
+  {
+   "counterparty": "Wintech",
+   "role": "customer",
+   "status": "current",
+   "exposure": "10% revenue",
+   "quote": "Wintech ** 10 %"
+  }
+ ],
+ "r164": [
+  {
+   "counterparty": "Samsung",
+   "role": "customer",
+   "status": "current",
+   "exposure": "14.2% net revenue",
+   "quote": "Samsung 14.2 %"
+  },
+  {
+   "counterparty": "Apple",
+   "role": "customer",
+   "status": "current",
+   "exposure": "14.0% net revenue",
+   "quote": "Apple 14.0"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "44.1% net revenue",
+   "quote": "Five largest customers as a group 44.1"
+  }
+ ],
+ "r165": [
+  {
+   "counterparty": "Western Digital",
+   "role": "customer",
+   "status": "current",
+   "exposure": "12% revenue",
+   "quote": "Western Digital * * 12 %"
+  },
+  {
+   "counterparty": "Toshiba",
+   "role": "customer",
+   "status": "current",
+   "exposure": "11% revenue",
+   "quote": "Toshiba ** * * 11 %"
+  },
+  {
+   "counterparty": "Seagate",
+   "role": "customer",
+   "status": "current",
+   "exposure": "10% revenue",
+   "quote": "Seagate * * 10 %"
+  },
+  {
+   "counterparty": "Wintech",
+   "role": "customer",
+   "status": "current",
+   "exposure": "13% revenue; 12% revenue",
+   "quote": "Wintech 13 % 12 % *"
+  },
+  {
+   "counterparty": "Toshiba Memory Corporation",
+   "role": "subsidiary",
+   "status": "past",
+   "exposure": "named",
+   "quote": "Toshiba divested Toshiba Memory Corporation during fiscal year 2019."
+  }
+ ],
+ "r166": [
+  {
+   "counterparty": "Lam Research Corporation",
+   "role": "customer",
+   "status": "current",
+   "exposure": "55.1% / 59.8% / 53.3% of total revenues",
+   "quote": "Lam Research Corporation 55.1 % 59.8 % 53.3 %"
+  },
+  {
+   "counterparty": "Applied Materials, Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "21.5% / 24.6% / 28.9% of total revenues",
+   "quote": "Applied Materials, Inc. 21.5 24.6 28.9"
+  }
+ ],
+ "r167": [
+  {
+   "counterparty": "Applied Materials, Inc.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "35% sales (previous three years: 35%, 38%, 40%)",
+   "quote": "Applied Materials, Inc. (1) 35 % 38 % 40 %"
+  },
+  {
+   "counterparty": "Lam Research Corporation",
+   "role": "customer",
+   "status": "past",
+   "exposure": "33% sales (previous three years: 33%, 33%, 31%)",
+   "quote": "Lam Research Corporation (2) 33 % 33 % 31 %"
+  },
+  {
+   "counterparty": "ASM International, Inc.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "13% sales (previous three years: 13%, \u2014, \u2014)",
+   "quote": "ASM International, Inc. 13 % \u2014 \u2014"
+  }
+ ]
+}

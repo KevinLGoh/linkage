@@ -1,0 +1,1218 @@
+{
+ "h001": [],
+ "h002": [
+  {
+   "counterparty": "Apple",
+   "role": "customer",
+   "status": "current",
+   "exposure": "10% or more of consolidated revenues",
+   "quote": "revenues from Apple, Samsung and Xiaomi each comprised 10% or more of our consolidated revenues"
+  },
+  {
+   "counterparty": "Samsung",
+   "role": "customer",
+   "status": "current",
+   "exposure": "10% or more of consolidated revenues",
+   "quote": "revenues from Apple, Samsung and Xiaomi each comprised 10% or more of our consolidated revenues"
+  },
+  {
+   "counterparty": "Xiaomi",
+   "role": "customer",
+   "status": "current",
+   "exposure": "10% or more of consolidated revenues",
+   "quote": "revenues from Apple, Samsung and Xiaomi each comprised 10% or more of our consolidated revenues"
+  }
+ ],
+ "h003": [],
+ "h004": [],
+ "h005": [
+  {
+   "counterparty": "Taiwan Semiconductor Manufacturing Company Limited",
+   "role": "customer",
+   "status": "current",
+   "exposure": "more than 10% of total revenues",
+   "quote": "each accounted for more than 10% of total revenues"
+  }
+ ],
+ "h006": [
+  {
+   "counterparty": "Broadcom",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "QCT\u2019s current competitors include, but are not limited to, companies such as Broadcom"
+  },
+  {
+   "counterparty": "HiSilicon",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "QCT\u2019s current competitors include, but are not limited to, companies such as Broadcom, HiSilicon"
+  },
+  {
+   "counterparty": "MediaTek",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "QCT\u2019s current competitors include, but are not limited to, companies such as Broadcom, HiSilicon, MediaTek"
+  },
+  {
+   "counterparty": "Mobileye",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "QCT\u2019s current competitors include, but are not limited to, companies such as Broadcom, HiSilicon, MediaTek, Mobileye"
+  },
+  {
+   "counterparty": "Nvidia",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "QCT\u2019s current competitors include, but are not limited to, companies such as Broadcom, HiSilicon, MediaTek, Mobileye, Nvidia"
+  },
+  {
+   "counterparty": "NXP Semiconductors",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "QCT\u2019s current competitors include, but are not limited to, companies such as Broadcom, HiSilicon, MediaTek, Mobileye, Nvidia, NXP Semiconductors"
+  },
+  {
+   "counterparty": "Qorvo",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "QCT\u2019s current competitors include, but are not limited to, companies such as Broadcom, HiSilicon, MediaTek, Mobileye, Nvidia, NXP Semiconductors, Qorvo"
+  },
+  {
+   "counterparty": "Samsung",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "QCT\u2019s current competitors include, but are not limited to, companies such as Broadcom, HiSilicon, MediaTek, Mobileye, Nvidia, NXP Semiconductors, Qorvo, Samsung"
+  },
+  {
+   "counterparty": "Skyworks",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "QCT\u2019s current competitors include, but are not limited to, companies such as Broadcom, HiSilicon, MediaTek, Mobileye, Nvidia, NXP Semiconductors, Qorvo, Samsung, Skyworks"
+  },
+  {
+   "counterparty": "Texas Instruments",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "QCT\u2019s current competitors include, but are not limited to, companies such as Broadcom, HiSilicon, MediaTek, Mobileye, Nvidia, NXP Semiconductors, Qorvo, Samsung, Skyworks, Texas Instruments"
+  },
+  {
+   "counterparty": "UNISOC",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "QCT\u2019s current competitors include, but are not limited to, companies such as Broadcom, HiSilicon, MediaTek, Mobileye, Nvidia, NXP Semiconductors, Qorvo, Samsung, Skyworks, Texas Instruments and UNISOC"
+  },
+  {
+   "counterparty": "Apple",
+   "role": "customer",
+   "status": "current",
+   "exposure": "major",
+   "quote": "some of our largest customers, such as Apple and Samsung"
+  },
+  {
+   "counterparty": "Samsung",
+   "role": "customer",
+   "status": "current",
+   "exposure": "major",
+   "quote": "some of our largest customers, such as Apple and Samsung"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "products internally developed by our customers"
+  }
+ ],
+ "h007": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "major",
+   "quote": "We sell our products primarily to OEMs, ODMs, and cloud service providers."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "our customers include other manufacturers and service providers"
+  }
+ ],
+ "h008": [
+  {
+   "counterparty": "unnamed",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "allow competitors to take advantage"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "named",
+   "quote": "third-party foundries"
+  }
+ ],
+ "h009": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "major",
+   "quote": "our customers in the patterning business"
+  }
+ ],
+ "h010": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "32% revenue (2015); 20% (2014); 9% (2013)",
+   "quote": "our largest end customer"
+  },
+  {
+   "counterparty": "Samsung Electronics, Co., Ltd.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "14% revenue (2015); 25% (2014); 22% (2013)",
+   "quote": "Samsung Electronics, Co., Ltd. (Samsung), accounted for approximately 14%, 25% and 22% of our total revenue"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "negated",
+   "exposure": "10% revenue",
+   "quote": "No other customer accounted for more than 10% of our total revenue"
+  }
+ ],
+ "h011": [],
+ "h012": [],
+ "h013": [],
+ "h014": [
+  {
+   "counterparty": "Apple",
+   "role": "customer",
+   "status": "current",
+   "exposure": "46% total revenue in fiscal year 2024; 37% total revenue in fiscal year 2023",
+   "quote": "We provide products to our largest end customer (Apple)"
+  },
+  {
+   "counterparty": "Samsung",
+   "role": "customer",
+   "status": "current",
+   "exposure": "12% total revenue in fiscal years 2024 and 2023",
+   "quote": "Samsung accounted for approximately 12% of total revenue in both fiscal years 2024 and 2023."
+  }
+ ],
+ "h015": [],
+ "h016": [
+  {
+   "counterparty": "Frontline",
+   "role": "subsidiary",
+   "status": "current",
+   "exposure": "named",
+   "quote": "an Orbotech subsidiary"
+  }
+ ],
+ "h017": [],
+ "h018": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "23.7% sales (2013); 21.3% sales (2012); 16.5% sales (2011)",
+   "quote": "One customer accounted for 23.7%, 21.3% and 16.5% of consolidated net sales"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "10.5% sales (2013)",
+   "quote": "Another customer accounted for 10.5% of consolidated net sales in 2013"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "11.3% sales (2011)",
+   "quote": "another customer accounted for 11.3% of consolidated net sales in 2011"
+  }
+ ],
+ "h019": [
+  {
+   "counterparty": "Taiwan Semiconductor Manufacturing Company Limited",
+   "role": "customer",
+   "status": "current",
+   "exposure": "more than 10% total revenues",
+   "quote": "Taiwan Semiconductor Manufacturing Company Limited"
+  },
+  {
+   "counterparty": "Samsung Electronics Co., Ltd.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "more than 10% total revenues",
+   "quote": "Samsung Electronics Co., Ltd."
+  }
+ ],
+ "h020": [
+  {
+   "counterparty": "Taiwan Semiconductor Manufacturing Company Limited",
+   "role": "customer",
+   "status": "current",
+   "exposure": "more than 10% of total revenues",
+   "quote": "Taiwan Semiconductor Manufacturing Company Limited"
+  },
+  {
+   "counterparty": "Samsung Electronics Co., Ltd.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "more than 10% of total revenues",
+   "quote": "Samsung Electronics Co., Ltd."
+  }
+ ],
+ "h022": [
+  {
+   "counterparty": "Hewlett-Packard Company",
+   "role": "customer",
+   "status": "current",
+   "exposure": "17% net revenue",
+   "quote": "Hewlett-Packard Company accounted for 17% of our net revenue"
+  },
+  {
+   "counterparty": "Dell Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "15% net revenue",
+   "quote": "Dell Inc. accounted for 15% of our net revenue"
+  },
+  {
+   "counterparty": "Lenovo Group Limited",
+   "role": "customer",
+   "status": "current",
+   "exposure": "12% net revenue",
+   "quote": "Lenovo Group Limited accounted for 12% of our net revenue"
+  }
+ ],
+ "h023": [],
+ "h024": [
+  {
+   "counterparty": "Samsung Electronics",
+   "role": "customer",
+   "status": "current",
+   "exposure": "49%, 43% and 38% of total consolidated revenues in fiscal 2014, 2013 and 2012, respectively",
+   "quote": "QCT and QTL segment revenues related to the products of Samsung Electronics"
+  },
+  {
+   "counterparty": "Hon Hai Precision Industry Co., Ltd/Foxconn",
+   "role": "customer",
+   "status": "current",
+   "exposure": "49%, 43% and 38% of total consolidated revenues in fiscal 2014, 2013 and 2012, respectively",
+   "quote": "QCT and QTL segment revenues related to the products of Samsung Electronics and Hon Hai Precision Industry Co., Ltd/Foxconn"
+  },
+  {
+   "counterparty": "Apple Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "49%, 43% and 38% of total consolidated revenues in fiscal 2014, 2013 and 2012, respectively",
+   "quote": "other suppliers to Apple Inc."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "49%, 43% and 38% of total consolidated revenues in fiscal 2014, 2013 and 2012, respectively",
+   "quote": "its affiliates and other suppliers to Apple Inc."
+  }
+ ],
+ "h025": [],
+ "h026": [
+  {
+   "counterparty": "unnamed",
+   "role": "subsidiary",
+   "status": "current",
+   "exposure": "named",
+   "quote": "our Korean subsidiary"
+  }
+ ],
+ "h027": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "major",
+   "quote": "We use independent foundries to supply all of our silicon-based integrated circuits."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "past",
+   "exposure": "",
+   "quote": "High demand for SOI wafers to support manufacture of our switch products has led to supply constraints in the past"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "",
+   "quote": "qualifying new silicon foundries"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "",
+   "quote": "securing supply commitments from existing silicon suppliers"
+  }
+ ],
+ "h028": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "major",
+   "quote": "We also rely on third-party providers to manufacture and assemble and test certain components or products."
+  },
+  {
+   "counterparty": "IMFT",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "named",
+   "quote": "an agreement providing for the supply of 3D XPoint memory from IMFT"
+  },
+  {
+   "counterparty": "Micron",
+   "role": "partner",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Micron\u2019s purchase of our interest in IMFT"
+  }
+ ],
+ "h029": [],
+ "h030": [
+  {
+   "counterparty": "Apple",
+   "role": "customer",
+   "status": "current",
+   "exposure": "lower modem sales",
+   "quote": "lower modem sales to Apple"
+  }
+ ],
+ "h031": [],
+ "h032": [
+  {
+   "counterparty": "ASML",
+   "role": "partner",
+   "status": "current",
+   "exposure": "\u20ac829 million over five years; approximately \u20ac738 million, or $1.0 billion",
+   "quote": "During 2012, we entered into a series of agreements with ASML"
+  }
+ ],
+ "h033": [],
+ "h034": [
+  {
+   "counterparty": "Apple Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "46% total revenue in fiscal year 2024; 37% total revenue in fiscal year 2023",
+   "quote": "We provide products to our largest end customer, Apple Inc. (\"Apple\")"
+  },
+  {
+   "counterparty": "Samsung Electronics Co., Ltd.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "12% total revenue in both fiscal years 2024 and 2023",
+   "quote": "Samsung Electronics Co., Ltd. (\"Samsung\") accounted for 12% of total revenue in both fiscal years 2024 and 2023"
+  }
+ ],
+ "h035": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": ">10% consolidated revenues",
+   "quote": "other suppliers to Apple Inc."
+  }
+ ],
+ "h036": [
+  {
+   "counterparty": "Toshiba",
+   "role": "customer",
+   "status": "past",
+   "exposure": "more than 10% of net sales in 2018",
+   "quote": "Toshiba accounted for more than 10% of our net sales in 2018."
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "62% of net sales in 2018",
+   "quote": "Our ten largest customers accounted for 62% of our net sales in 2018."
+  }
+ ],
+ "h037": [],
+ "h038": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "proposed",
+   "exposure": "named",
+   "quote": "potential customers"
+  }
+ ],
+ "h039": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "28% and 21% of total consolidated revenues in fiscal 2014",
+   "quote": "Revenues related to the products of two companies comprised 28% and 21% of total consolidated revenues in fiscal 2014"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "24% and 19% of total consolidated revenues in fiscal 2013 and 20% and 18% in fiscal 2012",
+   "quote": "compared to 24% and 19% in fiscal 2013 and 20% and 18% in fiscal 2012"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "44% of gross accounts receivable at September 28, 2014",
+   "quote": "Aggregate accounts receivable from two customers/licensees comprised 44%"
+  }
+ ],
+ "h040": [],
+ "h041": [],
+ "h042": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "45% revenue (fiscal 2019); 44% revenue (fiscal 2018); 45% revenue (fiscal 2017)",
+   "quote": "our two largest end customers accounted for an aggregate of approximately 45%, 44% and 45% of our revenue"
+  }
+ ],
+ "h043": [
+  {
+   "counterparty": "a small number of customers",
+   "role": "customer",
+   "status": "current",
+   "exposure": "significant portion of revenues",
+   "quote": "derives a significant portion of its revenues from a small number of customers"
+  },
+  {
+   "counterparty": "a small number of these OEMs",
+   "role": "customer",
+   "status": "current",
+   "exposure": "significant and increasing portion of revenues",
+   "quote": "we derive a significant and increasing portion of our revenues from a small number of these OEMs"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "major",
+   "quote": "certain of our largest integrated circuit customers"
+  },
+  {
+   "counterparty": "Apple",
+   "role": "customer",
+   "status": "current",
+   "exposure": "historically one of our largest customers",
+   "quote": "Apple, which has historically been one of our largest customers, utilizes products of one of our competitors in many of their devices rather than our products"
+  },
+  {
+   "counterparty": "Apple",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "we entered into a new multi-year chipset supply agreement with Apple"
+  },
+  {
+   "counterparty": "one of our competitors",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "utilizes products of one of our competitors in many of their devices rather than our products"
+  },
+  {
+   "counterparty": "one of our competitor\u2019s products",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "named",
+   "quote": "is solely utilizing one of our competitor\u2019s products in its most recent smartphone launch"
+  },
+  {
+   "counterparty": "one of our competitors",
+   "role": "competitor",
+   "status": "proposed",
+   "exposure": "named",
+   "quote": "may continue to use our competitors\u2019 products in one or more of its future devices"
+  },
+  {
+   "counterparty": "third parties",
+   "role": "customer",
+   "status": "proposed",
+   "exposure": "named",
+   "quote": "they may sell their integrated circuit products to third parties, discretely or together with certain of their other products"
+  },
+  {
+   "counterparty": "one of our competitors",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "in competition with us"
+  }
+ ],
+ "h044": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "",
+   "quote": "our memory customers"
+  }
+ ],
+ "h045": [
+  {
+   "counterparty": "Taiwan Semiconductor Manufacturing Company Limited",
+   "role": "customer",
+   "status": "unclear",
+   "exposure": "more than 10% of total revenues",
+   "quote": "Taiwan Semiconductor Manufacturing Company Limited"
+  },
+  {
+   "counterparty": "Samsung Electronics Co., Ltd.",
+   "role": "customer",
+   "status": "unclear",
+   "exposure": "more than 10% of total revenues",
+   "quote": "Samsung Electronics Co., Ltd."
+  }
+ ],
+ "h046": [
+  {
+   "counterparty": "J-Devices Corporation",
+   "role": "subsidiary",
+   "status": "current",
+   "exposure": "60%",
+   "quote": "increased our investment in J-Devices to 60%"
+  },
+  {
+   "counterparty": "J-Devices",
+   "role": "partner",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Together with J-Devices"
+  },
+  {
+   "counterparty": "IDM customers in Japan",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "with IDM customers in Japan"
+  },
+  {
+   "counterparty": "Toshiba",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "our existing customer, Toshiba"
+  }
+ ],
+ "h047": [],
+ "h048": [],
+ "h049": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "more than 10% of total revenues",
+   "quote": "The following customers each accounted for more than 10% of our total revenues"
+  }
+ ],
+ "h050": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "32% revenue (fiscal 2015), 20% (2014), 9% (2013)",
+   "quote": "our largest end customer through multiple contract manufacturers, which in the aggregate, accounted for approximately 32%, 20% and 9% of total revenue"
+  },
+  {
+   "counterparty": "Samsung Electronics, Co., Ltd.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "14% revenue (fiscal 2015), 25% (2014), 22% (2013)",
+   "quote": "Samsung Electronics, Co., Ltd., accounted for approximately 14%, 25% and 22% of our total revenue"
+  }
+ ],
+ "h051": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "50% total consolidated revenues in fiscal 2014; 49% in fiscal 2013; 42% in fiscal 2012",
+   "quote": "customers in China"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "a company that is headquartered in South Korea"
+  }
+ ],
+ "h052": [
+  {
+   "counterparty": "Intel Corporation",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "IDM customers include: Intel Corporation"
+  },
+  {
+   "counterparty": "Renesas Electronics Corporation",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "IDM customers include: Intel Corporation; Renesas Electronics Corporation"
+  },
+  {
+   "counterparty": "STMicroelectronics N.V.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "IDM customers include: Intel Corporation; Renesas Electronics Corporation; STMicroelectronics N.V."
+  },
+  {
+   "counterparty": "Texas Instruments Incorporated",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Texas Instruments Incorporated"
+  },
+  {
+   "counterparty": "Toshiba Corporation",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Toshiba Corporation"
+  },
+  {
+   "counterparty": "Broadcom Limited",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "fabless customers include: Broadcom Limited"
+  },
+  {
+   "counterparty": "Qualcomm Incorporated",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Qualcomm Incorporated"
+  },
+  {
+   "counterparty": "Toshiba Memory Corporation",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Toshiba Memory Corporation"
+  },
+  {
+   "counterparty": "Samsung Electronics Company Limited",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "contract foundry customers include: Samsung Electronics Company Limited"
+  },
+  {
+   "counterparty": "Taiwan Semiconductor Manufacturing Company Limited",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Taiwan Semiconductor Manufacturing Company Limited"
+  }
+ ],
+ "h053": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "named",
+   "quote": "our suppliers"
+  }
+ ],
+ "h054": [],
+ "h055": [
+  {
+   "counterparty": "Tower",
+   "role": "partner",
+   "status": "terminated",
+   "exposure": "$353 million charge",
+   "quote": "we mutually agreed with Tower to terminate the agreement"
+  }
+ ],
+ "h057": [
+  {
+   "counterparty": "Apple Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "32% revenue in fiscal 2019; 36% in fiscal 2018; 34% in fiscal 2017",
+   "quote": "our largest end customer, Apple Inc. (\"Apple\")"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "32% revenue in fiscal 2019; 36% in fiscal 2018; 34% in fiscal 2017",
+   "quote": "through sales to multiple contract manufacturers, which in the aggregate accounted for 32%, 36%, and 34% of total revenue"
+  },
+  {
+   "counterparty": "Huawei Technologies Co., Ltd.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "13% revenue in fiscal 2019; 8% in fiscal 2018; 11% in fiscal 2017",
+   "quote": "Huawei Technologies Co., Ltd. (\"Huawei\") accounted for 13%, 8% and 11% of our total revenue"
+  }
+ ],
+ "h058": [
+  {
+   "counterparty": "Taiwan Semiconductor Manufacturing Company Limited",
+   "role": "customer",
+   "status": "past",
+   "exposure": "more than 10% of total revenues",
+   "quote": "Taiwan Semiconductor Manufacturing Company Limited"
+  },
+  {
+   "counterparty": "Samsung Electronics Co., Ltd.",
+   "role": "customer",
+   "status": "past",
+   "exposure": "more than 10% of total revenues",
+   "quote": "Samsung Electronics Co., Ltd."
+  }
+ ],
+ "h059": [],
+ "h060": [
+  {
+   "counterparty": "unnamed",
+   "role": "partner",
+   "status": "current",
+   "exposure": "major",
+   "quote": "large international financial institutions"
+  }
+ ],
+ "h061": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "$9.83 billion of remaining performance obligations",
+   "quote": "sales orders where written customer requests have been received"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "major",
+   "quote": "Our customers are currently purchasing equipment from us"
+  }
+ ],
+ "h062": [],
+ "h063": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "significant portion of revenues",
+   "quote": "we derive a significant portion of our revenues from Chinese OEMs"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "competitor",
+   "status": "proposed",
+   "exposure": "named",
+   "quote": "others may in the future develop, their own integrated circuit products and use such integrated circuit products in their devices rather than our integrated circuit products"
+  }
+ ],
+ "h064": [],
+ "h065": [
+  {
+   "counterparty": "Hewlett-Packard Company",
+   "role": "customer",
+   "status": "current",
+   "exposure": "17% net revenue (18% in 2012 and 19% in 2011)",
+   "quote": "Hewlett-Packard Company accounted for 17% of our net revenue"
+  },
+  {
+   "counterparty": "Dell Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "15% net revenue (14% in 2012 and 15% in 2011)",
+   "quote": "Dell Inc. accounted for 15% of our net revenue"
+  },
+  {
+   "counterparty": "Lenovo Group Limited",
+   "role": "customer",
+   "status": "current",
+   "exposure": "12% net revenue (11% in 2012 and 9% in 2011)",
+   "quote": "Lenovo Group Limited accounted for 12% of our net revenue"
+  }
+ ],
+ "h066": [
+  {
+   "counterparty": "Dell Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "19% revenue, 19% revenue, and 21% revenue",
+   "quote": "Dell Inc. 19 % 19 % 21 %"
+  },
+  {
+   "counterparty": "Lenovo Group Limited",
+   "role": "customer",
+   "status": "current",
+   "exposure": "11% revenue, 12% revenue, and 12% revenue",
+   "quote": "Lenovo Group Limited 11 % 12 % 12 %"
+  },
+  {
+   "counterparty": "HP Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "10% revenue, 11% revenue, and 10% revenue",
+   "quote": "HP Inc. 10 % 11 % 10 %"
+  }
+ ],
+ "h067": [],
+ "h068": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "majority of revenue",
+   "quote": "A majority of our revenue is recognized at a point in time"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "when control of the promised goods or services is transferred to our customers"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Revenue is recognized from our consignment programs"
+  }
+ ],
+ "h069": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "major",
+   "quote": "We rely on sole- or limited-source suppliers for certain products"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "named",
+   "quote": "Our arrangements with our suppliers"
+  }
+ ],
+ "h071": [],
+ "h072": [],
+ "h073": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "unclear",
+   "exposure": "",
+   "quote": "our suppliers"
+  }
+ ],
+ "h074": [],
+ "h075": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "named",
+   "quote": "U.S. and foreign bank operating and time deposit accounts"
+  }
+ ],
+ "h076": [],
+ "h077": [
+  {
+   "counterparty": "Hewlett-Packard Company",
+   "role": "customer",
+   "status": "current",
+   "exposure": "17% net revenue; 18% in 2012; 19% in 2011; share of three largest customers' accounts receivable not individually specified",
+   "quote": "Hewlett-Packard Company accounting for 17% of our net revenue"
+  },
+  {
+   "counterparty": "Dell",
+   "role": "customer",
+   "status": "current",
+   "exposure": "15% net revenue; 14% in 2012; 15% in 2011; share of three largest customers' accounts receivable not individually specified",
+   "quote": "Dell accounting for 15% of our net revenue"
+  },
+  {
+   "counterparty": "Lenovo",
+   "role": "customer",
+   "status": "current",
+   "exposure": "12% net revenue; 11% in 2012; 9% in 2011; share of three largest customers' accounts receivable not individually specified",
+   "quote": "Lenovo accounting for 12% of our net revenue"
+  }
+ ],
+ "h078": [],
+ "h079": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "unclear",
+   "exposure": "more than 10% of total revenues",
+   "quote": "customers each accounted for more than 10% of total revenues"
+  }
+ ],
+ "h080": [
+  {
+   "counterparty": "Apple Inc.",
+   "role": "customer",
+   "status": "current",
+   "exposure": "27.7% net sales",
+   "quote": "Direct sales to Apple Inc. accounted for 27.7% of our net sales"
+  }
+ ],
+ "h081": [],
+ "h082": [],
+ "h083": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "non-U.S. customers"
+  }
+ ],
+ "h084": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "49% revenue ($841.0 million)",
+   "quote": "49% ($841.0 million) was attributable to customers in China"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "past",
+   "exposure": "19% revenue ($332.5 million)",
+   "quote": "19% ($332.5 million) was attributable to customers in Taiwan"
+  }
+ ],
+ "h085": [],
+ "h086": [
+  {
+   "counterparty": "unnamed",
+   "role": "partner",
+   "status": "current",
+   "exposure": "",
+   "quote": "partnering with organizations in our surrounding communities"
+  }
+ ],
+ "h087": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "named",
+   "quote": "our customers"
+  }
+ ],
+ "h088": [
+  {
+   "counterparty": "Apple",
+   "role": "customer",
+   "status": "current",
+   "exposure": "32% revenue (fiscal 2019); 36% revenue (fiscal 2018)",
+   "quote": "our largest end customer (Apple)"
+  },
+  {
+   "counterparty": "Huawei",
+   "role": "customer",
+   "status": "current",
+   "exposure": "approximately 13% revenue (fiscal 2019); 8% revenue (fiscal 2018)",
+   "quote": "Huawei accounted for approximately 13% and 8% of our total revenue in fiscal years 2019 and 2018, respectively."
+  },
+  {
+   "counterparty": "multiple contract manufacturers",
+   "role": "customer",
+   "status": "current",
+   "exposure": "32% revenue (fiscal 2019); 36% revenue (fiscal 2018) in aggregate",
+   "quote": "through sales to multiple contract manufacturers, which in the aggregate accounted for 32% and 36% of total revenue in fiscal years 2019 and 2018, respectively."
+  }
+ ],
+ "h089": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "named",
+   "quote": "we use subcontractors to perform assembly of certain products, primarily chipsets and networking and communications products"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "named",
+   "quote": "we use subcontractors to perform assembly and test of our mobile phone components"
+  }
+ ],
+ "h091": [
+  {
+   "counterparty": "J-Devices",
+   "role": "partner",
+   "status": "current",
+   "exposure": "named",
+   "quote": "a joint venture between Amkor, Toshiba and J-Devices' predecessor"
+  },
+  {
+   "counterparty": "Toshiba",
+   "role": "partner",
+   "status": "past",
+   "exposure": "named",
+   "quote": "a joint venture between Amkor, Toshiba and J-Devices' predecessor"
+  },
+  {
+   "counterparty": "Nakaya Microdevices Corporation (NMD)",
+   "role": "partner",
+   "status": "past",
+   "exposure": "named",
+   "quote": "J-Devices' predecessor, Nakaya Microdevices Corporation (NMD)"
+  },
+  {
+   "counterparty": "Fujitsu",
+   "role": "supplier",
+   "status": "past",
+   "exposure": "named",
+   "quote": "purchase of three packaging and test facilities from Fujitsu in 2012"
+  },
+  {
+   "counterparty": "Renesas",
+   "role": "supplier",
+   "status": "past",
+   "exposure": "named",
+   "quote": "purchase of three additional packaging and test facilities in 2013 from Renesas"
+  }
+ ],
+ "h092": [],
+ "h093": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "major",
+   "quote": "We rely on sole- or limited-source suppliers for some products"
+  }
+ ],
+ "h094": [
+  {
+   "counterparty": "unnamed",
+   "role": "supplier",
+   "status": "current",
+   "exposure": "major",
+   "quote": "key suppliers"
+  }
+ ],
+ "h095": [],
+ "h097": [],
+ "h098": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "",
+   "quote": "many of our customers"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "",
+   "quote": "internal semiconductor packaging and test capabilities of many of our customers"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "",
+   "quote": "Our IDM customers continually evaluate the attractiveness of outsourced services against their own in-house packaging and test services"
+  },
+  {
+   "counterparty": "Taiwan Semiconductor Manufacturing Company Limited",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "named",
+   "quote": "contract foundries, such as Taiwan Semiconductor Manufacturing Company Limited"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "competitor",
+   "status": "current",
+   "exposure": "",
+   "quote": "companies that offer test-only services"
+  }
+ ],
+ "h099": [],
+ "h100": [
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "22% revenue",
+   "quote": "Customer/licensee (x) 22 %"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "19% revenue",
+   "quote": "Customer/licensee (y) 19"
+  },
+  {
+   "counterparty": "unnamed",
+   "role": "customer",
+   "status": "current",
+   "exposure": "12% revenue",
+   "quote": "Customer/licensee (z) 12"
+  }
+ ],
+ "h101": [],
+ "h102": [],
+ "h103": [
+  {
+   "counterparty": "Taiwan Semiconductor Manufacturing Company Limited",
+   "role": "customer",
+   "status": "current",
+   "exposure": "more than 10% of total revenues",
+   "quote": "each accounted for more than 10% of our total revenues"
+  }
+ ]
+}
