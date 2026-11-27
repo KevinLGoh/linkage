@@ -104,6 +104,21 @@ class DirectionTest(Loaded):
         self.build(link("amkor_2015", "Renesas Electronics Corporation"))
         self.assertEqual(self.relationships(), {("business:amkor", "business:idt")})
 
+    def test_a_foreign_form_never_names_a_business_that_only_ever_had_us_forms(self):
+        # Broadcom Corp.'s 2014 10-K still holds in early 2015, but "Broadcom Ltd" is another legal entity.
+        self.build(link("amkor_2015", "Broadcom Ltd"), link("nvidia_2015", "Broadcom Corporation"))
+        self.assertEqual(self.relationships(), {("business:amkor", "name:broadcom"), ("business:nvidia", "business:broadcom_corp")})
+        self.assertEqual(self.counts["names of another legal form"], 1)
+
+    def test_a_us_form_written_loosely_still_matches(self):
+        self.build(link("amkor_2019", "Qualcomm Corporation"), link("amkor_2019", "Advanced Micro Devices Corp."))
+        self.assertEqual(self.relationships(), {("business:amkor", "business:qualcomm"), ("business:amkor", "business:amd")})
+
+    def test_a_form_of_any_name_the_business_ever_had_matches(self):
+        # Broadcom Inc. is a US form, but the business also filed as Avago Technologies LTD.
+        self.build(link("amkor_2020", "Broadcom Limited"))
+        self.assertEqual(self.relationships(), {("business:amkor", "business:broadcom")})
+
     def test_a_three_letter_state_suffix_is_dropped(self):
         self.build(link("amkor_2019", "Diodes Incorporated"))
         self.assertEqual(self.relationships(), {("business:amkor", "business:diodes")})

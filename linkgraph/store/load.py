@@ -104,22 +104,50 @@ def issuer_names(slots: Mapping[str, Mapping[str, Any]], acceptance: Mapping[str
     return out
 
 
+# Legal forms by family. Filings write a US firm's Inc. as Corporation and back freely, so only a US form against a foreign one
+# says the mention names another legal entity: "Broadcom Ltd" in February 2016 is not Broadcom Corp.
+US_FORMS = {"inc", "incorporated", "corp", "corporation"}
+FOREIGN_FORMS = {"ltd", "limited", "pte", "plc", "nv", "ag", "gmbh", "sa", "bv"}
+
+
+def form_family(name: str) -> str | None:
+    """"us" or "foreign" from the first legal form in the name, or None when it has neither. The first, so a run-together
+    list ("Lam Research Corporation Applied Materials Inc And ASML Holding NV") takes the form of the firm it starts with."""
+    for word in re.sub(r"[^a-z0-9 ]", " ", STATE_SUFFIX.sub("", name).lower()).split():
+        if word in US_FORMS:
+            return "us"
+        if word in FOREIGN_FORMS:
+            return "foreign"
+    return None
+
+
 class Resolver:
     """Maps a counterparty name to a node id. A customer, supplier, competitor or partner is a corpus business when `same_firm`
     matches one of its names that holds on the mentioning filing's date (`issuer_names`); when several businesses match, only
-    an identical normalised name decides, else it stays a name node. A subsidiary is a legal entity: it is a corpus business
+    an identical normalised name decides, else it stays a name node. The match is dropped, leaving a name node, when the
+    mention's legal form is of the other family from every name the business has had, on any date. A subsidiary is a legal entity: it is a corpus business
     only when its name, legal form included, equals one of that business's names, on any date, and the business is not the
     parent itself."""
 
     def __init__(self, issuers: Iterable[IssuerName]) -> None:
         names: dict[str, list[tuple[tuple[str, ...], IssuerName]]] = defaultdict(list)
         entities: dict[str, set[tuple[str, ...]]] = defaultdict(set)
+        families: dict[str, set[str | None]] = defaultdict(set)
         for issuer in issuers:
             if issuer_words(issuer.name):
                 names[issuer.business].append((issuer_words(issuer.name), issuer))
                 entities[issuer.business].add(entity_words(issuer.name))
-        self.names, self.entities = dict(names), dict(entities)
+                families[issuer.business].add(form_family(issuer.name))
+        self.names, self.entities, self.families = dict(names), dict(entities), dict(families)
         self.ambiguous: Counter[str] = Counter()
+        self.other_form: Counter[str] = Counter()
+
+    def _business(self, key: str, counterparty: str, name: tuple[str, ...]) -> str:
+        family, known = form_family(counterparty), self.families[key]
+        if family is not None and None not in known and family not in known:
+            self.other_form[" ".join(name)] += 1
+            return "name:" + "-".join(name)
+        return f"business:{key}"
 
     def node(self, counterparty: str, role: str, parent: str, on: str) -> str | None:
         if role == "subsidiary":
@@ -135,10 +163,10 @@ class Resolver:
         loose = sorted(key for key, forms in held.items() if any(same_firm(" ".join(name), " ".join(f)) for f in forms))
         exact = [key for key in loose if name in held[key]]
         if len(loose) == 1:
-            return f"business:{loose[0]}"
+            return self._business(loose[0], counterparty, name)
         if len(loose) > 1:
             if len(exact) == 1:
-                return f"business:{exact[0]}"
+                return self._business(exact[0], counterparty, name)
             self.ambiguous[" ".join(name)] += 1
         return "name:" + "-".join(name)
 
@@ -202,6 +230,7 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
             counts[f"assertions {kind}"] += 1
     counts["relationships"] = store.db.execute("SELECT COUNT(*) FROM relationships").fetchone()[0]
     counts["ambiguous names"] = sum(resolver.ambiguous.values())
+    counts["names of another legal form"] = sum(resolver.other_form.values())
     store.db.commit()
     return counts
 
