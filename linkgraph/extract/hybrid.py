@@ -58,7 +58,9 @@ PROSE_CUE = re.compile(r"\bcompet(?:e|es|ed|ing|itors?)\b|\bcompetition from\b|\
 # What reads as a firm-like name in such a sentence but is not one: titles ("the Merger Agreement"), dates ("On April"),
 # acronyms for products or units ("NAND", "ATMP JVs"), and the start of a sentence the splitter kept ("Inc. We").
 NOT_A_FIRM = re.compile(r"\b(?:Agreement|Merger|Plan|Report|Rule|Factors?|Acquisition|Amendment|Commission|Act|Partnership|January|February"
-                        r"|March|April|May|June|July|August|September|October|November|December)\b|^(?:[A-Z0-9&-]+\s*)+$|^(?:Inc|Ltd|Corp|Co)\b")
+                        r"|March|April|May|June|July|August|September|October|November|December)\b|^[A-Z0-9&-]+(?:\s+[A-Z0-9&-]+)*$|^(?:Inc|Ltd|Corp|Co)\b")
+# The all-capitals test matches each string one way only; "(?:[A-Z0-9&-]+\s*)+$" could split a run of capitals in
+# exponentially many ways, and hung the corpus pass on one long capitalised name.
 
 
 def firm_like(name: str) -> bool:

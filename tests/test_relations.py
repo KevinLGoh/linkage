@@ -290,6 +290,17 @@ class HybridTest(unittest.TestCase):
         self.assertEqual([r["row_id"] for r in hybrid.split([unread, row("r051", frame="tables",
                          text="Customers above 10% of revenue were as follows: || Acme Corp 12 %")])[0]], ["r050"])
 
+    def test_a_long_capitalised_name_does_not_hang_the_routing(self):
+        import time
+        from linkgraph.extract import hybrid
+        name = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" * 2 + " x"
+        started = time.perf_counter()
+        hybrid.routed(f"We compete with {name} Holdings and Beta Corp in joint ventures.", [])
+        self.assertLess(time.perf_counter() - started, 1.0)
+        self.assertTrue(hybrid.NOT_A_FIRM.search("NAND"))
+        self.assertTrue(hybrid.NOT_A_FIRM.search("ATMP JVS"))
+        self.assertFalse(hybrid.NOT_A_FIRM.search("Beta Corp"))
+
     def test_batches_number_their_passages(self):
         from linkgraph.extract import hybrid
         unsettled = row("r001", text="One customer accounted for 17% of revenue.")
