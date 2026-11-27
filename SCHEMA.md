@@ -9,7 +9,9 @@ schema and queries, `load.py` fills it from the semiconductor corpus, `export.py
 
 ```
 python -m linkgraph.store.load [--replace]                     # semis_links.json → annotation/graph/semis.sqlite
-python -m linkgraph.store.export --cutoff 2020-01-01 [--include-owns]
+python -m linkgraph.store.load --db linkgraph/annotation/graph/semis_all.sqlite --links linkgraph/annotation/semis_all_links.json \
+    --manifest linkgraph/annotation/semis_all_manifest.json --replace     # the all-years graph, kept apart
+python -m linkgraph.store.export --cutoff 2020-01-01 [--include-owns] [--include-prose-roles]
 ```
 
 ## Tables
@@ -33,7 +35,7 @@ of it.
 | Column | Holds |
 | --- | --- |
 | `method` | `text`, `table`, `xbrl`, `ex21` or `llm` (checked) |
-| `role` | The counterparty's extracted role: `customer`, `supplier` or `subsidiary` |
+| `role` | The counterparty's extracted role: `customer`, `supplier`, `subsidiary`, `competitor` or `partner` |
 | `source_status` | The extractor's own status (`current`, `unclear`, `proposed`…), before mapping to a kind |
 | `raw_issuer`, `raw_counterparty` | Names as filed, needed for entity resolution later |
 | `narrative_id`, `jurisdiction`, `source_check` | Passage id, Exhibit 21 jurisdiction, whether the quote was found in the source |
@@ -47,6 +49,12 @@ The type fixes the direction. Each direction carries its own exposure, so a link
 | --- | --- | --- |
 | `supplies_to` | supplier → customer | `customer`: issuer → counterparty; `supplier`: counterparty → issuer |
 | `owns` | parent → subsidiary | `subsidiary` (Exhibit 21): issuer → counterparty |
+| `competes_with` | issuer → rival | `competitor`: issuer → counterparty |
+| `partners_with` | issuer → partner | `partner` (joint venture, alliance, merger party): issuer → counterparty |
+
+Rivalry and partnership are symmetric in meaning but stored directed, from the issuer whose filing states them. So A's
+filing naming B and B's filing naming A give two relationships, one per point of view; a reader wanting the undirected link
+takes either. `type` itself is not checked by the schema; `edge()` in load.py raises on any other role.
 
 ## Node identity until the company master exists
 
@@ -58,19 +66,32 @@ There is no `entities` table, so a node is a string id.
 | Customer or supplier | `name:<words>` | `words()` from score_relations.py, joined by hyphens: lower case, punctuation and legal forms removed |
 | Subsidiary | `name:<words>` | Same, but legal forms kept, so `NVIDIA GmbH` and `NVIDIA Ltd` stay two nodes; footnote marks like `(13)` removed |
 
-A counterparty becomes a corpus business by name:
+A counterparty becomes a corpus business by name, on the date of the filing that names it:
 
-- A customer or supplier maps to a business when `same_firm` matches one of that business's issuer names, after the
-  EDGAR state suffix (`/DE`, `/CA/`) is removed. If several businesses match, only an identical normalised name decides;
-  otherwise it stays a `name:` node and is counted as ambiguous.
-- A subsidiary maps to a business only when its full name, legal form included, equals that business's issuer name, and
-  never to its own parent. So `NVIDIA Ltd` under NVIDIA stays a subsidiary node, while `Xilinx, Inc` under AMD becomes
+- A customer, supplier, rival or partner maps to a business when `same_firm` matches one of that business's names that
+  holds on the filing's acceptance date, after the EDGAR state suffix (`/DE`, `/CA/`, `/DEL/`) is removed. If several
+  businesses match, only an identical normalised name decides; otherwise it stays a `name:` node and is counted as
+  ambiguous.
+- A business's names are dated (`issuer_names()` in load.py). Links carry EDGAR's current name, which can belong to a later
+  owner, so each registrant's name holds:
+  - from its first 10-K, or with no start for the first registrant of its business (Avago, not Broadcom Inc.);
+  - to its last 10-K plus 456 days, or with no end while it still files;
+  - within the name's own dates where `resolve_semis --fetch` has saved the registrant's submission history, and only if
+    the name was in use on one of the registrant's own 10-Ks. Former names count the same way.
+
+  So `Broadcom` is Broadcom Corp. in 2014, nobody between May and December 2016, and Broadcom from its December 2016
+  10-K. Once IDT's history is saved, Renesas Electronics America, a name EDGAR gave IDT after its last 10-K, never counts,
+  so mentions of Renesas, a rival, stop resolving to IDT. Until then the current name holds throughout.
+- A subsidiary maps to a business only when its full name, legal form included, equals one of that business's names, on
+  any date, and never to its own parent. So `NVIDIA Ltd` under NVIDIA stays a subsidiary node, while `Xilinx, Inc` under AMD becomes
   `business:xilinx`.
 - A counterparty with no words left (`Inc.`, `(12)`, empty) is skipped and counted. So is a customer or supplier that
   resolves to the issuer itself. Tests: `DirectionTest` in `tests/test_store_load.py`.
 
-On the semiconductor corpus: 23 business nodes and 1,521 name nodes; 13 `supplies_to` edges and 1 `owns` edge join two
-businesses; no ambiguous names.
+| Graph | Business nodes | Name nodes | Joining two businesses | Ambiguous mentions |
+| --- | --- | --- | --- | --- |
+| 69 sampled filings (`semis.sqlite`) | 23 | 1,685 | 19 `supplies_to`, 1 `owns`, 45 `competes_with`, 3 `partners_with` | 0 |
+| 741 filings, all years (`semis_all.sqlite`) | 50 | 5,286 | 54 `supplies_to`, 3 `owns`, 173 `competes_with`, 17 `partners_with` | 0 (122 before names were dated) |
 
 ## Extracted status to assertion kind
 
@@ -145,25 +166,36 @@ in Python; a test checks it equals `state()` per relationship on a random fixtur
 | Edge | `label` and `relation` (the type; GEXF reserves `type` for directed or undirected), `status`, `evidence_count` (also the weight, floored at 1), `exposure` (latest visible one with a number, else latest), `last_confirmed_at` |
 
 Edges whose state is `unknown` (only negations, perhaps with proposals) or `proposed` are left out. `owns` edges are left out unless
-`--include-owns` is given.
+`--include-owns` is given, and `competes_with` and `partners_with` unless `--include-prose-roles` is given: rivals and
+partners named in prose describe the industry, not the supply chain. Without `--out`, the file name gains `_owns` and
+`_prose` to match.
 
 Communities come from Louvain modularity optimisation (`communities.py`, pure Python) on the undirected exported graph:
 both directions of a pair add their weights, and each edge weighs its evidence count, floored at 1 like the GEXF weight.
 Nodes and candidate communities are visited in sorted order, a node moves only for a strictly positive gain, ties go to
 the smallest community, and communities are numbered by size, so a rerun gives the same file under any hash seed.
-Louvain can return a community that is internally disconnected (none are, at the three cutoffs below). **Leiden**, which
+Louvain can return a community that is internally disconnected (none are, at the three cutoffs below, in either graph). **Leiden**, which
 guarantees connected communities, **is still the planned method**; it needs a graph package the owner has not approved.
 
-| Cutoff | Nodes | Edges | Communities | Modularity | Largest |
-| --- | --- | --- | --- | --- | --- |
-| 2015-01-01 | 86 | 91 | 11 (label propagation: 15) | 0.776 (0.720) | 14, 13, 10 |
-| 2020-01-01 | 137 | 166 | 11 (14) | 0.717 (0.652) | 29, 19, 16 |
-| 2025-01-01 | 147 | 188 | 11 (11) | 0.682 (0.589) | 31, 25, 17 |
+Customer and supplier edges only:
+
+| Graph | Cutoff | Nodes | Edges | Communities | Modularity | Largest |
+| --- | --- | --- | --- | --- | --- | --- |
+| 69 filings | 2015-01-01 | 103 | 117 | 10 | 0.716 | 23, 14, 13 |
+| 69 filings | 2020-01-01 | 160 | 201 | 11 | 0.672 | 33, 26, 21 |
+| 69 filings | 2025-01-01 | 176 | 227 | 10 | 0.654 | 43, 25, 23 |
+| All years | 2015-01-01 | 451 | 648 | 17 | 0.671 | 59, 53, 51 |
+| All years | 2020-01-01 | 622 | 893 | 19 | 0.664 | 92, 66, 61 |
+| All years | 2025-01-01 | 704 | 1,025 | 16 | 0.666 | 100, 77, 70 |
 
 ## Known gaps
 
-- Node identity is by name, not point in time. `Broadcom` in a 2014 filing means Broadcom Corp, but name matching cannot
-  tell; a counterparty that matches both is left as a name node. Aliases such as Foxconn and Hon Hai stay apart.
+- Corpus businesses are matched on dated names, but other counterparties are name nodes with no dates. Aliases such as
+  Foxconn and Hon Hai, and spellings such as Apple and Apple Computer, stay apart.
+- A business's name holds for 456 days after its registrant's last 10-K, so a new firm taking the name in that window is
+  read as the old one: MaxLinear's February 2016 "Broadcom Ltd" resolves to Broadcom Corp. Mentions after the window,
+  often of an acquired firm's unit (AMD's Xilinx, Analog Devices' Linear), stay name nodes.
+- Abbreviations (`IDT`) and names a registrant never filed under do not match.
 - Name nodes inherit extraction noise: truncated names (`Bhd`, `Interactive Entertainment LLC`), years and phrases
   (`2019`, `China-based`) and run-together lists become nodes.
 - `state()` ignores provenance and `confidence`, and `confidence` is empty for every loaded link. There is no resolution
@@ -171,7 +203,8 @@ guarantees connected communities, **is still the planned method**; it needs a gr
 - Most `terminated` links are extractor misreads of revenue-share sentences, so most `ended` edges are wrong upstream.
 - 35 `owns` targets carry more than one jurisdiction: same-named subsidiaries in different countries may be merged.
 - `superseded_at` from the plan is not a column; supersession is the `corrects` row. A proposal never goes stale.
-- The corpus has no `proposed` links yet (3,054 `current`, 1 `terminated`), so proposals are tested on synthetic data only.
+- Proposals now come from the partner rules (proposed mergers): 18 of 3,620 assertions in the 69-filing graph and 200 of
+  33,423 in the all-years graph. Their precision is untested until the fresh holdout is scored.
 - No `valid_from` or `valid_to` is filled from 10-K text.
 - Exposure is free text, not parsed into the plan's five exposure classes.
 - `available_at` is reconstructed for every document; `availability_observed` is never true.
