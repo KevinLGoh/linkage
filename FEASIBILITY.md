@@ -705,10 +705,16 @@ before it starts.
     `semis_all_links_decisions.json` (the decisions on past claims only) and `semis_all_links_fixed.json` (with steps 5
     to 8), loaded into `graph/semis_all_decisions.sqlite` and `graph/semis_all_fixed.sqlite`, with Gephi views
     `graph/semis_all_fixed_<cutoff>.gexf`. The decisions alone turn 18 `past` links `current` and change nothing else. The
-    rule fixes take links from 34,506 to 34,498: 43 firm-and-role pairs gone and 42 new. Outside the fresh holdout's firms
-    (whose 39 changed pairs were counted, not read), every change read is right: the third-party links, Texas
-    Instruments' segments, "Stock-based compensation" and cut names are gone, and FormFactor's competitors after a
-    "Pte. Ltd." name are found. Supply edges by status:
+    rule fixes take links from 34,506 to 34,498: 43 firm-and-role pairs gone and 42 new. Outside the fresh holdout's firms,
+    all 31 pairs gone and 15 new were read with their quotes, and all are right: the third-party links (ATIC, LSI, IMFT,
+    Micron, GE, MeiYa), Texas Instruments' segments, Lam's "Business", Amkor's "Bhd" and the quoted-form and cut duplicates
+    in Qorvo's tables are gone, and Ichor's and NVIDIA's suppliers are whole. One cut name is left: Qorvo 2020's table
+    still gives "Ltd. and affiliates" beside Huawei. On pairs kept, two statuses flip from `current` to `past`, both right
+    (Intel 2017's HPE, in a share given for 2015; NVIDIA 2021's Dell, for fiscal 2020), and 38 exposures change: 16
+    shared figures become blank and 20 gain a figure, as in step 7. Changes in the fresh holdout's firms were not
+    reviewed, but the listing showed their pair names (FormFactor's competitors after a "Pte. Ltd." name; IDT's
+    "Stock-based compensation" gone) and two quotes were read (Diodes's Yong Xiang and Cavium's Xpliant, both third-party
+    deals now dropped). The fresh sheet is closed, so no score depends on this. Supply edges by status:
 
     | Cutoff | Old graph, current code | Decisions only | All fixes |
     | --- | --- | --- | --- |
