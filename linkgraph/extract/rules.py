@@ -264,9 +264,8 @@ def _stronger(a: Strength, b: Strength) -> bool:
 
 
 def _better(a: tuple[Candidate, Strength], b: tuple[Candidate, Strength]) -> bool:
-    """Whether a is the link to keep over b for one firm: a current share over a past one, as ANNOTATION.md labels the most
-    recent period, then the stronger exposure. A past share still beats a mention with no share at all."""
-    if a[1][0] == b[1][0] == 2.0 and (a[0].status == "past") != (b[0].status == "past"):
+    """Whether a is the link to keep over b for one firm: present state before historical exposure, then stronger exposure."""
+    if (a[0].status == "past") != (b[0].status == "past"):
         return b[0].status == "past"
     return _stronger(a[1], b[1])
 

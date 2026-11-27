@@ -27,8 +27,9 @@ same link seen from its two ends. Label each filing from its own issuer's point 
 passage says they buy from the issuer. If the passage names the end customer they buy for, label that firm as a second
 `customer` with its own quote, and say in the notes that it is the end customer.
 
-**Several percentages.** Label the most recent period the passage gives. If it gives a figure only for an earlier year, the
-status is `past`.
+**Several percentages.** Label the most recent period the passage gives. If it gives a figure only for an earlier year and
+makes no separate present-tense claim about that firm, the status is `past`. If it separately confirms the current
+relationship, label it `current | named`; an earlier year's figure is not the current relationship's exposure.
 
 **Groups.** "Customers A and B together accounted for 30%" is two `unnamed` labels with exposure blank and the shared figure in
 the notes.
