@@ -149,6 +149,17 @@ class CompareArmsTest(unittest.TestCase):
         self.assertIn(f"llm_v1_m_{arm_tags.tag('llm')}", rows)
         self.assertIn("llm_v1_m_code-0123456789ab (older code)", rows)
 
+    def test_an_arm_chosen_after_scoring_is_marked_whatever_its_tags(self):
+        from linkgraph.extract import arm_tags
+        recorded = arm_tags.current()
+        (self.labels / "relations_fresh_arm_tags.json").write_text(json.dumps({"tags": recorded}))
+        later = f"hybrid_v1_m_{recorded['hybrid']}_m_{recorded['verify']}.verified"
+        self.add_run("relations_fresh", later)
+        (self.labels / "relations_fresh_post_hoc.json").write_text(json.dumps({"arms": [later]}))
+        text, rows = self.table("relations_fresh")
+        self.assertIn(f"{later} (chosen after scoring)", rows)
+        self.assertIn("score is provisional", text)
+
     def test_without_recorded_tags_the_fresh_sheet_says_so(self):
         self.assertIn("no model run is known to be unbiased", self.table("relations_fresh")[0])
 
