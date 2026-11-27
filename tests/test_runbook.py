@@ -16,7 +16,7 @@ AGENT = {"SEC_USER_AGENT": "Test Runner test@example.com"}
 MODEL = ["--model", "openrouter:test/model", "--budget", "1", "--price-as", "claude-haiku-5-5"]
 ROW = {"key": "lattice", "role": "designer", "identifier": "LSCC", "cik": "0000855658", "edgar_name": "LATTICE SEMICONDUCTOR CORP",
        "name_matches": True, "ten_k_count": 30, "first_year": 1995, "last_year": 2025, "html_ten_ks": 25, "foreign_forms": []}
-ORDER = [FETCH] * 5 + [PATTERNS] + [CORPUS] * 2 + [LOAD] + [EXPORT] * 3 + [RESOLVE] * 2 + [HYBRID, LLM_ARM, VERIFY] * 3 + [COMPARE]
+ORDER = [FETCH] * 5 + [PATTERNS] + [CORPUS] * 2 + [LOAD] + [EXPORT] * 3 + [RESOLVE] * 2 + [LOAD] + [EXPORT] * 3 + [HYBRID, LLM_ARM, VERIFY] * 3 + [COMPARE]
 
 
 def flag(args, name):
@@ -27,8 +27,9 @@ class FakeRunner:
     """Writes what each module would write and prints what it would print. `fail` names modules that exit 1, `silent` the
     ones that exit 0 without writing their file, and `printed` extra output per module."""
 
-    def __init__(self, root, survey=(ROW,), fail=(), silent=(), printed=None):
+    def __init__(self, root, survey=(ROW,), fail=(), silent=(), printed=None, written=None):
         self.root, self.survey, self.fail, self.silent, self.printed = root, survey, set(fail), set(silent), printed or {}
+        self.written = written or {}
         self.calls = []
 
     def write(self, path, text="x"):
@@ -58,7 +59,10 @@ class FakeRunner:
         elif module in (EXPORT, COMPARE):
             self.write(flag(args, "--out"))
         elif module == RESOLVE:
-            self.write(runbook.ANNOTATION / "sec_names" / "cik-lookup-data.txt" if "--fetch" in args else RESOLUTION)
+            if "--fetch" in args:
+                self.write(runbook.ANNOTATION / "sec_names" / "cik-lookup-data.txt")
+            else:
+                self.write(RESOLUTION, self.written.get(RESOLVE, "x"))
         elif module in (HYBRID, LLM_ARM):
             output += f"Predictions: {self.write(RUNS / Path(args[0]).stem / (module.rpartition('.')[2] + '.json'))}\n"
         elif module == VERIFY:
@@ -215,7 +219,54 @@ class RunbookTest(unittest.TestCase):
         code, out = self.run_book(["resolve"], fake)
         self.assertEqual(code, 0, out)
         self.assertEqual(fake.calls, [(RESOLVE, ["--fetch"])])
-        self.assertIn("already written", out)
+        self.assertIn("already holds verdicts or notes", out)
+        self.assertIn("graph was not rebuilt", out)
+
+    def sheet(self, *rows, header="mention,cik,verdict,notes"):
+        path = self.root / RESOLUTION
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\ufeff" + "\n".join((header, *rows)) + "\n", encoding="utf-8")
+        return path
+
+    def test_a_sheet_with_notes_only_counts_as_judged(self):
+        path = self.sheet("Apple,,,looks like Apple Inc.")
+        code, out = self.run_book(["resolve"], FakeRunner(self.root))
+        self.assertEqual(code, 0, out)
+        self.assertIn("already holds verdicts or notes", out)
+        self.assertIn("looks like Apple Inc.", path.read_text(encoding="utf-8"))
+
+    def test_an_unjudged_sheet_is_written_again_and_the_graph_rebuilt(self):
+        self.sheet("Apple,0000320193,,", "Foxconn,,,")
+        (self.root / runbook.ANNOTATION / runbook.ALL_LINKS).write_text("{}")
+        fake = FakeRunner(self.root, written={RESOLVE: "mention,cik,verdict,notes\nApple,0000320193,,\nFoxconn,0000000007,,\n"})
+        code, out = self.run_book(["resolve"], fake)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(fake.modules(), [RESOLVE, RESOLVE, LOAD] + [EXPORT] * 3)
+        self.assertIn("2 -> 2 mention(s), 1 -> 2 resolved, 1 row(s) changed", out)
+        self.assertIn("Foxconn,0000000007", (self.root / RESOLUTION).read_text(encoding="utf-8"))
+        self.assertEqual(sorted(p.name for p in (self.root / RESOLUTION).parent.iterdir()), ["resolution_dev.csv"])
+
+    def test_a_failed_regeneration_puts_the_old_sheet_back(self):
+        path = self.sheet("Apple,0000320193,,")
+        before = path.read_bytes()
+
+        class FailsToWrite(FakeRunner):
+            def __call__(self, argv, cwd):
+                if argv[2] == RESOLVE and "--fetch" not in argv:
+                    self.calls.append((argv[2], argv[3:]))
+                    return 1, "Traceback: it broke\n"
+                return super().__call__(argv, cwd)
+        code, out = self.run_book(["resolve"], FailsToWrite(self.root))
+        self.assertEqual(code, 1)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(sorted(p.name for p in path.parent.iterdir()), ["resolution_dev.csv"])
+
+    def test_a_dry_run_moves_no_sheet(self):
+        path = self.sheet("Apple,0000320193,,")
+        code, out = self.run_book(["resolve", "--dry-run"], FakeRunner(self.root), environ={})
+        self.assertEqual(code, 0, out)
+        self.assertEqual(sorted(p.name for p in path.parent.iterdir()), ["resolution_dev.csv"])
+        self.assertIn("first moves aside", out)
 
     def test_the_real_runner_echoes_and_captures_output(self):
         echoed = io.StringIO()

@@ -1,7 +1,7 @@
 """The owner's Phase 1 commands as stages, each result checked before the next (FEASIBILITY.md, What the owner does next).
 
     python -m linkgraph.annotation.runbook sec [--accept-survey]     # needs SEC_USER_AGENT: fetch, check patterns, extract, load, export
-    python -m linkgraph.annotation.runbook resolve                    # needs SEC_USER_AGENT: writes labels/resolution_dev.csv
+    python -m linkgraph.annotation.runbook resolve                    # needs SEC_USER_AGENT: fetch, resolution sheet, graph
     python -m linkgraph.annotation.runbook models --model SPEC --budget USD [--price-as PROFILE]
     python -m linkgraph.annotation.runbook all --model SPEC --budget USD [--dry-run]     # sec, resolve, models
 
@@ -16,6 +16,7 @@ The all-years graph goes to graph/semis_all.sqlite and graph/semis_all_<cutoff>.
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
 import re
@@ -82,6 +83,12 @@ def run_subprocess(argv: list[str], cwd: Path) -> tuple[int, str]:
             print(line, end="", flush=True)
             lines.append(line)
     return process.returncode, "".join(lines)
+
+
+def _sheet_rows(path: Path) -> list[dict[str, str]]:
+    # utf-8-sig: a sheet saved by Excel starts with a byte-order mark.
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        return list(csv.DictReader(handle))
 
 
 def survey_problems(row: dict) -> list[str]:
@@ -169,11 +176,7 @@ class Runbook:
         self.check_patterns()
         self.command(CORPUS, "--manifest", ALL_MANIFEST_NAME, "--links", ALL_LINKS, outputs=(ANNOTATION / ALL_LINKS,))
         self.command(CORPUS, "--links", ALL_LINKS, "--summary")
-        self.command(LOAD, "--db", DB, "--links", ANNOTATION / ALL_LINKS, "--manifest", ANNOTATION / ALL_MANIFEST_NAME,
-                     "--replace", outputs=(DB,))
-        for cutoff in CUTOFFS:
-            out = GRAPH / f"semis_all_{cutoff}.gexf"
-            self.command(EXPORT, "--db", DB, "--cutoff", cutoff, "--out", out, outputs=(out,))
+        self.build_graph()
         self.next_steps.append(f"Open {GRAPH}/semis_all_*.gexf in Gephi. The prototype registrants, now fetched, are the "
                                "source for a fresh holdout (FEASIBILITY.md, section 6).")
 
@@ -213,15 +216,51 @@ class Runbook:
     def resolve(self) -> None:
         self.require_user_agent("resolve")
         self.command(RESOLVE, "--fetch", outputs=(ANNOTATION / "sec_names" / "cik-lookup-data.txt",))
-        # resolve_semis refuses to overwrite the sheet, which may already hold verdicts.
-        if not self.dry_run and (self.root / RESOLUTION).exists():
-            print(f"{RESOLUTION} is already written; left as it is.")
+        self.write_resolution_sheet()
+        # The fetch saves the corpus registrants' name histories, which date the names the graph matches them under.
+        if self.dry_run or (self.root / ANNOTATION / ALL_LINKS).exists():
+            self.build_graph()
         else:
-            self.command(RESOLVE, outputs=(RESOLUTION,))
-            if self.dry_run:
-                print(f"  (skipped when {RESOLUTION} exists)")
+            self.warnings.append(f"resolve: {ANNOTATION / ALL_LINKS} is missing, so the graph was not rebuilt; run the sec stage")
         self.next_steps.append(f"Fill the verdict column of {RESOLUTION} (right, wrong, should_abstain or should_resolve), "
                                f"then run: python -m {RESOLVE} --score")
+
+    def write_resolution_sheet(self) -> None:
+        """Write the sheet afresh from what the fetch saved, unless anyone has judged it. resolve_semis refuses to overwrite
+        a sheet, so an unjudged one, which holds nothing but what regeneration rebuilds, is moved aside first and put back
+        if regeneration fails."""
+        sheet = self.root / RESOLUTION
+        if self.dry_run:
+            self.command(RESOLVE, outputs=(RESOLUTION,))
+            print(f"  (first moves aside a {RESOLUTION} with no verdicts or notes; leaves a judged one as it is)")
+            return
+        if not sheet.exists():
+            self.command(RESOLVE, outputs=(RESOLUTION,))
+            return
+        old = _sheet_rows(sheet)
+        if any((row.get("verdict") or "").strip() or (row.get("notes") or "").strip() for row in old):
+            print(f"{RESOLUTION} already holds verdicts or notes; left as it is.")
+            return
+        aside = sheet.with_name(sheet.stem + ".unjudged" + sheet.suffix)
+        sheet.replace(aside)
+        try:
+            self.command(RESOLVE, outputs=(RESOLUTION,))
+        except BaseException:       # Ctrl-C included, so the sheet is never left moved aside
+            aside.replace(sheet)
+            raise
+        new = _sheet_rows(sheet)
+        aside.unlink()      # unjudged and generated, so nothing is lost; the committed copy is in git
+        resolved = lambda rows: sum(1 for row in rows if (row.get("cik") or "").strip())
+        changed = sum(a != b for a, b in zip(old, new)) + abs(len(old) - len(new))
+        print(f"{RESOLUTION} written again: {len(old)} -> {len(new)} mention(s), {resolved(old)} -> {resolved(new)} resolved, "
+              f"{changed} row(s) changed.")
+
+    def build_graph(self) -> None:
+        self.command(LOAD, "--db", DB, "--links", ANNOTATION / ALL_LINKS, "--manifest", ANNOTATION / ALL_MANIFEST_NAME,
+                     "--replace", outputs=(DB,))
+        for cutoff in CUTOFFS:
+            out = GRAPH / f"semis_all_{cutoff}.gexf"
+            self.command(EXPORT, "--db", DB, "--cutoff", cutoff, "--out", out, outputs=(out,))
 
     def models(self) -> None:
         spend = ["--model", self.model, "--budget", str(self.budget), *(["--price-as", self.price_as] if self.price_as else [])]
