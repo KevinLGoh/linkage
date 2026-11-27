@@ -655,6 +655,11 @@ before it starts.
   This is not an unbiased result. The pass rule is unweighted precision at least 90%, recall at least 75%, and status
   accuracy at least the frozen rules' 88% (50/57); all must hold. Whatever the result, do not score another rules revision
   on this sheet before a new draw.
+  - *Result, failed* (run once, 27 November 2026; the committed pre-registration is `8b56c22`): precision 69% (61/88)
+    and recall 73% (61/83) miss their bars; status 97% (59/61) clears either reading of 88%. Against the frozen rules
+    (57/89, 57/83, 50/57), the improved rules find four more links, with five fewer false links (27 from 32) and nine more statuses
+    right. Most false links are in the `rules_v2` frame (8 of 13 customers and 11 of 13 suppliers wrong) and in tables
+    (5 of 21). This score is provisional and is not a Gate 0 figure.
 - **Pre-registered follow-up: the semantic check on the hybrid's output** (written and committed before it is run).
   - *Why it is not unbiased:* it was chosen after four arms (rules, hybrid, model alone, rules with the check) had been
     scored on the fresh holdout, because their results suggest the combination. Its fresh score is therefore
