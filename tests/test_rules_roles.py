@@ -75,9 +75,9 @@ class ExposureTest(unittest.TestCase):
 
     def test_one_figure_for_several_names_is_shared_unless_each_has_it(self):
         self.assertEqual(exposures("Five customers, including Brenn Computer, accounted for approximately 60% of segment revenue."),
-                         {"Brenn Computer": "named"})
+                         {"Brenn Computer": ""})
         self.assertEqual(exposures("In 2022, Brenn Computer, Calder Systems and Dunmore Inc. together accounted for 45% of net revenue."),
-                         {"Brenn Computer": "named", "Calder Systems": "named", "Dunmore Inc": "named"})
+                         {"Brenn Computer": "", "Calder Systems": "", "Dunmore Inc": ""})
         self.assertEqual(exposures("In 2022, Brenn Computer, Calder Systems and Dunmore Inc. each accounted for more than ten percent "
                                    "of our net revenue."),
                          {"Brenn Computer": "more than 10% revenue", "Calder Systems": "more than 10% revenue",

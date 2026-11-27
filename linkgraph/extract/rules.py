@@ -192,8 +192,9 @@ QUALIFIERS = (("more than", re.compile(r"\b(?:more than|greater than|over|in exc
               ("less than", re.compile(r"\b(?:less than|under|below)\s+$", re.IGNORECASE)),
               ("at least", re.compile(r"\bat least\s+$", re.IGNORECASE)),
               ("approximately", re.compile(r"\b(?:approximately|about|nearly|roughly|almost)\s+$", re.IGNORECASE)))
-# "17% of our revenues were generated from Avnet": the figure's firm comes after it, not before.
-OWNER_AFTER = re.compile(r"^[^.;]{0,60}?\b(?:were|was|is|are)\s+(?:generated|derived|made|attributable)\b", re.IGNORECASE)
+# "17% of our revenues were generated from Avnet": the figure's firm comes after it, not before. Not after "and", which goes
+# on about the subject: "Dell represented 11% of our revenue and was attributable to the GPU business".
+OWNER_AFTER = re.compile(r"^[^.;]{0,60}?(?<!\band )\b(?:were|was|is|are)\s+(?:generated|derived|made|attributable)\b", re.IGNORECASE)
 # "Five customers, including Hewlett-Packard, accounted for 58%": the figure is the group's.
 GROUP_INCLUDING = re.compile(r"\b(?:two|three|four|five|six|seven|eight|nine|ten|\d+|several)\s+(?:[\w-]+\s+){0,2}?(?:customers|distributors)"
                              r",?\s+(?:including|such as)\s+$", re.IGNORECASE)
@@ -277,7 +278,7 @@ def _key_words(name: str) -> tuple[str, ...]:
                  for w in re.sub(r"[^a-z0-9& ]", " ", name.lower()).split() if w not in LEGAL_ONLY)
 
 
-# (rank, year, value, revenue first): a figure ranks 2, "major" 1, "named" 0.
+# (rank, year, value, revenue first): a figure ranks 2, "major" 1, "named" 0; a figure shared with other firms ranks 0 with its year.
 Strength = tuple[float, ...]
 
 
@@ -301,7 +302,7 @@ def _period_status(status: str, role: str, strength: Strength, fiscal_year: int 
     """Past, when a customer's or supplier's share is given only for a year before the filing's fiscal year: "In fiscal
     2017, Samsung accounted for 12%" in a fiscal 2019 10-K. A share with no year, or none without a known fiscal year,
     keeps the status the sentence gives."""
-    if status == "current" and fiscal_year and role in ("customer", "supplier") and strength[0] == 2.0 and 0 < strength[1] < fiscal_year:
+    if status == "current" and fiscal_year and role in ("customer", "supplier") and len(strength) > 1 and 0 < strength[1] < fiscal_year:
         return "past"
     return status
 
@@ -372,24 +373,123 @@ def _figure_lists(text: str, start: int, end: int) -> list[dict]:
     return lists
 
 
+# A share verb's figure belongs to its whole subject, read back from the verb, even where the patterns matched only part of
+# it: in "revenues from Samsung Electronics and HTC comprised 26%", only HTC. "A, its affiliates and other suppliers to B" is
+# one owner, A's sales, of which B is the end customer; "A, C and suppliers to B" are three, and "A and from B" two.
+SUBJECT_VERB = re.compile(rf"{SHARE_BEFORE.pattern}|\b(?:were|was|is|are)\b", re.IGNORECASE)
+SUPPLY_CHAIN = re.compile(r"(?:(?P<own>(?:,\s+its\s+affiliates)?(?:,?\s+and)?\s+(?:other|its))|,?\s+and)\s+(?:suppliers|"
+                          r"contract\s+manufacturers|manufacturers|distributors)(?:\s+(?:to|for)(?=\s))?", re.IGNORECASE)
+# "Hon Hai Precision Industry Co., Ltd./Foxconn" is one firm under two names.
+ALIAS = re.compile(r"/[A-Z][\w&.'-]*")
+TOKEN = re.compile(r"\S+")
+# What may stand between a subject and its verb: "A and B each accounted", "A, B and C, in the aggregate, accounted".
+SUBJECT_TAIL = frozenset("worldwide together collectively individually each alone in the aggregate who which that".split())
+NAME_FORMS = frozenset("plc llc inc ltd corp gmbh ag nv bv".split()) | LEGAL_ONLY
+# One figure for several firms is theirs together, but a bare disclosure threshold holds for each: "revenues from A and B
+# constituted more than 10% of revenues" says each passed it.
+TOGETHER = re.compile(r"\b(?:together|collectively|combined|in the aggregate|aggregate)\b", re.IGNORECASE)
+DISCLOSURE_THRESHOLD = "10"
+
+
+def _name_word(word: str) -> bool:
+    """A word that can be part of a firm's name. A capitalised word that never starts one, such as "Customers" of a sentence
+    the splitter left joined ("... Company, Ltd. Customers accounting for"), is not."""
+    word = word.strip(",")
+    if not word or word.lower().rstrip(".,'") in NOT_A_NAME:
+        return False
+    return word[0].isupper() or word[0] == "&" or (word[0].isdigit() and any(ch.isalpha() for ch in word)) or word.lower() in NAME_FORMS
+
+
+def _verb_subject(text: str, verb_start: int) -> tuple[int, list[list[str]]] | None:
+    """Where the subject of the verb at verb_start begins, and its owners: each a firm, or a firm and the end customer its
+    sales go to. Names are joined by commas, "and" and "and from"; a lower-case word other than those ends the subject."""
+    clause_start = text.rfind(";", 0, verb_start) + 1
+    chains = [(m.start(), m.end(), bool(m.group("own"))) for m in SUPPLY_CHAIN.finditer(text, clause_start, verb_start)]
+    # Asides are passed over wherever they stand: "Orly Mobile ("Orly") and HTX comprised 26%" has two firms.
+    asides = [(m.start(), m.end()) for m in ASIDE.finditer(text, clause_start, verb_start)]
+    tokens = sorted([(s, e, None) for s, e, _ in chains] +
+                    [(m.start(), m.end(), m.group()) for m in TOKEN.finditer(text, clause_start, verb_start)
+                     if not any(s <= m.start() < e for s, e, _ in chains) and not any(s <= m.start() < e for s, e in asides)])
+    i = len(tokens) - 1
+    while i >= 0 and tokens[i][2] is not None and (tokens[i][2].strip(",").lower() in SUBJECT_TAIL or tokens[i][2] in ("\u2014", "\u2013")):
+        i -= 1
+    end, start = (tokens[i][1] if i >= 0 else verb_start), None
+    while i >= 0:
+        word = tokens[i][2]
+        earlier = tokens[i - 1][2] if i else ""
+        if word is None or _name_word(word):
+            start = tokens[i][0]
+        elif word.lower() in ("and", "&") and earlier and _name_word(earlier):
+            start = tokens[i][0]
+        elif word.lower() in ("from", "to") and (earlier or "").lower() == "and":
+            start = tokens[i][0]
+        elif word.lower() == "of" and earlier and _name_word(earlier) and start is not None:
+            start = tokens[i][0]
+        else:
+            break
+        i -= 1
+    if start is None:
+        return None
+    owners: list[list[str]] = []
+    inside = [(s, e, own) for s, e, own in chains if start <= s < end]
+    bounds = [(start, False), *[(e, own) for _, e, own in inside]]
+    for (piece_start, attached), piece_end in zip(bounds, [*[s for s, _, _ in inside], end]):
+        names = _merge_suffixes(_names(ALIAS.sub("", ASIDE.sub("", text[piece_start:piece_end]))))
+        if attached and names and owners:
+            owners[-1].append(names.pop(0))
+        owners += [[n] for n in names]
+    return (start, owners) if owners else None
+
+
+def _subject_of(text: str, name: str, hit_start: int, hit_end: int) -> tuple[int, int, list[list[str]]] | None:
+    """The subject the firm belongs to, of the first share verb after it in its clause that a figure follows: where it starts,
+    where its verb starts, and its owners. None when the firm is not in that subject, as Tarn Optics is not in "A, B and Tarn
+    Optics, with A and B accounting for 40% and 22%"."""
+    clause_end = text.find(";", hit_end)
+    clause_end = len(text) if clause_end < 0 else clause_end
+    for verb in SUBJECT_VERB.finditer(text, hit_end, clause_end):
+        if FIGURE.search(text, verb.end(), min(clause_end, verb.end() + 60)) is None:
+            continue
+        subject = _verb_subject(text, verb.start())
+        if subject is None:
+            return None
+        start, owners = subject
+        if start < hit_end and hit_start < verb.start() and any(_same_name(name, n) for unit in owners for n in unit):
+            return start, verb.start(), owners
+        return None
+    return None
+
+
 def _exposure(text: str, role: str, name: str, hit: tuple[int, int, list[str]], hits: list[tuple[int, int, list[str]]]) -> tuple[str, Strength]:
     """The strongest weight the sentence gives the named firm, and how strong it is for comparing sentences: a share figure
     after the name, else "major" for qualitative importance, else "named". A figure counts only after a share word ("accounted
     for", "were") or before "of … revenue", and only up to the next list of names that leaves this firm out. Figures listed
     against names go one to each ("A and B accounted for 13% and 11%, respectively"); figures listed against years give the
-    latest year's; of several figures, the latest period's, then the largest, then revenue before receivables, wins."""
+    latest year's; of several figures, the latest period's, then the largest, then revenue before receivables, wins. A figure
+    the firm shares with others is none of its own: its exposure is blank, as for the firms of a group (ANNOTATION.md, Groups)."""
     hit_start, hit_end, _ = hit
     hits = [h for h in hits if h[2]]
     # The rest of the same list ("Applied, Lam and ASM International, were individually greater than 10%"), and the names
-    # inside it, do not end it.
+    # inside it, do not end it; nor do the other names of the verb's subject ("Samsung and from Hon Hai ... each comprised").
     list_end = hit_end
     for s, e, _ in sorted(hits):
         if s >= list_end and LIST_JOIN.fullmatch(text, list_end, s):
             list_end = max(list_end, e)
+    subject = _subject_of(text, name, hit_start, hit_end)
+    if subject:
+        list_end = max(list_end, subject[1])
     region_end = min((s for s, _, names in hits if s >= list_end and not any(_same_name(name, n) for n in names)), default=len(text))
     # A one-name capture inside a list ("Weikeng Industrial Co. Ltd" of "Avnet Inc. and Weikeng ...") is not the list.
-    lists_of_names = [h for h in hits if not any(len(o[2]) > len(h[2]) and o[0] < h[1] and h[0] < o[1] for o in hits)]
-    lists = [] if GROUP_INCLUDING.search(text, max(0, hit_start - 80), hit_start) else _figure_lists(text, hit_end, region_end)
+    lists_of_names = [(s, e, [[n] for n in names]) for s, e, names in hits
+                      if not any(len(o[2]) > len(names) and o[0] < e and s < o[1] for o in hits)]
+    if subject:
+        lists_of_names.append(subject)
+    lists = _figure_lists(text, hit_end, region_end)
+    # "Five customers, including Hewlett-Packard, accounted for 58%": the figure is the group's.
+    shared = bool(lists) and bool(GROUP_INCLUDING.search(text, max(0, hit_start - 80), hit_start))
+    if shared:
+        lists = []
+    shared_years: list[int] = []
     best: tuple[str, Strength] | None = None
     for i, figures in enumerate(lists):
         before = text[lists[i - 1]["end"] if i else hit_end:figures["start"]]
@@ -403,34 +503,49 @@ def _exposure(text: str, role: str, name: str, hit: tuple[int, int, list[str]], 
         if not (SHARE_BEFORE.search(before[-60:]) or COPULA.search(text, max(lists[i - 1]["end"] if i else hit_start, figures["start"] - 25),
                                                                    figures["start"]) or SHARE_AFTER.search(after)) or OWNER_AFTER.search(after):
             continue
-        # The names a list of figures is spread over: the nearest list before it that holds this firm.
-        owners = max(((e, names) for s, e, names in lists_of_names if e <= figures["start"] and any(_same_name(name, n) for n in names)),
-                     default=(0, hit[2]), key=lambda pair: pair[0])[1]
-        index = next((k for k, n in enumerate(owners) if _same_name(name, n)), 0)
+        # The base is the first named after the figures, or else the last before them ("sales to Kingston of 10% for 2014"), or
+        # else the first after the next firm's figure, which shares it ("A and B, who represented 26 percent and 15 percent,
+        # respectively, and C, who represented 22 percent of our receivables"); a figure of something else, such as "16% of our
+        # common shares", is not a share of business.
+        base = min(((m.start(), label) for label, pattern in BASES for m in [pattern.search(text, figures["end"], region_end)] if m),
+                   default=(0, ""))[1]
+        if not base and not OF_SOMETHING.match(after):
+            base = max(((m.start(), label) for label, pattern in BASES for m in pattern.finditer(text, 0, figures["start"])), default=(0, ""))[1] \
+                or min(((m.start(), label) for label, pattern in BASES for m in [pattern.search(text, region_end)] if m), default=(0, ""))[1]
+        if not base:
+            continue
+        qualifier = next((label for label, pattern in QUALIFIERS if pattern.search(text, max(0, figures["start"] - 25), figures["start"])),
+                         "at least" if OR_MORE.match(after) else "")
+        # The owners a list of figures is spread over: the nearest list before it that holds this firm, the verb's whole
+        # subject winning over a part of it.
+        owners_start, _, owners = max(((s, e, units) for s, e, units in lists_of_names
+                                       if e <= figures["start"] and any(_same_name(name, n) for unit in units for n in unit)),
+                                      default=(hit_start, hit_end, [[n] for n in hit[2]]), key=lambda h: (h[1], len(h[2])))
+        index = next((k for k, unit in enumerate(owners) if any(_same_name(name, n) for n in unit)), 0)
         values = figures["values"]
         # A figure's years stay inside its clause: in "...Apple Inc. constituted more than 10%; and in fiscal 2011, revenues
         # from HTC ...", 2011 is HTC's year, not Apple's.
         clause_start = text.rfind(";", 0, figures["start"]) + 1
         years = [int(y) for y in YEAR.findall(after.split(";")[0])] or \
             [int(y) for y in YEAR.findall(text, max(lists[i - 1]["end"] if i else 0, clause_start), figures["start"])]
-        if len(owners) > 1 and len(values) == len(owners):
+        # "comprised 43% and 38% of revenues in fiscal 2013 and 2012, respectively": the figures go to the years, not the firms.
+        by_year = len(values) > 1 and len(years) == len(values) and bool(YEAR.search(after.split(";")[0]))
+        # The threshold holds for each firm only when they are the verb's subject, not "A, B, C and D, three of which accounted".
+        from_subject = subject is not None and owners is subject[2]
+        for_each = EACH.search(text) or (from_subject and qualifier in ("more than", "at least") and values == [DISCLOSURE_THRESHOLD]
+                                         and not TOGETHER.search(text, max(clause_start, owners_start - 40), figures["start"]))
+        if len(owners) > 1 and len(values) == len(owners) and not by_year:
             value = values[index]
-        elif len(owners) > 1 and (len(values) > 1 or not EACH.search(text)):
+        elif len(owners) > 1 and (len(values) > 1 or not for_each):
+            # One figure, or one a year, for several firms is theirs together; figures that cannot be dealt out are left unread.
+            if len(values) == 1 or by_year:
+                shared = True
+                shared_years += years
             continue
         elif len(values) > 1 and len(years) == len(values):
             value = values[years.index(max(years))]
         else:
             value = values[0]
-        # The base is the first named after the figures, or else the last before them ("sales to Kingston of 10% for 2014"); a
-        # figure of something else, such as "16% of our common shares", is not a share of business.
-        base = min(((m.start(), label) for label, pattern in BASES for m in [pattern.search(text, figures["end"], region_end)] if m),
-                   default=(0, ""))[1]
-        if not base and not OF_SOMETHING.match(after):
-            base = max(((m.start(), label) for label, pattern in BASES for m in pattern.finditer(text, 0, figures["start"])), default=(0, ""))[1]
-        if not base:
-            continue
-        qualifier = next((label for label, pattern in QUALIFIERS if pattern.search(text, max(0, figures["start"] - 25), figures["start"])),
-                         "at least" if OR_MORE.match(after) else "")
         label = " ".join(part for part in (qualifier, f"{value}%", base) if part)
         strength = (2.0, float(max(years, default=0)), float(value.split("-")[-1]), float(base == "revenue"))
         if best is None or _stronger(strength, best[1]):
@@ -443,7 +558,10 @@ def _exposure(text: str, role: str, name: str, hit: tuple[int, int, list[str]], 
         qualifier = "at least" if threshold.group(3) or (threshold.group(1) or "").lower() == "at least" else "more than" if threshold.group(1) else ""
         base = min(((m.start(), label) for label, pattern in BASES for m in [pattern.search(threshold.group(0))] if m), default=(0, "revenue"))[1]
         return " ".join(part for part in (qualifier, f"{value}%", base) if part), (2.0, 0.0, float(value), float(base == "revenue"))
-    return ("major", (1.0,)) if role in MAJOR and MAJOR[role].search(text) else ("named", (0.0,))
+    if role in MAJOR and MAJOR[role].search(text):
+        return "major", (1.0,)
+    # A shared figure's period still dates the link: one shared only for fiscal 2011 is past.
+    return ("", (0.0, float(max(shared_years, default=0)))) if shared else ("named", (0.0,))
 
 
 def _status(sentence: str) -> str:
