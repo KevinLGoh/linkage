@@ -97,6 +97,7 @@ from ..model import (
     END,
     ERROR,
     LENGTH,
+    PROFILES,
     REFUSED,
     TOOL_CALLS,
     Callbacks,
@@ -256,7 +257,10 @@ def body_for(request: TurnRequest, dialect: Dialect) -> dict[str, Any]:
                                                            "parameters": tool["input_schema"]}} for tool in request.tools]
     if dialect.usage_in_stream:
         body["stream_options"] = {"include_usage": True}
-    if dialect.effort == "reasoning_effort" and request.effort in EFFORT:
+    profile = PROFILES.get(request.model)
+    if request.tools and dialect.effort == "reasoning_effort" and profile is not None and profile.tools_without_reasoning:
+        body["reasoning_effort"] = "none"       # whatever effort was asked for: the model takes tools here only without reasoning
+    elif dialect.effort == "reasoning_effort" and request.effort in EFFORT:
         body["reasoning_effort"] = EFFORT[request.effort]
     elif dialect.effort == "reasoning" and request.effort in EFFORT:
         body["reasoning"] = {"effort": request.effort}      # OpenRouter takes every level, and maps it for the model behind it

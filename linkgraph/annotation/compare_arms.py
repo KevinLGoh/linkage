@@ -34,6 +34,9 @@ FROZEN = {"relations_fresh": "predictions_rules_fresh.json"}
 # The model arms' code tags (extract/arm_tags.py) recorded on such a sheet before any of it was labelled: runs under these
 # tags are its unbiased model scores, and runs under later code are kept beside them, marked.
 FROZEN_TAGS = {"relations_fresh": "relations_fresh_arm_tags.json"}
+# Arms run on such a sheet only after other arms had been scored on it, chosen because of those scores: their scores
+# there are provisional, whatever their code tags, until a new draw confirms them.
+POST_HOC = {"relations_fresh": "relations_fresh_post_hoc.json"}
 FIELDS = ("counterparty", "role", "status", "exposure", "quote")
 COLUMNS = ("Arm", "Rows", "Precision", "Recall", "Precision, weighted", "Recall, weighted", "Status", "Exposure", "All roles recall",
            "All roles, weighted")
@@ -159,6 +162,11 @@ def sheet_report(labels: Path, stem: str, root: Path = ROOT) -> str:
                          "the unmarked runs are its unbiased model scores.")
         else:
             lines.append(f"No {recorded.name}: no model run is known to be unbiased on this sheet.")
+    post_hoc: set[str] = set()
+    if stem in POST_HOC and (labels / POST_HOC[stem]).exists():
+        post_hoc = set(json.loads((labels / POST_HOC[stem]).read_text(encoding="utf-8"))["arms"])
+        lines.append("A run marked \"chosen after scoring\" was picked after other arms had been scored on this sheet, so its "
+                     "score is provisional until a new draw confirms it.")
     lines += ["", "| " + " | ".join(COLUMNS) + " |", "|" + "---|" * len(COLUMNS)]
     for arm in sheet_arms:
         cells = arm_cells(arm, rows, weights)
@@ -168,6 +176,8 @@ def sheet_report(labels: Path, stem: str, root: Path = ROOT) -> str:
             cells[0] += " (changed since the freeze)"
         if not arm_tags.tags_in(arm.name) <= reference:
             cells[0] += mark
+        if arm.name in post_hoc:
+            cells[0] += " (chosen after scoring)"
         lines.append("| " + " | ".join(cells) + " |")
     lines.append("")
     if any(r["frame"] == "ex21" for r in labelled):
