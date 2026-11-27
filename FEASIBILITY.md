@@ -631,9 +631,11 @@ before it starts.
   period. A customer or supplier link whose share is given only for an earlier year is `past`; the years are those the
   share pairing already finds, kept inside the share's semicolon clause, so "...Apple constituted more than 10%; and in
   fiscal 2011, revenues from HTC ..." leaves Apple current. A link with no share, or a share with no year, keeps the
-  sentence's status. For one firm, a current share beats a past one, but a past share still beats a mention without one.
-  - *Read sheets:* development statuses 124 of 127 right, from 116, with none lost and exposure still 124 of 124 (Cisco,
-    Samsung, Huawei, Jabil, Intel, HP and the three Cypress links now `past`); the first holdout is unchanged at 57 of 57.
+  sentence's status. For one firm, any present-state claim beats a past one, then the stronger exposure decides; this keeps
+  one link per firm without letting a historical share hide a current mention.
+  - *Read sheets:* development statuses 124 of 127 right, from 116, with none lost and exposure 124 of 124 (Cisco,
+    Samsung, Huawei, Jabil and the three Cypress links now `past`; Intel and HP stay `current` because the passage separately
+    says the issuer has sales to them); the first holdout is unchanged at 57 of 57.
     The three left are out of scope for this rule: Huawei is `unclear`, and Varian and Novellus are `terminated`.
   - *Corpus* (the 326 filings as before, against the last accepted pass): 138 links turn from `current` to `past` and
     nothing else changes, no firm gone or new and no exposure changed. A sample read is right, and none turns on a year
@@ -641,9 +643,10 @@ before it starts.
     there ("In 2015, Apple Inc. accounted for approximately 11 percent" in Texas Instruments' fiscal 2016 10-K), so none
     points to a wrong fiscal year.
   - *Graph treatment, decided:* customer tables keep their own status. The graph keeps `past` as historical evidence, but
-    it does not refresh the link's last confirmation, reactivate an ended link or conflict with a present negation. A link
-    supported only by past disclosures is stale immediately. The all-years graph needs rebuilding before its active and
-    stale counts reflect this change.
+    it does not refresh the link's last confirmation, supply its derived exposure, reactivate an ended link or conflict
+    with a present negation. A link supported only by past disclosures is stale immediately. `stale_links` likewise does
+    not count past claims as sightings. The all-years graph needs rebuilding before its active and stale counts reflect
+    these changes.
 - **The fresh holdout is closed** (owner's decision, 27 November 2026). No second model, such as Claude Haiku 5.5 with
   reasoning, is run on it, and the rules unfreeze. Six arms have now been scored there, so nothing more run on it counts
   as unbiased; its frozen rules row and the model runs under the recorded tags keep their figures. Any improved
