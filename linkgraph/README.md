@@ -7,8 +7,11 @@ and everything in "Use the graph" are still to be written.
 
 Run from `linkage/`, because the package is imported by name. It needs Python 3.12 and the standard library only, except
 for `search/dense.py` (see `requirements-dense.txt`), Leiden communities in the Gephi export (see
-`requirements-communities.txt`; without them the export uses Louvain and says so) and `benchmarks/parsing/` (lxml,
-BeautifulSoup and edgartools as optional candidates).
+`requirements-communities.txt`; without them the export uses Louvain and says so), `benchmarks/parsing/` (lxml,
+BeautifulSoup and edgartools as optional candidates) and `structured/`, which needs edgartools at exactly the version in
+`requirements-structured.txt`. The plan's amendment of 28 November 2026 makes that one a dependency of the pipeline, not an
+option; the rest of the package still imports and runs without it. `research/` and `validation/` need numpy
+(`requirements-research.txt`).
 
 ```python
 from linkgraph import filing
@@ -32,14 +35,17 @@ filing.read_table(accession="0000104169-17-000021", ticker="WMT", narrative_id="
 | `search/` | Extract links | Find candidate passages: BM25, and optional search by meaning |
 | `tables/` | Extract links | Read a table passage as the filing shows it (subsidiary lists, major-customer tables) |
 | `xbrl/` | Extract links | A filing's own XBRL facts with dimensions, for quantified exposure |
-| `checks/` | Verify assertions | Check 1 of 4, the source check: a quote is in the named passage or table row |
+| `structured/` | Structured filing data | The edgartools branch: `edgartools.py` is the only importer of the library and gives it text the project already fetched; `sections.py` joins its section names to local blocks and records disagreements; `compare_facts.py` compares the two XBRL readers |
+| `checks/` | Verify assertions | Check 1, the source check (a quote is in the named passage or table row); the deterministic parts of checks 3 and 4, entity and temporal, and `graph_checks.py`, which runs them read-only over a built graph |
 | `filing.py` | Verify assertions | One filing end to end: `load`, `exhibits`, and `read_table` and `verify_citations` on the filing or one exhibit |
+| `questions/` | Question layer | The evidence half: for one filing and a question, BM25 passages and displayed table rows, each quoted verbatim, located by byte span and checked by the source check; a word rule routes the question as structured or narrative |
 | `llm/` | Extract links | One interface to a hosted or local model; cost per request |
 | `extract/` | Extract links | The benchmark arms: rules on a passage's text and tables, an LLM through one frozen prompt, the hybrid of the two, and a model's semantic check of each claim |
 | `store/` | Store | The bitemporal relationship store on SQLite (`temporal.py`), its loader from extracted links, a Gephi export, and the company master |
-| `annotation/` | Phase 0 annotation | Label file checkers, the corpus fetchers, and the semiconductor corpus's labelling, scoring and coverage scripts |
+| `annotation/` | Phase 0 annotation | Label file checkers, the corpus fetchers, and the semiconductor corpus's labelling, scoring and coverage scripts; `eval_sheets.py` draws the unlabelled Gate 1 sheets (relationships, recall documents, resolution) and freezes the rules' predictions beside each |
+| `research/` | Features, models, backtest | Phase 2: `contracts.py` holds the seams (links as knowable at a cutoff, the market data panel, the node-to-security map) and `spec.py` the choices of `RESEARCH.md` and the guard on its reserved test periods; then market data readers for files on disk, the signal, target and controls, the E0 to E5 relationship switch, baselines B0 to B5, rank IC statistics, the quintile portfolio with costs, ablations and the variant log. `synthetic.py` is a made-up market for tests |
+| `validation/` | Best model, paper trading | Phase 3: model selection by criteria fixed beforehand, the pipeline freeze manifest, the one final test, and the append-only paper-trading ledger |
 | `benchmarks/parsing/` | Parse and chunk | Run other parsers' trees through the same block rules; add Docling here |
-| `docs/foundation/` | | How the parsing and search were designed and measured |
 
 ## Settings
 
@@ -51,6 +57,9 @@ Each can be exported in the shell or written as `NAME=value` in a `.env` file, i
 - `LINKGRAPH_CACHE`: the cache directory. Default `~/.cache/linkgraph`.
 - `LINKGRAPH_CACHE_TTL`: seconds before a cached response is fetched again. Default 24 hours.
 - `LINKGRAPH_CACHE_KEEP`: seconds a response stays on disk after it was last fetched; 0 keeps everything. Default 30 days.
+- `EDGAR_LOCAL_DATA_DIR`, `EDGAR_CACHE_DIR`: where edgartools writes. Unset, `structured/` sets them to `edgartools/data` and
+  `edgartools/cache` under the cache directory, so nothing is written under the home directory. Both must be writable:
+  edgartools 6.4.0 returns fewer sections, with no error, when it cannot write its cache, so `structured/` refuses to run.
 - `LINKGRAPH_LLM_CONTEXT_TOKENS`: the context length of a model with no profile in `llm/model.py`. Required for a local
   server.
 - `LINKGRAPH_LLM_OUTPUT_TOKENS`: the most output tokens such a model writes in one reply, when under 32,000.
@@ -113,12 +122,23 @@ digests and stored identifiers.
   "incorporated by reference to"). Otherwise "Exhibit 99.1 to Form 8-K" is read as this filing's.
 - An index page whose document table SEC builds with JavaScript lists no documents. The exhibit path and `load`, for an EX-13,
   then list documents from the filing's header page, with a note.
-- Plain-text exhibits (`.txt`, common before 2001) are read on request by the rules of `docs/foundation/PLAINTEXT.md`, never
+- Plain-text exhibits (`.txt`, common before 2001) are read on request under the `plaintext_v5` ruleset, never
   by `load`. Their tables are read into columns from the gaps between fields and the dot leaders, with a name wrapped onto
   more lines joined into one row, and with no scales. PDF exhibits are still not read:
   `load_exhibits` names each one in a note.
 - `sources/` has SEC only. GLEIF, OpenFIGI and market data need their own clients.
-- `annotation/manifest.json` and the slots in `fetch_corpus.py` describe the corpus that `docs/foundation/` measured. The
+- `research/` and `validation/` have run on made-up data only. No market data is on disk, no price source or E2 benchmark is
+  chosen, and `RESEARCH.md` is not frozen, so `research/spec.py` refuses any real panel on the 2021 to 2025 test periods.
+  XGBoost (B6), the news baselines (B7, B8) and graph learning (B9) are not built. The Kenneth French file parser has not
+  read a real download.
+- `structured/` is the first part of the two-branch pipeline, and nothing else calls it yet. edgartools reads only text that
+  `sources/sec` fetched, so it makes no request and the filing list still comes from `sources/sec/filings.py`. Its section
+  names are joined to the primary document only, not to an EX-13. `submission` has been run on a made-up submission file
+  only. No XBRL fact from edgartools is stored or cited: which reader owns fact identity is still to be decided, from
+  `compare_facts.py`, which covers Inline XBRL and not edgartools' reader of the instance and linkbases.
+- `questions/` returns evidence only. Its calculation half, figures worked out from XBRL facts, is not written: a structured
+  question gets `calculation: None` until the project decides which XBRL reader owns fact identity (PLAN.md, condition 4).
+- `annotation/manifest.json` and the slots in `fetch_corpus.py` describe the corpus the parsing and search were measured on. The
   semiconductor corpus has its own fetcher, `fetch_semis.py`, and manifest, `semis_manifest.json`. Its filings are in
   `annotation/filings/semis/`, apart from the development split, and `measure_semis.py` counts their disclosures by rules
   alone. Neither has truth files, so `benchmarks/parsing/run.py` does not score them.

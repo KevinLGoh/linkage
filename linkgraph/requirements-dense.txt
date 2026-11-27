@@ -1,4 +1,4 @@
-# Optional: only the dense method of linkgraph.search (search/dense.py) needs these. Everything else in linkgraph is standard library only.
+# Optional: only the dense method of linkgraph.search (search/dense.py) needs these. Apart from structured/ (requirements-structured.txt), everything else in linkgraph is standard library only.
 # Versions are the ones U6 measured. After installing, run: python -c 'from linkgraph.search import dense; dense.install_model()'
 numpy==2.5.4
 torch==2.15.0
