@@ -211,6 +211,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     rows = read_sheet(args.sheet)
     if args.save:
+        # A saved run is a record of one rules version, scored later against labels that did not exist when it was made.
+        if args.save.exists():
+            print(f"{args.save} exists; saved predictions are written once, so choose another name or move it away")
+            return 1
         saved = {r["row_id"]: [vars(c) for c in rules_predictor(r)] for r in rows if r["frame"] != "ex21"}
         args.save.write_text(predictions_json(rules_sha256(), saved), encoding="utf-8")
         print(f"Saved {sum(map(len, saved.values()))} predictions on {len(saved)} rows to {args.save}")
@@ -227,6 +231,10 @@ def main(argv: list[str] | None = None) -> int:
         weights = stratum_weights(rows, pools["pool_sizes"])
         if pools["rules_sha256"] != rules_sha256():
             print("Note: extract/rules.py changed since the pools were counted, so the weighted figures are approximate.")
+    frozen = args.sheet.with_name(f"predictions_rules_{args.sheet.stem.removeprefix('relations_')}.json")
+    if not args.predictions and frozen.exists() and json.loads(frozen.read_text(encoding="utf-8")).get("rules_sha256") != rules_sha256():
+        print(f"Note: extract/rules.py changed since the rules were frozen on this sheet, so this rules score is not unbiased; "
+              f"score --predictions {frozen} for the one that is.")
     print(f"{labelled} of {len(rows)} rows labelled.\n")
     for key, values in score(rows, predict, weights).items():
         print(f"{key:24} precision {values['precision']:22} recall {values['recall']:22} status {values['status']:20} "

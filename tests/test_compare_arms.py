@@ -103,6 +103,28 @@ class CompareArmsTest(unittest.TestCase):
         self.assertIn("llm_v1_m", rows)
         self.assertNotIn("no longer unbiased", self.table()[0])
 
+    def freeze(self, rules_hash):
+        (self.labels / "predictions_rules_fresh.json").write_text(json.dumps(
+            {"rules_sha256": rules_hash, "predictions": {"t001": [link("Apple Inc.", exposure="25% revenue")]}}))
+
+    def test_the_fresh_sheet_shows_its_frozen_rules_beside_the_live_ones(self):
+        self.freeze(rules_sha256())
+        text, rows = self.table("relations_fresh")
+        self.assertIn("rules, frozen", rows)
+        self.assertIn("rules, live", rows)
+        self.assertIn("both rules rows are its unbiased score", text)
+
+    def test_once_the_rules_change_only_the_frozen_row_is_unbiased(self):
+        self.freeze("0" * 64)
+        text, rows = self.table("relations_fresh")
+        self.assertIn("rules, live (changed since the freeze)", rows)
+        self.assertEqual(rows["rules, frozen"][1], "1/2")      # it answers t001 of the two labelled rows
+        self.assertIn('only "rules, frozen" is an unbiased', text)
+        self.assertNotIn("changed since the freeze", self.table()[0])
+
+    def test_a_fresh_sheet_without_a_freeze_says_so(self):
+        self.assertIn("the rules were not frozen on this sheet", self.table("relations_fresh")[0])
+
     def test_ex21_summary(self):
         errors = [{"labelled": 10, "counted": 10, "listed": 9, "relative_error": 0.0, "listed_error": 0.1},
                   {"labelled": 20, "counted": 23, "listed": 20, "relative_error": 0.15, "listed_error": 0.0}]

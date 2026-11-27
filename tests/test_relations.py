@@ -88,6 +88,32 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual(exposure_key("25 % of net revenue"), exposure_key("25.0% revenue"))
         self.assertNotEqual(exposure_key("25% receivables"), exposure_key("25% revenue"))
 
+    def test_saved_predictions_are_written_once_and_named_when_the_rules_change(self):
+        import contextlib
+        import csv
+        import io
+        import json
+        from linkgraph.annotation import score_relations
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        sheet, frozen = Path(directory.name) / "relations_fresh.csv", Path(directory.name) / "predictions_rules_fresh.json"
+        with sheet.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, list(row()))
+            writer.writeheader()
+            writer.writerow(row(relationships="none"))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(score_relations.main([str(sheet), "--save", str(frozen)]), 0)
+            self.assertEqual(score_relations.main([str(sheet), "--save", str(frozen)]), 1)
+            self.assertEqual(score_relations.main([str(sheet)]), 0)
+        self.assertIn("written once", out.getvalue())
+        self.assertNotIn("not unbiased", out.getvalue())
+        frozen.write_text(json.dumps({**json.loads(frozen.read_text()), "rules_sha256": "0" * 64}))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            score_relations.main([str(sheet)])
+        self.assertIn(f"not unbiased; score --predictions {frozen}", out.getvalue())
+
     def test_sheet_saved_with_a_byte_order_mark(self):
         from linkgraph.annotation.check_relations import read_sheet
         directory = tempfile.TemporaryDirectory()

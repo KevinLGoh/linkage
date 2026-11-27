@@ -1,4 +1,4 @@
-"""Score every extraction arm side by side on both labelled sheets, one Markdown table per sheet.
+"""Score every extraction arm side by side on each labelled sheet, one Markdown table per sheet.
 
     python3 -m linkgraph.annotation.compare_arms [--out report.md]
 
@@ -25,7 +25,11 @@ LABELS = ROOT / "labels"
 SHEETS = ("relations_dev", "relations_holdout", "relations_fresh")
 HOLDOUT = "relations_holdout"
 SAVED_RULES = {"relations_dev": (("rules, frozen", "predictions_rules_frozen.json"), ("rules, baseline", "predictions_rules_baseline.json"),
-                                 ("rules, with tables", "predictions_rules_tables.json"))}
+                                 ("rules, with tables", "predictions_rules_tables.json")),
+               "relations_fresh": (("rules, frozen", "predictions_rules_fresh.json"),)}
+# The rules' predictions on a sheet drawn after the rules were frozen, saved before any of it was labelled. However often the
+# sheet is scored, and however the rules change afterwards, these stay the one unbiased rules score on it.
+FROZEN = {"relations_fresh": "predictions_rules_fresh.json"}
 FIELDS = ("counterparty", "role", "status", "exposure", "quote")
 COLUMNS = ("Arm", "Rows", "Precision", "Recall", "Precision, weighted", "Recall, weighted", "Status", "Exposure", "All roles recall",
            "All roles, weighted")
@@ -131,11 +135,23 @@ def sheet_report(labels: Path, stem: str, root: Path = ROOT) -> str:
     if stem == HOLDOUT:
         lines.append("The rules have been scored on this sheet once already, so a rules row here is no longer unbiased; model arms "
                      "have never seen it and still are (hybrid runs embed the rules, so only while the rules are unchanged since).")
+    changed = False
+    if stem in FROZEN:
+        frozen = labels / FROZEN[stem]
+        if not frozen.exists():
+            lines.append(f"No {frozen.name}: the rules were not frozen on this sheet, so no rules row is known to be unbiased.")
+        else:
+            changed = json.loads(frozen.read_text(encoding="utf-8")).get("rules_sha256") != rules_sha256()
+            lines.append("extract/rules.py changed since the rules were frozen on this sheet: only \"rules, frozen\" is an unbiased "
+                         "rules score here, and hybrid runs embed the live rules." if changed else
+                         "The live rules are the ones frozen on this sheet, so both rules rows are its unbiased score.")
     lines += ["", "| " + " | ".join(COLUMNS) + " |", "|" + "---|" * len(COLUMNS)]
     for arm in sheet_arms:
         cells = arm_cells(arm, rows, weights)
         if stem == HOLDOUT and arm.is_rules:
             cells[0] += " (scored before)"
+        if changed and arm.name == "rules, live":
+            cells[0] += " (changed since the freeze)"
         lines.append("| " + " | ".join(cells) + " |")
     lines.append("")
     if any(r["frame"] == "ex21" for r in labelled):
