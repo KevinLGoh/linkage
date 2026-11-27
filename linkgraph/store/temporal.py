@@ -122,7 +122,7 @@ def _derive(relationship_id: int, cutoff: datetime, visible: list[sqlite3.Row]) 
                 if row["kind"] not in ("asserts", "corrects") or row["source_status"] != "past"]
     latest = stateful[-1] if stateful else None
     last_confirmed = max((row["published_at"] for row in confirming), default=None)
-    exposures = tuple((row["id"], row["exposure"]) for row in positive if row["exposure"])
+    exposures = tuple((row["id"], row["exposure"]) for row in confirming if row["exposure"])
     common = dict(valid_from=min((r["valid_from"] for r in positive if r["valid_from"]), default=None),
                   last_confirmed_at=last_confirmed, evidence_count=len(positive), exposures=exposures,
                   claims=tuple(row["id"] for row in claims))

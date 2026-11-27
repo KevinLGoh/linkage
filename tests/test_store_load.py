@@ -146,19 +146,21 @@ class StatusTest(Loaded):
                          [("name:dell", "active", 1)])
 
     def test_a_past_link_is_historical_evidence_not_a_current_confirmation(self):
-        self.build(link("nvidia_2024", "Dell", status="past"))
+        self.build(link("nvidia_2024", "Dell", status="past", exposure="30% revenue"))
         (relationship,) = self.store.db.execute("SELECT id FROM relationships WHERE target = 'name:dell'").fetchone()
         state = self.store.state(relationship, parse_cutoff("2025-01-01"))
-        self.assertEqual((state.status, state.last_confirmed_at, state.evidence_count), ("stale", None, 1))
+        self.assertEqual((state.status, state.last_confirmed_at, state.evidence_count, state.exposures),
+                         ("stale", None, 1, ()))
 
     def test_a_past_link_neither_refreshes_nor_reactivates(self):
         self.build(link("nvidia_2014", "Dell"), link("nvidia_2019", "Dell", status="terminated"),
-                   link("nvidia_2024", "Dell", status="past"), link("nvidia_2019", "HP"),
-                   link("nvidia_2024", "HP", status="past"))
+                   link("nvidia_2024", "Dell", status="past"), link("nvidia_2019", "HP", exposure="12% revenue"),
+                   link("nvidia_2024", "HP", status="past", exposure="30% revenue"))
         states = {e.target: e for e in edges(self.store, parse_cutoff("2025-01-01"))}
         self.assertEqual((states["name:dell"].status, states["name:dell"].evidence_count), ("ended", 2))
-        self.assertEqual((states["name:hp"].status, states["name:hp"].last_confirmed_at, states["name:hp"].evidence_count),
-                         ("stale", "2019-02-20T21:00:00+00:00", 2))
+        self.assertEqual((states["name:hp"].status, states["name:hp"].last_confirmed_at,
+                          states["name:hp"].evidence_count, states["name:hp"].exposure),
+                         ("stale", "2019-02-20T21:00:00+00:00", 2, "12% revenue"))
 
     def test_a_past_link_does_not_conflict_with_a_present_negation(self):
         self.build(link("nvidia_2019", "Dell", status="negated"), link("nvidia_2024", "Dell", status="past"))
