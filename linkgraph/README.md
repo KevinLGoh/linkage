@@ -53,6 +53,8 @@ Each can be exported in the shell or written as `NAME=value` in a `.env` file, i
 - `LINKGRAPH_LLM_CONTEXT_TOKENS`: the context length of a model with no profile in `llm/model.py`. Required for a local
   server.
 - `LINKGRAPH_LLM_OUTPUT_TOKENS`: the most output tokens such a model writes in one reply, when under 32,000.
+- `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `DASHSCOPE_API_KEY`: the key of the provider named in
+  `--model`, for the extraction arms. Local servers need none, only `<PROVIDER>_BASE_URL` when not on their default address.
 
 The model for search by meaning is installed with
 `python -c 'from linkgraph.search import dense; dense.install_model()'`.
