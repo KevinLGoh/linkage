@@ -136,7 +136,7 @@ refuses an existing file unless `--replace` rebuilds it.
 | Original assertions are never changed | Triggers abort UPDATE and DELETE on `documents` and `assertions`, provenance included | `test_original_assertions_are_never_changed`, `test_provenance_is_stored_with_the_assertion_and_written_once`, `test_loaded_rows_are_written_once` |
 | Corrections and terminations are new assertions | `corrects` needs `supersedes`; `terminates` is its own row | `test_a_correction_is_a_new_assertion_seen_only_once_available`, `test_statuses_map_to_assertion_kinds` |
 | Silence does not end a relationship | Status is `stale` after 456 days unconfirmed, never `ended` | `test_silence_does_not_end_a_relationship`, `test_december_2024_stale_not_ended` |
-| A past disclosure does not confirm present state | It remains evidence but is excluded from state changes and `last_confirmed_at` | `test_a_past_link_is_historical_evidence_not_a_current_confirmation`, `test_a_past_link_neither_refreshes_nor_reactivates` |
+| A past disclosure does not confirm present state | It remains evidence but is excluded from state changes, derived exposure and `last_confirmed_at` | `test_a_past_link_is_historical_evidence_not_a_current_confirmation`, `test_a_past_link_neither_refreshes_nor_reactivates` |
 | Conflicting assertions are all kept | `asserts` plus `negates` gives `conflicted`, with every claim listed | `test_conflicting_assertions_are_all_kept` |
 | A historical query cannot see later evidence | Every query filters on `documents.available_at <= cutoff` | `test_a_cutoff_hides_evidence_available_later`, `test_a_snapshot_sees_only_filings_available_by_the_cutoff` |
 | Derived values are point-in-time | Status, last confirmation, evidence count and exposure are computed per query, never stored; export labels too | `test_derived_values_are_point_in_time` |
@@ -162,8 +162,9 @@ toward `evidence_count`, `last_confirmed_at` or exposure. So a later current `as
 `terminates` ends it. A `corrects` is positive evidence whatever it supersedes, a proposal included.
 
 A `past` assertion remains positive historical evidence and counts toward `evidence_count`, but it does not refresh
-`last_confirmed_at`, reactivate an ended link or conflict with a present negation. A relationship supported only by past
-assertions is therefore stale immediately, with no fabricated confirmation date.
+`last_confirmed_at`, supply the derived exposure, reactivate an ended link or conflict with a present negation. A
+relationship supported only by past assertions is therefore stale immediately, with no fabricated confirmation date or
+current weight.
 
 `snapshot(cutoff)` lists every relationship with a visible claim. It runs one query, ordered by relationship, and groups
 in Python; a test checks it equals `state()` per relationship on a random fixture.

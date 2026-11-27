@@ -75,9 +75,9 @@ class ExposureTest(unittest.TestCase):
 
     def test_one_figure_for_several_names_is_shared_unless_each_has_it(self):
         self.assertEqual(exposures("Five customers, including Brenn Computer, accounted for approximately 60% of segment revenue."),
-                         {"Brenn Computer": "named"})
+                         {"Brenn Computer": ""})
         self.assertEqual(exposures("In 2022, Brenn Computer, Calder Systems and Dunmore Inc. together accounted for 45% of net revenue."),
-                         {"Brenn Computer": "named", "Calder Systems": "named", "Dunmore Inc": "named"})
+                         {"Brenn Computer": "", "Calder Systems": "", "Dunmore Inc": ""})
         self.assertEqual(exposures("In 2022, Brenn Computer, Calder Systems and Dunmore Inc. each accounted for more than ten percent "
                                    "of our net revenue."),
                          {"Brenn Computer": "more than 10% revenue", "Calder Systems": "more than 10% revenue",
@@ -177,12 +177,12 @@ class PeriodStatusTest(unittest.TestCase):
                          {"Orly Mobile": "current"})
         self.assertEqual(self.statuses("In fiscal 2017, Orly Mobile accounted for 12% of revenue.", None), {"Orly Mobile": "current"})
 
-    def test_a_current_share_wins_and_a_past_share_beats_a_mention(self):
+    def test_present_state_wins_over_a_past_share(self):
         self.assertEqual(self.statuses("Orly Mobile accounted for 19% of revenue for fiscal 2019. Orly Mobile accounted for 24% of "
                                        "revenue for fiscal 2018."), {"Orly Mobile": "current"})
         [link] = [c for c in rules.extract("Net sales to Orly Mobile were 10% for 2018. Substantially all of our sales to Orly "
                                            "Mobile are in our storage segment.", "Example Corp", 2019) if c.role == "customer"]
-        self.assertEqual((link.status, link.exposure), ("past", "10% revenue"))
+        self.assertEqual((link.status, link.exposure), ("current", "named"))
 
     def test_the_fiscal_year_of_a_period_of_report(self):
         self.assertEqual([rules.fiscal_year_of(d) for d in ("2019-09-27", "2020-01-26", "2011-01-02", "", None)],

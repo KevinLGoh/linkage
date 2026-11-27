@@ -8,11 +8,11 @@ from linkgraph.store import Store
 from linkgraph.store.load import load
 
 
-def link(slot: str, counterparty: str, role: str = "customer") -> dict:
+def link(slot: str, counterparty: str, role: str = "customer", status: str = "current") -> dict:
     anchor, year = slot.rsplit("_", 1)
     return {"slot": slot, "anchor": anchor, "business": anchor, "issuer": anchor.upper(), "issuer_cik": "1",
             "filing_date": f"{year}-02-20", "available_at": f"{year}-02-20T21:30:00+00:00", "counterparty": counterparty,
-            "role": role, "status": "current", "exposure": "", "quote": "q", "narrative_id": "n", "source": "text",
+            "role": role, "status": status, "exposure": "", "quote": "q", "narrative_id": "n", "source": "text",
             "source_check": True}
 
 
@@ -24,6 +24,7 @@ class ClassifyTest(unittest.TestCase):
                            ("nvidia_2014", "Apple"), ("nvidia_2017", "Apple Computer"), ("amkor_2014", "Baz")):
             slots[slot]["links"].append(link(slot, name))
         slots["nvidia_2016"]["links"].append(link("nvidia_2016", "Bar", "competitor"))
+        slots["nvidia_2017"]["links"].append(link("nvidia_2017", "Past Co", status="past"))
         store = Store()
         load(store, slots, {slot: f"{slot[-4:]}-02-20T21:00:00.000Z" for slot in slots}, datetime(2026, 1, 1, tzinfo=timezone.utc))
         texts = {"nvidia_2015": "dell", "nvidia_2016": "bar", "nvidia_2017": ""}
@@ -45,6 +46,9 @@ class ClassifyTest(unittest.TestCase):
     def test_a_gap_year_is_tested_for_the_name(self):
         self.assertEqual(self.counts["pairs with a gap"], 1)
         self.assertEqual(self.counts["gap years, counterparty named"], 1)
+
+    def test_past_claims_are_not_sightings(self):
+        self.assertEqual(self.counts["pairs"], 6)
 
 
 if __name__ == "__main__":

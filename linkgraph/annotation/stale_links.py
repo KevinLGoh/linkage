@@ -4,7 +4,8 @@ filing. Offline: reads the graph database and the filings on disk.
     python3 -m linkgraph.annotation.stale_links [--db graph/semis_all.sqlite] [--manifest semis_all_manifest.json]
 
 A pair is one corpus business and one counterparty it names as a customer or supplier; a link stated by both ends is two
-pairs. Each pair's run of the business's own 10-Ks is read in filing order:
+pairs. Claims whose source status is `past` are historical evidence, not sightings, matching the graph's confirmation
+semantics. Each pair's run of the business's own 10-Ks is read in filing order:
 - in the latest 10-K: asserted in the business's last 10-K in the corpus;
 - issuer stopped filing: the business filed nothing after the pair's last assertion, and its last 10-K is more than
   `STILL_FILING_WITHIN` before the newest one in the corpus (acquired, merged or delisted);
@@ -60,7 +61,8 @@ def classify(db: sqlite3.Connection, text_of: Callable[[str], str]) -> Counter[s
     asserted: dict[tuple[str, str, str], set[str]] = defaultdict(set)
     spellings: dict[tuple[str, str, str], Counter[str]] = defaultdict(Counter)
     query = ("SELECT r.source, r.target, a.document_id, a.raw_counterparty, a.role FROM assertions a "
-             "JOIN relationships r ON r.id = a.relationship_id WHERE r.type = 'supplies_to' AND a.kind IN (?, ?)")
+             "JOIN relationships r ON r.id = a.relationship_id WHERE r.type = 'supplies_to' AND a.kind IN (?, ?) "
+             "AND (a.source_status IS NULL OR a.source_status != 'past')")
     for source, target, slot, raw, role in db.execute(query, POSITIVE):
         issuer = business(slot.rsplit("_", 1)[0])
         pair = (issuer, target if source == f"business:{issuer}" else source, role)
@@ -69,7 +71,8 @@ def classify(db: sqlite3.Connection, text_of: Callable[[str], str]) -> Counter[s
     # Rivals and partners always run from the issuer stating them.
     prose = {(business(slot.rsplit("_", 1)[0]), target, slot) for target, slot in db.execute(
         "SELECT r.target, a.document_id FROM assertions a JOIN relationships r ON r.id = a.relationship_id "
-        "WHERE r.type IN ('competes_with', 'partners_with') AND a.kind IN (?, ?)", POSITIVE)}
+        "WHERE r.type IN ('competes_with', 'partners_with') AND a.kind IN (?, ?) "
+        "AND (a.source_status IS NULL OR a.source_status != 'past')", POSITIVE)}
 
     def named(pair: tuple[str, str, str], slot: str) -> bool:
         name = " ".join(words(spellings[pair].most_common(1)[0][0]))
