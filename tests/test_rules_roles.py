@@ -138,6 +138,109 @@ class TableExposureTest(unittest.TestCase):
                          {"Quarry Tools": "major", "Rowan Systems": "major"})
 
 
+class CustomerListTest(unittest.TestCase):
+    def customers(self, text: str) -> set[str]:
+        return {c.counterparty for c in rules.extract(text) if c.role == "customer"}
+
+    def test_and_after_a_legal_form_starts_the_next_firm(self):
+        self.assertEqual(self.customers("Our foundry customers include: Strand Logic Company Limited and Talon Micro Manufacturing "
+                                        "Company Limited."), {"Strand Logic Company Limited", "Talon Micro Manufacturing Company Limited"})
+
+    def test_revenues_from_firms_with_a_legal_form(self):
+        self.assertEqual(self.customers("In fiscal 2014, revenues from Orly Mobile and Penn Devices Co., Ltd., its affiliates and "
+                                        "other suppliers constituted more than 10% of revenues."), {"Orly Mobile", "Penn Devices Co"})
+        self.assertEqual(self.customers("Revenues from Data Center accounted for 52% of revenue."), set())
+
+    def test_an_existing_customer(self):
+        self.assertEqual(self.customers("We expect a new revenue stream from our existing customer, Orly Mobile, after the deal."),
+                         {"Orly Mobile"})
+
+
+class NotSupplyTest(unittest.TestCase):
+    def found(self, text: str) -> set[tuple[str, str]]:
+        return {(c.counterparty, c.role) for c in rules.extract(text) if c.role in ("customer", "supplier")}
+
+    def test_securities_stakes_and_businesses_bought_are_not_supplies(self):
+        self.assertEqual(self.found("Orly Bank offered to repurchase the auction rate securities we purchased from Orly Bank."), set())
+        self.assertEqual(self.found("The growth came through the purchase of three test facilities from Penn Devices Limited."), set())
+        self.assertEqual(self.found("In 2022, we purchased $693 million of DRAM products from Penn Devices."),
+                         {("Penn Devices", "supplier")})
+
+    def test_an_asset_purchase_agreement_buys_a_business(self):
+        self.assertEqual(self.found("We executed an asset purchase agreement with Thorne Instruments of Tucson."), set())
+        self.assertEqual(self.found("We have a wafer purchase agreement with Thorne Foundry."), {("Thorne Foundry", "supplier")})
+
+    def test_a_persons_career_names_employers(self):
+        self.assertEqual(self.found("Previously, he served as a vice president at foundries, including Orly Fab and Penn Fab."), set())
+        self.assertEqual(self.found("We purchase wafers from foundries, including Orly Fab and Penn Fab."),
+                         {("Orly Fab", "supplier"), ("Penn Fab", "supplier")})
+
+    def test_a_country_is_not_a_firm(self):
+        self.assertEqual(self.found("We do not purchase significant amounts of materials from Russia, Ukraine or Belarus."), set())
+
+    def test_a_process_technology_is_not_a_firm(self):
+        self.assertEqual(self.found("We develop technologies with key suppliers, including SOI for switches."), set())
+
+    def test_regressions_the_corpus_comparison_found(self):
+        self.assertEqual(self.found("Customers shipping devices incorporating our products include Orly Mobile, Penn Devices and "
+                                    "Vire Labs."), {("Orly Mobile", "customer"), ("Penn Devices", "customer"), ("Vire Labs", "customer")})
+        self.assertEqual(self.found("We purchase wafers from foundries including Orly Fab Corporation and He Jian Fab Co., Ltd."),
+                         {("Orly Fab Corporation", "supplier"), ("He Jian Fab Co", "supplier")})
+        self.assertEqual(self.found("We believe our aggregate sales to Orly Mobile Inc. and Penn Devices, Inc. exceeded 10%."),
+                         {("Orly Mobile Inc", "customer"), ("Penn Devices", "customer")})
+        self.assertEqual(self.found("Additionally, we purchase wafers from Orly Fab Corporation and Penn Fab Co., Ltd."),
+                         {("Orly Fab Corporation", "supplier"), ("Penn Fab Co", "supplier")})
+
+    def test_respective_shares_after_a_list_ending_in_a_legal_form(self):
+        found = {c.counterparty: c.exposure for c in rules.extract("Two global distributors, Orly Mobile, Inc. and Penn Devices, Inc., "
+                                                                   "accounted for 15% and 10%, respectively, of our total revenues.")}
+        self.assertEqual(found, {"Orly Mobile": "15% revenue", "Penn Devices": "10% revenue"})
+        found = {c.counterparty: c.exposure for c in rules.extract("Four customers: Orly Mobile, Inc., Penn Devices, Inc. and Vire "
+                                                                   "Labs, Inc., accounted for 88% of our sales.")}
+        self.assertNotIn("88% revenue", found.values())
+
+    def test_a_list_stops_at_the_next_sentence(self):
+        self.assertEqual(self.found("Our wafers are fabricated by external foundries such as Orly Fab Ltd. and Penn Fab Corp. We also "
+                                    "use contract manufacturers."), {("Orly Fab Ltd", "supplier"), ("Penn Fab Corp", "supplier")})
+
+    def test_a_firm_after_a_from_phrase_in_the_same_list(self):
+        self.assertEqual(self.found("Segment revenues from Orly Mobile and HTX comprised 26% of total revenues."),
+                         {("HTX", "customer")})
+        self.assertEqual(self.found("In fiscal 2011, revenues from HTX constituted more than 10% of revenues."), set())
+        self.assertEqual(self.found("We purchase leadframes from Orly Fab & Technology Co., Ltd. James J. Kim"),
+                         {("Orly Fab & Technology Co", "supplier")})
+
+    def test_a_product_line_is_not_a_customer(self):
+        self.assertEqual(self.found("We worked with our customers to develop a class of devices that includes Ultraslate laptops."), set())
+        self.assertEqual(self.found("Customers that accounted for more than 10% of revenue included Orly Mobile."),
+                         {("Orly Mobile", "customer")})
+
+
+class TransposedTableTest(unittest.TestCase):
+    INTRO = "The following customers each accounted for more than 10% of total revenues for the indicated periods:"
+
+    def read(self, *rows: str) -> dict[str, tuple[str, str]]:
+        return {c.counterparty: (c.status, c.exposure) for c in rules.extract_table(list(rows), self.INTRO, "Example Corp")}
+
+    def test_firms_under_year_columns_are_split_at_their_legal_forms(self):
+        self.assertEqual(self.read("Year ended June 30,", "2019 2018 2017",
+                                   "Strand Logic Company Limited Talon Micro Co., Ltd. Talon Micro Co., Ltd.",
+                                   "Strand Logic Company Limited"),
+                         {"Strand Logic Company Limited": ("current", "more than 10% revenue"),
+                          "Talon Micro Co., Ltd.": ("past", "more than 10% revenue")})
+
+    def test_a_name_without_a_legal_form_repeated_once_per_year(self):
+        self.assertEqual(self.read("2024 2023 2022", "Orly Mobile Orly Mobile Orly Mobile"),
+                         {"Orly Mobile": ("current", "more than 10% revenue")})
+
+    def test_a_row_that_cannot_be_split_gives_nothing(self):
+        self.assertEqual(self.read("2019 2018 2017", "Strand Logic Company Limited", "Orly Penn Vire"), {})
+
+    def test_footnotes_and_the_issuer_give_nothing(self):
+        self.assertEqual(self.read("2024 2023 2022", "Example Corp Inc. Example Corp Inc.", "* Less than 10% of total revenues",
+                                   "(1) Includes sales through distributors"), {})
+
+
 class CompetitorTest(unittest.TestCase):
     def names(self, text: str, role: str = "competitor") -> set[str]:
         return {c.counterparty for c in rules.extract(text) if c.role == role}
@@ -158,6 +261,17 @@ class CompetitorTest(unittest.TestCase):
                                     "Logic and Umber Semiconductor."), {"Strand Logic", "Umber Semiconductor"})
         self.assertEqual(self.names("We expect continued competition from our primary FPGA competitors such as Strand Logic "
                                     "Corporation and Talon Micro."), {"Strand Logic Corporation", "Talon Micro"})
+
+    def test_a_kind_of_firm_before_the_list(self):
+        self.assertEqual(self.names("We also compete with contract foundries, such as Strand Logic Limited, which offer turnkey "
+                                    "services."), {"Strand Logic Limited"})
+        self.assertEqual(self.names("Our competitors include, but are not limited to, companies such as Strand Logic, Talon Micro "
+                                    "and Umber Semiconductor."), {"Strand Logic", "Talon Micro", "Umber Semiconductor"})
+
+    def test_a_segments_competitors_are_the_issuers(self):
+        self.assertEqual(self.names("QXT’s current competitors include, but are not limited to, companies such as Strand Logic, "
+                                    "Talon Micro and Vire Devices."), {"Strand Logic", "Talon Micro", "Vire Devices"})
+        self.assertEqual(self.names("Orly Mobile's competitors include Strand Logic and Talon Micro."), set())
 
     def test_others_rivalries_and_kinds_of_firm_give_nothing(self):
         self.assertEqual(self.names("Our customers compete with Strand Logic in consumer markets."), set())
@@ -182,6 +296,17 @@ class PartnerTest(unittest.TestCase):
                                        "and Yarrow Displays."), {"Yarrow Displays": "current"})
         self.assertEqual(self.partners("We completed the spin-off into a joint venture between Example and Yarrow Displays."),
                          {"Yarrow Displays": "current"})
+
+    def test_joint_ventures_with_more_parties_and_investments(self):
+        self.assertEqual(self.partners("Orbit Fab was formed in 2009 as a joint venture between Example, Quell Electric and Yarrow "
+                                       "Displays Corporation."), {"Quell Electric": "current", "Yarrow Displays Corporation": "current"})
+        self.assertEqual(self.partners("In 2009, we invested in Orbit Fab Corporation, a joint venture to provide packaging services."),
+                         {"Orbit Fab Corporation": "current"})
+
+    def test_an_agreement_to_acquire_however_worded(self):
+        self.assertEqual(self.partners("We mutually agreed with Elkhorn to terminate the agreement we entered into during 2022 to "
+                                       "acquire Elkhorn."), {"Elkhorn": "terminated"})
+        self.assertEqual(self.partners("Elkhorn Networks signed an agreement to acquire Quell Electric."), {})
 
     def test_others_joint_ventures_give_nothing(self):
         self.assertEqual(self.partners("Orbit Fab was a joint venture between Quell Electric and Yarrow Displays."), {})

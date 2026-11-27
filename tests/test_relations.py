@@ -269,7 +269,9 @@ class PatternTest(unittest.TestCase):
                                                        "for 15% of our net revenue."))
         self.assertIn(("Toshiba Corporation", "customer"),
                       self.found("Our IDM customers include: Intel Corporation; Texas Instruments Incorporated and Toshiba Corporation."))
-        self.assertEqual(self.found("We also compete with contract foundries, such as Taiwan Semiconductor Manufacturing Company."), set())
+        # A rival, not a customer or supplier.
+        self.assertEqual(self.found("We also compete with contract foundries, such as Taiwan Semiconductor Manufacturing Company."),
+                         {("Taiwan Semiconductor Manufacturing Company", "competitor")})
         self.assertEqual(self.found("In April 2019, we entered into a new multi-year chipset supply agreement with Apple."), set())
         self.assertEqual(self.found("Our top customers were Lam Research, Applied Material, and ASML, with Lam Research and Applied "
                                     "Materials accounting for 56% and 32% of sales."),
@@ -277,8 +279,8 @@ class PatternTest(unittest.TestCase):
 
     def test_tables_that_cannot_be_read_by_row(self):
         intro = "The following customers each accounted for more than 10% of total revenues for the indicated periods:"
-        self.assertEqual(rules.extract_table(["2019 2018 2017", "Taiwan Semiconductor Manufacturing Company Limited Samsung "
-                                              "Electronics Co., Ltd."], intro), [])
+        # Firms under year columns are read by their cells (TransposedTableTest), unless a row cannot be split.
+        self.assertEqual(rules.extract_table(["2019 2018 2017", "Acme Beta Gamma"], intro), [])
         self.assertEqual(rules.extract_table(["Customer/licensee (x) 22 % 27 %", "Customer/licensee (y) 19 21"],
                                              "Revenues from each customer/licensee that were 10% or greater were as follows:"), [])
 
@@ -312,7 +314,7 @@ class HybridTest(unittest.TestCase):
         supply = "Our wafers are made by Tower Semiconductor Ltd. under a foundry agreement."
         self.assertTrue(hybrid.routed(supply, rules.extract(supply)))
         self.assertFalse(hybrid.routed("Our Wireless Products group grew.", []))
-        unread = row("r050", frame="tables", text="Customers above 10% of revenue: || 2019 2018 || Acme Corp Beta Corp")
+        unread = row("r050", frame="tables", text="Customers above 10% of revenue: || 2019 2018 || Acme Beta Gamma")
         self.assertEqual([r["row_id"] for r in hybrid.split([unread, row("r051", frame="tables",
                          text="Customers above 10% of revenue were as follows: || Acme Corp 12 %")])[0]], ["r050"])
 

@@ -6,7 +6,7 @@ from linkgraph.extract.pattern_speed import Pattern, check, patterns
 
 # Quadratic on a long comma list of capitalised names (about 0.08 s on 2,000 characters), through its name span; the role
 # patterns hold the same pattern, which is checked once under this name. It is the only super-linear pattern even with the
-# floor at 0.002 s. Left while extract/rules.py is frozen until the model arms have run on the fresh holdout.
+# floor at 0.002 s. Seconds on a very long list, not hours, so it is left for a later fix of the shared name span.
 KNOWN_SLOW = {"linkgraph.extract.rules.CUSTOMER_PATTERNS"}
 # Scans every following name from each start, as the name span of the customer patterns does.
 QUADRATIC = r"[A-Z][a-z]*(?:,?\s+[A-Z][a-z]*)*\s+Inc\b"
