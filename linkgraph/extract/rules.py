@@ -1,4 +1,5 @@
-"""Rules arm of the extraction benchmark: customer and supplier relationships from one passage's text, each with a quote.
+"""Rules arm of the extraction benchmark: customers, suppliers, competitors and partners from one passage's text, each with a
+quote, and customers from the rows of customer tables.
 
 Each candidate quotes the sentence it came from, so it passes the source check by construction. Patterns were written from
 development filings only (ANNOTATION.md, Holdout). They find names, roles, a status and an exposure; whether a candidate is
@@ -7,7 +8,9 @@ right is measured against the labelled sheet, never assumed."""
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass
+from typing import Any
 
 # A lower-case word counts only before a legal suffix, as in "SK hynix Inc.", or as the suffix itself, as in "ARRIS plc".
 NAME = (r"[A-Z][A-Za-z0-9&.'-]*(?:\s+(?:[A-Z][A-Za-z0-9&.'-]*|[a-z][a-z0-9-]*(?=\s+(?:Inc|Corp|Corporation|Ltd|Limited|Co|Company)\b)"
@@ -26,8 +29,8 @@ CUSTOMER_PATTERNS = (
     # Not after "from": "our supply from Inotera accounted for 38%" describes a supplier.
     re.compile(rf"(?<!from )({LIST})(?:\s*\([^)]{{0,80}}\))?{BEFORE_VERB}{SHARE_VERB}"),
     # "Apple, through sales to multiple distributors, ..., in the aggregate accounted for 51%"; a lookahead, so a name inside
-    # an earlier match is still tried.
-    re.compile(rf"(?=({NAME}),\s+[^.;]{{20,250}}?,\s+(?:(?:in the aggregate|together|collectively)\s+)?{SHARE_VERB})"),
+    # an earlier match is still tried, though never one starting inside a word ("SM International" of "ASM International").
+    re.compile(rf"(?<![\w&.'-])(?=({NAME}),\s+[^.;]{{20,250}}?,\s+(?:(?:in the aggregate|together|collectively)\s+)?{SHARE_VERB})"),
     # "Revenue generated through Avnet Inc. and Weikeng Industrial Co. Ltd, two of our distributors, accounted for 13%"
     re.compile(rf"\b(?i:revenues?|sales)\s+(?:generated\s+|made\s+)?through\s+({LIST})"),
     re.compile(rf"\b(?i:distributors?|customers?)\s+(?:is|was|are|were)\s+({LIST})"),
@@ -52,6 +55,36 @@ SUPPLIER_PATTERNS = (
     re.compile(rf"\b(?:purchased?|purchases|bought|procured?)\b[^.;]{{0,80}}?\bfrom\s+({NAME})"),
     re.compile(rf"\bsupply\s+(?:of\s+[^.;]{{0,40}}?\s+)?from\s+({NAME})"),
 )
+# Rivals and partners are read only where the issuer is a party: "we compete with", "our competitors include", "our joint
+# venture with". Others' relationships ("Mubadala's joint venture with", "a joint venture between Fujitsu and UMC") give nothing.
+FIRST_PERSON = r"(?:[Ww]e|[Tt]he Company|[Oo]ur|[Ii]ts)"
+_NOT_LIMITED = r"(?:,?\s*(?:but (?:are|is) not limited to|among others),?)?:?"
+COMPETITOR_PATTERNS = (
+    re.compile(rf"\b(?:[Ww]e|[Tt]he Company)\s+(?:(?:also|primarily|principally|mainly|directly|currently|often|generally|will|may|"
+               rf"continue to|expect to)\s+){{0,3}}compete[sd]?\s+(?:primarily\s+|principally\s+|mainly\s+|directly\s+)?(?:with|against)\s+({LIST})"),
+    re.compile(rf"\b(?:{FIRST_PERSON}|[Tt]he Company['’]s|[Oo]ther)\s+(?:[\w-]+\s+){{0,3}}?competitors?,?(?:\s+(?:in|for)\s+[^.;:,]{{1,60}}?)?\s+"
+               rf"(?:include|includes|included|are|were|is|was|such as|including){_NOT_LIMITED}\s+({LIST})"),
+    re.compile(rf"\b[Cc]ompanies\s+(?:that|who|which)\s+compete\s+(?:directly\s+)?with\s+(?:us|our\s+[a-z ]{{1,40}}?)\s+"
+               rf"(?:include|includes|included){_NOT_LIMITED}\s+({LIST})"),
+)
+# "We" or "the Company" before an article, or "our", so that "a joint venture with" belongs to the issuer.
+_OWN_ARTICLE = rf"(?:(?:\b[Ww]e\b|\b[Tt]he Company\b)[^.;]{{0,80}}?\b(?:an?|the|two)|\b[Oo]ur)\s+(?:[A-Za-z][\w&-]*\s+){{0,3}}?"
+# A merger or definitive agreement the issuer signed: the counterparty is a proposed partner until the deal completes.
+AGREEMENT = re.compile(rf"\b(?:[Ww]e|[Tt]he Company)\s+(?:\w+\s+){{0,2}}?(?:entered into|signed|executed)\s+(?:a|an|the)\s+"
+                       rf"(?i:merger agreement|agreement and plan of merger|definitive agreement)(?:\s+(?:to acquire|with))?\s+({NAME})")
+PARTNER_PATTERNS = (
+    re.compile(rf"{_OWN_ARTICLE}joint ventures?(?:\s+(?:relationship|arrangement|company|entity))?\s+with\s+({LIST})"),
+    re.compile(rf"\bjoint venture\s+(?:[\w-]+\s+){{0,3}}?between\s+(?P<party>us|the Company|[A-Z][\w.&-]*)\s+and\s+(?P<name>{NAME})"),
+    re.compile(rf"{_OWN_ARTICLE}(?:partnerships?|alliances?|collaborations?)(?:\s+agreements?)?\s+with\s+({LIST})"),
+    re.compile(rf"\b(?:[Ww]e|[Tt]he Company)\s+(?:(?:have|has|also|recently|previously)\s+){{0,2}}(?:partnered|collaborated|teamed up)\s+"
+               rf"with\s+({LIST})"),
+    AGREEMENT,
+)
+# Plural acronyms such as "OEMs" and "CSPs" name a kind of firm, not a firm.
+GENERIC_PLURAL = re.compile(r"[A-Z]{2,}s")
+# Long lists of rivals run past a sentence break that SENTENCE_END keeps after "Inc." or "Ltd.": "... Texas Instruments, Inc. We".
+UNSPLIT_SENTENCE = re.compile(r"\.\s+(?=(?:The|This|These|Our|We|In|Its|Such|As|For|With|An?)\b|[A-Z][a-z]+(?:\s+[a-z]|$))")
+LEADING_SUFFIX = re.compile(r"^(?:Inc|Ltd|Corp|Co|LLC|plc)\.?,?\s+")
 # A capture starting with one of these words describes a firm rather than naming it.
 NOT_A_NAME = frozenset("""
 a an the our we us one two three four five ten no each any all other these this those such it they which none top largest
@@ -71,6 +104,42 @@ LEGAL_ONLY = frozenset("inc inc. ltd ltd. llc corp corp. co co. company limited 
 # Not after the abbreviations in company names, as in "Weikeng Industrial Co. Ltd".
 SENTENCE_END = re.compile(r"(?<=[.!?])(?<!\bCo\.)(?<!\bInc\.)(?<!\bLtd\.)(?<!\bCorp\.)(?<!\bNo\.)(?<!U\.S\.)\s+(?=[A-Z(\u201c\"])")
 PERCENT = re.compile(r"(\d{1,3}(?:\.\d+)?)\s?%|\b(\d{1,3}(?:\.\d+)?|ten)\s+percent", re.IGNORECASE)
+# One figure, or a range: "7% to 9%", "10-15%", "between 10% and 15%".
+FIGURE = re.compile(r"(?:\bbetween\s+(\d{1,3}(?:\.\d+)?)\s?%?\s+and\s+|\b(\d{1,3}(?:\.\d+)?)\s?%?\s*(?:-|–|to)\s*)?"
+                    r"\b(\d{1,3}(?:\.\d+)?|ten)\s?(?:%|percent\b)", re.IGNORECASE)
+# What may join the figures of one list: "22 percent, 19 percent, and 11 percent".
+FIGURE_JOIN = re.compile(r"\s*,?\s*(?:(?:and|or)\s+)?(?:(?:approximately|about)\s+)?", re.IGNORECASE)
+SHARE_BEFORE = re.compile(r"\b(?:accounted|accounting|represented|representing|comprised|comprising|constituted|constituting|"
+                          r"totall?ed|amounted)\b", re.IGNORECASE)
+COPULA = re.compile(r"\b(?:were|was|is|are|of)\s+(?:(?:approximately|about)\s+)?$", re.IGNORECASE)
+SHARE_AFTER = re.compile(r"^[^.;%]{0,20}?\bof\b[^.;%]{0,60}?\b(?:revenues?|sales|receivables?|purchases|production|shipments)\b",
+                         re.IGNORECASE)
+BASES = (("receivables", re.compile(r"receivabl", re.IGNORECASE)), ("revenue", re.compile(r"\brevenues?\b|\bsales\b|\bshipments\b", re.IGNORECASE)),
+         ("purchases", re.compile(r"\bpurchases\b", re.IGNORECASE)), ("production", re.compile(r"\bproduction\b", re.IGNORECASE)))
+YEAR = re.compile(r"\b(?:19|20)\d\d\b")
+LIST_JOIN = re.compile(r"\s*(?:[,;]\s*(?:and\s+)?|\s+and\s+)")
+OF_SOMETHING = re.compile(r"^\W*(?:respectively\W*)?of\b", re.IGNORECASE)
+QUALIFIERS = (("more than", re.compile(r"\b(?:more than|greater than|over|in excess of|exceeding|above)\s+$", re.IGNORECASE)),
+              ("less than", re.compile(r"\b(?:less than|under|below)\s+$", re.IGNORECASE)),
+              ("at least", re.compile(r"\bat least\s+$", re.IGNORECASE)),
+              ("approximately", re.compile(r"\b(?:approximately|about|nearly|roughly|almost)\s+$", re.IGNORECASE)))
+# "17% of our revenues were generated from Avnet": the figure's firm comes after it, not before.
+OWNER_AFTER = re.compile(r"^[^.;]{0,60}?\b(?:were|was|is|are)\s+(?:generated|derived|made|attributable)\b", re.IGNORECASE)
+# "Five customers, including Hewlett-Packard, accounted for 58%": the figure is the group's.
+GROUP_INCLUDING = re.compile(r"\b(?:two|three|four|five|six|seven|eight|nine|ten|\d+|several)\s+(?:[\w-]+\s+){0,2}?(?:customers|distributors)"
+                             r",?\s+(?:including|such as)\s+$", re.IGNORECASE)
+# "Customers accounting for greater than 10% of revenues included A, B and C": a threshold before a list holds for each.
+THRESHOLD_BEFORE = re.compile(r"\bcustomers?\s+(?:(?:that|which|who)\s+)?(?:accounting|accounted|representing|represented)\s+for\s+"
+                              r"(?:(more than|greater than|over|in excess of|at least)\s+)?(\d{1,3}(?:\.\d+)?|ten)\s?(?:%|percent\b)(\s+or more)?"
+                              r"[^.;%]{0,80}?\b(?:included|includes|include|were|are|was|is)\b:?\s*$", re.IGNORECASE)
+OR_MORE = re.compile(r"^\s*or\s+(?:more|greater|higher)\b", re.IGNORECASE)
+# One figure for several names is theirs together, unless each has it: ANNOTATION.md, Groups.
+EACH = re.compile(r"\beach\b|\bindividually\b", re.IGNORECASE)
+MAJOR = {"customer": re.compile(r"\b(?:largest|larger|biggest|most significant|significant|major|principal|primary|top(?:\s+\w+)?)\s+"
+                                r"(?:(?:single|end|OEM|direct|semiconductor|equipment)\s+){0,3}(?:customers?|distributors?)\b", re.IGNORECASE),
+         "supplier": re.compile(r"\b(?:largest|larger|biggest|most significant|significant|major|principal|primary|top(?:\s+\w+)?)\s+"
+                                r"(?:(?:single|wafer|semiconductor|outside)\s+){0,2}(?:suppliers?|foundr(?:y|ies)|vendors?|subcontractors?)\b",
+                                re.IGNORECASE)}
 # "Ended" only where it is not a reporting period: "for the year ended December 29, 2018" ends nothing.
 TERMINATED = re.compile(r"\bno longer\b|\bterminat|\bceased\b|(?<!year )(?<!years )(?<!quarter )(?<!period )(?<!months )(?<!weeks )"
                         r"(?<!then )\bended\b", re.IGNORECASE)
@@ -93,10 +162,17 @@ ANONYMOUS_ROW = re.compile(r"^(?:(?:customer|company|distributor|oem|end custome
                            re.IGNORECASE)
 
 
+# The cells of a table row after its firm's name: a dollar amount, a number (perhaps a percentage), a "*" or a dash.
+CELL = re.compile(r"\$\s?\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s?%?|\*+|[—–]|--")
+FOOTNOTE_MARK = re.compile(r"\(\d\)")
+LESS_THAN = re.compile(r"\bless than (\d{1,3})\s?%", re.IGNORECASE)
+PERCENT_TABLE = re.compile(r"%|\bpercent", re.IGNORECASE)
+
+
 @dataclass(frozen=True)
 class Candidate:
     counterparty: str
-    role: str                 # customer or supplier, as ANNOTATION.md defines them
+    role: str                 # customer, supplier, competitor or partner, as ANNOTATION.md defines them
     status: str
     exposure: str
     quote: str
@@ -132,27 +208,142 @@ def _key_words(name: str) -> tuple[str, ...]:
                  for w in re.sub(r"[^a-z0-9& ]", " ", name.lower()).split() if w not in LEGAL_ONLY)
 
 
-def _without_tails(candidates: list[Candidate]) -> list[Candidate]:
+# (rank, year, value, revenue first): a figure ranks 2, "major" 1, "named" 0.
+Strength = tuple[float, ...]
+
+
+def _stronger(a: Strength, b: Strength) -> bool:
+    """Figures compare by period only when both have one, since a sentence may leave its year to the one before."""
+    if a[0] != b[0] or a[0] < 2:
+        return a[0] > b[0]
+    if a[1] and b[1] and a[1] != b[1]:
+        return a[1] > b[1]
+    return a[2:] > b[2:]
+
+
+def _without_tails(candidates: list[tuple[Candidate, Strength]]) -> list[Candidate]:
     """One candidate per firm and role: the fullest of names that differ only in legal suffixes, and none that is the start or
-    the tail of another, as "Avnet" of "Avnet Electronics" or "Systems Inc." of "Cisco Systems Inc."."""
-    fullest: dict[tuple[tuple[str, ...], str], Candidate] = {}
-    for c in candidates:
+    the tail of another, as "Avnet" of "Avnet Electronics" or "Systems Inc." of "Cisco Systems Inc.". The one kept carries the
+    strongest exposure any of them had, with that sentence's quote and status."""
+    fullest: dict[tuple[tuple[str, ...], str], tuple[Candidate, Strength]] = {}
+    best: dict[tuple[tuple[str, ...], str], tuple[Candidate, Strength]] = {}
+    for c, strength in candidates:
         key = (_key_words(c.counterparty), c.role)
-        if key not in fullest or len(c.counterparty) > len(fullest[key].counterparty):
-            fullest[key] = c
+        if key not in fullest or len(c.counterparty) > len(fullest[key][0].counterparty):
+            fullest[key] = (c, strength)
+        if key not in best or _stronger(strength, best[key][1]):
+            best[key] = (c, strength)
     keys = list(fullest)
-    return [c for (words, role), c in fullest.items()
-            if not any(r == role and len(w) > len(words) and words in (w[-len(words):], w[:len(words)]) for w, r in keys if words)]
+
+    def longer(key: tuple[tuple[str, ...], str]) -> tuple[tuple[str, ...], str] | None:
+        words, role = key
+        return next(((w, r) for w, r in keys if words and r == role and len(w) > len(words) and words in (w[-len(words):], w[:len(words)])),
+                    None)
+    for key in keys:
+        target = longer(key)
+        if target is not None and key[0] != target[0][:len(key[0])]:
+            continue
+        while target is not None and longer(target) is not None:
+            target = longer(target)
+        if target is not None and _stronger(best[key][1], best[target][1]):
+            best[target] = best[key]
+    out = []
+    for key in keys:
+        if longer(key) is not None:
+            continue
+        name, (c, strength) = fullest[key][0].counterparty, best[key]
+        out.append(fullest[key][0] if strength == fullest[key][1] else Candidate(name, c.role, c.status, c.exposure, c.quote))
+    return out
 
 
-def _exposure(sentence: str) -> str:
-    match = PERCENT.search(sentence)
-    if not match:
-        return "named"
-    value = match.group(1) or ("10" if (match.group(2) or "").lower() == "ten" else match.group(2))
-    base = "receivables" if re.search(r"receivable", sentence, re.IGNORECASE) and not re.search(r"revenue|sales", sentence, re.IGNORECASE) \
-        else "revenue"
-    return f"{value}% {base}"
+def _same_name(a: str, b: str) -> bool:
+    x, y = sorted((_key_words(a), _key_words(b)), key=len)
+    return bool(x) and y[:len(x)] == x
+
+
+def _figure_lists(text: str, start: int, end: int) -> list[dict]:
+    """The lists of figures between start and end, each with its values in order, as "7-9" for a range."""
+    lists: list[dict] = []
+    for m in FIGURE.finditer(text, start, end):
+        value = "10" if m.group(3).lower() == "ten" else m.group(3)
+        low = m.group(1) or m.group(2)
+        shown = f"{low}-{value}" if low and float(low) < float(value) else value
+        if lists and FIGURE_JOIN.fullmatch(text, lists[-1]["end"], m.start()):
+            lists[-1]["values"].append(shown)
+            lists[-1]["end"] = m.end()
+        else:
+            lists.append({"start": m.start(), "end": m.end(), "values": [shown]})
+    return lists
+
+
+def _exposure(text: str, role: str, name: str, hit: tuple[int, int, list[str]], hits: list[tuple[int, int, list[str]]]) -> tuple[str, Strength]:
+    """The strongest weight the sentence gives the named firm, and how strong it is for comparing sentences: a share figure
+    after the name, else "major" for qualitative importance, else "named". A figure counts only after a share word ("accounted
+    for", "were") or before "of … revenue", and only up to the next list of names that leaves this firm out. Figures listed
+    against names go one to each ("A and B accounted for 13% and 11%, respectively"); figures listed against years give the
+    latest year's; of several figures, the latest period's, then the largest, then revenue before receivables, wins."""
+    hit_start, hit_end, _ = hit
+    hits = [h for h in hits if h[2]]
+    # The rest of the same list ("Applied, Lam and ASM International, were individually greater than 10%"), and the names
+    # inside it, do not end it.
+    list_end = hit_end
+    for s, e, _ in sorted(hits):
+        if s >= list_end and LIST_JOIN.fullmatch(text, list_end, s):
+            list_end = max(list_end, e)
+    region_end = min((s for s, _, names in hits if s >= list_end and not any(_same_name(name, n) for n in names)), default=len(text))
+    # A one-name capture inside a list ("Weikeng Industrial Co. Ltd" of "Avnet Inc. and Weikeng ...") is not the list.
+    lists_of_names = [h for h in hits if not any(len(o[2]) > len(h[2]) and o[0] < h[1] and h[0] < o[1] for o in hits)]
+    lists = [] if GROUP_INCLUDING.search(text, max(0, hit_start - 80), hit_start) else _figure_lists(text, hit_end, region_end)
+    best: tuple[str, Strength] | None = None
+    for i, figures in enumerate(lists):
+        before = text[lists[i - 1]["end"] if i else hit_end:figures["start"]]
+        after = text[figures["end"]:lists[i + 1]["start"] if i + 1 < len(lists) else region_end]
+        # A later list after a share verb of its own has a new subject ("and our top five customers collectively accounted
+        # for 46%"), unless the firm is named again before it.
+        if i and SHARE_BEFORE.search(before) and not any(lists[i - 1]["end"] <= s < figures["start"] and any(_same_name(name, n) for n in names)
+                                                         for s, _, names in hits):
+            break
+        # A name may end in "of", as "Kingston of 10%", so the copula is looked for from the name's start.
+        if not (SHARE_BEFORE.search(before[-60:]) or COPULA.search(text, max(lists[i - 1]["end"] if i else hit_start, figures["start"] - 25),
+                                                                   figures["start"]) or SHARE_AFTER.search(after)) or OWNER_AFTER.search(after):
+            continue
+        # The names a list of figures is spread over: the nearest list before it that holds this firm.
+        owners = max(((e, names) for s, e, names in lists_of_names if e <= figures["start"] and any(_same_name(name, n) for n in names)),
+                     default=(0, hit[2]), key=lambda pair: pair[0])[1]
+        index = next((k for k, n in enumerate(owners) if _same_name(name, n)), 0)
+        values = figures["values"]
+        years = [int(y) for y in YEAR.findall(after)] or [int(y) for y in YEAR.findall(text, lists[i - 1]["end"] if i else 0, figures["start"])]
+        if len(owners) > 1 and len(values) == len(owners):
+            value = values[index]
+        elif len(owners) > 1 and (len(values) > 1 or not EACH.search(text)):
+            continue
+        elif len(values) > 1 and len(years) == len(values):
+            value = values[years.index(max(years))]
+        else:
+            value = values[0]
+        # The base is the first named after the figures, or else the last before them ("sales to Kingston of 10% for 2014"); a
+        # figure of something else, such as "16% of our common shares", is not a share of business.
+        base = min(((m.start(), label) for label, pattern in BASES for m in [pattern.search(text, figures["end"], region_end)] if m),
+                   default=(0, ""))[1]
+        if not base and not OF_SOMETHING.match(after):
+            base = max(((m.start(), label) for label, pattern in BASES for m in pattern.finditer(text, 0, figures["start"])), default=(0, ""))[1]
+        if not base:
+            continue
+        qualifier = next((label for label, pattern in QUALIFIERS if pattern.search(text, max(0, figures["start"] - 25), figures["start"])),
+                         "at least" if OR_MORE.match(after) else "")
+        label = " ".join(part for part in (qualifier, f"{value}%", base) if part)
+        strength = (2.0, float(max(years, default=0)), float(value.split("-")[-1]), float(base == "revenue"))
+        if best is None or _stronger(strength, best[1]):
+            best = (label, strength)
+    if best:
+        return best
+    threshold = THRESHOLD_BEFORE.search(text, max(0, hit_start - 200), hit_start)
+    if threshold and role == "customer":
+        value = "10" if threshold.group(2).lower() == "ten" else threshold.group(2)
+        qualifier = "at least" if threshold.group(3) or (threshold.group(1) or "").lower() == "at least" else "more than" if threshold.group(1) else ""
+        base = min(((m.start(), label) for label, pattern in BASES for m in [pattern.search(threshold.group(0))] if m), default=(0, "revenue"))[1]
+        return " ".join(part for part in (qualifier, f"{value}%", base) if part), (2.0, 0.0, float(value), float(base == "revenue"))
+    return ("major", (1.0,)) if role in MAJOR and MAJOR[role].search(text) else ("named", (0.0,))
 
 
 def _status(sentence: str) -> str:
@@ -183,38 +374,101 @@ def extract_table(rows: list[str], context: str, issuer: str = "") -> list[Candi
     base = "receivables" if re.search(r"receivable", intro, re.IGNORECASE) and not re.search(r"revenue|sales", intro, re.IGNORECASE) \
         else "revenue"
     own = issuer.lower().split()[0] if issuer else ""
+    texts = [row.strip() for row in rows]
+    cells = {text: CELL.findall(FOOTNOTE_MARK.sub(" ", text[match.end(1):])) for text in texts if (match := ROW_NAME.match(text)) and match.group(1).strip()}
+    columns = Counter(len(c) for c in cells.values() if c).most_common(1)
+    columns = columns[0][0] if columns else 0
+    below = next((m.group(1) for text in [intro, *texts] if (m := LESS_THAN.search(text))), None)
     found: dict[str, Candidate] = {}
-    for text in (row.strip() for row in rows):
+    for text in texts:
         match = ROW_NAME.match(text)
         if not text or ANONYMOUS_ROW.search(text) or not match:
             continue
         for name in _merge_suffixes(_names(match.group(1))):
             if (own and name.lower().split()[0] == own) or name.lower() in found:
                 continue
-            percent = PERCENT.search(text)
-            exposure = f"{percent.group(1) or percent.group(2)}% {base}" if percent else "named"
-            found[name.lower()] = Candidate(name, "customer", "current", exposure, text)
+            found[name.lower()] = Candidate(name, "customer", "current", _cell_exposure(cells.get(text, []), columns, intro, base, below), text)
     return list(found.values())
 
 
+def _cell_exposure(cells: list[str], columns: int, intro: str, base: str, below: str | None) -> str:
+    """The most recent column's figure. A row with more cells than the table has columns starts with a footnote mark ("Toshiba
+    ** * * 11 %"); a "*" in a column is the footnote's "less than 10%"; dollar amounts in a table of significant customers mean
+    "major"; bare numbers are percentages in a table of percentages ("Apple 14.0 13.3 14.6")."""
+    cells = list(cells)
+    while len(cells) > columns and cells and cells[0].startswith("*"):
+        cells.pop(0)
+    if not cells:
+        return "named"
+    first = cells[0]
+    if first.startswith("$"):
+        return "major"
+    if first.startswith("*"):
+        return f"less than {below}% {base}" if below else "named"
+    number = re.match(r"\d[\d,]*(?:\.\d+)?", first)
+    if number and ("%" in first or PERCENT_TABLE.search(intro)) and "," not in number.group(0) and float(number.group(0)) <= 100:
+        return f"{number.group(0)}% {base}"
+    return "named"
+
+
+# "Avnet's revenue accounted for 43%" gives a weight to a customer named elsewhere in the passage; alone it could be a
+# segment's revenue, so it never names a customer by itself.
+POSSESSIVE_SHARE = re.compile(rf"({NAME})\s?['\u2019]s\s+(?:(?:net|total|worldwide)\s+)?(?:revenues?|sales)\s+{SHARE_VERB}")
+ROLE_PATTERNS = (("customer", (*CUSTOMER_PATTERNS, POSSESSIVE_SHARE)), ("supplier", SUPPLIER_PATTERNS), ("competitor", COMPETITOR_PATTERNS),
+                 ("partner", PARTNER_PATTERNS))
+
+
+def _agreement_status(sentence: str) -> str:
+    return "terminated" if TERMINATED.search(sentence) else "proposed"
+
+
 def extract(text: str, issuer: str = "") -> list[Candidate]:
-    """Every candidate in the passage, one per (counterparty, role), from the first sentence that names it. The issuer's own
-    name is never a counterparty."""
+    """Every candidate in the passage, one per (counterparty, role): customers, suppliers, competitors and partners. Each
+    quotes the first sentence that names it, or a later one that gives it a stronger exposure. The issuer's own name is never
+    a counterparty."""
     own = issuer.lower().split()[0] if issuer else ""
-    found: dict[tuple[str, str], Candidate] = {}
+
+    def is_issuer(name: str) -> bool:
+        return bool(own) and name.lower().split()[0] == own
+    found: list[tuple[Candidate, Strength, bool]] = []
     for sentence in (part.strip() for part in SENTENCE_END.split(text)):
         if not sentence:
             continue
-        for role, patterns in (("customer", CUSTOMER_PATTERNS), ("supplier", SUPPLIER_PATTERNS)):
-            if role == "supplier" and NOT_SUPPLY.search(sentence):
-                continue
-            for pattern in patterns:
-                for match in (m for variant in dict.fromkeys((sentence, ASIDE.sub("", sentence))) for m in pattern.finditer(variant)):
-                    for name in _merge_suffixes(_names(match.group(1))):
-                        if own and name.lower().split()[0] == own:
+        for variant in dict.fromkeys((sentence, ASIDE.sub("", sentence))):
+            hits: list[tuple[str, Any, int, int, list[str]]] = []
+            for role, patterns in ROLE_PATTERNS:
+                if role == "supplier" and NOT_SUPPLY.search(sentence):
+                    continue
+                for pattern in patterns:
+                    for match in pattern.finditer(variant):
+                        if "party" in pattern.groupindex and match.group("party") not in ("us", "the Company") \
+                                and not is_issuer(match.group("party")):
                             continue
-                        key = (name.lower(), role)
-                        if key not in found:
-                            found[key] = Candidate(name, role, _status(sentence), _exposure(sentence) if role == "customer" else "named",
-                                                   sentence)
-    return _without_tails(list(found.values()))
+                        group = "name" if "name" in pattern.groupindex else 1
+                        capture = match.group(group)
+                        if role in ("competitor", "partner"):
+                            capture = UNSPLIT_SENTENCE.split(capture)[0]
+                        names = [n for n in _merge_suffixes(_names(capture)) if not is_issuer(n)]
+                        if role in ("competitor", "partner"):
+                            names = [LEADING_SUFFIX.sub("", n) for n in names]
+                            names = [n for n in names if not GENERIC_PLURAL.fullmatch(n) and sum(ch.isalpha() for ch in n) >= 2]
+                        hits.append((role, pattern, match.start(group), match.end(group), names))
+            spans = [(s, e, names) for _, _, s, e, names in hits]
+            for role, pattern, start, end, names in hits:
+                for name in names:
+                    if role in ("customer", "supplier"):
+                        exposure, strength = _exposure(variant, role, name, (start, end, names), spans)
+                    else:
+                        exposure, strength = "named", (0.0,)
+                    status = _agreement_status(sentence) if pattern is AGREEMENT else _status(sentence)
+                    found.append((Candidate(name, role, status, exposure, sentence), strength, pattern is POSSESSIVE_SHARE))
+    # One per name and role before merging names: the first sentence, unless a later one gives a stronger exposure.
+    named = [c for c, _, weight_only in found if not weight_only]
+    first: dict[tuple[str, str], tuple[Candidate, Strength]] = {}
+    for c, strength, weight_only in found:
+        if weight_only and not any(n.role == c.role and _same_name(n.counterparty, c.counterparty) for n in named):
+            continue
+        key = (c.counterparty.lower(), c.role)
+        if key not in first or _stronger(strength, first[key][1]):
+            first[key] = (c, strength)
+    return _without_tails(list(first.values()))
