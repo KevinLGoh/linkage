@@ -1,0 +1,10 @@
+{
+ "recorded": "2026-11-27",
+ "note": "The model arms' code tags (extract/arm_tags.py) before any row of relations_fresh.csv was labelled. Runs under these tags are its unbiased model scores. Written once.",
+ "tags": {
+  "llm": "code-6cafe492eecb",
+  "hybrid": "code-ace7ec110cba",
+  "verify": "code-ec04f5aff621",
+  "verify_rules": "code-eefdb9da21c0"
+ }
+}
