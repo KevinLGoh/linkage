@@ -13,7 +13,8 @@ and claim numbers. A claim whose verdict is missing, malformed or contradictory 
 as supported. Verdicts are cached per passage by prompt version, model, passage and claims, and only when every claim on
 the passage got a valid verdict, so a failed reply is asked again next run. The run stops before a request that could
 take spending past --budget; claims it did not reach are dropped and counted as unverified. The output, with every
-verdict and its reason beside the kept claims, goes to labels/runs/<sheet stem>/<arm>.verified.json."""
+verdict and its reason beside the kept claims, goes to labels/runs/<sheet stem>/<arm>_<model>_<code tag>.verified.json, the
+tag from extract/arm_tags.py."""
 
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ from typing import Any
 
 from ..annotation.check_relations import DEFAULT_SHEET, STATUSES, read_sheet
 from ..llm.model import END, PROFILES, TOOL_CALLS, Callbacks, ModelClient, Profile, Tokens, TurnRequest, cost_usd, user
-from . import llm_arm
+from . import arm_tags, llm_arm
 
 PROMPT_VERSION = "verify_v1"
 SUPPORTED, WRONG_STATUS = "supported", "wrong_status"
@@ -276,7 +277,9 @@ def main(argv: list[str] | None = None) -> int:
     if price is None:
         raise SystemExit(f"{args.model}: no prices known; pass --price-as, such as claude-haiku-5-5")
     result = verify(rows, predictions, client, model, price, args.budget, llm_arm.CACHE, args.batch_size)
-    out = llm_arm.run_path(args.sheet, f"{arm}.verified")
+    # The model and the code are in the name, so a run with another of either never overwrites this one.
+    code = arm_tags.tag("verify_rules" if args.rules else "verify")
+    out = llm_arm.run_path(args.sheet, f"{arm}_{model}_{code}.verified")
     out.write_text(json.dumps({"prompt_version": PROMPT_VERSION, "model": model, "source": str(args.predictions or "rules"),
                                "predictions": result["predictions"], "verdicts": result["verdicts"]}, indent=1, ensure_ascii=False) + "\n",
                    encoding="utf-8")

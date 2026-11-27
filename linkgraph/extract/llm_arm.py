@@ -21,6 +21,7 @@ from typing import Any
 from ..annotation.check_relations import DEFAULT_SHEET, ROLES, ROOT, STATUSES, read_sheet
 from ..annotation.check_truth import squeeze
 from ..llm.model import END, PROFILES, TOOL_CALLS, Callbacks, ModelClient, Profile, Tokens, TurnRequest, cost_usd, resolve, user
+from . import arm_tags
 from .rules import Candidate
 
 PROMPT_VERSION = "relations_v1"
@@ -169,7 +170,7 @@ def main(argv: list[str] | None = None) -> int:
     if price is None:
         raise SystemExit(f"{args.model}: no prices known; pass --price-as, such as claude-haiku-5-5")
     result = run(rows, client, model, price, args.budget)
-    out = run_path(args.sheet, f"llm_{PROMPT_VERSION}_{model}")
+    out = run_path(args.sheet, f"llm_{PROMPT_VERSION}_{model}_{arm_tags.tag('llm')}")
     out.write_text(json.dumps(result["predictions"], indent=1) + "\n", encoding="utf-8")
     print(f"{result['requests']} request(s), ${result['spent_usd']}, {result['dropped_quotes']} unsupported quote(s) dropped, {result['failed']} failed reply(ies), not cached. "
           f"Predictions: {out}\nScore them with: python3 -m linkgraph.annotation.score_relations --predictions {out}")

@@ -60,7 +60,7 @@ PATTERNS = "linkgraph.extract.pattern_speed"
 # The study period starts in 2009, so a registrant whose first 10-K came after 2016 is either young or a newer registrant
 # that took over the ticker; either way the owner looks before fetching it.
 LATE_START = 2016
-PREDICTIONS = re.compile(r"Predictions: (.+)$", re.MULTILINE)
+PREDICTIONS = re.compile(r"[Pp]redictions: (.+)$", re.MULTILINE)       # "Verified predictions:" from verify
 STOPPED = re.compile(r"^Stopped before .*$", re.MULTILINE)
 FAILED = re.compile(r"\b(\d+) failed\b")
 PARTIAL = re.compile(r"^Partial: .*$", re.MULTILINE)
@@ -267,25 +267,25 @@ class Runbook:
         for sheet in SHEETS:
             self.model_run(HYBRID, sheet, *spend)
             self.model_run(LLM_ARM, sheet, *spend)
-            self.model_run(VERIFY, sheet, "--rules", *spend, expected=RUNS / sheet.stem / "rules.verified.json")
+            self.model_run(VERIFY, sheet, "--rules", *spend)
         self.command(COMPARE, "--out", REPORT, outputs=(REPORT,))
         self.next_steps.append(f"Read {REPORT}: the plain LLM arm is the only unbiased one on the used holdout.")
         if any(w.startswith(("hybrid", "llm_arm", "verify")) for w in self.warnings):
             self.next_steps.append("Some model runs were partial: run models again, with a larger --budget if one stopped "
                                    "at the budget. Answers already given are cached and cost nothing.")
 
-    def model_run(self, module: str, sheet: Path, *args: object, expected: Path | None = None) -> None:
-        output = self.command(module, sheet, *args, outputs=(expected,) if expected else ())
+    def model_run(self, module: str, sheet: Path, *args: object) -> None:
+        """Each arm prints the file it wrote, whose name carries the model and the code version (extract/arm_tags.py)."""
+        output = self.command(module, sheet, *args)
         if self.dry_run:
             return
         name = module.rpartition(".")[2]
-        if expected is None:
-            printed = PREDICTIONS.search(output)
-            if not printed:
-                raise Stopped(f"{name} on {sheet.stem} printed no predictions path: read its output above")
-            path = Path(printed.group(1).strip())
-            if not (self.root / path).exists():
-                raise Stopped(f"{name} on {sheet.stem} finished but {path} is missing")
+        printed = PREDICTIONS.search(output)
+        if not printed:
+            raise Stopped(f"{name} on {sheet.stem} printed no predictions path: read its output above")
+        path = Path(printed.group(1).strip())
+        if not (self.root / path).exists():
+            raise Stopped(f"{name} on {sheet.stem} finished but {path} is missing")
         self.warnings += [f"{name} on {sheet.stem}: {w}" for w in partial_warnings(output)]
 
 

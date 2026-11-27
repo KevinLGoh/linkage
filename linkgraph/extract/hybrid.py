@@ -26,7 +26,7 @@ from ..annotation.check_relations import DEFAULT_SHEET, read_sheet
 from ..annotation.measure_semis import PERCENT
 from ..annotation.score_relations import rules_predictor, same_firm
 from ..llm.model import END, PROFILES, TOOL_CALLS, Callbacks, ModelClient, Profile, Tokens, TurnRequest, cost_usd, user
-from . import llm_arm, rules
+from . import arm_tags, llm_arm, rules
 
 PROMPT_VERSION = "relations_batch_v1"
 BATCH_SIZE = 15
@@ -186,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
     if price is None:
         raise SystemExit(f"{args.model}: no prices known; pass --price-as, such as claude-haiku-5-5")
     result = run(rows, client, model, price, args.budget)
-    out = llm_arm.run_path(args.sheet, f"hybrid_{PROMPT_VERSION}_{model}")
+    out = llm_arm.run_path(args.sheet, f"hybrid_{PROMPT_VERSION}_{model}_{arm_tags.tag('hybrid')}")
     out.write_text(json.dumps(result["predictions"], indent=1) + "\n", encoding="utf-8")
     print(f"{result['routed']} passage(s) routed, {result['requests']} request(s), ${result['spent_usd']}, {result['failed']} failed, "
           f"{result['dropped_quotes']} unsupported quote(s) dropped. Predictions: {out}\n"

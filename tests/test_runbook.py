@@ -66,7 +66,7 @@ class FakeRunner:
         elif module in (HYBRID, LLM_ARM):
             output += f"Predictions: {self.write(RUNS / Path(args[0]).stem / (module.rpartition('.')[2] + '.json'))}\n"
         elif module == VERIFY:
-            self.write(RUNS / Path(args[0]).stem / "rules.verified.json")
+            output += f"Verified predictions: {self.write(RUNS / Path(args[0]).stem / 'rules_m_code-000000000000.verified.json')}\n"
         return 0, output
 
     def modules(self):

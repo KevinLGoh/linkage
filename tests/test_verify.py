@@ -206,7 +206,9 @@ class MainTest(unittest.TestCase):
                 mock.patch.object(llm_arm, "client_for", lambda spec: (FakeClient(truthful), "m", PROFILES["claude-haiku-5-5"])), \
                 mock.patch("sys.stdout"):
             verify.main([str(sheet), "--predictions", str(source), "--model", "m", "--budget", "1"])
-        saved = json.loads((root / "runs" / "relations_holdout" / "hybrid_x.verified.json").read_text())
+        from linkgraph.extract import arm_tags
+        name = f"hybrid_x_m_{arm_tags.tag('verify')}.verified.json"     # the source, the model, then the code
+        saved = json.loads((root / "runs" / "relations_holdout" / name).read_text())
         self.assertEqual(saved["predictions"], {"h001": [claim("Apple Inc.")]})
         self.assertEqual([v["verdict"] for v in saved["verdicts"]["h001"]], ["supported", "not_stated"])
 
