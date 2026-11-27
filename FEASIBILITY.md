@@ -308,8 +308,7 @@ security, as the plan allows.
 **Waiting on:** the owner runs the fetch, which needs the SEC User-Agent, then judges the sheet:
 
 ```bash
-python3 -m linkgraph.annotation.resolve_semis --fetch     # SEC's name lists and matched registrants' histories
-python3 -m linkgraph.annotation.resolve_semis             # writes labels/resolution_dev.csv
+python3 -m linkgraph.annotation.runbook resolve           # fetch, write the sheet again while unjudged, rebuild the graph
 python3 -m linkgraph.annotation.resolve_semis --score     # after the verdict column is filled
 ```
 
@@ -421,7 +420,7 @@ evidence row by row:
 | Historical identities resolve reliably | The resolver and its rules are built; registrant chains and name changes found; precision not yet measured | **Open**: fetch and verdicts (item 7) |
 | Critical point-in-time tests pass | 13 of 13, including the plan's example and every update rule | **Met** |
 | Enough tradable relationships to justify expanding | 86% of filings linked, median 3 counterparties; tradable share not yet known | **Partly met**: needs items 1 and 7 |
-| The project fits the available budget | Extraction about $9 per 4,000 filings with the hybrid on Haiku 5.5, and $30–740 for a model on every passage; rules are free. No budget has been stated, and data subscriptions are not counted | **Likely met**: needs the owner's budget |
+| The project fits the available budget | Owner's budget (27 November 2026): $0 wherever possible, $10 at most, data subscriptions included. Rules are free; the hybrid on Haiku 5.5 costs about $9 per 4,000 filings; this round's model arms are capped at $9 (`--budget 1`, nine runs) and should cost cents; a model on every passage ($30–740) does not fit, and neither does a paid price source | **Met** for Phase 1 with rules or the hybrid on Haiku-class models. Phase 2 must use free price data, so it runs as an exploratory test with its survivorship bias stated |
 | A credible experiment is possible with the data available | Specification drafted; power depends on linked stocks per month | **Open**: a price source and an E2 benchmark without premium data, then sign-off |
 
 Nothing found so far says the project cannot work, but extraction accuracy is the open risk. On unseen filings the rules
@@ -508,8 +507,8 @@ before it starts.
   held out.
 - **Resolution sheet, regenerated:** subsidiaries are now left off, being the issuer's own entities, so it holds 297
   mentions of customers, suppliers, rivals and partners, 72 of them resolved to one registrant. The submission histories
-  were fetched for the earlier, longer list, so some new matches show no registrant name yet: run `resolve_semis --fetch`
-  once more before judging.
+  were fetched for the earlier, longer list, so some new matches show no registrant name yet: run `runbook resolve`
+  before judging, which fetches again and writes the sheet afresh.
 - **Extraction after the holdout:** exposure is read per firm, the latest period and its own base (agreement on matched
   development links rose from 66% to 100%, in-sample), and new rules read rivals ("we compete with", "our competitors
   include") and partners (joint ventures, alliances, proposed mergers) where the issuer is a party. No labelled
@@ -520,6 +519,9 @@ before it starts.
     5 minutes, so a rerun retries it.
   - Two fetches run at once had collided on the same temporary files. A fetch and the runbook now each hold a lock.
   - The quote checker read only the sampled manifest; it now reads the all-years one too.
+  - The fresh holdout's one unbiased rules score is protected: the rules' predictions on it were saved before labelling,
+    and `score_relations --save` now refuses to overwrite a saved run. `compare_arms` shows the frozen row on the fresh
+    sheet, and `score_relations` on that sheet names the frozen file once `rules.py` has changed.
   - A check for slow patterns, `python3 -m linkgraph.extract.pattern_speed` (and `tests/test_pattern_speed.py`), runs every
     extraction pattern over adversarial text in a worker it kills after 5 seconds, and reports exponential backtracking or
     time growing far faster than the text. It catches the pattern that hung the pass. Among the 88 current patterns it finds
@@ -534,14 +536,18 @@ before it starts.
 
 1. Done: the 167 development rows and the 103 first-holdout rows are labelled and scored.
 2. Done: the SEC fetches, by the runbook.
-3. Run `resolve_semis --fetch` once more (it now also saves the corpus registrants' histories). The sheet refuses to be
-   overwritten, so to fill its 34 missing registrant names, move `labels/resolution_dev.csv` away (it has no verdicts yet)
-   and run `resolve_semis` again. Then fill the verdict column and run `resolve_semis --score`. Rebuild the graph after the
-   fetch (`runbook sec` or `store.load --replace`) so IDT's former names take effect.
+3. Run `python3 -m linkgraph.annotation.runbook resolve`. It fetches SEC's name lists and the registrants' histories (the
+   corpus registrants' own included), writes `labels/resolution_dev.csv` again while it holds no verdicts or notes, which
+   fills its 34 missing registrant names, and rebuilds and re-exports the all-years graph so IDT's former names take
+   effect. It prints the old and new counts of resolved mentions. Then fill the verdict column and run
+   `resolve_semis --score`. A sheet with any verdict or note is never rewritten.
 4. Label the 113 rows of the fresh holdout, `labels/relations_fresh.csv`, the same way.
 5. With a model id and key: `runbook models --model openrouter:<model id> --price-as claude-haiku-5-5 --budget 1`, then read
    `labels/runs/compare_arms.md`. It runs the three arms on all three sheets, the fresh holdout included (up to nine times
    the budget). The arms read only the rows' text, so they can run before the fresh sheet is labelled. Their scores on it
-   appear once it is. The first comparison after labelling is the fresh sheet's one unbiased score of the rules.
+   appear once it is. The rules' predictions on the fresh sheet were frozen before any row was labelled
+   (`labels/predictions_rules_fresh.json`, under the rules hash it was drawn with). The comparison shows them as
+   "rules, frozen" beside the live rules. While `rules.py` is unchanged the two rows agree, and both are the unbiased
+   score. Once it changes, the live row is marked "changed since the freeze", and only the frozen row stays unbiased.
 6. Before Phase 2: choose how it gets prices with delisted firms (item 1), and the E2 benchmark (item 2).
 7. Review `RESEARCH.md`, replace its WRDS fields with the chosen sources, and sign it off.
