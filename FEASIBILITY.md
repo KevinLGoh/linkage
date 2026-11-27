@@ -663,6 +663,44 @@ before it starts.
     (57/89, 57/83, 50/57), the improved rules find four more links, with five fewer false links (27 from 32) and nine more statuses
     right. Most false links are in the `rules_v2` frame (8 of 13 customers and 11 of 13 suppliers wrong) and in tables
     (5 of 21). This score is provisional and is not a Gate 0 figure.
+- **Third rules round and resolution** (branch `feat/phase-1-rule-and-resolution-fixes`, 27 November 2026). Tuned on
+  the development sheet; the first holdout was a no-regression check only, and nothing was run on the fresh sheet. None of
+  these figures is unbiased: the new draw measures them.
+  - *Slow pattern* (step 5): the share-subject pattern restarted at every name of a long list, so it was quadratic. It now
+    consumes a list that no share follows in one step, which is exact, since a match from a later name would also extend
+    one from the first. Predictions on both used sheets are byte-identical before and after, and so are its matches on all
+    132,908 sentence variants of the sampled corpus. `KNOWN_SLOW` is empty, and the speed check finds no slow pattern.
+  - *Name faults* (step 6): a sentence no longer ends before a legal form, so "Sdn. Bhd." and "Pte. Ltd." names stay
+    whole; a leading "-based" descriptor is dropped; a quoted short form is stripped from table cells; a bare or unspaced
+    "Customer/licensee" row is anonymous. Business segments are dropped by a short list of words the development filings
+    show (Analog, Embedded Processing, "Item 1. Business"), since nothing in such a sentence tells a segment from a
+    customer; a segment outside the list is still read as a firm. No sheet score moved. On all years of the development
+    filings, 10 filings changed, each for the better on reading.
+  - *Share pairing* (step 7): a figure belongs to the whole subject of its share verb, read back from the verb, not only to
+    the names the patterns matched. A supply chain ("Hon Hai …, its affiliates and other suppliers to Apple Inc.") is one
+    owner. A figure several firms share is none of theirs: their exposure is blank, following ANNOTATION.md, Groups, and
+    dev row r053; its year still dates the link. Where ANNOTATION.md is silent, a bare 10% threshold holds for each firm of
+    the subject unless the sentence says together, collectively, combined or aggregate, and figures listed against the
+    years after them are the group's ("A and B accounted for 15% and 12% in 2022 and 2021" now reads as shared). The
+    owner has not yet confirmed these three readings. Dev is unchanged; the first holdout gains two exposures, from the
+    Qualcomm text that was the known example. On 345 corpus filings outside the fresh holdout, 54 links change and no firm
+    is new or gone. Left wrong: firms the patterns never match ("revenues from HTC constituted …"), Qualcomm 2020's
+    "combined" OPPO and vivo, and per-year pairs of figures.
+  - *Third-party deals and supply* (step 8): an acquirer named before "to acquire" is the party, so "a definitive
+    agreement for Intel to acquire LSI's Axxia business" gives Avago no partner. For the supply patterns that do not say
+    who takes the supply, a passive agent, else a possessive on the supply, else the nearest subject in the clause decides,
+    and no subject means the issuer; "Intel notified us of its election to receive supply from IMFT" gives Micron no
+    supplier. Neither case is on a sheet, so no score moved. On 345 corpus filings, 15 passage links are gone, none new,
+    all read and all wrong. Left: counterparties to an agreement the issuer signed stay proposed partners even where a third
+    party is the acquirer.
+  - *Resolution coverage* (step 9, `resolve_semis` only; the graph loader's own resolver is unchanged): SEC names are
+    compared without their state of incorporation, "Incorporated" or a dotted legal form, keeping "/ADR". A name holds
+    only over its own dates, and a registrant with no ticker today has no name past its last annual report plus 456 days.
+    A small dated alias table (16 entries, each citing its source on the development sheet or its ticker) covers
+    abbreviations. Against the owner's verdicts, confirmed coverage is 69/114, from 70 (SailPoint's 2025 name no longer
+    matches a 2019 mention), with one wrong match. 26 rows newly resolve and await the owner's verdict; if all are right,
+    coverage is 95/114 (83%). Matching past registrants is built behind `--past-registrants` but off: on the saved
+    histories it resolves only Altera, Atmel, IDT, Microsemi and Cavium, which the owner judged should_abstain.
 - **Pre-registered follow-up: the semantic check on the hybrid's output** (written and committed before it is run).
   - *Why it is not unbiased:* it was chosen after four arms (rules, hybrid, model alone, rules with the check) had been
     scored on the fresh holdout, because their results suggest the combination. Its fresh score is therefore
