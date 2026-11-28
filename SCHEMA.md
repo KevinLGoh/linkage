@@ -200,9 +200,9 @@ What each step records:
 
 | Step | Records | Does not record |
 | --- | --- | --- |
-| `corpus_links.py` partial file | `rules_sha256` in its header line, to refuse resuming under other rules | — |
+| `corpus_links.py` partial file | `rules_sha256`, and the index and passage ruleset, in its header line, to refuse resuming under other rules or with passage ids of another index | — |
 | `corpus_links.py` link file, before 28 November 2026 | Per link: `source` (text, table, xbrl, ex21), `source_check`, names, quote, dates | The extractor, any rules hash or code tag, any model |
-| `corpus_links.py` link file, since | Per slot also `extraction`: `{"extractor": "rules", "rules_sha256": ...}` | A code tag (the rules extractor has none); hashes of the other code it runs |
+| `corpus_links.py` link file, since | Per slot also `extraction`: `{"extractor": "rules", "rules_sha256": ..., "index": "source_index_v2", "passages": "passages_v1"}`. The last two say what each link's `narrative_id` is an id of; a record with neither does not say: two such files exist, one with `narrative_v3` ids and one with ids of `source_index_v1` | A code tag (the rules extractor has none); hashes of the other code it runs |
 | `store/load.py` | Per document a `document_extractions` row; per LLM link with them, its model and prompt version | Anything the link file does not carry, apart from the load-time values below |
 
 A slot's own `extraction` record is used whole, marked `extraction`; a value it leaves out stays empty. Without it, the
@@ -335,6 +335,10 @@ largest Louvain communities, giving more even ones.
   freeze manifest pins the `RULESET` names, not the check modules' files, which its pipeline closure does not reach.
 - Extraction identity recorded at load is weaker than at extraction: it names the rules present when the graph was loaded,
   which need not be those that extracted the links. Every link file written before 28 November 2026 gives only that.
+- The graph does not store which index and passage ruleset an assertion's `narrative_id` belongs to. Only the link file
+  says, in each slot's `extraction`, and the graph names that file by `links_sha256`. Three kinds of id exist: `narrative_v3`
+  in every graph built before 28 November 2026, and `passages_v1` on `source_index_v1` or on `source_index_v2` since
+  (`PARSER_PLAN.md`). A graph without its link file cannot say which it holds.
 - `rules_sha256` covers `extract/rules.py` alone, not the table, Exhibit 21, XBRL and passage code that `corpus_links.py`
   also runs, nor `corpus_links.py` itself. The rules extractor has no code tag in `arm_tags.py`.
 - The LLM path (`assertion_models`, an arm as extractor) is exercised only by synthetic links in tests: no link file holds

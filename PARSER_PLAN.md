@@ -103,7 +103,29 @@ name is part of a block's id. Commit `388d070` is the last where v1 is the index
 
     python -m linkgraph.benchmarks.parsing.passage_map --manifest linkgraph/annotation/semis_all_manifest.json --from-map passage_map_semis_all.json --sample 0 --jobs 6 --out passage_map_semis_all_v2.json
 
-Until it is run for a corpus, that corpus's stored ids reach v1 passages only. Once the stored ids are mapped or the graph is rebuilt, the two v1 rules and `index="source_index_v1"` can be deleted.
+Until it is run for a corpus, that corpus's stored ids reach v1 passages only. A rebuilt graph holds current ids, but the Gate 1 sheets do not change with it: they name passages in 270 filings by older ids. So the two v1 rules and `index="source_index_v1"` stay until the sheets' ids are mapped or the sheets are drawn again.
+
+**The graph on the new pipeline: tried on 20 filings, not yet rebuilt** (28 November 2026)
+
+The whole chain was run on the 20 filings of the stage-two sample, into a scratch directory: `corpus_links`, `store.load`, `store.export` at the three cutoffs, and `checks.graph_checks --write`. No code of the chain needed a change to run on `source_index_v2`.
+
+- **Links.** 897 links, the same 897 as the same filings give on `source_index_v1` (`semis_all_links_new_parser.json`, same rules hash): every field of every link is equal apart from `narrative_id`. 248 links name a passage, and each v1 id reaches its v2 id through the map; the other 649 are Exhibit 21 and XBRL links, which name none. Two runs on v2 give the same links.
+- **Graph.** Loaded with one ingestion time, the v1 and the v2 links give the same 20 documents, 800 relationships and 890 assertions, row for row, apart from `narrative_id` and the hash of the links file. The three exports are the same bytes. The entity and temporal checks give the same report: entity 842 pass, 40 fail, 8 not checked; temporal 228 pass, 662 not checked. The 40 failures are names that are no names (a column header, a footnote number, a region).
+- **What a rebuild now stores.** `document_extractions` has a row for each of the 20 documents, recorded at extraction, and `check_outcomes` 890 rows for each check. A second `--write` adds none.
+- **Against `graph/semis_all.sqlite`,** which the old parser and an older loader built, for the same 20 filings and by name: 856 assertions the same of 875 old and 890 rebuilt. Every text and XBRL link is the same. One table link is gone, whose "customer" was the label "Percentage of gross accounts receivable". The rest is Exhibit 21: 18 old names and 34 new, the kind of difference already counted over the corpus in the table above. The 34 are 29 different names: 10 are a name now read apart from its jurisdiction; 9 are subsidiaries the old graph lacked (of Entegris, Photronics and Texas Instruments); 9 are header cells and footnote numbers read as names, which the entity check fails; one name is cut short ("Benchmarq Microelectronics Corporation of").
+- **A graph of 20 filings is not a part of the whole graph.** 33 assertions sit on a `name:` node where the whole graph has a `business:` node, because the loader takes a registrant's names and their dates from the filings it is given. It is the same on v1 and v2.
+- **Time.** 4.2 seconds a filing on a first read and 1.9 with edgartools' readings kept, one process: about 25 to 50 minutes for the 741.
+
+`corpus_links` now writes the index and the passage ruleset into each filing's `extraction` record, and refuses to carry on from a partial file written on another index. The graph itself does not store them (`SCHEMA.md`, Known gaps).
+
+The rebuild of the 741 filings, under new names beside the old files (the export once for each cutoff: 2015-01-01, 2020-01-01, 2025-01-01):
+
+    LINKGRAPH_HINTS_CACHE=1 python -m linkgraph.annotation.corpus_links --manifest semis_all_manifest.json --links semis_all_links_source_index_v2.json
+    python -m linkgraph.store.load --db linkgraph/annotation/graph/semis_all_source_index_v2.sqlite --links linkgraph/annotation/semis_all_links_source_index_v2.json --manifest linkgraph/annotation/semis_all_manifest.json
+    python -m linkgraph.store.export --db linkgraph/annotation/graph/semis_all_source_index_v2.sqlite --cutoff 2025-01-01 --out linkgraph/annotation/graph/semis_all_source_index_v2_2025-01-01.gexf
+    python -m linkgraph.checks.graph_checks --db linkgraph/annotation/graph/semis_all_source_index_v2.sqlite --write
+
+`annotation/runbook.py` is not the way to do it: its names are `semis_all_links.json` and `graph/semis_all.sqlite`, which it writes over. `score_recall.py` and `eval_sheets.py` hold the Gate 1 sheets to `semis_all_links.json` by its hash, so the rebuilt files cannot take those names without ending that freeze. Whether they do is the owner's.
 
 **Not done**
 
