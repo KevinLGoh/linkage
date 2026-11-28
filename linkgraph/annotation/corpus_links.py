@@ -17,13 +17,13 @@ import signal
 import sys
 import time
 from collections import Counter, defaultdict
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
 from ..checks import check_citations
 from ..checks.source import MAX_CITATIONS
-from .. import pipeline
+from .. import pipeline, validate
 from ..extract import hybrid, llm_arm, rules
 from ..extract.subsidiaries import subsidiaries
 from ..extract.tables import customer_tables
@@ -97,7 +97,10 @@ def filing_links(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
         "keyword_filtered": {"passages": len(keyword), "passage_tokens": sum(llm_arm.estimate_tokens(p.text) for p in keyword)},
         "hybrid": {"passages": len(to_model), "passage_tokens": sum(llm_arm.estimate_tokens(p.text) for p in to_model)},
     }
-    return {"links": links, "economics": economics, "inline_xbrl": xbrl is not None}
+    checked = validate.validate(read, "10-K", date.fromisoformat(entry["filing_date"]) if entry.get("filing_date") else None)
+    return {"links": links, "economics": economics, "inline_xbrl": xbrl is not None,
+            "validation": {"validator": checked.validator, "status": checked.status,
+                           "findings": dict(Counter(finding.code for finding in checked.findings)), "notes": list(read.notes)}}
 
 
 def coverage(filings: dict[str, Any]) -> dict[str, Any]:

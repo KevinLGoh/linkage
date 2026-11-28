@@ -14,7 +14,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from . import pipeline
+from . import pipeline, validate
 from .core.errors import LinkgraphError
 from .core.refs import Document, FilingId, SourceRef
 from .parsing.document import NarrativeBlock, NarrativeDocument
@@ -127,6 +127,10 @@ def _document_notes(documents: Sequence[LoadedDocument]) -> list[str]:
     # offsets are still right, but passage order may not follow the document.
     notes += [f"{d.source.name}: some passages are out of source order, probably from damaged table markup, so do not rely on their order"
               for d in html if order_problems(d.read.index) or overlap_problems(d.read.index)]
+    # What the validator found of edgartools' reading of each document: tables it has not, a contents page it did not use.
+    notes += [f"{d.source.name}: {finding.detail}" for d in html
+              for finding in validate.validate(d.read, d.read.sections.form if d.read.sections is not None else "").findings
+              if finding.check == "reader"]
     return notes
 
 
