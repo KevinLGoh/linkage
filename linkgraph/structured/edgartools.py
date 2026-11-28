@@ -11,6 +11,7 @@ import importlib
 import os
 import re
 from dataclasses import dataclass
+from importlib import metadata
 from typing import Any, Mapping
 
 from ..core.errors import LinkgraphError
@@ -18,11 +19,18 @@ from ..sources.sec import cache as _cache
 
 SOURCE = "edgartools"
 PINNED_VERSION = "6.4.0"
+# The dependencies of edgartools that its section and fact readers import, each pinned in requirements-structured.txt at
+# the version the section join was measured under. A later install could otherwise bring another lxml unnoticed.
+PINNED_DEPENDENCIES = ("httpx2", "lxml", "pandas", "pyarrow", "rich")
 _REPEATED, _ATOMIC = "^(?:", "^(?>"
 OPENING_CHARACTERS = 48     # letters and digits of a section's opening text kept for the join
 # Where edgartools writes, and the directory each gets under the project's cache when the variable is unset. Unset,
 # both go under the home directory.
 _DIRECTORIES = {"EDGAR_LOCAL_DATA_DIR": "data", "EDGAR_CACHE_DIR": "cache"}
+
+
+class NotInstalled(LinkgraphError):
+    """edgartools cannot be imported. Unlike the other refusals here, a caller may report this as a branch that is absent."""
 
 
 def _writable_directories() -> None:
@@ -43,14 +51,15 @@ def _library() -> Any:
     """edgartools, refused at any version but the pinned one, because its output feeds stored results.
 
     Raises:
-        LinkgraphError: it is not installed, another version is, or it has nowhere to write.
+        NotInstalled: it is not installed.
+        LinkgraphError: another version is, or it has nowhere to write.
     """
     _writable_directories()
     try:
         library = importlib.import_module("edgar")
     except ImportError as exc:
-        raise LinkgraphError(f"edgartools is not installed. The structured branch needs edgartools=={PINNED_VERSION}: "
-                             "pip install -r linkgraph/requirements-structured.txt") from exc
+        raise NotInstalled(f"edgartools is not installed. The structured branch needs edgartools=={PINNED_VERSION}: "
+                           "pip install -r linkgraph/requirements-structured.txt") from exc
     found = getattr(library, "__version__", None)
     if found != PINNED_VERSION:
         raise LinkgraphError(f"edgartools {found} is installed, but the pipeline is pinned to {PINNED_VERSION}. A new release "
@@ -83,6 +92,16 @@ def version() -> str:
     return _library().__version__
 
 
+def dependency_versions() -> tuple[tuple[str, str | None], ...]:
+    """The installed version of each of PINNED_DEPENDENCIES, None for one not installed, as a result records them."""
+    def installed(name: str) -> str | None:
+        try:
+            return metadata.version(name)
+        except metadata.PackageNotFoundError:
+            return None
+    return tuple((name, installed(name)) for name in PINNED_DEPENDENCIES)
+
+
 def _alnum(text: str) -> str:
     return "".join(c for c in text if c.isalnum())
 
@@ -105,6 +124,7 @@ class SectionHints:
     version: str
     form: str
     hints: tuple[SectionHint, ...]
+    dependencies: tuple[tuple[str, str | None], ...] = ()      # dependency_versions() where edgartools read the hints
 
 
 def _anchor(section: Any, name: str) -> str | None:
@@ -137,7 +157,7 @@ def section_hints(html: str, form: str) -> SectionHints:
     parsed = documents.HTMLParser(documents.ParserConfig(form=form)).parse(html)
     hints = tuple(SectionHint(str(name), str(section.detection_method), _anchor(section, name), _opening(section))
                   for name, section in parsed.sections.items())
-    return SectionHints(SOURCE, library.__version__, form, hints)
+    return SectionHints(SOURCE, library.__version__, form, hints, dependency_versions())
 
 
 def _fact(fact: Any) -> dict[str, Any]:
@@ -157,7 +177,7 @@ def inline_facts(sources: Mapping[str, str]) -> dict[str, Any]:
     library = _library()
     reader = importlib.import_module("edgar.documents.inline_xbrl_set")
     parsed = reader.parse_inline_xbrl_set(dict(sources))
-    return {"source": SOURCE, "version": library.__version__,
+    return {"source": SOURCE, "version": library.__version__, "dependencies": dict(dependency_versions()),
             "facts": {name: [_fact(fact) for fact in document.xbrl_facts] for name, document in parsed.items()}}
 
 

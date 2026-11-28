@@ -38,12 +38,19 @@ ALL = (hint("part_i_item_1", "1", "i1"), hint("part_i_item_1a", "1A", "i1a"), hi
        hint("part_ii_item_8", "8", "i8"))
 
 
-def joined(hints, version: str = "6.4.0", form: str = "10-K"):
-    raw = filing_html()
+def with_decoy(anchor: str) -> bytes:
+    """The filing with a cover page ahead of it whose first paragraph carries `anchor` too, far from any item's text."""
+    cover = f'<p id="{anchor}">Cover page</p>' + "".join(f"<p>Cover paragraph {n} of the filing, which says nothing of any item.</p>"
+                                                         for n in range(30))
+    return filing_html().replace(b"<body>", f"<body>{cover}".encode(), 1)
+
+
+def joined(hints, version: str = "6.4.0", form: str = "10-K", raw: bytes | None = None, dependencies=()):
+    raw = filing_html() if raw is None else raw
     document = extract(Document.of("https://www.sec.gov/Archives/edgar/data/1/x.htm", "x.htm", raw, FILING), role="primary_html")
     narrative = extract_narrative([document], form=form)
     result = sections.join(content=raw, document=document, sections=narrative.sections, texts=sections.block_texts(raw),
-                           hints=SectionHints("edgartools", version, form, tuple(hints)))
+                           hints=SectionHints("edgartools", version, form, tuple(hints), dependencies))
     return result, document, narrative
 
 
@@ -78,6 +85,26 @@ class Agreement(unittest.TestCase):
     def test_an_anchor_whose_text_is_not_found_keeps_the_anchors_block(self):
         result, _, _ = joined([hint("part_ii_item_7", "7", "i7", opening="Nothingthatappearsinthefiling")])
         self.assertEqual(result.rows[0].mapping_method, "anchor_only")
+        self.assertEqual(result.rows[0].anchor_tag, 0)
+
+    def test_of_several_tags_with_the_anchor_the_first_the_text_confirms_is_used(self):
+        result, document, narrative = joined([hint("part_ii_item_7", "7", "i7")], raw=with_decoy("i7"))
+        row = result.rows[0]
+        self.assertEqual((row.anchor_matches, row.anchor_tag, row.mapping_method), (2, 1, "duplicate_anchor_text_confirmed"))
+        self.assertEqual((row.agreement, row.anchor_to_block), ("same_block", 0))
+        self.assertEqual(row.block_id, next(s.start_block_id for s in narrative.sections if s.key == "item_7"))
+
+    def test_of_several_tags_none_confirmed_the_first_is_kept(self):
+        result, _, _ = joined([hint("part_ii_item_7", "7", "i7", opening="Nothingthatappearsinthefiling")], raw=with_decoy("i7"))
+        row = result.rows[0]
+        self.assertEqual((row.anchor_matches, row.anchor_tag, row.mapping_method, row.block_order), (2, 0, "duplicate_anchor_only", 0))
+
+    def test_text_as_near_before_the_anchor_as_after_it_is_taken_after(self):
+        # The same paragraph closes Item 7 and opens Item 8, one block either side of Item 8's heading.
+        result, document, narrative = joined([hint("part_ii_item_8", "8", "i8", opening=sections.alnum(LONG)[:48])])
+        row = result.rows[0]
+        start = next(s.start_order for s in narrative.sections if s.key == "item_8")
+        self.assertEqual((row.block_order, row.anchor_to_block, row.delta_blocks, row.local_section_there), (start + 1, 1, 1, "item_8"))
 
 
 class Disagreement(unittest.TestCase):
@@ -125,8 +152,15 @@ class Record(unittest.TestCase):
         self.assertEqual(first.digest, again.digest)
         self.assertNotEqual(first.digest, other.digest)
         mapping = first.to_mapping()
-        self.assertEqual((mapping["mapper"], mapping["source"], mapping["source_version"]), (sections.MAPPER, "edgartools", "6.4.0"))
+        self.assertEqual((mapping["mapper"], mapping["source"], mapping["source_version"]), ("section_join_v2", "edgartools", "6.4.0"))
         self.assertEqual((mapping["block_ruleset"], mapping["narrative_ruleset"]), ("unstructured_v3", "narrative_v3"))
+
+    def test_the_dependency_versions_are_recorded_and_enter_the_digest(self):
+        first, _, _ = joined(ALL, dependencies=(("lxml", "6.2.0"), ("pandas", "3.1.1")))
+        other, _, _ = joined(ALL, dependencies=(("lxml", "6.1.3"), ("pandas", "3.1.1")))
+        self.assertEqual(first.to_mapping()["source_dependencies"], {"lxml": "6.2.0", "pandas": "3.1.1"})
+        self.assertNotEqual(first.digest, other.digest)
+        self.assertEqual(joined(ALL)[0].to_mapping()["source_dependencies"], {})
 
     def test_block_texts_from_another_parse_are_refused(self):
         raw = filing_html()

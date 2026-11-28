@@ -8,6 +8,13 @@ The result is an audit. It moves no passage to another section, and a passage st
 suggested here. Every difference in where a section starts is recorded with its size, because the size at which a
 difference matters is not yet decided.
 
+section_join_v2 differs from v1 in two ways, both found by reading the rows of the 741 filings of the semiconductor
+corpus. Where several tags carry the anchor, as when a filer gives the same id to several places, v1 took the first tag
+and v2 takes the first whose neighbourhood opens with the section's text, so `anchor_tag` names the one used. And where
+the opening text is found as near after the anchor as before it, as with the same sentence under each Part III item, v2
+takes the block after it, since a section's text follows its anchor; v1 took the one before. The record also names the
+installed versions of the dependencies of edgartools that requirements-structured.txt pins, and they enter its digest.
+
     python -m linkgraph.structured.sections --manifest linkgraph/annotation/semis_all_manifest.json --out joins.json
 """
 
@@ -43,7 +50,7 @@ from ..sources.sec.delivery import content_sha256, without_delivery_script
 from . import edgartools as _edgartools
 from .edgartools import SectionHints
 
-MAPPER = "section_join_v1"      # a change to the matching below is a new mapper, since it changes rows for the same inputs
+MAPPER = "section_join_v2"      # a change to the matching below is a new mapper, since it changes rows for the same inputs
 HEAD = 24                       # letters and digits of a section's opening text that must match a block's
 NEAR = (-6, 16)                 # blocks before and after the anchor's block searched for that text
 MINIMUM_OPENING = 8
@@ -52,7 +59,8 @@ MINIMUM_OPENING = 8
 _FRIENDLY = {"business": "1", "risk_factors": "1A", "mda": "7", "financial_statements": "8", "properties": "2",
              "legal_proceedings": "3", "market_risk": "7A", "controls_procedures": "9A"}
 
-# Mapping methods that never occurred on the 51 filings the mapper was first run on, so no row of theirs has been checked.
+# Mapping methods that never occurred on the 51 filings the mapper was first run on. On the 741 filings of the
+# semiconductor corpus they mapped 47 rows under v1, every one read by hand, so these are rare rather than unchecked.
 UNTESTED = ("duplicate_anchor_only", "text_ambiguous", "unresolved")
 
 
@@ -106,6 +114,7 @@ class SectionRow:
     detection_method: str
     anchor_id: str | None
     anchor_matches: int | None          # tags in the original bytes that carry the anchor
+    anchor_tag: int | None              # which of those tags was used, counted from 0 in byte order
     anchor_shared_by: int | None        # edgartools sections that gave this same anchor
     mapping_method: str
     block_id: str | None
@@ -130,6 +139,7 @@ class SectionJoin:
     mapper: str
     source: str                         # the structured branch's library
     source_version: str
+    source_dependencies: Mapping[str, str | None]       # installed versions of the library's pinned dependencies
     form: str
     document: str
     content_sha256: str
@@ -142,14 +152,16 @@ class SectionJoin:
     digest: str                         # over everything above, so a rerun on the same inputs gives the same digest
 
     def to_mapping(self) -> dict[str, Any]:
-        return {**_content(self.mapper, self.source, self.source_version, self.form, self.document, self.content_sha256,
-                           self.block_ruleset, self.narrative_ruleset, self.rows, self.local_only, self.warnings, self.notes),
+        return {**_content(self.mapper, self.source, self.source_version, self.source_dependencies, self.form, self.document,
+                           self.content_sha256, self.block_ruleset, self.narrative_ruleset, self.rows, self.local_only,
+                           self.warnings, self.notes),
                 "digest": self.digest}
 
 
-def _content(mapper, source, source_version, form, document, content_hash, block_ruleset, narrative_ruleset, rows, local_only,
-             warnings, notes) -> dict[str, Any]:
-    return {"mapper": mapper, "source": source, "source_version": source_version, "form": form, "document": document,
+def _content(mapper, source, source_version, source_dependencies, form, document, content_hash, block_ruleset,
+             narrative_ruleset, rows, local_only, warnings, notes) -> dict[str, Any]:
+    return {"mapper": mapper, "source": source, "source_version": source_version,
+            "source_dependencies": dict(source_dependencies), "form": form, "document": document,
             "content_sha256": content_hash, "block_ruleset": block_ruleset, "narrative_ruleset": narrative_ruleset,
             "rows": [row.to_mapping() for row in rows], "local_only": [dict(entry) for entry in local_only],
             "warnings": [dict(warning) for warning in warnings], "notes": list(notes)}
@@ -207,6 +219,10 @@ def join(*, content: bytes, document: UnstructuredDocument, sections: Sequence[S
         candidates = range(len(blocks)) if around is None else range(max(0, around + NEAR[0]), min(len(blocks), around + NEAR[1]))
         return [i for i in candidates if squeezed[i] and opening(i).startswith(head[:HEAD])]
 
+    def nearest(found: list[int], around: int) -> int:
+        # Of two blocks as near, the one after the anchor, which a section's text follows.
+        return min(found, key=lambda i: (abs(i - around), i < around))
+
     ordered = sorted(sections, key=lambda section: section.start_order)
     starts = [section.start_order for section in ordered]
     local: dict[str, list[Section]] = {}
@@ -229,19 +245,23 @@ def join(*, content: bytes, document: UnstructuredDocument, sections: Sequence[S
         if item in seen and hint.detection_method != "toc":
             continue            # a second, weaker detection of an item already named
         seen.add(item)
-        anchor_block = matches = None
+        anchor_block = matches = tag = None
+        tag_blocks: list[int] = []
         if hint.anchor_id:
             anchors_used[hint.anchor_id] += 1
             offsets = anchor_offsets(content, hint.anchor_id)
             matches = len(offsets)
-            if offsets and blocks:
-                anchor_block = min(bisect.bisect_right(ends, offsets[0]), len(blocks) - 1)
+            if blocks:
+                tag_blocks = [min(bisect.bisect_right(ends, offset), len(blocks) - 1) for offset in offsets]
         final = None
-        if anchor_block is not None:
-            near = confirm(hint.opening, anchor_block)
+        if tag_blocks:
             duplicate = "" if matches == 1 else "duplicate_"
+            # The first tag the opening text confirms; with none, the first tag, as in v1.
+            confirmed = ((i, confirm(hint.opening, block)) for i, block in enumerate(tag_blocks))
+            tag, near = next(((i, found) for i, found in confirmed if found), (0, []))
+            anchor_block = tag_blocks[tag]
             if near:
-                final, method = min(near, key=lambda i: abs(i - anchor_block)), f"{duplicate}anchor_text_confirmed"
+                final, method = nearest(near, anchor_block), f"{duplicate}anchor_text_confirmed"
             else:
                 final, method = anchor_block, f"{duplicate}anchor_only"
         else:
@@ -261,7 +281,7 @@ def join(*, content: bytes, document: UnstructuredDocument, sections: Sequence[S
         agreement = ("unresolved" if final is None else "no_local_section" if best is None
                      else "same_block" if delta_blocks == 0 else "different_block")
         drafts.append({"external_section": hint.name, "item": item, "detection_method": hint.detection_method,
-                       "anchor_id": hint.anchor_id, "anchor_matches": matches, "mapping_method": method,
+                       "anchor_id": hint.anchor_id, "anchor_matches": matches, "anchor_tag": tag, "mapping_method": method,
                        "block_id": None if final is None else blocks[final].block_id, "block_order": final,
                        "byte_start": None if final is None else blocks[final].span.start,
                        "byte_end": None if final is None else blocks[final].span.end,
@@ -280,8 +300,8 @@ def join(*, content: bytes, document: UnstructuredDocument, sections: Sequence[S
     if any(row.local_candidates > 1 for row in rows):
         notes.append("an item with several local sections, such as a pointer and its target, was compared with the nearest one, which favours agreement")
     warnings = tuple(_warnings(rows, local_only))
-    fields = (MAPPER, hints.source, hints.version, form, document.source.name, document.content_sha256, document.ruleset,
-              NARRATIVE_RULESET, rows, local_only, warnings, tuple(notes))
+    fields = (MAPPER, hints.source, hints.version, dict(hints.dependencies), form, document.source.name, document.content_sha256,
+              document.ruleset, NARRATIVE_RULESET, rows, local_only, warnings, tuple(notes))
     canonical = json.dumps(_content(*fields), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return SectionJoin(*fields, hashlib.sha256(canonical.encode("utf-8")).hexdigest())
 

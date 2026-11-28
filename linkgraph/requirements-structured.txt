@@ -2,3 +2,11 @@
 # structured/edgartools.py refuses any other version. Move the pin only with a rerun of the section join and the fact
 # comparison on the corpus. Install with: python3 -m pip install -r linkgraph/requirements-structured.txt
 edgartools==6.4.0
+# The dependencies of edgartools that its section and fact readers import (structured/edgartools.py PINNED_DEPENDENCIES),
+# at the versions the section join on the semiconductor corpus ran under. edgartools 6.4.0 asks only for minimums, so
+# without these a later install could bring other versions unnoticed. Each join records the versions it ran under.
+httpx2==2.16.2
+lxml==6.2.0
+pandas==3.1.1
+pyarrow==26.0.1
+rich==15.0.0

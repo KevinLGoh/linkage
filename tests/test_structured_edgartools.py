@@ -3,6 +3,7 @@ version, what it reads from text alone. The second half is skipped elsewhere."""
 
 import importlib.util
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -141,9 +142,30 @@ class WithoutTheLibrary(unittest.TestCase):
             edgartools.version()
         imported.assert_not_called()
 
-    def test_the_requirements_file_pins_the_version_the_adapter_accepts(self):
+    def test_the_requirements_file_pins_the_version_the_adapter_accepts_and_its_dependencies_exactly(self):
         lines = (ROOT / "linkgraph" / "requirements-structured.txt").read_text().splitlines()
-        self.assertEqual([line for line in lines if line and not line.startswith("#")], [f"edgartools=={edgartools.PINNED_VERSION}"])
+        requirements = [line for line in lines if line and not line.startswith("#")]
+        self.assertEqual(requirements[0], f"edgartools=={edgartools.PINNED_VERSION}")
+        pins = [re.fullmatch(r"([A-Za-z0-9_.\-]+)==(\d+(?:\.\d+)+)", line) for line in requirements[1:]]
+        self.assertTrue(all(pins), requirements[1:])
+        self.assertEqual(tuple(pin.group(1) for pin in pins), edgartools.PINNED_DEPENDENCIES)
+
+    def test_the_dependency_versions_are_those_installed_and_none_for_one_that_is_not(self):
+        def installed(name):
+            if name != "lxml":
+                raise edgartools.metadata.PackageNotFoundError(name)
+            return "1.0"
+        with mock.patch.object(edgartools.metadata, "version", side_effect=installed):
+            found = dict(edgartools.dependency_versions())
+        self.assertEqual(found, {name: "1.0" if name == "lxml" else None for name in edgartools.PINNED_DEPENDENCIES})
+
+    def test_a_missing_library_is_the_one_refusal_of_its_own_type(self):
+        with mock.patch.object(edgartools.importlib, "import_module", side_effect=ImportError("No module named 'edgar'")):
+            with self.assertRaises(edgartools.NotInstalled):
+                edgartools.version()
+        with self.library(__version__="6.5.0"), self.assertRaises(LinkgraphError) as raised:
+            edgartools.version()
+        self.assertNotIsInstance(raised.exception, edgartools.NotInstalled)
 
     def test_a_section_without_the_private_extractor_is_an_error_not_a_missing_anchor(self):
         with self.assertRaisesRegex(LinkgraphError, "_section_extractor"):
@@ -189,6 +211,8 @@ class WithTheLibrary(unittest.TestCase):
         self.assertEqual([(hint.detection_method, hint.anchor_id) for hint in hints.hints], [("toc", anchor) for _, _, anchor in ITEMS])
         self.assertEqual([sections.item_of(hint.name, "10-K") for hint in hints.hints], [number for number, _, _ in ITEMS])
         self.assertTrue(all(hint.opening.startswith(f"Item{number}") for hint, (number, _, _) in zip(hints.hints, ITEMS)))
+        self.assertEqual(hints.dependencies, edgartools.dependency_versions())
+        self.assertTrue(all(found for _, found in hints.dependencies))
 
     def test_a_document_joins_to_its_own_blocks_end_to_end(self):
         joined = sections.join_document(filing_html(), "x.htm", "10-K")
