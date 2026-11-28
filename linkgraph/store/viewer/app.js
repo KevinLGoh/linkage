@@ -62,18 +62,27 @@
     const doc = DATA.documents[claim.document_id] || {};
     const check = claim.source_check === 1 ? el("span", { class: "check-pass", text: "source check passed" })
       : claim.source_check === 0 ? el("span", { class: "check-fail", text: "source check failed" }) : el("span", { text: "source check not recorded" });
-    const url = typeof doc.url === "string" && doc.url.startsWith("https://www.sec.gov/") ? doc.url : null;
+    // The claim's own document (the 10-K, or the EX-21 for a subsidiary row), opened at its quote by a text fragment the
+    // build checked against the saved copy. Only sec.gov addresses are linked, and the directive is already encoded.
+    const file = (doc.files || [])[claim.file] || { url: doc.url, type: doc.form };
+    const base = typeof file.url === "string" && file.url.startsWith("https://www.sec.gov/") ? file.url.split("#")[0] : null;
+    const href = base && claim.fragment && /^text=[A-Za-z0-9%._~,-]+$/.test(claim.fragment) ? `${base}#:~:${claim.fragment}` : base;
+    const label = !base ? null : !claim.fragment ? "Open filing on sec.gov ↗"
+      : claim.located ? "Open passage on sec.gov ↗" : "Open on sec.gov ↗ (passage unchecked)";
+    const title = !claim.fragment ? "This claim quotes no text on the page, so the link opens the document at its top."
+      : claim.located ? "Opens the filing with this quote highlighted, in browsers that support text fragments."
+      : "The quote was not found in the saved copy, so the browser may open the document at its top.";
     return el("div", { class: "claim" },
       el("div", { class: "claim-head" }, el("span", { class: `kind k-${claim.kind}`, text: claim.kind }),
         el("b", { text: doc.company || claim.raw_issuer || claim.document_id }),
-        el("span", { text: `${doc.form || "filing"} · ${day(doc.published_at)}` }),
+        el("span", { text: `${file.type || doc.form || "filing"} · ${day(doc.published_at)}` }),
         claim.method && el("span", { text: `by ${claim.method}` }), claim.source_status && claim.source_status !== "current" && el("span", { text: claim.source_status })),
       el("blockquote", { text: claim.quote }),
       el("div", { class: "claim-foot" },
         claim.raw_counterparty && el("span", { text: `Named as “${claim.raw_counterparty}”` }),
         claim.exposure && el("span", { text: `Exposure: ${claim.exposure}` }), check,
         doc.accession && el("span", { text: doc.accession }),
-        url && el("a", { href: url, target: "_blank", rel: "noopener noreferrer", text: "Open filing ↗" })));
+        href && el("a", { href, title, target: "_blank", rel: "noopener noreferrer", class: claim.fragment && !claim.located ? "unchecked" : null, text: label })));
   }
 
   function edgePanel(edge) {

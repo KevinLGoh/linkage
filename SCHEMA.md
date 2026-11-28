@@ -317,13 +317,39 @@ python3 -m linkgraph.store.view --db linkgraph/annotation/graph/semis_all.sqlite
 | Cutoffs | 1 January of each year from the year of the first filing, which sees nothing, to the year after the last; `--cutoffs` gives others |
 | Year range | A second handle on the slider, behind the Year range switch. The graph is as knowable at the range's end, kept to the links with a claim that became available on or after its start; a link's evidence lists those claims, with the earlier ones folded below. Status and counts stay the end cutoff's own, from every filing to then. ← and → and the play button slide the range with its width kept |
 | Edges | `edges()` of the Gephi export at each cutoff: the same statuses, evidence counts and exposures. Customer and supplier links are on by default; rivals and partners are behind switches, and `owns` is in the file only with `--include-owns` |
-| Evidence | For a link, every claim of its `State` at that cutoff: the quote, kind, method, source check, the filing's accession and a link to it on sec.gov, from the fetch manifests |
+| Evidence | For a link, every claim of its `State` at that cutoff: the quote, kind, method, source check, the filing's accession, and a link to its own document on sec.gov that opens at the quote (below) |
 | Communities | Found, as in the export, on customer and supplier links alone at each cutoff. A colour carries over from the cutoff before to the community that overlaps it most, so no colour depends on later data. A node with no supply link has none |
 
 Every value is computed in Python at its cutoff, and the page derives none of them, so moving the slider back never shows a
 later filing (`tests/test_store_view.py`). Quotes are set as text, never as HTML, and every `<` in the data is escaped. The
-page fetches only its heading font from Google Fonts. On the all-years graph it is 13.2 MB, with 17 cutoffs, 11,656 claims
+page fetches only its heading font from Google Fonts. On the all-years graph it is 15.8 MB, with 18 cutoffs, 11,656 claims
 and 684 filings: each cutoff repeats its edges, and each claim and filing is stored once.
+
+### Passage links
+
+Each claim links to its document on sec.gov with a text fragment (`#:~:text=`), so a browser that supports them opens the
+filing with the quote highlighted (`fragments.py`). An Exhibit 21 row is looked for in the EX-21 first, anything else in the
+10-K first, in the saved copies the fetch manifests name. The generator follows Chromium's: an exact selector for a quote
+within one block of up to 300 characters, else a start and an end grown from 3 words to 10, then up to 10 words of context
+before or after. A finder with a browser's matching rules checks each candidate, and a link counts as checked only when it
+lands exactly on the quote. A card says when its link is unchecked; an XBRL claim, which quotes a member name, opens the
+filing at its top. `--jobs` reads the filings in that many processes, eight by default; the output is the same for any
+number.
+
+| All-years graph, 11,656 claims | Links |
+| --- | --- |
+| Checked: exact selector | 6,599 |
+| Checked: start and end, without context / with a prefix, a suffix or both | 3,561 / 970 |
+| Unchecked: the quote is not in the saved copy, as where a footnote mark was moved | 98 |
+| Unchecked: found, but no selector within the limits reaches it first (105 table rows, 48 sentences) | 153 |
+| To the filing only: XBRL | 275 |
+
+Three limits. The quote's place is the first occurrence of its words, because the stored passage ids belong to an earlier
+id scheme and cannot be mapped to positions, so a quote repeated word for word in one filing points at its first copy. The
+document text is a regular-expression reading of the saved HTML, so a browser can still disagree where that reading
+misses the page's layout. Context may come from the neighbouring block: the specification moves past white space through
+the page's nodes without stopping at a block, which is how this reads it, untested in a browser here. Building takes 76
+seconds in one process; the time with more was not measured, since this sandbox refuses process pools.
 
 ## Known gaps
 

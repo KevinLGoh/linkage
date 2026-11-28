@@ -88,6 +88,60 @@ class PointInTimeTest(Built):
         self.assertNotIn("url", data["documents"]["nvidia_2016"])
 
 
+class PassageLinkTest(Built):
+    """Each claim links to its own document on sec.gov at its quote, with a selector checked against the saved copy."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.folder = tempfile.TemporaryDirectory()
+        root = Path(self.folder.name)
+        pages = {"nvidia_2014": "<p>We buy wafers from TSMC.</p>",
+                 "nvidia_2016": "<p>TSMC still makes our wafers.</p><p>Amkor assembles our chips.</p><p>We compete with Intel.</p>"}
+        slots = {}
+        for slot, body in pages.items():
+            (root / slot).mkdir()
+            (root / slot / "10k.htm").write_text(f"<html><body>{body}</body></html>")
+            (root / slot / "ex21.htm").write_text("<table><tr><td>NVIDIA Sub Ltd.</td><td>Delaware</td></tr></table>")
+            slots[slot] = {"company": "NVIDIA CORP", "accession": f"acc-{slot}", "documents": [
+                {"type": "EX-21", "url": f"https://www.sec.gov/{slot}/ex21.htm", "path": f"{slot}/ex21.htm"},
+                {"type": "10-K", "url": f"https://www.sec.gov/{slot}/10k.htm", "path": f"{slot}/10k.htm"}]}
+        (root / "manifest.json").write_text(json.dumps({"slots": slots}))
+        self.known = filings([root / "manifest.json"])
+
+    def tearDown(self) -> None:
+        self.folder.cleanup()
+
+    def test_a_text_claim_opens_the_10k_at_its_quote(self):
+        data = payload(self.store, [cutoff(2017)], method="louvain", documents=self.known)
+        claim = data["claims"][str(self.early)]
+        files = data["documents"]["nvidia_2014"]["files"]
+        self.assertEqual(files[claim["file"]], {"type": "10-K", "url": "https://www.sec.gov/nvidia_2014/10k.htm"})
+        self.assertEqual(claim["fragment"], "text=We%20buy%20wafers%20from%20TSMC.")
+        self.assertTrue(claim["located"])
+
+    def test_an_exhibit_21_row_opens_the_ex21(self):
+        data = payload(self.store, [cutoff(2017)], include_owns=True, method="louvain", documents=self.known)
+        claim = next(c for c in data["claims"].values() if c["method"] == "text" and c["quote"] == "NVIDIA Sub Ltd.")
+        self.assertEqual(data["documents"]["nvidia_2016"]["files"][claim["file"]]["type"], "EX-21")
+        self.assertTrue(claim["located"])
+
+    def test_no_local_path_reaches_the_page(self):
+        data = payload(self.store, [cutoff(2017)], method="louvain", documents=self.known)
+        self.assertNotIn(self.folder.name, json.dumps(data))
+        self.assertEqual(data["failures"], [])
+
+    def test_a_quote_missing_from_the_saved_copy_is_marked_unchecked(self):
+        (Path(self.folder.name) / "nvidia_2014" / "10k.htm").write_text("<p>Rewritten.</p>")
+        claim = payload(self.store, [cutoff(2017)], method="louvain", documents=self.known)["claims"][str(self.early)]
+        self.assertFalse(claim["located"])
+        self.assertEqual(claim["fragment"], "text=We%20buy%20wafers%20from%20TSMC.")
+
+    def test_worker_processes_give_the_same_links(self):
+        one = payload(self.store, [cutoff(2017)], method="louvain", documents=self.known, jobs=1)["claims"]
+        two = payload(self.store, [cutoff(2017)], method="louvain", documents=self.known, jobs=2)["claims"]
+        self.assertEqual(one, two)
+
+
 class TypesTest(Built):
     def test_owns_is_left_out_unless_asked_for(self):
         late = self.build()["snapshots"][1]
@@ -148,7 +202,9 @@ class CommandTest(Built):
                 {"type": "EX-21", "url": "https://www.sec.gov/ex21"}, {"type": "10-K", "url": "https://www.sec.gov/10k"}]}}}))
             found = filings([Path(folder) / "missing.json", manifest])
         self.assertEqual(found, {"nvidia_2014": {"company": "NVIDIA CORP", "accession": "acc", "url": "https://www.sec.gov/10k",
-                                                 "form": "10-K"}})
+                                                 "form": "10-K", "files": [
+                                                     {"type": "EX-21", "url": "https://www.sec.gov/ex21", "path": None},
+                                                     {"type": "10-K", "url": "https://www.sec.gov/10k", "path": None}]}})
 
     def test_main_writes_the_page_and_refuses_a_missing_database(self):
         with tempfile.TemporaryDirectory() as folder:

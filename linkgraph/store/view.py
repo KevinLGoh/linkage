@@ -2,7 +2,7 @@
 slider, and for every link the quoted evidence visible at the chosen cutoff.
 
     python -m linkgraph.store.view [--db PATH] [--out FILE.html] [--cutoffs YYYY-MM-DD ...] [--include-owns]
-                                   [--communities auto|leiden|louvain] [--manifest FILE.json ...]
+                                   [--communities auto|leiden|louvain] [--manifest FILE.json ...] [--jobs N]
 
 Without `--cutoffs`, the cutoffs are 1 January of every year from the year the first filing became available to the year
 after the last. The first sees nothing and the last sees every filing, so a year range from the first to the last spans
@@ -11,19 +11,24 @@ every filing. Each cutoff's edges, statuses, evidence counts and exposures are
 shows a later filing. Customer and supplier edges always appear; rivals and partners named in prose are in the page behind a
 switch, and `owns` edges only with `--include-owns`. Communities are found, as in the Gephi export, on the customer and
 supplier edges alone, at each cutoff; their colours carry over from the cutoff before by greatest overlap, so a colour
-follows a community through time without using later data. The page's data and behaviour load nothing from the network;
+follows a community through time without using later data. Each claim links to its own document on sec.gov with a text
+fragment that opens the filing at its quote (`fragments.py`), checked against the saved copy named in the manifests; the
+filings are read in `--jobs` processes. The page's data and behaviour load nothing from the network;
 its display headings use Saira from Google Fonts when available and otherwise fall back to the system sans serif."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
+from . import fragments
 from .communities import detect
 from .export import PROSE_TYPES, Edge, edges, labels, parse_cutoff
 from .load import ANNOTATION, DEFAULT_DB
@@ -32,6 +37,8 @@ from .temporal import Store
 PAGE = Path(__file__).with_name("viewer")
 DEFAULT_MANIFESTS = (ANNOTATION / "semis_manifest.json", ANNOTATION / "semis_all_manifest.json")
 COMMUNITY_TYPES = ("supplies_to",)
+# Reading each filing's HTML is the slow part; it is CPU-bound, so it runs in processes.
+DEFAULT_JOBS = min(8, os.cpu_count() or 1)
 
 
 def default_cutoffs(store: Store) -> list[datetime]:
@@ -42,10 +49,11 @@ def default_cutoffs(store: Store) -> list[datetime]:
     return [datetime(year, 1, 1, tzinfo=timezone.utc) for year in range(start, end + 1)]
 
 
-def filings(manifests: Iterable[Path]) -> dict[str, dict[str, str]]:
-    """Each document id's company, accession and primary document address, from the fetch manifests that exist. A slot in
-    a later manifest replaces the same slot in an earlier one."""
-    out: dict[str, dict[str, str]] = {}
+def filings(manifests: Iterable[Path]) -> dict[str, dict[str, Any]]:
+    """Each document id's company, accession and primary document address, from the fetch manifests that exist, with
+    every document of the filing: its type, address and saved copy (`path`, absolute, never written into the page). A slot
+    in a later manifest replaces the same slot in an earlier one."""
+    out: dict[str, dict[str, Any]] = {}
     for path in manifests:
         if not path.exists():
             continue
@@ -55,7 +63,90 @@ def filings(manifests: Iterable[Path]) -> dict[str, dict[str, str]]:
             out[slot] = {key: value for key, value in (("company", entry.get("company")), ("accession", entry.get("accession")),
                                                          ("url", primary.get("url")), ("form", primary.get("type")))
                          if value}
+            out[slot]["files"] = [{"type": d.get("type", ""), "url": d.get("url"), "path": str(path.parent / d["path"]) if d.get("path") else None}
+                                  for d in documents if d.get("url")]
     return out
+
+
+def _sec(url: str | None) -> bool:
+    return isinstance(url, str) and url.startswith("https://www.sec.gov/")
+
+
+def _place_filing(task: tuple[str, list[tuple[int, str, str | None]], list[tuple[int, str, str | None]]]
+                  ) -> tuple[str, list[tuple[int, int, str | None, bool | None]], str | None]:
+    """One filing's claims placed in its documents: for each claim, the document index, the text directive and whether it
+    was checked; or the error that stopped the filing. Runs in a worker process, so it takes and returns plain values."""
+    document, files, held = task
+    texts: dict[str, tuple[str, str] | None] = {}
+
+    def text_of(path: str | None) -> tuple[str, str] | None:
+        if path not in texts:
+            try:
+                text = fragments.document_text(Path(path).read_text(encoding="utf-8", errors="replace")) if path else None
+            except OSError:
+                text = None
+            texts[path] = None if text is None else (text, text.lower())
+        return texts[path]
+
+    try:
+        out = []
+        for claim_id, quote, method in held:
+            preferred = "EX-21" if method == "ex21" else "10-K"
+            order = sorted(files, key=lambda file: (not file[1].startswith(preferred), file[0]))
+            if method == "xbrl":
+                # An XBRL claim quotes a member name, which is not text on the page; its link opens the filing itself.
+                out.append((claim_id, order[0][0], None, None))
+                continue
+            placed = None
+            for index, _, path in order:
+                read = text_of(path)
+                if read is not None:
+                    found = fragments.place(quote, *read)
+                    if found.located:
+                        placed = (index, found)
+                        break
+            if placed is None:
+                placed = (order[0][0], fragments.place(quote, ""))
+            out.append((claim_id, placed[0], placed[1].selector.directive(), placed[1].located))
+        return document, out, None
+    except Exception as error:  # one unreadable filing must not stop the others; the caller reports it
+        return document, [], f"{type(error).__name__}: {error}"
+
+
+def place_claims(claims: dict[int, dict[str, Any]], known: dict[str, dict[str, Any]], jobs: int = 1) -> list[str]:
+    """Give each claim the filing document its quote is in (`file`, an index into its filing's `files`) and the text
+    directive that opens it there (`fragment`, with `located` false when no selector was checked against the saved copy).
+    An Exhibit 21 row is looked for in the EX-21 first, anything else in the 10-K first. Filings run in `jobs` processes,
+    one task each, and results are applied by claim id, so the output does not depend on `jobs`. Returns each filing that
+    failed, with its error; its claims keep no link."""
+    by_document: dict[str, list[tuple[int, str, str | None]]] = {}
+    for claim_id, claim in sorted(claims.items()):
+        by_document.setdefault(claim["document_id"], []).append((claim_id, claim["quote"], claim.get("method")))
+    tasks = []
+    for document, held in sorted(by_document.items()):
+        files = [(i, str(f.get("type", "")), f.get("path")) for i, f in enumerate(known.get(document, {}).get("files", []))
+                 if _sec(f.get("url"))]
+        if files:
+            tasks.append((document, files, held))
+    failures = []
+    results = None
+    if jobs > 1 and len(tasks) > 1:
+        try:
+            with ProcessPoolExecutor(max_workers=jobs) as pool:
+                results = list(pool.map(_place_filing, tasks, chunksize=4))
+        except (OSError, NotImplementedError) as error:
+            # Some sandboxes refuse the semaphores a process pool needs; the work is the same in one process.
+            failures.append(f"worker processes unavailable ({type(error).__name__}: {error}); ran in one process")
+    if results is None:
+        results = [_place_filing(task) for task in tasks]
+    for document, placed, error in results:
+        if error:
+            failures.append(f"{document}: {error}")
+        for claim_id, file, directive, located in placed:
+            claims[claim_id]["file"] = file
+            if directive is not None:
+                claims[claim_id]["fragment"], claims[claim_id]["located"] = directive, located
+    return failures
 
 
 def _carry_colours(community: dict[str, int], previous: dict[str, int], next_colour: int) -> tuple[dict[int, int], int]:
@@ -77,9 +168,10 @@ def _carry_colours(community: dict[str, int], previous: dict[str, int], next_col
 
 
 def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, method: str = "auto",
-            documents: dict[str, dict[str, str]] | None = None) -> dict[str, Any]:
+            documents: dict[str, dict[str, Any]] | None = None, jobs: int = 1) -> dict[str, Any]:
     """Everything the page shows. Snapshots hold, per cutoff, the nodes and edges visible then; every quote, document and
-    claim is stored once and named by id, and only those some snapshot cites are included."""
+    claim is stored once and named by id, and only those some snapshot cites are included. `failures` names each filing
+    whose quotes could not be placed."""
     types = {row[0] for row in store.db.execute("SELECT DISTINCT type FROM relationships")}
     snapshots, cited = [], set()
     previous: dict[str, int] = {}
@@ -117,13 +209,19 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
             claims[row["id"]] = {key: row[key] for key in row.keys() if key != "id" and row[key] is not None}
             used_documents.add(row["document_id"])
     known = documents or {}
+    failures = place_claims(claims, known, jobs)
     docs = {}
     for row in store.db.execute("SELECT id, published_at, available_at FROM documents ORDER BY id"):
         if row["id"] in used_documents:
-            docs[row["id"]] = {"published_at": row["published_at"], "available_at": row["available_at"], **known.get(row["id"], {})}
+            filing = {key: value for key, value in known.get(row["id"], {}).items() if key != "files"}
+            if "files" in known.get(row["id"], {}):
+                # Local paths stay out of the page: only each document's type and address are written.
+                filing["files"] = [{"type": f["type"], "url": f["url"]} for f in known[row["id"]]["files"]]
+            docs[row["id"]] = {"published_at": row["published_at"], "available_at": row["available_at"], **filing}
     return {"types": sorted(t for t in types if include_owns or t != "owns"),
             "prose_types": list(PROSE_TYPES), "community_types": list(COMMUNITY_TYPES), "include_owns": include_owns,
-            "snapshots": snapshots, "claims": {str(k): v for k, v in sorted(claims.items())}, "documents": docs}
+            "snapshots": snapshots, "claims": {str(k): v for k, v in sorted(claims.items())}, "documents": docs,
+            "failures": failures}
 
 
 def _chunks(items: list[int], size: int) -> Iterable[list[int]]:
@@ -148,8 +246,8 @@ def page(data: dict[str, Any], title: str) -> str:
 
 
 def write(store: Store, cutoffs: list[datetime], out: Path, include_owns: bool = False, method: str = "auto",
-          documents: dict[str, dict[str, str]] | None = None, title: str = "Company links") -> dict[str, Any]:
-    data = payload(store, cutoffs, include_owns, method, documents)
+          documents: dict[str, dict[str, Any]] | None = None, title: str = "Company links", jobs: int = 1) -> dict[str, Any]:
+    data = payload(store, cutoffs, include_owns, method, documents, jobs)
     data["title"] = title
     data["generated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     out.write_text(page(data, title), encoding="utf-8")
@@ -166,7 +264,11 @@ def main(argv: list[str] | None = None) -> int:
                         help="auto: Leiden when igraph and leidenalg are installed, else Louvain (default: %(default)s)")
     parser.add_argument("--manifest", type=Path, nargs="*", default=list(DEFAULT_MANIFESTS),
                         help="fetch manifests that name each filing's accession and address (default: the semiconductor ones)")
+    parser.add_argument("--jobs", type=int, default=DEFAULT_JOBS,
+                        help="processes that read the filings to place each quote (default: %(default)s)")
     args = parser.parse_args(argv)
+    if args.jobs < 1:
+        parser.error("--jobs must be at least 1")
     if not args.db.exists():
         print(f"{args.db} not found; build it with python -m linkgraph.store.load", file=sys.stderr)
         return 1
@@ -177,11 +279,17 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     out = args.out or args.db.with_name(f"{args.db.stem}_view.html")
     data = write(store, cutoffs, out, args.include_owns, args.communities, filings(args.manifest),
-                 f"Company links · {args.db.stem}")
+                 f"Company links · {args.db.stem}", args.jobs)
     for snapshot in data["snapshots"]:
         print(f"{snapshot['cutoff'][:10]}: {len(snapshot['nodes'])} nodes, {len(snapshot['edges'])} edges, "
               f"communities by {snapshot['communities_by']}")
     print(f"{len(data['claims'])} quoted claims from {len(data['documents'])} filings")
+    placed = [claim for claim in data["claims"].values() if "fragment" in claim]
+    print(f"passage links: {sum(1 for claim in placed if claim['located'])} checked, "
+          f"{sum(1 for claim in placed if not claim['located'])} unchecked, "
+          f"{sum(1 for claim in data['claims'].values() if 'file' in claim and 'fragment' not in claim)} to the filing only")
+    for failure in data["failures"]:
+        print(f"warning: {failure}", file=sys.stderr)
     print(f"wrote {out} ({out.stat().st_size / 1e6:.1f} MB)")
     return 0
 

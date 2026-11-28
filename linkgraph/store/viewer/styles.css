@@ -190,6 +190,7 @@ kbd { color: var(--dim); border: 1px solid var(--line); border-radius: 4px; padd
 .kind.k-terminates { color: var(--ended); } .kind.k-negates { color: var(--conflicted); } .kind.k-proposes { color: var(--proposed); }
 .earlier summary { margin: 4px 0 10px; color: var(--muted); font-size: 12.5px; cursor: pointer; }
 .earlier summary:hover { color: var(--ink); }
+.claim-foot a.unchecked { color: var(--muted); }
 .check-pass { color: var(--active); } .check-fail { color: var(--ended); }
 .guide-card { display: grid; grid-template-columns: 30px 1fr; gap: 10px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .guide-card > span { color: var(--accent); font: 12px Georgia, serif; }
