@@ -10,8 +10,12 @@ trading days over 252 a year. The adverse case doubles the spread and the commis
 Choices where RESEARCH.md is silent:
 - A quintile is the floor of a fifth of the firms with a signal, at least one. Ties share their mean rank, so a tie
   group sits wholly in or out of a leg. With fewer than two firms, or a leg left empty, the period holds nothing.
-- A security without an entry open and close is left out of the leg before weighting. A stated departure: the entry
-  close is known only hours after the entry open, but a held security needs both for its return.
+- The legs are cut and weighted on what is known at the formation close: the signal, the universe and the market
+  capitalisation. A security that does not open on the entry day cannot be bought there, so it is left out and its
+  leg reweighted over the securities that were bought, as the paper-trading ledger does; a leg none of whose
+  securities opens is empty and the other is held alone. Nothing after the entry open changes what is held.
+- A held security with no entry-day close, halted or delisted during the day, keeps its position. Its return is
+  `features.stock_return`'s: the entry day earns nothing and later returns compound as usual.
 - Without quoted spreads, a security's spread at a trade is the mean of the Corwin-Schultz two-day estimates over
   the LOOKBACK_DAYS ending at that day's close, or a caller's array of spreads by day. A security without one takes the
   median of that day's estimates; a NaN spread is never a zero cost.
@@ -31,6 +35,7 @@ import numpy as np
 from ..core.errors import LinkgraphError
 from .calendar import HoldingPeriod
 from .contracts import Panel
+from .features import stock_return
 from .periods import require_periods_allowed
 from .sources import corwin_schultz
 from .spec import BORROW_BPS_ADVERSE, BORROW_BPS_BASE, COMMISSION_BPS, LOOKBACK_DAYS, QUANTILES
@@ -53,16 +58,14 @@ ADVERSE = Costs("adverse", 2.0, 2 * COMMISSION_BPS, BORROW_BPS_ADVERSE)
 
 
 def holding_return(panel: Panel, period: HoldingPeriod, *, phase_3: bool = False) -> np.ndarray:
-    """Each security's raw return from the entry open to the exit close, by the conventions of `features.target`
-    without its industry leg.
+    """Each security's raw return from the entry open to the exit close: `features.stock_return`, the target without
+    its industry leg.
 
     Raises:
         LinkgraphError: the reserved-period guard refuses the period.
     """
     require_periods_allowed(panel, (period,), phase_3=phase_3)
-    entry, exit = period.entry, period.exit
-    later = panel.total_return[entry + 1:exit + 1]
-    return (panel.close[entry] / panel.open[entry]) * np.prod(np.where(np.isnan(later), 1.0, 1 + later), axis=0) - 1
+    return stock_return(panel, period)
 
 
 def spread_estimate(panel: Panel, day: int, *, window: int = LOOKBACK_DAYS) -> np.ndarray:
@@ -109,6 +112,18 @@ def leg_weights(signal: np.ndarray, market_cap: np.ndarray, tradable: np.ndarray
         return nothing
     return (np.where(long, market_cap, 0.0) / market_cap[long].sum(),
             np.where(short, market_cap, 0.0) / market_cap[short].sum())
+
+
+def held_weights(panel: Panel, period: HoldingPeriod, signal: np.ndarray,
+                 eligible: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The long and short weights held over a period: the legs cut at the formation close, each then reweighted over
+    the securities that open on the entry day."""
+    opened = np.isfinite(panel.open[period.entry])
+    held = []
+    for leg in leg_weights(signal, panel.market_cap[period.formation], eligible):
+        bought = np.where(opened, leg, 0.0)
+        held.append(bought / bought.sum() if bought.sum() > 0 else bought)
+    return held[0], held[1]
 
 
 @dataclass(frozen=True)
@@ -184,8 +199,7 @@ def backtest(panel: Panel, periods: Sequence[HoldingPeriod], signals: Sequence[n
     long, short, returns = (np.zeros((len(periods), size)) for _ in range(3))
     entry_spread, exit_spread = (np.full((len(periods), size), np.nan) for _ in range(2))
     for k, (period, signal, eligible) in enumerate(zip(periods, signals, universes, strict=True)):
-        tradable = eligible & np.isfinite(panel.open[period.entry]) & np.isfinite(panel.close[period.entry])
-        long[k], short[k] = leg_weights(signal, panel.market_cap[period.formation], tradable)
+        long[k], short[k] = held_weights(panel, period, signal, eligible)
         returns[k] = holding_return(panel, period, phase_3=phase_3)
         held = (long[k] > 0) | (short[k] > 0)
         # The entry spread is the one known at formation; the exit spread is the one at the exit close.

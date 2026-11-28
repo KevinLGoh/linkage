@@ -116,21 +116,35 @@ def neighbour_signal(panel: Panel, store: Store, securities: SecurityMap, format
     return NeighbourSignal(customer_signal, supplier_signal, customer_count, supplier_count)
 
 
+def stock_return(panel: Panel, period: HoldingPeriod) -> np.ndarray:
+    """Each security's raw return from the entry day's open to the exit day's close, the stock leg of `target`.
+
+    The entry day contributes close over open, which neither credits a distribution going ex that day nor breaks on a
+    split, and later days their total returns. The entry day's `total_return` is not read. A missing return is skipped,
+    since the next row's return spans the gap; after a security's last row its proceeds earn nothing.
+
+    A security bought at the open with no close that day, halted or delisted during it, is held at its entry price
+    for that day: the missing close is skipped like any missing return. So whether a security has a return depends
+    only on its entry open. Two consequences: when it trades again, that row's return runs from its last close and so
+    credits the move from that close to the entry open, which the position did not earn; and a security whose last
+    row is the entry day loses its delisting return. NaN where the security has no entry open."""
+    entry, exit = period.entry, period.exit
+    opened, closed = panel.open[entry], panel.close[entry]
+    entry_day = np.where(np.isnan(closed) & ~np.isnan(opened), 0.0, closed / opened - 1)
+    later = panel.total_return[entry + 1:exit + 1]
+    return (1 + entry_day) * np.prod(np.where(np.isnan(later), 1.0, 1 + later), axis=0) - 1
+
+
 def target(panel: Panel, period: HoldingPeriod) -> np.ndarray:
     """The holding-period return net of the value-weighted return of the industry in force at formation.
 
-    The stock is bought at the entry day's open and sold at the exit day's close: the entry day contributes close over
-    open, which neither credits a distribution going ex that day nor breaks on a split, and later days their total
-    returns. The entry day's `total_return` is not read. A missing later return is skipped, since the next row's return spans the gap; after a security's last row
-    its proceeds earn nothing. One consequence: a security whose last row is the entry day loses its delisting return.
-    NaN where the security has no entry open and close, its industry is unknown, or the industry return is missing.
+    The stock's return is `stock_return`: bought at the entry day's open and sold at the exit day's close. NaN where
+    the security has no entry open, its industry is unknown, or the industry return is missing.
 
     The industry's return is close to close over the entry through exit days, as daily industry data allows, so it
     includes the overnight move into the entry open that the stock's return leaves out."""
     entry, exit = period.entry, period.exit
-    entry_day = panel.close[entry] / panel.open[entry] - 1
-    later = panel.total_return[entry + 1:exit + 1]
-    stock = (1 + entry_day) * np.prod(np.where(np.isnan(later), 1.0, 1 + later), axis=0) - 1
+    stock = stock_return(panel, period)
     code = panel.industry[period.formation]
     known = code != INDUSTRY_UNKNOWN
     industry = window_return(panel.industry_return, entry, exit)

@@ -15,11 +15,12 @@ from linkgraph.core.errors import LinkgraphError
 if np is not None:
     from linkgraph.research.calendar import holding_periods
     from linkgraph.research.contracts import Panel
-    from linkgraph.research.features import target
-    from linkgraph.research.portfolio import (ADVERSE, BASE, backtest, holding_return, leg_weights, performance,
-                                              spread_estimate)
+    from linkgraph.research.features import target, universe
+    from linkgraph.research.portfolio import (ADVERSE, BASE, backtest, held_weights, holding_return, leg_weights,
+                                              performance, spread_estimate)
     from linkgraph.research.sources import corwin_schultz
     from linkgraph.research.synthetic import synthetic_market
+    from linkgraph.validation.ledger import _leg
 
 
 def weekdays(first: date, last: date) -> tuple:
@@ -164,6 +165,63 @@ class OnAPanel(unittest.TestCase):
         high = panel.high.copy()
         high[day + 1:] *= 3
         self.assertTrue(np.array_equal(spread_estimate(replace(panel, high=high), day), spread_estimate(panel, day)))
+
+
+@unittest.skipIf(np is None, "needs numpy")
+class EntryDay(unittest.TestCase):
+    """What is held is fixed before the entry open; the entry close only sets a held position's return."""
+
+    def test_changing_or_removing_any_entry_close_changes_no_weight_held(self):
+        market = synthetic_market(firms=30, links=60, days=330, seed=5)
+        panel, periods = market.panel, holding_periods(market.panel.dates)
+        rng = np.random.default_rng(1)
+        signals = [rng.normal(size=30) for _ in periods]
+        universes = [universe(panel, p.formation) for p in periods]
+        close = panel.close.copy()
+        entries = [p.entry for p in periods]
+        close[entries] *= rng.uniform(0.5, 2.0, close[entries].shape)
+        close[entries, ::3] = np.nan
+        moved = replace(panel, close=close)
+        for period, signal, eligible in zip(periods, signals, universes):
+            for before, after in zip(held_weights(panel, period, signal, eligible),
+                                     held_weights(moved, period, signal, eligible)):
+                self.assertTrue(np.array_equal(before, after))
+        base, moved_base = backtest(panel, periods, signals, universes)[0], backtest(moved, periods, signals, universes)[0]
+        self.assertTrue(np.array_equal(base.traded, moved_base.traded))
+        self.assertTrue(np.isfinite(moved_base.net).all())
+
+    def test_a_security_that_does_not_open_is_left_out_after_the_cut(self):
+        panel = flat_panel(tuple("ABCDEFGHIJ"), market_cap=np.tile([1.0] * 8 + [1.0, 3.0], (len(DAYS), 1)))
+        period = holding_periods(DAYS)[0]
+        open_ = panel.open.copy()
+        open_[period.entry, 9] = np.nan
+        long, short = held_weights(replace(panel, open=open_), period, np.arange(10.0), np.ones(10, dtype=bool))
+        self.assertEqual(long.tolist(), [0.0] * 8 + [1.0, 0.0])         # cut as {I: 0.25, J: 0.75}; J is not bought
+        self.assertEqual(short.tolist(), [0.5, 0.5] + [0.0] * 8)
+
+    def test_a_position_without_an_entry_close_earns_nothing_that_day(self):
+        period = holding_periods(DAYS)[0]
+        signals, universes = [np.array([2.0, 1.0])], [np.ones(2, dtype=bool)]
+        spreads = np.full((len(DAYS), 2), 0.02)
+        halted = flat_panel(("A", "B"))
+        close, returns = halted.close.copy(), halted.total_return.copy()
+        close[period.entry, 0] = np.nan
+        returns[period.entry, 0] = 0.40               # not read: the entry day earns close over open
+        returns[period.entry + 1, 0] = 0.05           # from the formation close of 10 to 10.50
+        halted = replace(halted, close=close, total_return=returns)
+        delisted = flat_panel(("A", "B"))
+        close, open_, returns = delisted.close.copy(), delisted.open.copy(), delisted.total_return.copy()
+        close[period.entry:, 0], open_[period.entry + 1:, 0], returns[period.entry + 1:, 0] = np.nan, np.nan, np.nan
+        delisted = replace(delisted, close=close, open=open_, total_return=returns)
+        for panel, own in ((halted, 0.05), (delisted, 0.0)):
+            self.assertAlmostEqual(holding_return(panel, period)[0], own)
+            self.assertAlmostEqual(target(panel, period)[0], own)              # the industry earns nothing here
+            base, _ = backtest(panel, (period,), signals, universes, spreads=spreads)
+            self.assertAlmostEqual(base.gross[0], own)
+            costs = 2 * (0.01 + 0.0005) + (1 + own) * (0.01 + 0.0005) + (0.01 + 0.0005) + 0.005 * period.days / 252
+            self.assertAlmostEqual(base.net[0], own - costs)
+            leg, dropped = _leg(panel, {"A": 1.0}, holding_return(panel, period))
+            self.assertEqual((leg.tolist(), dropped), ([1.0, 0.0], []))      # the ledger keeps it too
 
 
 if __name__ == "__main__":
