@@ -99,14 +99,17 @@ and `benchmarks/parsing/passage_map.py` maps v1's to the current ones (`../PARSE
 - Plain-text exhibits (`.txt`, common before 2001) are indexed line by line on request, never by `load`. Their tables are not
   read into columns. PDF exhibits are not read: `load_exhibits` names each one in a note.
 - Facts are a filing's Inline XBRL facts only. A filing whose facts are in a separate instance document has none.
-- `sources/` has SEC, and `public.py` for the French library, FRED and OpenFIGI. None of those three fetchers has run
-  against its live site: the answers in their tests are written by hand, from the sites' formats as remembered. There is
+- `sources/` has SEC, and `public.py` for the French library, FRED and OpenFIGI. Run against the live sites on 28 November 2026: OpenFIGI
+  answered as the code expects, and both French files came down and `research/sources.py` read them: 26,338 days from
+  July 1926 and 49 industries, with French's mark for a missing return read as missing. A first try at the industry file
+  got something that was no zip archive; the next got the file, and the cause was not found. FRED did not answer within a
+  minute, four times, so its fetcher is still unproven and the answer in its test is written by hand. There is
   no price source and no fetcher for one, and no GLEIF client. OpenFIGI gives the identifiers a ticker has today, not
   those it had on a past date.
 - `research/` and `validation/` have run on made-up data only. No market data is on disk, no price source or E2 benchmark is
   chosen, and `RESEARCH.md` is not frozen, so `research/spec.py` refuses any real panel on the 2021 to 2025 test periods.
-  XGBoost (B6), the news baselines (B7, B8) and graph learning (B9) are not built. The Kenneth French file parser has not
-  read a real download. On the all-years graph, `securities.py` finds a median of 55 registrants a month with a linked
+  XGBoost (B6), the news baselines (B7, B8) and graph learning (B9) are not built. The Kenneth French file parser has read a real
+  download of both its files. On the all-years graph, `securities.py` finds a median of 55 registrants a month with a linked
   neighbour (never above 59), against the 100 `RESEARCH.md` needs for a test that can be more than inconclusive. A registrant
   is not a tradable security: prices must still be joined to CIKs by date.
 - A graph built before `check_outcomes` and `document_extractions` existed stores no check outcome and no extraction
