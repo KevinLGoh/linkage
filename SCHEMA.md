@@ -302,6 +302,28 @@ or a fresh environment with the same versions. Louvain's figures are kept for co
 No community is disconnected under either method. Modularity agrees within 0.003; on the all-years graph Leiden splits the
 largest Louvain communities, giving more even ones.
 
+## Interactive view
+
+`view.py` writes one HTML file that opens from disk with no server, after the viewer of the mental-model project: a canvas
+that can be dragged and zoomed, a side panel that previews on hover and pins on click, and a search box (`/`). It adds a time
+slider, with a play button and the arrow keys.
+
+```bash
+python3 -m linkgraph.store.view --db linkgraph/annotation/graph/semis_all.sqlite
+```
+
+| Part | What it shows |
+| --- | --- |
+| Cutoffs | 1 January of each year from the year after the first filing to the year after the last; `--cutoffs` gives others |
+| Edges | `edges()` of the Gephi export at each cutoff: the same statuses, evidence counts and exposures. Customer and supplier links are on by default; rivals and partners are behind switches, and `owns` is in the file only with `--include-owns` |
+| Evidence | For a link, every claim of its `State` at that cutoff: the quote, kind, method, source check, the filing's accession and a link to it on sec.gov, from the fetch manifests |
+| Communities | Found, as in the export, on customer and supplier links alone at each cutoff. A colour carries over from the cutoff before to the community that overlaps it most, so no colour depends on later data. A node with no supply link has none |
+
+Every value is computed in Python at its cutoff, and the page derives none of them, so moving the slider back never shows a
+later filing (`tests/test_store_view.py`). Quotes are set as text, never as HTML, and every `<` in the data is escaped. The
+page fetches only its heading font from Google Fonts. On the all-years graph it is 13.2 MB, with 17 cutoffs, 11,656 claims
+and 684 filings: each cutoff repeats its edges, and each claim and filing is stored once.
+
 ## Known gaps
 
 - Corpus businesses are matched on dated names, but other counterparties are name nodes with no dates. Aliases such as
