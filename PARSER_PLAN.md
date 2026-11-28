@@ -1,8 +1,62 @@
 # Parser replacement plan
 
-Draft 2 of 28 November 2026, for a full replacement. Phase 2 has started: the blocks of the new source index are built in `linkgraph/parsing/` (section 10). Nothing reads the new index yet, no consumer has changed, and nothing is deleted. This plan binds the architecture document "SEC filing parser: architecture and implementation plan" (called "the architecture" below) to this repository. It does not repeat the architecture; it says what each part means here, what the evidence on disk supports, and in what order to do the work.
+Draft 2 of 28 November 2026, for a full replacement. Section 0 gives the state of the work: the old parser has been removed and everything reads the new pipeline. This plan binds the architecture document "SEC filing parser: architecture and implementation plan" (called "the architecture" below) to this repository. It does not repeat the architecture; it says what each part means here, what the evidence on disk supports, and in what order to do the work.
 
 Draft 1 kept the existing block parser as the source index. The owner chose to replace everything, tokenizer included, so this draft does.
+
+## 0. Status: the old parser is removed
+
+On 28 November 2026 the owner said to remove the old parser completely. `linkgraph/documents/`, `linkgraph/tables/` and
+`linkgraph/xbrl/` are deleted, with the old section join, the tools that compared old with new, and their tests. Commit
+`d58f762` is the last that holds them. Sections 1 to 14 below are the plan as it stood before; where they say "to do" or
+"while both exist", this section says what happened. Nothing here is committed yet.
+
+**What reads a filing now**
+
+| Step | Module |
+| --- | --- |
+| Bytes to blocks, cells, anchors | `parsing/` (`source_index_v1`), and `parsing/text_index.py` for a plain-text document |
+| Blocks to passages and the narrative | `parsing/passages.py` (`passages_v1`), `parsing/document.py` |
+| Sections, table rows, facts from edgartools | `structured/section_join.py` (`section_join_v3`), `structured/tables.py`, `structured/table_view.py`, `structured/facts.py` |
+| One document or filing end to end | `pipeline.py` |
+| Fetching a filing and its exhibits | `loading.py`, with the document listing in `sources/sec/documents.py` |
+| The tools' entry points | `filing.py`: `load`, `exhibits`, `read_table`, `verify_citations` |
+
+**Run once before the old code went**
+
+| Comparison | Result |
+| --- | --- |
+| Sections placed on the index against the old rules, the 741 10-Ks | 14,988 sections placed, against 11,774 of the old rules' own (it held a further set only as pointers). Of 11,558 sections both have where the blocks are the same, 11,159 (96.5%) start on the same block, 87 within 3 blocks and 312 further. 200 sections only the old rules had, 98 of them Item 1B. 32 sections edgartools names could not be placed. For one 10-K, Texas Instruments' of 2010, edgartools names no section at all |
+| Customers tagged in Inline XBRL, the 241 of the 741 10-Ks that have such tags | The same in all 241: 657 customer members, with the same benchmarks |
+| The carried cases for 8-Ks and signatures, 69 tests written for the old section rules, now run on edgartools itself | 23 hold. 46 do not and are kept, marked as expected failures: among them the 8-K numbering before 23 August 2004, items out of order, a signature block with no heading, and titles that now keep the item's label. They were not sorted one by one into real losses and differences of form |
+| Links of the 741 filings, old pipeline against new (`python -m linkgraph.benchmarks.parsing.link_report`, on `annotation/semis_all_links_old_parser.json` and `semis_all_links_new_parser.json`, both written for this and untracked) | **Text:** 10,463 links, all the same. **Inline XBRL:** 275, all the same. **EX-21:** 22,679 old and 23,361 new; 21,937 the same (96.7% of the old), 742 lost, 1,424 gained. **Customer tables:** 1,081 old and 1,002 new; 919 the same (85%), 162 lost, 83 gained. The links of 378 filings are the same and those of 363 differ, all of them in tables or EX-21 lists, which is where edgartools' header rows decide what a row is. A link counts as the same when its source, counterparty, role and quote are, with whitespace set aside |
+| Passage ids | Maps from `narrative_v3` ids written for all three corpora: `passage_map_semis_all.json`, `passage_map_semis.json`, `passage_map_manifest.json`, at the repository root, untracked. Checked against the new pipeline's own links: for every one of the 10,463 text links and 919 table links that both links files hold, the map takes the old passage id to the new link's |
+| The source check | Every link passes it in both files, old and new |
+
+**Decisions since section 2 was written**
+
+- **D11, header rows and the rules.** The owner chose that the rules also read the rows edgartools names headers. Measured on the 302 10-Ks with a customer table, both ways of doing it are worse than reading body rows only: read with the rows, a header line of years makes the rules take the table as set out sideways, and customers named fall from 833 to 384; read each on its own, 20 lost names come back and 117 false ones are added. So the rules read body rows only, and 90 customer names stay lost, 40 of them in rows edgartools names headers. To get those back, the header rows themselves would have to be chosen otherwise.
+- **D12, removal.** The owner said to remove the old parser. It was removed once every consumer had moved and the suite passed.
+
+**Capabilities that stopped**
+
+- The project's own section rules: 8-K items before 23 August 2004, items out of order, signatures with no heading, sections read from titles where item labels are missing.
+- Following a 10-K item that only points elsewhere into the EX-13. An EX-13's passages are under `exhibit_other`.
+- Linking an 8-K's items to its exhibits.
+- Reading a plain-text exhibit's table into columns. Its lines are still indexed.
+- In `read_table`: scales, currency, a second block of column labels, warnings, and the old rules that took an exhibit table's first row as its labels or carried labels from the table before.
+- Facts filed in a separate instance document. Only Inline XBRL is read.
+- Byte spans. A place is a range of the document's text stream.
+- The output baseline of the old parser (`tests/output_baseline.py`), and every tool that compared old with new.
+- In `filing`: the refusal when a document changes between loading a filing and reading one of its tables, since a table is no longer read from the bytes a second time; the line of column labels as a line a quote may be checked against (`extract/tables.py` still gives it to the rules arm's check); and `mid_table_headings`, in whose place `read_table` gives `headings_in_rows`.
+
+**Not done**
+
+- `PLAN.md` still says the opposite of all this. Amending it is the owner's.
+- The stores under `annotation/graph/`, the links files and the Gate 1 sheets hold `narrative_v3` ids. None was rebuilt or changed; the maps join them to the new ids.
+- Validation beyond the index's own checks, recovery, a result cache and monitoring (sections 7, 8 and 10) are not built.
+- Where edgartools cannot read a document at all, the pipeline reads it with no section and no header named, and says so in a note. That happened for none of the 741 primary documents. For the EX-21 exhibits it was not counted: the links file keeps no notes.
+- Two test helpers do one job, `tests/hints.py` and `tests/hand_hints.py`.
 
 ## 1. Summary
 
