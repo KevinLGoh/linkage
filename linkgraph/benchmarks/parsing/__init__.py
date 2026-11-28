@@ -1,1 +1,1 @@
-"""U1 parser benchmark. Not imported by the product."""
+"""Reports on the filing pipeline over corpus files. Not imported by the product."""
