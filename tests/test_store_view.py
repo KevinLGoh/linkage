@@ -1,0 +1,170 @@
+"""The interactive view: snapshots that see only what was public at each cutoff, and a page no filing text can break out of."""
+
+import io
+import json
+import re
+import sqlite3
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timezone
+from pathlib import Path
+
+from linkgraph.store import Store
+from linkgraph.store.temporal import Provenance
+from linkgraph.store.view import _carry_colours, default_cutoffs, filings, main, page, payload
+
+INGESTED = datetime(2026, 11, 27, tzinfo=timezone.utc)
+
+
+def at(year: int, month: int = 2, day: int = 20) -> datetime:
+    return datetime(year, month, day, 21, 30, tzinfo=timezone.utc)
+
+
+def cutoff(year: int) -> datetime:
+    return datetime(year, 1, 1, tzinfo=timezone.utc)
+
+
+class Built(unittest.TestCase):
+    """NVIDIA's 2014 10-K names TSMC as its supplier and its 2016 10-K confirms it and adds Amkor; the 2016 filing also
+    names Intel as a competitor and an Exhibit 21 subsidiary."""
+
+    def setUp(self) -> None:
+        self.store = Store()
+        for document, year in (("nvidia_2014", 2014), ("nvidia_2016", 2016)):
+            self.store.document(document, at(year), at(year), INGESTED, True)
+        self.tsmc = self.store.relationship("name:tsmc", "business:nvidia", "supplies_to")
+        self.amkor = self.store.relationship("name:amkor", "business:nvidia", "supplies_to")
+        rival = self.store.relationship("business:nvidia", "name:intel", "competes_with")
+        owned = self.store.relationship("business:nvidia", "name:nvidia-sub", "owns")
+        self.early = self.claim(self.tsmc, "nvidia_2014", "We buy wafers from TSMC.", "supplier", "TSMC")
+        self.late = self.claim(self.tsmc, "nvidia_2016", "TSMC still makes our wafers.", "supplier", "TSMC")
+        self.claim(self.amkor, "nvidia_2016", "Amkor assembles our chips.", "supplier", "Amkor")
+        self.claim(rival, "nvidia_2016", "We compete with Intel.", "competitor", "Intel")
+        self.claim(owned, "nvidia_2016", "NVIDIA Sub Ltd.", "subsidiary", "NVIDIA Sub Ltd.")
+
+    def claim(self, relationship: int, document: str, quote: str, role: str, counterparty: str) -> int:
+        return self.store.assert_(relationship, document, "asserts", quote, provenance=Provenance(
+            method="text", role=role, source_status="current", raw_issuer="NVIDIA CORP", raw_counterparty=counterparty,
+            source_check=True))
+
+    def build(self, **options) -> dict:
+        return payload(self.store, [cutoff(2017), cutoff(2015)], method="louvain", **options)
+
+    @staticmethod
+    def edge(snapshot: dict, relationship: int) -> dict | None:
+        return next((edge for edge in snapshot["edges"] if edge["id"] == relationship), None)
+
+
+class PointInTimeTest(Built):
+    def test_snapshots_run_in_time_order_whatever_order_the_cutoffs_are_given(self):
+        self.assertEqual([s["cutoff"] for s in self.build()["snapshots"]],
+                         ["2015-01-01T00:00:00+00:00", "2017-01-01T00:00:00+00:00"])
+
+    def test_an_earlier_cutoff_cites_no_claim_from_a_later_filing(self):
+        early, late = self.build()["snapshots"]
+        self.assertEqual(self.edge(early, self.tsmc)["claims"], [self.early])
+        self.assertEqual(self.edge(early, self.tsmc)["evidence_count"], 1)
+        self.assertEqual(self.edge(late, self.tsmc)["claims"], [self.early, self.late])
+        self.assertEqual(self.edge(late, self.tsmc)["evidence_count"], 2)
+
+    def test_a_link_first_filed_later_is_absent_before_its_filing(self):
+        early, late = self.build()["snapshots"]
+        self.assertIsNone(self.edge(early, self.amkor))
+        self.assertNotIn("name:amkor", {node["id"] for node in early["nodes"]})
+        self.assertIsNotNone(self.edge(late, self.amkor))
+
+    def test_status_is_the_stores_own_at_each_cutoff(self):
+        stale = payload(self.store, [cutoff(2016)], method="louvain")["snapshots"][0]
+        self.assertEqual(self.edge(stale, self.tsmc)["status"], "stale")     # 2014's claim is over 456 days old
+        self.assertEqual(self.edge(self.build()["snapshots"][1], self.tsmc)["status"], "active")
+
+    def test_each_claim_and_filing_is_stored_once_with_its_quote_and_dates(self):
+        data = self.build(documents={"nvidia_2014": {"accession": "0001045810-14-000001", "url": "https://www.sec.gov/x"}})
+        self.assertEqual(data["claims"][str(self.early)]["quote"], "We buy wafers from TSMC.")
+        self.assertEqual(data["claims"][str(self.early)]["document_id"], "nvidia_2014")
+        self.assertEqual(data["documents"]["nvidia_2014"]["accession"], "0001045810-14-000001")
+        self.assertEqual(data["documents"]["nvidia_2014"]["available_at"], "2014-02-20T21:30:00+00:00")
+        self.assertNotIn("url", data["documents"]["nvidia_2016"])
+
+
+class TypesTest(Built):
+    def test_owns_is_left_out_unless_asked_for(self):
+        late = self.build()["snapshots"][1]
+        self.assertEqual({edge["type"] for edge in late["edges"]}, {"supplies_to", "competes_with"})
+        self.assertNotIn("owns", self.build()["types"])
+        with_owns = self.build(include_owns=True)
+        self.assertIn("owns", {edge["type"] for edge in with_owns["snapshots"][1]["edges"]})
+        self.assertIn("owns", with_owns["types"])
+
+    def test_communities_come_from_supply_links_alone(self):
+        nodes = {node["id"]: node for node in self.build()["snapshots"][1]["nodes"]}
+        self.assertIsNone(nodes["name:intel"]["community"])
+        self.assertIsNone(nodes["name:intel"]["colour"])
+        self.assertIsNotNone(nodes["name:tsmc"]["community"])
+        self.assertEqual(nodes["business:nvidia"]["kind"], "issuer")
+        self.assertEqual(nodes["name:tsmc"]["kind"], "counterparty")
+        self.assertEqual(nodes["business:nvidia"]["label"], "NVIDIA CORP")
+
+
+class ColourTest(unittest.TestCase):
+    def test_a_colour_follows_the_community_it_overlaps_most(self):
+        colours, next_colour = _carry_colours({"a": 1, "b": 1, "c": 0, "d": 0, "e": 0}, {"a": 4, "b": 4, "c": 7}, 8)
+        self.assertEqual(colours, {0: 7, 1: 4})
+        self.assertEqual(next_colour, 8)
+
+    def test_the_larger_community_keeps_a_contested_colour_and_the_other_gets_a_new_one(self):
+        colours, next_colour = _carry_colours({"a": 0, "b": 0, "c": 0, "d": 1}, {"a": 2, "d": 2}, 3)
+        self.assertEqual(colours, {0: 2, 1: 3})
+        self.assertEqual(next_colour, 4)
+
+
+class PageTest(Built):
+    def test_filing_text_cannot_close_the_data_script(self):
+        hostile = self.store.relationship("name:evil", "business:nvidia", "supplies_to")
+        self.claim(hostile, "nvidia_2014", "</script><script>alert(1)</script><!-- x", "supplier", "Evil")
+        html = page(self.build(), "Company links <test>")
+        self.assertNotIn("alert(1)</script>", html)
+        self.assertIn("<title>Company links &lt;test></title>", html)
+        data = re.search(r'<script id="graph-data" type="application/json">(.*?)</script>', html, re.S).group(1)
+        self.assertNotIn("<", data)
+        self.assertIn("</script><script>alert(1)</script><!-- x", [c["quote"] for c in json.loads(data)["claims"].values()])
+
+    def test_every_marker_is_filled(self):
+        html = page(self.build(), "t")
+        for marker in ("/*STYLES*/", "/*GRAPH*/", "/*SCRIPT*/", "/*DATA*/", "<!--TITLE-->"):
+            self.assertNotIn(marker, html)
+
+
+class CommandTest(Built):
+    def test_default_cutoffs_run_from_the_year_after_the_first_filing_to_the_year_after_the_last(self):
+        self.assertEqual(default_cutoffs(self.store), [cutoff(2015), cutoff(2016), cutoff(2017)])
+        self.assertEqual(default_cutoffs(Store()), [])
+
+    def test_filings_reads_manifests_that_exist_and_prefers_the_10k(self):
+        with tempfile.TemporaryDirectory() as folder:
+            manifest = Path(folder) / "m.json"
+            manifest.write_text(json.dumps({"slots": {"nvidia_2014": {"company": "NVIDIA CORP", "accession": "acc", "documents": [
+                {"type": "EX-21", "url": "https://www.sec.gov/ex21"}, {"type": "10-K", "url": "https://www.sec.gov/10k"}]}}}))
+            found = filings([Path(folder) / "missing.json", manifest])
+        self.assertEqual(found, {"nvidia_2014": {"company": "NVIDIA CORP", "accession": "acc", "url": "https://www.sec.gov/10k",
+                                                 "form": "10-K"}})
+
+    def test_main_writes_the_page_and_refuses_a_missing_database(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder) / "graph.sqlite"
+            self.store.db.commit()
+            on_disk = sqlite3.connect(db)
+            self.store.db.backup(on_disk)
+            on_disk.close()
+            with redirect_stdout(io.StringIO()) as printed:
+                self.assertEqual(main(["--db", str(db), "--communities", "louvain", "--manifest"]), 0)
+            out = Path(folder) / "graph_view.html"
+            self.assertTrue(out.exists())
+            self.assertIn("2017-01-01: 4 nodes, 3 edges", printed.getvalue())
+            with redirect_stderr(io.StringIO()):
+                self.assertEqual(main(["--db", str(Path(folder) / "none.sqlite")]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

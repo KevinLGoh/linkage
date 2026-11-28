@@ -34,6 +34,7 @@ class Edge:
     evidence_count: int
     exposure: str | None
     last_confirmed_at: str | None
+    relationship_id: int | None = None
 
 
 def parse_cutoff(text: str) -> datetime:
@@ -60,7 +61,7 @@ def edges(store: Store, cutoff: datetime, include_owns: bool = False, include_pr
         quantified = [text for _, text in state.exposures if any(c.isdigit() for c in text)]
         exposure = (quantified or [text for _, text in state.exposures] or [None])[-1]
         out.append(Edge(row["source"], row["target"], row["type"], state.status, state.evidence_count, exposure,
-                        state.last_confirmed_at))
+                        state.last_confirmed_at, state.relationship_id))
     return out
 
 
