@@ -2,6 +2,7 @@
 Annotation: end-to-end recall on independently annotated documents).
 
     python3 -m linkgraph.annotation.score_recall [SHEET] [--links FILE] [--allow-changed]
+    python3 -m linkgraph.annotation.score_recall [SHEET] --reading relations_<name>_reading_<index>.json
 
 SHEET defaults to labels/relations_recall.csv. Its freeze is read from beside it, under the names eval_sheets gives it:
 relations_<name>_documents.json (the corpus pass's links in its filings, and the hash of semis_all_links.json),
@@ -43,7 +44,12 @@ filing by the documents file's weight: its year band's eligible filings over tho
 The scorer refuses a sheet without its documents file, or one written without the corpus links. Unless --allow-changed, it
 also refuses when semis_all_links.json, a code tag or the rules' hash differs from the freeze. With it, it scores the
 current links of those filings (the frozen ones if the links file is unchanged or missing) and marks the result as not the
-frozen score."""
+frozen score.
+
+With --reading it scores the links another parser draws from the same filings, as sheet_reading froze them in that file,
+each already placed on its sheet row. A table row that parser reads otherwise is classed by its reading, and the rules'
+row predictions are those saved beside the file. The heading names the parser and says how many rows were labelled when
+the reading was made. The links file and the code tags are not consulted: the reading is its own freeze."""
 
 from __future__ import annotations
 
@@ -319,6 +325,31 @@ def freeze_changes(documents: Mapping[str, Any], tags_path: Path, links_path: Pa
     return out
 
 
+def read_reading(path: Path, rows: list[dict[str, str]], documents: Mapping[str, Any],
+                 rules_at_draw: str | None) -> tuple[dict[str, Any] | None, str]:
+    """Another parser's reading of the sheet's filings as sheet_reading wrote it, or None with why it cannot be scored;
+    with it, the line that says what is scored."""
+    if not path.exists():
+        return None, f"{path} does not exist."
+    reading = json.loads(path.read_text(encoding="utf-8"))
+    if "pipeline_links" not in reading:
+        return None, f"{path.name} holds no links: it is the reading of a sheet of rows, not of whole documents."
+    without = sorted({d["slot"] for d in documents["documents"]} - set(reading["pipeline_links"]))
+    strangers = sorted({r["row_id"] for r in rows} - set(reading["rows"]))
+    if without or strangers:
+        return None, f"{path.name} is not a reading of this sheet: it lacks {', '.join([*without, *strangers][:5])}."
+    rules_note = "the rules of the draw" if reading.get("rules_sha256") == rules_at_draw else "other rules than the draw's"
+    return reading, (f"NOT the score of the pipeline the sheet was drawn with: the links {reading.get('index')} draws from these "
+                     f"filings, frozen in {path.name} on {reading.get('recorded')} with {reading.get('rows_labelled_when_read')} "
+                     f"row(s) labelled, under {rules_note}.")
+
+
+def as_read(rows: list[dict[str, str]], reading: Mapping[str, Any]) -> list[dict[str, str]]:
+    """The rows with the text the reading's parser gives where it differs, so a table is classed as that parser reads it.
+    The labels are the sheet's."""
+    return [{**row, "text": reading["rows"][row["row_id"]].get("current_text", row["text"])} for row in rows]
+
+
 def report(result: Mapping[str, Any], heading: list[str]) -> str:
     lines = [*heading, "", "| Filing | Rows labelled | Found of the owner's relationships | By role, found/owner's | Missed | "
                            "Found under another spelling | Unnamed | Pipeline only | EX-21 labelled / links |",
@@ -364,6 +395,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--links", type=Path, default=ROOT / LINKS, help="the current corpus links, compared with the freeze")
     parser.add_argument("--allow-changed", action="store_true",
                         help="score the current links although the pipeline changed since the freeze; not the frozen score")
+    parser.add_argument("--reading", type=Path,
+                        help="score the links another parser draws from these filings, as sheet_reading froze them in this file")
     args = parser.parse_args(argv)
     rows = read_sheet(args.sheet)
     _, _, predictions_path, tags_path = relations_paths(args.sheet.parent, args.sheet.stem.removeprefix("relations_"))
@@ -379,7 +412,14 @@ def main(argv: list[str] | None = None) -> int:
     if strays:
         print(f"Refused: {', '.join(strays)} are on the sheet but not in {frozen_path.name}; it is not this sheet's freeze.")
         return 1
-    changes = freeze_changes(documents, tags_path, args.links)
+    reading, reading_line = None, ""
+    if args.reading:
+        rules_at_draw = json.loads(tags_path.read_text(encoding="utf-8")).get("rules_sha256") if tags_path.exists() else None
+        reading, reading_line = read_reading(args.reading, rows, documents, rules_at_draw)
+        if reading is None:
+            print(f"Refused: {reading_line}")
+            return 1
+    changes = [] if reading else freeze_changes(documents, tags_path, args.links)
     if changes and not args.allow_changed:
         print("Refused: " + "; ".join(changes) + ". Pass --allow-changed to score the current links, which is not the frozen score.")
         return 1
@@ -393,7 +433,11 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     links = documents["pipeline_links"]
     heading = [f"# Recall on {args.sheet.name}", "", f"{labelled} of {len(rows)} rows labelled."]
-    if changes:
+    if reading:
+        links, rows = reading["pipeline_links"], as_read(rows, reading)
+        predictions_path = args.reading.with_name(f"predictions_rules_{args.sheet.stem.removeprefix('relations_')}_{reading.get('index')}.json")
+        heading.append(reading_line)
+    elif changes:
         if links_changed(documents, args.links):
             current = json.loads(args.links.read_text(encoding="utf-8"))
             links = {slot: current.get(slot, {}).get("links", []) for slot in links}

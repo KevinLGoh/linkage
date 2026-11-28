@@ -203,6 +203,40 @@ class MainTest(Fixture):
         (self.dir / "relations_recall_arm_tags.json").unlink()
         self.assertIn("is not recorded", self.run_main()[1])
 
+    def reading(self, **changes):
+        rows = {row_id: {"text": "same"} for row_id, *_ in ROWS}
+        rows["d004"] = {"text": "changed", "current_text": "Our largest customers were: || Tailspin Toys 12 %"}
+        record = {"index": "source_index_v9", "recorded": "2030-03-01", "rows_labelled_when_read": 0, "rules_sha256": rules_sha256(),
+                  "rows": rows, "pipeline_links": {**LINKS, SLOT: [*LINKS[SLOT], link("Proseware", "supplier", "n5")]}, **changes}
+        self.write_json("relations_recall_reading_source_index_v9.json", record)
+        return "--reading", str(self.dir / "relations_recall_reading_source_index_v9.json")
+
+    def test_another_parsers_reading_is_scored_from_its_own_freeze_and_named(self):
+        # Neither the links file nor a code tag is consulted: both differ from the sheet's freeze here.
+        self.write_links({SLOT: []})
+        self.write_json("relations_recall_arm_tags.json", {"tags": {**arm_tags.current(), "hybrid": "code-000000000000"},
+                                                           "rules_sha256": rules_sha256()})
+        self.write_json("predictions_rules_recall_source_index_v9.json", {"predictions": {}})
+        code, out = self.run_main(*self.reading())
+        self.assertEqual(code, 0, out)
+        self.assertIn("NOT the score of the pipeline the sheet was drawn with: the links source_index_v9 draws", out)
+        self.assertIn("on 2030-03-01 with 0 row(s) labelled, under the rules of the draw", out)
+        self.assertIn("customers and suppliers  3/6", out)
+        self.assertIn("customer table", out)             # the table row, classed as that parser reads it
+        self.assertNotIn("other table, not read", out)
+        self.assertNotIn("no row predictions saved", out)
+
+    def test_a_reading_of_rows_alone_or_of_another_sheet_is_refused(self):
+        reading = self.reading()
+        record = json.loads(Path(reading[1]).read_text())
+        for broken, why in (({k: v for k, v in record.items() if k != "pipeline_links"}, "holds no links"),
+                            ({**record, "rows": {"d001": {"text": "same"}}}, "not a reading of this sheet"),
+                            ({**record, "pipeline_links": {PARTIAL: []}}, "not a reading of this sheet")):
+            Path(reading[1]).write_text(json.dumps(broken))
+            code, out = self.run_main(*reading)
+            self.assertEqual(code, 1)
+            self.assertIn(why, out)
+
     def test_an_unlabelled_sheet_reports_that_nothing_is_labelled(self):
         rows = score_recall.read_sheet(self.sheet)
         with self.sheet.open("w", encoding="utf-8", newline="") as handle:
