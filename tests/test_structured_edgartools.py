@@ -17,9 +17,10 @@ from unittest import mock
 from linkgraph.core.errors import LinkgraphError
 from linkgraph.parsing import build_index
 from linkgraph.parsing.tree import document_text
-from linkgraph.structured import compare_facts, edgartools, sections, tables
+from linkgraph import pipeline
+from linkgraph.structured import edgartools, section_join, tables
 
-from .test_structured_sections import ITEMS, filing_html
+from .test_section_join import ITEMS, filing_html
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -117,7 +118,7 @@ class WithoutTheLibrary(unittest.TestCase):
         return mock.patch.object(edgartools.importlib, "import_module", return_value=types.SimpleNamespace(**attributes))
 
     def test_importing_the_package_does_not_import_edgartools(self):
-        code = "import sys, linkgraph.structured.edgartools, linkgraph.structured.sections, linkgraph.structured.compare_facts; sys.exit('edgar' in sys.modules)"
+        code = "import sys, linkgraph.structured.edgartools, linkgraph.structured.section_join, linkgraph.structured.tables, linkgraph.structured.facts, linkgraph.pipeline; sys.exit('edgar' in sys.modules)"
         self.assertEqual(subprocess.run([sys.executable, "-c", code], cwd=ROOT).returncode, 0)
 
     def test_a_missing_library_is_refused_with_the_pin(self):
@@ -227,31 +228,23 @@ class WithTheLibrary(unittest.TestCase):
         self.assertEqual([cell.text for cell in index.tables[1].rows[1]], ["", "1,372", "1,532"])
 
     def test_the_contents_page_sections_come_with_their_anchors(self):
-        hints = edgartools.section_hints(filing_html().decode(), "10-K")
+        hints = edgartools.section_hints(filing_html(signatures=False).decode(), "10-K")
         self.assertEqual((hints.source, hints.version, hints.form), ("edgartools", edgartools.PINNED_VERSION, "10-K"))
         self.assertEqual([(hint.detection_method, hint.anchor_id) for hint in hints.hints], [("toc", anchor) for _, _, anchor in ITEMS])
-        self.assertEqual([sections.item_of(hint.name, "10-K") for hint in hints.hints], [number for number, _, _ in ITEMS])
+        self.assertEqual([section_join.item_of(hint.name, "10-K") for hint in hints.hints], [number for number, _, _ in ITEMS])
         self.assertTrue(all(hint.opening.startswith(f"Item{number}") for hint, (number, _, _) in zip(hints.hints, ITEMS)))
         self.assertEqual(hints.dependencies, edgartools.dependency_versions())
         self.assertTrue(all(found for _, found in hints.dependencies))
 
-    def test_a_document_joins_to_its_own_blocks_end_to_end(self):
-        joined = sections.join_document(filing_html(), "x.htm", "10-K")
-        self.assertEqual([(row.mapping_method, row.agreement) for row in joined.rows], [("anchor_text_confirmed", "same_block")] * 4)
-        self.assertEqual((joined.source_version, joined.warnings), (edgartools.PINNED_VERSION, ()))
-        self.assertEqual(joined.digest, sections.join_document(filing_html(), "x.htm", "10-K").digest)
-
-    def test_a_filing_joins_through_the_loader_with_real_hints(self):
-        from linkgraph.documents import loader
-        from .test_structured_sections import RECORD, pages
-        loader.clear_cache()
-        self.addCleanup(loader.clear_cache)
-        responses = pages()
-        with mock.patch("linkgraph.sources.sec.transport.http_get", side_effect=lambda url, **_: responses[url]):
-            joined = sections.join_filing(RECORD)
-        self.assertEqual([(row.local_section, row.agreement) for row in joined.rows],
-                         [("item_1", "same_block"), ("item_1a", "same_block"), ("item_7", "same_block"), ("item_8", "same_block")])
-        self.assertEqual(joined.rows, sections.join_document(filing_html(), "x.htm", "10-K").rows)
+    def test_a_document_is_read_end_to_end(self):
+        read = pipeline.read_document(filing_html(), "x.htm", "10-K")
+        self.assertEqual([(row.mapping_method, row.key) for row in read.sections.rows if row.key and row.key != "signatures"],
+                         [("anchor_text_confirmed", f"item_{number.lower()}") for number, _, _ in ITEMS])
+        self.assertEqual((read.sections.source_version, read.notes), (edgartools.PINNED_VERSION, ()))
+        self.assertEqual(read.sections.digest, pipeline.read_document(filing_html(), "x.htm", "10-K").sections.digest)
+        filing = pipeline.read_filing([read], "10-K")
+        self.assertEqual([key for key in dict.fromkeys(p.section_key for p in filing.narrative.blocks)][:5],
+                         ["front_matter", "item_1", "item_1a", "item_7", "item_8"])
 
     def test_inline_facts_are_plain_mappings_by_document(self):
         read = edgartools.inline_facts({"x.htm": INLINE})
@@ -260,11 +253,6 @@ class WithTheLibrary(unittest.TestCase):
         self.assertEqual([(fact["element_id"], fact["concept"], fact["value"], fact["unit"]) for fact in facts],
                          [("f-1", "us-gaap:Revenues", "1234000000", "USD"), ("f-2", "us-gaap:Cash", "56000000", "USD")])
         self.assertEqual(facts[1]["context"]["instant"], "2025-12-31")
-
-    def test_both_fact_readers_agree_on_a_small_document(self):
-        report = compare_facts.compare_document(INLINE.encode(), "x.htm")
-        self.assertEqual((report["paired"], report["only_local"], report["only_edgartools"]), (2, 0, 0))
-        self.assertEqual(set(report["differences"].values()), {0})
 
     def test_a_submission_gives_the_filings_own_record(self):
         read = edgartools.submission(SUBMISSION)

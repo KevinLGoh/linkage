@@ -1,7 +1,7 @@
-"""The structured branch of the filing pipeline: what edgartools reads from a filing, beside the project's own parser.
+"""What edgartools reads from a filing, joined to the source index.
 
-The two branches are never mixed. `edgartools.py` is the only module that imports the library, and it is given text the
-project's own SEC fetcher already holds, so the library makes no request of its own: one client, one rate budget, and only
-sec.gov is ever fetched. Nothing it returns creates, changes, validates or replaces a source assertion. Its section names
-are advisory; `sections.py` joins them to the local parser's blocks, and every location in the result is a local byte span.
-A disagreement between the two branches is recorded as a warning, and neither result is chosen."""
+`edgartools.py` is the only module that imports the library, and it is given text the project's own SEC fetcher already
+holds, so the library makes no request of its own: one client, one rate budget, and only sec.gov is ever fetched. It
+gives structure: where an item starts, which rows of a table are headers, a document's facts. `section_join.py` and
+`tables.py` place that structure on the blocks and tables of the source index, `table_view.py` shows a table to a reader,
+and `facts.py` gives a filing's facts. Every word a consumer reads, and every place it is found, is the index's."""
