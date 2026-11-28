@@ -27,6 +27,6 @@ def item_hints(raw: bytes, form: str) -> SectionHints:
     return SectionHints("edgartools", "6.4.0", form, tuple(hints), ())
 
 
-def asked(raw: bytes, form: str, sections: bool = True):
+def asked(raw: bytes, form: str, sections: bool = True, cache: bool = False):
     """What `pipeline._asked` returns, with the sections of `item_hints` and no table hints."""
     return (item_hints(raw, form) if sections else None, None), ()

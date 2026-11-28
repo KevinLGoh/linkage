@@ -8,6 +8,7 @@ with none, edgartools is asked, and its absence is an error, never a document qu
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from typing import Iterator, Sequence
 
@@ -17,7 +18,7 @@ from .parsing.index import build_index
 from .parsing.model import SourceIndex, SourceTable
 from .parsing.tree import document_text
 from .sources.sec.delivery import without_delivery_script
-from .structured import edgartools, section_join, table_view
+from .structured import edgartools, hints_cache, section_join, table_view
 from .structured import tables as table_join
 from .structured.edgartools import SectionHints, TableHints
 from .structured.table_view import TableView
@@ -61,11 +62,20 @@ class Filing:
         return next(read for read in self.reads if read.index.name == document)
 
 
-def _asked(raw: bytes, form: str, sections: bool = True) -> tuple[Hints, tuple[str, ...]]:
+def _asked(raw: bytes, form: str, sections: bool = True, cache: bool = False) -> tuple[Hints, tuple[str, ...]]:
     """edgartools' reading of the document: its tables, and its sections where they are wanted. A document it cannot read
-    is read without it, with a note; a missing or wrong library is an error."""
+    is read without it, with a note; a missing or wrong library is an error. With `cache`, a reading kept on disk for
+    the same text, form and versions is used, and a new one is kept."""
+    text = document_text(without_delivery_script(raw)[0])
+    name = hints_cache.key(text, form, sections) if cache else None
+    kept = hints_cache.load(name) if name else None
+    if kept is not None:
+        return kept, ()
     try:
-        return edgartools.document_hints(document_text(without_delivery_script(raw)[0]), form, sections), ()
+        hints = edgartools.document_hints(text, form, sections)
+        if name:
+            hints_cache.save(name, hints)
+        return hints, ()
     except LinkgraphError:
         raise
     except Exception as exc:       # edgartools raises several types of its own on a document it cannot parse
@@ -73,15 +83,19 @@ def _asked(raw: bytes, form: str, sections: bool = True) -> tuple[Hints, tuple[s
                               "named and no table has a header named",)
 
 
-def read_document(raw: bytes, name: str, form: str, *, hints: Hints | None = None, sections: bool = True) -> Read:
+def read_document(raw: bytes, name: str, form: str, *, hints: Hints | None = None, sections: bool = True,
+                  cache: bool | None = None) -> Read:
     """One HTML document as received from SEC. `sections` False is for an exhibit, which has no items: its tables are
-    still joined.
+    still joined. `cache` keeps edgartools' reading on disk and uses one kept before; left as None, it is on where
+    LINKGRAPH_HINTS_CACHE is set to 1, so a run over a corpus can turn it on without each caller saying so.
 
     Raises:
         LinkgraphError: the document cannot be indexed, or edgartools is needed and is missing or at another version.
     """
     index = build_index(raw, name)
-    (section_hints, table_hints), notes = (hints, ()) if hints is not None else _asked(raw, form, sections)
+    if cache is None:
+        cache = os.environ.get("LINKGRAPH_HINTS_CACHE") == "1"
+    (section_hints, table_hints), notes = (hints, ()) if hints is not None else _asked(raw, form, sections, cache)
     placed = section_join.join(index, section_hints) if sections and section_hints is not None else None
     joined = table_join.join(index, table_hints) if table_hints is not None else None
     if placed is not None and not placed.sections:
