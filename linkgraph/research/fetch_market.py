@@ -69,7 +69,8 @@ def unzip_one(raw: bytes, source: str) -> bytes:
     try:
         archive = zipfile.ZipFile(io.BytesIO(raw))
     except zipfile.BadZipFile as exc:
-        raise LinkgraphError(f"{source} is not a zip archive") from exc
+        # What came instead is shown, since a site answers a wrong address with a page as readily as with an error.
+        raise LinkgraphError(f"{source} is not a zip archive: it is {len(raw):,} bytes and starts {raw[:60]!r}") from exc
     members = [member for member in archive.infolist() if not member.is_dir()]
     if len(members) != 1:
         raise LinkgraphError(f"{source} holds {len(members)} files, and one was expected")

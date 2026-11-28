@@ -69,7 +69,7 @@ class French(Directory):
         self.assertAlmostEqual(returns.industry[1, 1], -0.008)
 
     def test_an_answer_that_is_no_archive_or_holds_two_files_is_refused(self):
-        with self.assertRaisesRegex(LinkgraphError, "not a zip"):
+        with self.assertRaisesRegex(LinkgraphError, "not a zip archive: it is 18 bytes and starts b'<html>moved</html>'"):
             fetch_market.unzip_one(b"<html>moved</html>", "x.zip")
         held = io.BytesIO()
         with zipfile.ZipFile(held, "w") as archive:
