@@ -160,6 +160,42 @@ def section_hints(html: str, form: str) -> SectionHints:
     return SectionHints(SOURCE, library.__version__, form, hints, dependency_versions())
 
 
+@dataclass(frozen=True)
+class TableHint:
+    """One table as edgartools reads it. Advisory: its cell text is edgartools' rendering, kept only so that `tables.join`
+    can find the same table and rows in the source index. Nothing here is quoted or stored as the filing's words."""
+    order: int                                  # among the tables edgartools returns, in its order
+    header_rows: tuple[tuple[str, ...], ...]    # the rows it reads as column headers, each as its cells' text
+    body_rows: tuple[tuple[str, ...], ...]
+    footer_rows: tuple[tuple[str, ...], ...]
+    caption: str | None
+    table_type: str                             # edgartools' own name, such as FINANCIAL or GENERAL
+
+
+@dataclass(frozen=True)
+class TableHints:
+    source: str
+    version: str
+    tables: tuple[TableHint, ...]
+    dependencies: tuple[tuple[str, str | None], ...] = ()
+
+
+def _cells(cells: Any) -> tuple[str, ...]:
+    return tuple(str(cell.text() or "") for cell in cells)
+
+
+def table_hints(html: str, form: str | None = None) -> TableHints:
+    """The tables edgartools finds in one document's decoded text, in its order. `html` is a copy for edgartools alone,
+    and should be the text the source index parsed (`parsing.tree.document_text`), so that both readers see one document."""
+    library = _library()
+    documents = importlib.import_module("edgar.documents")
+    parsed = documents.HTMLParser(documents.ParserConfig(form=form)).parse(html)
+    hints = tuple(TableHint(order, tuple(_cells(row) for row in table.headers), tuple(_cells(row.cells) for row in table.rows),
+                            tuple(_cells(row.cells) for row in table.footer), _text(table.caption), table.table_type.name)
+                  for order, table in enumerate(parsed.tables or ()))
+    return TableHints(SOURCE, library.__version__, hints, dependency_versions())
+
+
 def _fact(fact: Any) -> dict[str, Any]:
     context = dict(fact.context) if isinstance(fact.context, Mapping) else {}
     return {"element_id": fact.fact_id, "concept": fact.concept, "context_ref": fact.context_ref, "value": fact.value,
