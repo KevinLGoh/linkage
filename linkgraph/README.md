@@ -99,11 +99,13 @@ and `benchmarks/parsing/passage_map.py` maps v1's to the current ones (`../PARSE
 - Plain-text exhibits (`.txt`, common before 2001) are indexed line by line on request, never by `load`. Their tables are not
   read into columns. PDF exhibits are not read: `load_exhibits` names each one in a note.
 - Facts are a filing's Inline XBRL facts only. A filing whose facts are in a separate instance document has none.
-- `sources/` has SEC, and `public.py` for the French library, FRED and OpenFIGI. Run against the live sites on 28 November 2026: OpenFIGI
-  answered as the code expects, and both French files came down and `research/sources.py` read them: 26,338 days from
-  July 1926 and 49 industries, with French's mark for a missing return read as missing. A first try at the industry file
-  got something that was no zip archive; the next got the file, and the cause was not found. FRED did not answer within a
-  minute, four times, so its fetcher is still unproven and the answer in its test is written by hand. There is
+- `sources/` has SEC, and `public.py` for the French library, FRED and OpenFIGI. All three ran against the live sites on 28 November
+  2026. OpenFIGI answered as the code expects. Both French files came down and `research/sources.py` read them: 26,338
+  days from July 1926 and 49 industries, with French's mark for a missing return read as missing. FRED's 3-month bill
+  rate came down and `read_fred` read it, once the client sent an `Accept` header: without one FRED leaves the request
+  unanswered. One thing was not explained: a first try at the French industry file got something that was no zip
+  archive. No research code reads a FRED series yet: the risk-free rate in use is the RF column of the French factors
+  file. There is
   no price source and no fetcher for one, and no GLEIF client. OpenFIGI gives the identifiers a ticker has today, not
   those it had on a past date.
 - `research/` and `validation/` have run on made-up data only. No market data is on disk, no price source or E2 benchmark is
