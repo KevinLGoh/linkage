@@ -20,8 +20,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from ..core import refs
-from ..documents import blocks
+from .. import pipeline
 from ..extract import rules
 from ..extract.subsidiaries import subsidiaries
 from .check_relations import DEFAULT_SHEET, ROOT, parse, pinned_slots, read_sheet
@@ -205,10 +204,9 @@ def subsidiary_errors(rows: list[dict[str, str]], root: Path = ROOT) -> list[dic
         entry = manifest[row["slot"]]
         exhibit = next(d for d in entry["documents"] if d["name"] == row["document"])
         raw = (root / exhibit["path"]).read_bytes()
-        document = blocks.extract(refs.Document.of(exhibit["url"], exhibit["name"], raw, refs.FilingId(entry["cik"], entry["accession"])),
-                                  role="exhibit")
-        counted, labelled = subsidiary_rows(raw, document)["entities_estimate"], int(gold[0].quote)
-        listed = len(subsidiaries(raw, document, entry["company"]))
+        read = pipeline.read_document(raw, exhibit["name"], "10-K", sections=False)
+        counted, labelled = subsidiary_rows(read)["entities_estimate"], int(gold[0].quote)
+        listed = len(subsidiaries(read, entry["company"]))
         out.append({"row_id": row["row_id"], "slot": row["slot"], "labelled": labelled, "counted": counted, "listed": listed,
                     "relative_error": round(abs(counted - labelled) / labelled, 3) if labelled else None,
                     "listed_error": round(abs(listed - labelled) / labelled, 3) if labelled else None})

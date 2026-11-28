@@ -20,7 +20,7 @@ from typing import Any, Iterable, Protocol, Sequence
 
 from ..core.errors import LinkgraphError
 from ..sources.sec import cache as _cache
-from ..documents.passages import NarrativeBlock
+from ..parsing.document import NarrativeBlock
 from .bm25 import DEFAULT_SETTINGS, Hit, query_terms
 
 METHOD = "dense_v1"

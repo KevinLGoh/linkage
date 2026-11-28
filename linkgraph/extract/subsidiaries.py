@@ -9,8 +9,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from ..sources.sec import delivery
-from ..tables import reader
+from ..structured.table_view import row_text
 
 TITLE = re.compile(r"(?:ex-?\s?\d|exhibit\b|(?:list of )?(?:significant )?subsidiaries\b|name\b|jurisdiction\b|state or\b|"
                    r"country\b|[\w.-]+\.(?:html?|txt)$|\d+$|as of\b|the names of\b)", re.IGNORECASE)
@@ -65,18 +64,17 @@ def _split(line: str) -> tuple[str, str]:
     return name.strip(" ,."), place
 
 
-def subsidiaries(raw: bytes, document: Any, registrant: str = "") -> list[Subsidiary]:
-    """Every listed entity, from the exhibit's tables where they hold rows with a name and a second cell, else its lines."""
-    content, _ = delivery.without_delivery_script(raw)
+def subsidiaries(read: Any, registrant: str = "") -> list[Subsidiary]:
+    """Every listed entity, from the exhibit's tables where they hold rows with a name and a second cell, else its lines.
+    `read` is the exhibit's `pipeline.Read`."""
     found: list[Subsidiary] = []
-    for start, end in reader.table_intervals(content):
-        view = reader.read_table(content, start, end, document.encoding)
-        for row in (view.rows if view else ()):
+    for view in read.views():
+        for row in view.rows:
             cells = [c.strip() for c in row if c and c.strip()]
             if len(cells) >= 2 and not TITLE.match(cells[0]):
                 name, aside = _split(cells[0])
-                found.append(Subsidiary(name, aside or cells[-1], reader.row_text(row)))
-    lines = [b.text.strip() for b in document.blocks if b.block_type in ("heading", "text", "paragraph")]
+                found.append(Subsidiary(name, aside or cells[-1], row_text(row)))
+    lines = [b.text.strip() for b in read.index.blocks if b.kind in ("heading", "text", "paragraph")]
     own = registrant.lower().split()[0] if registrant else ""
     from_lines = []
     for line in dict.fromkeys(lines):

@@ -1,5 +1,5 @@
 """Customer tables in a parsed filing: each table passage the text before it introduces as one, with its rows as the table
-reader gives them. The rules arm reads names from these rows (rules.extract_table); the source check verifies a quote
+view gives them. The rules arm reads names from these rows (rules.extract_table); the source check verifies a quote
 against the same rows."""
 
 from __future__ import annotations
@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterator
 
-from ..tables import reader
+from ..structured.table_view import row_text
 from . import rules
 
 CONTEXT_PASSAGES = 2
@@ -17,11 +17,12 @@ CONTEXT_PASSAGES = 2
 class CustomerTable:
     passage: Any                  # the table passage
     context: str                  # the text passages just before it
-    rows: tuple[str, ...]         # its body rows, as reader.row_text gives them
+    rows: tuple[str, ...]         # its body rows, each as displayed
     citation_rows: tuple[str, ...]   # every row a quote may be checked against: header lines, labels and body
 
 
-def customer_tables(narrative: Any, content: bytes, encoding: str) -> Iterator[CustomerTable]:
+def customer_tables(narrative: Any, read: Any) -> Iterator[CustomerTable]:
+    """`read` is the `pipeline.Read` of the document whose passages `narrative` holds."""
     blocks = narrative.blocks
     for i, passage in enumerate(blocks):
         if passage.kind != "table":
@@ -30,8 +31,8 @@ def customer_tables(narrative: Any, content: bytes, encoding: str) -> Iterator[C
         context = " ".join(before)
         if not before or rules.table_intro(context) is None:
             continue
-        view = reader.read_table(content, passage.start, passage.end, encoding)
+        view = read.view_at(passage.start, passage.end)
         if view is None:
             continue
-        rows = tuple(reader.row_text(row) for row in view.rows)
-        yield CustomerTable(passage, context, rows, (*view.header_lines, reader.row_text(view.column_labels), *rows))
+        rows = tuple(row_text(row) for row in view.rows)
+        yield CustomerTable(passage, context, rows, (*view.header_lines, row_text(view.column_labels), *rows))

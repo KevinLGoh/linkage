@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Iterable
 
 from ..core.errors import LinkgraphError
-from ..documents.passages import NarrativeBlock
+from ..parsing.document import NarrativeBlock
 
 METHOD = "bm25_v1"
 MAX_QUERY_CHARACTERS = 1000

@@ -21,11 +21,9 @@ import sys
 from pathlib import Path
 from typing import Any, Iterable
 
-from ..core import refs
-from ..documents import blocks, passages
+from .. import pipeline
 from ..extract import rules
 from ..extract.tables import customer_tables
-from ..sources.sec import delivery
 from .check_truth import squeeze
 from .fetch_semis import ALL_MANIFEST_NAME, ANCHORS, MANIFEST_NAME, PROTOTYPE_ANCHORS
 from .measure_semis import CUSTOMER, PERCENT, REVENUE, _named
@@ -83,9 +81,7 @@ def _flat(text: str) -> str:
 def filing_passages(root: Path, entry: dict[str, Any]) -> list[dict[str, Any]]:
     primary = entry["documents"][0]
     raw = (root / primary["path"]).read_bytes()
-    filing_id = refs.FilingId(entry["cik"], entry["accession"])
-    document = blocks.extract(refs.Document.of(primary["url"], primary["name"], raw, filing_id), role="primary_html")
-    narrative = passages.extract_narrative([document], form="10-K")
+    narrative = pipeline.read_filing([pipeline.read_document(raw, primary["name"], "10-K")], "10-K").narrative
     return [{"slot": entry["slot"], "filing_date": entry["filing_date"], "issuer": entry["company"],
              "document": p.document, "section": p.section_key or "", "heading": " > ".join(p.heading_path),
              "narrative_id": p.narrative_id, "text": _flat(p.text)}
@@ -97,9 +93,8 @@ def ex21_row(root: Path, entry: dict[str, Any]) -> dict[str, Any] | None:
         return None
     exhibit = entry["documents"][1]
     raw = (root / exhibit["path"]).read_bytes()
-    filing_id = refs.FilingId(entry["cik"], entry["accession"])
-    document = blocks.extract(refs.Document.of(exhibit["url"], exhibit["name"], raw, filing_id), role="exhibit")
-    lines = [_flat(b.text) for b in document.blocks if b.block_type != "page_artifact" and b.text.strip()]
+    read = pipeline.read_document(raw, exhibit["name"], "10-K", hints=(None, None), sections=False)
+    lines = [_flat(b.text) for b in read.index.blocks if b.kind != "page_artifact" and b.text.strip()]
     return {"slot": entry["slot"], "filing_date": entry["filing_date"], "issuer": entry["company"],
             "document": exhibit["name"], "section": exhibit["type"], "heading": "", "narrative_id": "",
             "text": " / ".join(lines)}
@@ -183,14 +178,12 @@ def table_rows(root: Path, entry: dict[str, Any]) -> list[dict[str, Any]]:
     """The filing's customer tables as sheet rows: the sentence that introduces each, then its rows."""
     primary = entry["documents"][0]
     raw = (root / primary["path"]).read_bytes()
-    document = blocks.extract(refs.Document.of(primary["url"], primary["name"], raw, refs.FilingId(entry["cik"], entry["accession"])),
-                              role="primary_html")
-    narrative = passages.extract_narrative([document], form="10-K")
-    content, _ = delivery.without_delivery_script(raw)
+    read = pipeline.read_document(raw, primary["name"], "10-K")
+    narrative = pipeline.read_filing([read], "10-K").narrative
     return [{"slot": entry["slot"], "filing_date": entry["filing_date"], "issuer": entry["company"], "document": t.passage.document,
              "section": t.passage.section_key or "", "heading": " > ".join(t.passage.heading_path), "narrative_id": t.passage.narrative_id,
              "text": ROW_SEPARATOR.join([rules.table_intro(t.context) or "", *t.rows])}
-            for t in customer_tables(narrative, content, document.encoding)]
+            for t in customer_tables(narrative, read)]
 
 
 def select_entries(manifest: dict[str, Any], held_out: bool = False, businesses: set[str] | None = None) -> list[dict[str, Any]]:

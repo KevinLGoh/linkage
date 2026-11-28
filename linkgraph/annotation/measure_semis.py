@@ -15,12 +15,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from ..core import refs
-from ..core.errors import LinkgraphError
-from ..documents import blocks, passages
-from ..sources.sec import delivery
-from ..tables import reader
-from ..xbrl import facts
+from .. import pipeline
+from ..structured import facts
 from .fetch_semis import MANIFEST_NAME
 
 COVERAGE_NAME = "semis_coverage.json"
@@ -43,7 +39,6 @@ NOT_A_NAME = {
     "december", "oem", "oems", "odm", "odms", "segment", "product", "products", "it", "they", "which", "none", "top", "largest",
     "ten", "five", "direct", "end", "major", "significant", "certain", "inventory", "accounts", "receivable", "receivables",
 }
-CUSTOMER_AXIS = "srt:MajorCustomersAxis="
 ANONYMOUS_MEMBER = re.compile(r"(?:Major|Top|Largest|Second|Undisclosed|Total|One|Two|Three|Four|Five|Ten)*"
                               r"(?:Customers?|Compan(?:y|ies))", re.IGNORECASE)
 EXHIBIT_TITLE = re.compile(r"(?:ex-?\s?\d|exhibit\b|(?:list of )?(?:significant )?subsidiaries\b|name\b|jurisdiction\b|"
@@ -70,19 +65,8 @@ def text_customers(narrative: Any) -> dict[str, Any]:
 
 
 def xbrl_customers(raw: bytes, name: str) -> dict[str, Any] | None:
-    try:
-        rows = facts.parse_inline_xbrl(raw.decode("utf-8", errors="replace"), {"source_document": name})
-    except LinkgraphError:
-        return None
-    members: dict[str, set[str]] = {}
-    for row in rows:
-        if row["concept"] != "ConcentrationRiskPercentage1" or CUSTOMER_AXIS not in (row["dimensions"] or ""):
-            continue
-        dimensions = dict(part.split("=", 1) for part in row["dimensions"].split(";") if "=" in part)
-        member = dimensions["srt:MajorCustomersAxis"]
-        benchmark = dimensions.get("us-gaap:ConcentrationRiskByBenchmarkAxis", "").split(":")[-1].removesuffix("Member")
-        members.setdefault(member, set()).add(benchmark or "unstated")
-    return {"customer_members": {m: sorted(b) for m, b in sorted(members.items())}}
+    """The customers the document tags in Inline XBRL, or None for a document with no such facts."""
+    return facts.customer_members(raw, name)
 
 
 def named_member(member: str) -> bool:
@@ -90,19 +74,16 @@ def named_member(member: str) -> bool:
     return not ANONYMOUS_MEMBER.match(member.split(":")[-1])
 
 
-def subsidiary_rows(raw: bytes, document: Any) -> dict[str, Any]:
+def subsidiary_rows(read: Any) -> dict[str, Any]:
     """Table rows with a name and at least one more filled cell, less each table's first row; or, for an exhibit with no
-    such table, its short lines other than titles. The larger is an approximate count of listed entities."""
-    content, _ = delivery.without_delivery_script(raw)
+    such table, its short lines other than titles. The larger is an approximate count of listed entities. `read` is the
+    exhibit's `pipeline.Read`."""
     table_rows = 0
-    for start, end in reader.table_intervals(content):
-        view = reader.read_table(content, start, end, document.encoding)
-        if view is None:
-            continue
+    for view in read.views():
         filled = [row for row in view.rows if sum(1 for cell in row if str(cell).strip()) >= 2]
         table_rows += max(0, len(filled) - 1)
     # Lists without a table put each entity in a heading, text or paragraph block, depending on its styling.
-    texts = [b.text.strip() for b in document.blocks if b.block_type in ("heading", "text", "paragraph")]
+    texts = [b.text.strip() for b in read.index.blocks if b.kind in ("heading", "text", "paragraph")]
     lines = len({t for t in texts if 0 < len(t) < 200 and not EXHIBIT_TITLE.match(t)} - {document_title(texts)})
     # A list laid out in a table that read_table reads only partly still shows its rows as lines, so take the larger.
     return {"table_rows": table_rows, "short_lines": lines, "entities_estimate": max(table_rows, lines)}
@@ -114,11 +95,9 @@ def document_title(texts: list[str]) -> str:
 
 
 def measure(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
-    filing_id = refs.FilingId(entry["cik"], entry["accession"])
     primary, *exhibits = entry["documents"]
     raw = (root / primary["path"]).read_bytes()
-    document = blocks.extract(refs.Document.of(primary["url"], primary["name"], raw, filing_id), role="primary_html")
-    narrative = passages.extract_narrative([document], form="10-K")
+    narrative = pipeline.read_filing([pipeline.read_document(raw, primary["name"], "10-K")], "10-K").narrative
     out: dict[str, Any] = {
         "slot": entry["slot"], "anchor": entry["anchor"], "role": entry["role"], "filing_date": entry["filing_date"],
         "parse_status": narrative.status, "passages": len(narrative.blocks),
@@ -128,8 +107,8 @@ def measure(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
     if exhibits:
         ex21 = exhibits[0]
         ex_raw = (root / ex21["path"]).read_bytes()
-        ex_doc = blocks.extract(refs.Document.of(ex21["url"], ex21["name"], ex_raw, filing_id), role="exhibit")
-        out["ex21"] = {"type": ex21["type"], "exhibits": len(exhibits), **subsidiary_rows(ex_raw, ex_doc)}
+        ex_read = pipeline.read_document(ex_raw, ex21["name"], "10-K", sections=False)
+        out["ex21"] = {"type": ex21["type"], "exhibits": len(exhibits), **subsidiary_rows(ex_read)}
     return out
 
 

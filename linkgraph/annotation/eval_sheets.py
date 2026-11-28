@@ -80,11 +80,9 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
-from ..core import refs
-from ..documents import blocks, passages
+from .. import pipeline
 from ..extract import arm_tags
-from ..sources.sec import delivery
-from ..tables import reader
+from ..structured import table_view
 from . import resolve_semis, score_relations
 from .check_relations import ROOT, pinned_slots, read_sheet
 from .check_truth import squeeze
@@ -295,13 +293,13 @@ def draw_documents(entries: list[dict[str, Any]], count: int = DEFAULT_DOCUMENTS
     return chosen
 
 
-def _table_text(content: bytes, block: Any, encoding: str) -> str:
-    """Every line of a table as the table reader displays it, or its bare text where the reader does not read it as a table.
-    Column labels are left out: the reader may normalise them ("line_item"), and header_lines hold them as displayed."""
-    view = reader.read_table(content, block.start, block.end, encoding)
+def _table_text(read: Any, block: Any) -> str:
+    """Every line of a table as the table view displays it: its header lines, then its rows. Column labels are left out,
+    since the header lines hold them as displayed."""
+    view = read.view_at(block.start, block.end)
     if view is None:
-        return _flat(html.unescape(_TAG.sub(" ", content[block.start:block.end].decode(encoding, "replace"))))
-    lines = [*view.header_lines, *(reader.row_text(r) for r in view.rows)]
+        return ""
+    lines = [*view.header_lines, *(table_view.row_text(r) for r in view.rows)]
     return ROW_SEPARATOR.join(["", *(line for line in lines if line.strip())])
 
 
@@ -309,10 +307,8 @@ def recall_rows(root: Path, entry: Mapping[str, Any], all_sections: bool = True)
     """The document's passages and tables in scope, in order, then its EX-21, and counts of what it holds by section."""
     primary = entry["documents"][0]
     raw = (root / primary["path"]).read_bytes()
-    document = blocks.extract(refs.Document.of(primary["url"], primary["name"], raw, refs.FilingId(entry["cik"], entry["accession"])),
-                              role="primary_html")
-    narrative = passages.extract_narrative([document], form="10-K")
-    content, _ = delivery.without_delivery_script(raw)
+    read = pipeline.read_document(raw, primary["name"], "10-K")
+    narrative = pipeline.read_filing([read], "10-K").narrative
     customer = {row["narrative_id"]: row for row in table_rows(root, entry)}
     base = {"slot": entry["slot"], "filing_date": entry["filing_date"], "issuer": entry["company"]}
     rows, by_section = [], Counter()
@@ -324,7 +320,7 @@ def recall_rows(root: Path, entry: Mapping[str, Any], all_sections: bool = True)
         if not all_sections and section not in RANDOM_SECTIONS:
             continue
         if block.kind == "table":
-            text = customer[block.narrative_id]["text"] if block.narrative_id in customer else _table_text(content, block, document.encoding)
+            text = customer[block.narrative_id]["text"] if block.narrative_id in customer else _table_text(read, block)
             frame = TABLES_FRAME
         else:
             text, frame = _flat(block.text), RECALL_FRAME

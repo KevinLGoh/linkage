@@ -15,6 +15,8 @@ from linkgraph.annotation import check_relations, eval_sheets, resolve_semis, sc
 from linkgraph.annotation.relations_sheet import COLUMNS, HOLDOUT_FRAME_SIZES, rules_sha256
 from linkgraph.extract import arm_tags
 
+from . import hints
+
 FILING = """<html><body>
 <p><b>PART I</b></p><p><b>Item 1. Business</b></p>
 <p>We sell our products to equipment makers and distributors around the world, and we rely on outside foundries in {year}.</p>
@@ -177,6 +179,11 @@ class CorpusTest(unittest.TestCase):
     """End to end on three tiny filings: the command line, the existing checker and scorer, the freeze, and what is written."""
 
     def setUp(self):
+        # edgartools is not asked here: the sections come from the filings' own item headings, and no table has a
+        # header named.
+        stand_in = mock.patch("linkgraph.pipeline._asked", hints.asked)
+        stand_in.start()
+        self.addCleanup(stand_in.stop)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.base = Path(directory.name)

@@ -23,13 +23,11 @@ from typing import Any
 
 from ..checks import check_citations
 from ..checks.source import MAX_CITATIONS
-from ..core import refs
-from ..documents import blocks, passages
+from .. import pipeline
 from ..extract import hybrid, llm_arm, rules
 from ..extract.subsidiaries import subsidiaries
 from ..extract.tables import customer_tables
 from .check_truth import document_text, squeeze
-from ..sources.sec import delivery
 from ..store.temporal import EASTERN, available_from_acceptance
 from .fetch_semis import MANIFEST_NAME
 from .measure_semis import named_member, xbrl_customers
@@ -49,12 +47,10 @@ def member_name(member: str) -> str:
 def filing_links(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
     primary = entry["documents"][0]
     raw = (root / primary["path"]).read_bytes()
-    filing_id = refs.FilingId(entry["cik"], entry["accession"])
-    document = blocks.extract(refs.Document.of(primary["url"], primary["name"], raw, filing_id), role="primary_html")
-    narrative = passages.extract_narrative([document], form="10-K")
+    read = pipeline.read_document(raw, primary["name"], "10-K")
+    narrative = pipeline.read_filing([read], "10-K").narrative
     texts = [p for p in narrative.blocks if p.kind != "heading" and p.text]
-    content, _ = delivery.without_delivery_script(raw)
-    tables = list(customer_tables(narrative, content, document.encoding))
+    tables = list(customer_tables(narrative, read))
     started = time.perf_counter()
     year = rules.fiscal_year_of(entry.get("report_date"))
     found = [(p, c, "text") for p in texts for c in rules.extract(p.text, entry["company"], year)]
@@ -83,9 +79,8 @@ def filing_links(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
                           "exposure": "% " + "/".join(bases), "quote": member, "narrative_id": "", "source": "xbrl", "source_check": True})
     for exhibit in entry["documents"][1:]:
         ex_raw = (root / exhibit["path"]).read_bytes()
-        ex_doc = blocks.extract(refs.Document.of(exhibit["url"], exhibit["name"], ex_raw, filing_id), role="exhibit")
         ex_text = document_text(ex_raw)
-        for sub in subsidiaries(ex_raw, ex_doc, entry["company"]):
+        for sub in subsidiaries(pipeline.read_document(ex_raw, exhibit["name"], "10-K", sections=False), entry["company"]):
             links.append({**common, "counterparty": sub.name, "role": "subsidiary", "status": "current", "exposure": "",
                           "quote": sub.line, "narrative_id": "", "source": "ex21", "jurisdiction": sub.jurisdiction,
                           "source_check": squeeze(sub.line) in ex_text})
