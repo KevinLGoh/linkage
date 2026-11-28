@@ -35,15 +35,15 @@ filing.read_table(accession="0000104169-17-000021", ticker="WMT", narrative_id="
 | `search/` | Extract links | Find candidate passages: BM25, and optional search by meaning |
 | `tables/` | Extract links | Read a table passage as the filing shows it (subsidiary lists, major-customer tables) |
 | `xbrl/` | Extract links | A filing's own XBRL facts with dimensions, for quantified exposure |
-| `structured/` | Structured filing data | The edgartools branch: `edgartools.py` is the only importer of the library and gives it text the project already fetched; `sections.py` joins its section names to local blocks and records disagreements; `compare_facts.py` compares the two XBRL readers |
-| `checks/` | Verify assertions | Check 1, the source check (a quote is in the named passage or table row); the deterministic parts of checks 3 and 4, entity and temporal, and `graph_checks.py`, which runs them read-only over a built graph |
+| `structured/` | Structured filing data | The edgartools branch: `edgartools.py` is the only importer of the library and gives it text the project already fetched; `sections.py` joins its section names to local blocks and records disagreements; `audit.py` gives that join beside a loaded filing, changing no passage; `compare_facts.py` compares the two XBRL readers |
+| `checks/` | Verify assertions | Check 1, the source check (a quote is in the named passage or table row); the deterministic parts of checks 3 and 4, entity and temporal, and `graph_checks.py`, which runs them read-only over a built graph, or with `--write` stores each outcome in the graph's own write-once table |
 | `filing.py` | Verify assertions | One filing end to end: `load`, `exhibits`, and `read_table` and `verify_citations` on the filing or one exhibit |
 | `questions/` | Question layer | The evidence half: for one filing and a question, BM25 passages and displayed table rows, each quoted verbatim, located by byte span and checked by the source check; a word rule routes the question as structured or narrative |
 | `llm/` | Extract links | One interface to a hosted or local model; cost per request |
 | `extract/` | Extract links | The benchmark arms: rules on a passage's text and tables, an LLM through one frozen prompt, the hybrid of the two, and a model's semantic check of each claim |
 | `store/` | Store | The bitemporal relationship store on SQLite (`temporal.py`), its loader from extracted links, a Gephi export, and the company master |
-| `annotation/` | Phase 0 annotation | Label file checkers, the corpus fetchers, and the semiconductor corpus's labelling, scoring and coverage scripts; `eval_sheets.py` draws the unlabelled Gate 1 sheets (relationships, recall documents, resolution) and freezes the rules' predictions beside each |
-| `research/` | Features, models, backtest | Phase 2: `contracts.py` holds the seams (links as knowable at a cutoff, the market data panel, the node-to-security map) and `spec.py` the choices of `RESEARCH.md` and the guard on its reserved test periods; then market data readers for files on disk, the signal, target and controls, the E0 to E5 relationship switch, baselines B0 to B5, rank IC statistics, the quintile portfolio with costs, ablations and the variant log. `synthetic.py` is a made-up market for tests |
+| `annotation/` | Phase 0 annotation | Label file checkers, the corpus fetchers, and the semiconductor corpus's labelling, scoring and coverage scripts; `eval_sheets.py` draws the unlabelled Gate 1 sheets (relationships, recall documents, resolution) and freezes the rules' predictions beside each; `score_recall.py` scores the recall sheet filing by filing against the frozen links; `fetch_histories.py` lists and fetches the SEC name histories the resolver lacks |
+| `research/` | Features, models, backtest | Phase 2: `contracts.py` holds the seams (links as knowable at a cutoff, the market data panel, the node-to-security map) and `spec.py` the choices of `RESEARCH.md` and the guard on its reserved test periods; then market data readers for files on disk, the signal, target and controls, the E0 to E5 relationship switch, baselines B0 to B5, rank IC statistics, the quintile portfolio with costs, ablations and the variant log. `securities.py` maps a graph node to a dated SEC registrant and counts registrant breadth. `synthetic.py` is a made-up market for tests |
 | `validation/` | Best model, paper trading | Phase 3: model selection by criteria fixed beforehand, the pipeline freeze manifest, the one final test, and the append-only paper-trading ledger |
 | `benchmarks/parsing/` | Parse and chunk | Run other parsers' trees through the same block rules; add Docling here |
 
@@ -130,8 +130,13 @@ digests and stored identifiers.
 - `research/` and `validation/` have run on made-up data only. No market data is on disk, no price source or E2 benchmark is
   chosen, and `RESEARCH.md` is not frozen, so `research/spec.py` refuses any real panel on the 2021 to 2025 test periods.
   XGBoost (B6), the news baselines (B7, B8) and graph learning (B9) are not built. The Kenneth French file parser has not
-  read a real download.
-- `structured/` is the first part of the two-branch pipeline, and nothing else calls it yet. edgartools reads only text that
+  read a real download. On the all-years graph, `securities.py` finds a median of 55 registrants a month with a linked
+  neighbour (never above 59), against the 100 `RESEARCH.md` needs for a test that can be more than inconclusive. A registrant
+  is not a tradable security: prices must still be joined to CIKs by date.
+- A graph built before `check_outcomes` and `document_extractions` existed stores no check outcome and no extraction
+  identity. Every graph under `annotation/graph/` is such a graph; `SCHEMA.md` says what a rebuild records.
+- `structured/` is the first part of the two-branch pipeline. `audit.py` reports its section join beside a loaded filing, and
+  nothing reads that report yet. edgartools reads only text that
   `sources/sec` fetched, so it makes no request and the filing list still comes from `sources/sec/filings.py`. Its section
   names are joined to the primary document only, not to an EX-13. `submission` has been run on a made-up submission file
   only. No XBRL fact from edgartools is stored or cited: which reader owns fact identity is still to be decided, from
