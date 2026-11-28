@@ -812,5 +812,8 @@ before it starts.
    beside the old. The tags recorded before labelling (`labels/relations_fresh_arm_tags.json`) mark which fresh-sheet
    runs are unbiased; later ones show as "code changed since the freeze". So step 5 can be rerun after a rule fix
    without losing anything, but each code version costs a new hybrid and semantic-check run against the $10 ceiling.
-6. Before Phase 2: choose how it gets prices with delisted firms (item 1), and the E2 benchmark (item 2).
-7. Review `RESEARCH.md`, replace its WRDS fields with the chosen sources, and sign it off.
+6. Settled on 28 November 2026 by `PLAN.md`'s third amendment: the project uses no prices of single firms, so none is
+   chosen, and Phase 2 tests the graph on the Kenneth French industry returns. There is no E2 benchmark: the comparison of
+   extracted with conventional links cannot be made.
+7. `RESEARCH.md` is redrafted for that test. It stays a draft until it is signed off. The code's guard closes only 2021 to 2025 until
+   then, which is narrower than the redrafted test period; `RESEARCH.md` lists that as open.
