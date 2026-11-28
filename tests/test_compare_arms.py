@@ -169,6 +169,42 @@ class CompareArmsTest(unittest.TestCase):
         self.assertEqual(compare_arms.ex21_summary(errors),
                          "EX-21, 2 labelled list(s): line count within 15%, exact on 1; subsidiaries read within 10%, exact on 1.")
 
+    def test_the_gate_1_sheets_are_reported_only_once_their_files_exist(self):
+        report = compare_arms.report(self.labels)
+        self.assertIn("## relations_eval\n", report)
+        self.assertIn("## relations_recall\n", report)
+        for stem in compare_arms.EVAL_SHEETS:
+            (self.labels / f"{stem}.csv").unlink()
+        without = compare_arms.report(self.labels)
+        self.assertNotIn("relations_eval", without)
+        self.assertNotIn("relations_recall", without)
+        self.assertIn("## relations_fresh\n", without)
+
+    def test_a_gate_1_sheet_shows_its_frozen_rules_and_marks_runs_by_its_recorded_tags(self):
+        from linkgraph.extract import arm_tags
+        recorded = arm_tags.current()
+        (self.labels / "predictions_rules_eval.json").write_text(json.dumps(
+            {"rules_sha256": rules_sha256(), "predictions": {"t001": [link("Apple Inc.", exposure="25% revenue")]}}))
+        (self.labels / "relations_eval_arm_tags.json").write_text(json.dumps({"tags": recorded}))
+        self.add_run("relations_eval", f"llm_v1_m_{recorded['llm']}")
+        self.add_run("relations_eval", "llm_v1_m_code-0123456789ab")
+        text, rows = self.table("relations_eval")
+        self.assertEqual(list(rows)[:2], ["rules, live", "rules, frozen"])
+        self.assertIn("both rules rows are its unbiased score", text)
+        self.assertIn(f"llm_v1_m_{recorded['llm']}", rows)
+        self.assertIn("llm_v1_m_code-0123456789ab (code changed since the freeze)", rows)
+        self.assertIn("the unmarked runs are its unbiased model scores", text)
+        self.assertNotIn("score_recall", text)
+
+    def test_a_gate_1_sheet_without_its_freeze_says_so(self):
+        text, rows = self.table("relations_recall")
+        self.assertEqual(list(rows), ["rules, live"])
+        self.assertIn("No predictions_rules_recall.json: the rules were not frozen on this sheet", text)
+        self.assertIn("No relations_recall_arm_tags.json: no model run is known to be unbiased", text)
+        self.assertIn("score_recall gives its recall filing by filing", text)
+        (self.labels / "predictions_rules_recall.json").write_text(json.dumps({"rules_sha256": "0" * 64, "predictions": {}}))
+        self.assertIn("rules, live (changed since the freeze)", self.table("relations_recall")[1])
+
     def test_main_writes_the_report(self):
         out = self.labels / "report.md"
         with mock.patch.object(compare_arms, "report", return_value="# Extraction arms\n"), mock.patch("builtins.print"):

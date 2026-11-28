@@ -2,7 +2,9 @@
 
     python3 -m linkgraph.annotation.compare_arms [--out report.md]
 
-The arms are the live rules, the saved rules predictions (development sheet only), and every predictions file under
+The sheets are the development sheet, both holdouts and the Gate 1 sheets eval_sheets draws (relations_eval,
+relations_recall), each reported once its file is in labels/. The arms are the live rules, the saved rules predictions (on
+the development sheet, and the frozen ones on each sheet drawn after the rules were frozen), and every predictions file under
 labels/runs/<sheet stem>/: model runs (llm_*, hybrid_*) and semantic-check outputs (*.verified.json), each named with the
 code tag it ran under (extract/arm_tags.py), so runs under older code are kept and marked. The headline figures
 are score_relations.supply_scores: named customers and suppliers only. A file that cannot be read gets a row saying why,
@@ -23,20 +25,26 @@ from .relations_sheet import rules_sha256
 from .score_relations import Predictor, rules_predictor, stratum_weights, subsidiary_errors, supply_scores
 
 LABELS = ROOT / "labels"
-SHEETS = ("relations_dev", "relations_holdout", "relations_fresh")
+# The Gate 1 sheets eval_sheets draws (relations_<name>.csv, default names "eval" and "recall"), each frozen as the fresh
+# holdout was. Like every sheet here, one is reported only once its file is in labels/.
+EVAL_SHEETS = ("relations_eval", "relations_recall")
+SHEETS = ("relations_dev", "relations_holdout", "relations_fresh", *EVAL_SHEETS)
 HOLDOUT = "relations_holdout"
+RECALL = "relations_recall"
 SAVED_RULES = {"relations_dev": (("rules, frozen", "predictions_rules_frozen.json"), ("rules, baseline", "predictions_rules_baseline.json"),
                                  ("rules, with tables", "predictions_rules_tables.json")),
-               "relations_fresh": (("rules, frozen", "predictions_rules_fresh.json"),)}
+               "relations_fresh": (("rules, frozen", "predictions_rules_fresh.json"),),
+               **{stem: (("rules, frozen", f"predictions_rules_{stem.removeprefix('relations_')}.json"),) for stem in EVAL_SHEETS}}
 # The rules' predictions on a sheet drawn after the rules were frozen, saved before any of it was labelled. However often the
 # sheet is scored, and however the rules change afterwards, these stay the one unbiased rules score on it.
-FROZEN = {"relations_fresh": "predictions_rules_fresh.json"}
+FROZEN = {"relations_fresh": "predictions_rules_fresh.json",
+          **{stem: f"predictions_rules_{stem.removeprefix('relations_')}.json" for stem in EVAL_SHEETS}}
 # The model arms' code tags (extract/arm_tags.py) recorded on such a sheet before any of it was labelled: runs under these
 # tags are its unbiased model scores, and runs under later code are kept beside them, marked.
-FROZEN_TAGS = {"relations_fresh": "relations_fresh_arm_tags.json"}
+FROZEN_TAGS = {stem: f"{stem}_arm_tags.json" for stem in ("relations_fresh", *EVAL_SHEETS)}
 # Arms run on such a sheet only after other arms had been scored on it, chosen because of those scores: their scores
 # there are provisional, whatever their code tags, until a new draw confirms them.
-POST_HOC = {"relations_fresh": "relations_fresh_post_hoc.json"}
+POST_HOC = {stem: f"{stem}_post_hoc.json" for stem in ("relations_fresh", *EVAL_SHEETS)}
 FIELDS = ("counterparty", "role", "status", "exposure", "quote")
 COLUMNS = ("Arm", "Rows", "Precision", "Recall", "Precision, weighted", "Recall, weighted", "Status", "Exposure", "All roles recall",
            "All roles, weighted")
@@ -137,6 +145,9 @@ def sheet_report(labels: Path, stem: str, root: Path = ROOT) -> str:
     else:
         lines.append(f"No {pools_path.name}, so there are no weighted figures.")
     sheet_arms = arms(labels, stem)
+    if stem == RECALL:
+        lines.append("This sheet lists whole documents, scored here row by row; score_recall gives its recall filing by filing "
+                     "against the corpus pass's links.")
     if stem == HOLDOUT:
         lines.append("The rules have been scored on this sheet once already, so a rules row here is no longer unbiased; model arms "
                      "have never seen it and still are (hybrid runs embed the rules, so only while the rules are unchanged since).")

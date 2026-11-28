@@ -9,7 +9,9 @@ Each command runs its module as a subprocess from the project root, so it behave
 stops at the first command that exits non-zero or leaves an expected file missing, and says what to fix. --dry-run prints
 every command and runs and checks nothing. A stage can be run again: the fetches resume from their manifests,
 corpus_links from its partial file, the model arms from their caches, and the store is rebuilt with --replace. --budget
-caps each model run, so the models stage may spend up to nine times it: three arms on three sheets.
+caps each model run, so the models stage may spend up to nine times it: three arms on three sheets. Once eval_sheets'
+relations_eval.csv and relations_recall.csv are in labels/, the arms run on them too, so up to fifteen times; the recall
+sheet holds whole filings, some 4,500 rows in its dry run.
 
 The all-years graph goes to graph/semis_all.sqlite and graph/semis_all_<cutoff>.gexf, beside the sampled corpus's graph."""
 
@@ -43,6 +45,8 @@ RESOLUTION = LABELS / "resolution_dev.csv"
 # The fresh holdout runs before it is labelled: the arms read each row's text, never its labels, so their predictions
 # stay unbiased and are scored once the labels are in.
 SHEETS = (LABELS / "relations_dev.csv", LABELS / "relations_holdout.csv", LABELS / "relations_fresh.csv")
+# The Gate 1 sheets eval_sheets draws, run the same way once they are in labels/ and skipped until then.
+EVAL_SHEETS = (LABELS / "relations_eval.csv", LABELS / "relations_recall.csv")
 REPORT = RUNS / "compare_arms.md"
 STAGES = ("sec", "resolve", "models")
 
@@ -50,6 +54,7 @@ FETCH = "linkgraph.annotation.fetch_semis"
 CORPUS = "linkgraph.annotation.corpus_links"
 RESOLVE = "linkgraph.annotation.resolve_semis"
 COMPARE = "linkgraph.annotation.compare_arms"
+SCORE_RECALL = "linkgraph.annotation.score_recall"
 HYBRID = "linkgraph.extract.hybrid"
 LLM_ARM = "linkgraph.extract.llm_arm"
 VERIFY = "linkgraph.extract.verify"
@@ -264,12 +269,18 @@ class Runbook:
 
     def models(self) -> None:
         spend = ["--model", self.model, "--budget", str(self.budget), *(["--price-as", self.price_as] if self.price_as else [])]
-        for sheet in SHEETS:
+        sheets = [*SHEETS, *(sheet for sheet in EVAL_SHEETS if (self.root / sheet).exists())]
+        if len(sheets) > len(SHEETS):
+            print(f"(models: {len(sheets)} sheets, {', '.join(s.stem for s in sheets[len(SHEETS):])} included, so up to "
+                  f"{3 * len(sheets)} times --budget)", flush=True)
+        for sheet in sheets:
             self.model_run(HYBRID, sheet, *spend)
             self.model_run(LLM_ARM, sheet, *spend)
             self.model_run(VERIFY, sheet, "--rules", *spend)
         self.command(COMPARE, "--out", REPORT, outputs=(REPORT,))
         self.next_steps.append(f"Read {REPORT}: the plain LLM arm is the only unbiased one on the used holdout.")
+        if EVAL_SHEETS[1] in sheets:
+            self.next_steps.append(f"Once {EVAL_SHEETS[1]} is labelled, its recall by filing: python -m {SCORE_RECALL}")
         if any(w.startswith(("hybrid", "llm_arm", "verify")) for w in self.warnings):
             self.next_steps.append("Some model runs were partial: run models again, with a larger --budget if one stopped "
                                    "at the budget. Answers already given are cached and cost nothing.")

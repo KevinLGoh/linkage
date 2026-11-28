@@ -275,6 +275,27 @@ class RunbookTest(unittest.TestCase):
         self.assertEqual(result, (3, "hi\n"))
         self.assertEqual(echoed.getvalue(), "hi\n")
 
+    def test_the_gate_1_sheets_run_only_once_they_are_in_labels(self):
+        for sheet in runbook.EVAL_SHEETS:
+            (self.root / sheet).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / sheet).write_text("row_id,frame,text,relationships,notes\n", encoding="utf-8")
+        fake = FakeRunner(self.root)
+        code, out = self.run_book(["models", *MODEL], fake)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(fake.modules(), [HYBRID, LLM_ARM, VERIFY] * 5 + [COMPARE])
+        self.assertEqual([Path(args[0]).stem for module, args in fake.calls if module == HYBRID],
+                         ["relations_dev", "relations_holdout", "relations_fresh", "relations_eval", "relations_recall"])
+        self.assertIn("up to 15 times --budget", out)
+        self.assertIn("python -m linkgraph.annotation.score_recall", out)
+
+        (self.root / runbook.EVAL_SHEETS[1]).unlink()
+        fake = FakeRunner(self.root)
+        code, out = self.run_book(["models", *MODEL, "--dry-run"], fake)
+        commands = [line[2:].split() for line in out.splitlines() if line.startswith("$ ")]
+        self.assertEqual([c[2] for c in commands], [HYBRID, LLM_ARM, VERIFY] * 4 + [COMPARE])
+        self.assertIn("up to 12 times --budget", out)
+        self.assertNotIn("score_recall", out)
+
     def test_partial_model_runs_are_warned_about(self):
         fake = FakeRunner(self.root, printed={
             HYBRID: "Stopped before the batch starting d001: it could pass the budget of $1.00.\n"
