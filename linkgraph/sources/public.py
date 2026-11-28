@@ -63,7 +63,9 @@ def fetch(url: str, *, body: Any = None, headers: Mapping[str, str] | None = Non
     global _last
     assert_public_url(url)
     data = None if body is None else json.dumps(body).encode("utf-8")
-    sent = {"User-Agent": USER_AGENT, **({"Content-Type": "application/json"} if data is not None else {}), **(headers or {})}
+    # FRED leaves a request with no Accept header unanswered; this is the header curl sends.
+    sent = {"User-Agent": USER_AGENT, "Accept": "*/*", **({"Content-Type": "application/json"} if data is not None else {}),
+            **(headers or {})}
     for attempt in range(retries + 1):
         with _lock:
             wait = _last + MINIMUM_INTERVAL_SECONDS - time.monotonic()

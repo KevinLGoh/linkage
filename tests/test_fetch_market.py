@@ -134,6 +134,7 @@ class Client(unittest.TestCase):
             self.assertEqual(public.fetch("https://api.openfigi.com/v3/mapping", body=[]), b"ok")
             self.assertEqual(opened.call_count, 2)
             self.assertEqual(opened.call_args[0][0].get_header("User-agent"), public.USER_AGENT)
+            self.assertEqual(opened.call_args[0][0].get_header("Accept"), "*/*")
         with mock.patch.object(public.time, "sleep"), mock.patch.object(public, "_open", side_effect=gone), self.assertRaisesRegex(LinkgraphError, "404"):
             public.fetch("https://api.openfigi.com/v3/mapping", body=[])
 
