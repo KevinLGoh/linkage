@@ -8,7 +8,7 @@
     const snap = snapshot();
     const cards = [
       ["01", "Move through time", "Drag the slider or press ← and →. Each cutoff shows only what filings had made public by then. "
-        + "Choose Year range to keep only the links with a claim filed in those years."],
+        + "Choose Year range to keep only the links with a claim filed in those years; put both handles on one year to see it alone."],
       ["02", "Read the evidence", "Hover a company or a link. A link lists every quoted claim visible at the cutoff, with its filing."],
       ["03", "Pin and follow", "Click to pin, then step through the years to watch one relationship start, go stale or end."],
     ].map(([n, title, text]) => el("div", { class: "guide-card" }, el("span", { text: n }), el("div", {}, el("b", { text: title }), el("p", { text }))));
@@ -142,8 +142,9 @@
       + (ranged ? ` · as knowable at ${day(snap.cutoff)}` : "");
     $("empty-text").textContent = ranged ? "No link of the chosen types and statuses has a claim filed in these years."
       : "No link of the chosen types and statuses was public by this cutoff.";
-    const last = Math.max(1, DATA.snapshots.length - 1);
-    const from = ranged ? ui.from / last : 0, to = ui.index / last;
+    // A point's fill runs from the first cutoff to it; a range's covers its filing years, from the first to the last.
+    const last = Math.max(1, Number($("cutoff").max));
+    const from = ranged ? ui.from / last : 0, to = (ranged ? ui.index - 1 : ui.index) / last;
     $("slider-fill").style.left = `calc(var(--thumb) / 2 + (100% - var(--thumb)) * ${from})`;
     $("slider-fill").style.width = `calc((100% - var(--thumb)) * ${to - from})`;
     $("stats").replaceChildren(el("span", {}, el("b", { text: String(scene.nodes.length) }), " companies"),
@@ -168,15 +169,21 @@
   const lastIndex = () => DATA.snapshots.length - 1;
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
-  /** Moves the end of the view, and the start of a range, keeping a range at least one cutoff wide. */
+  /**
+   * Moves the view. A point is the cutoff `index`. A range is the filing years from `from` to `index - 1`, both included:
+   * filing year i runs from cutoff i to cutoff i + 1, so a range of one year has `index === from + 1`.
+   */
   function setView(index, from, refit) {
     if (from === null) ui.index = clamp(index, 0, lastIndex());
     else {
       ui.from = clamp(from, 0, lastIndex() - 1);
       ui.index = clamp(index, ui.from + 1, lastIndex());
     }
-    $("cutoff").value = String(ui.index);
-    $("cutoff-from").value = String(ui.from === null ? 0 : ui.from);
+    const ranged = ui.from !== null;
+    $("cutoff").value = String(ranged ? ui.index - 1 : ui.index);
+    $("cutoff-from").value = String(ranged ? ui.from : 0);
+    // Handles on one year overlap; the start's goes on top there, except at the first year, where only the end can move.
+    $("cutoff-from").classList.toggle("on-top", ranged && ui.index - 1 === ui.from && ui.from > 0);
     buildScene(); renderStats(); render();
     if (refit) requestAnimationFrame(() => fit(true));
   }
@@ -189,45 +196,55 @@
     if (shift) setView(ui.index + shift, ui.from + shift, false);
   }
 
+  /** Point mode slides over cutoffs; range mode over filing years, one fewer, since the last cutoff opens no year. */
+  function renderTicks(ranged) {
+    const max = ranged ? lastIndex() - 1 : lastIndex();
+    $("cutoff").max = $("cutoff-from").max = String(max);
+    const every = Math.ceil((max + 1) / 9);
+    $("ticks").replaceChildren(...DATA.snapshots.slice(0, max + 1).map((snap, i) =>
+      (i % every && i !== max) ? null : el("span", { style: `left:${(i / Math.max(1, max)) * 100}%`, text: snap.cutoff.slice(0, 4) }))
+      .filter(Boolean));
+  }
+
   function setMode(ranged) {
     if (ranged === (ui.from !== null) || DATA.snapshots.length < 2) return;
     $("mode-point").setAttribute("aria-pressed", String(!ranged));
     $("mode-range").setAttribute("aria-pressed", String(ranged));
     $("cutoff-from").hidden = !ranged;
-    $("cutoff").setAttribute("aria-label", ranged ? "End of the year range" : "Cutoff date");
-    $("play").setAttribute("aria-label", ranged ? "Slide the year range forward" : "Play through the cutoffs");
-    // A new range spans the five years before the current cutoff, or as many as there are.
+    $("cutoff").setAttribute("aria-label", ranged ? "Last filing year" : "Cutoff date");
+    $("play").setAttribute("aria-label", ranged ? "Slide the years forward" : "Play through the cutoffs");
+    renderTicks(ranged);
+    // A new range is the five filing years before the current cutoff, or as many as there are.
     if (ranged) setView(Math.max(ui.index, 1), Math.max(0, Math.max(ui.index, 1) - 5), false);
     else { ui.from = null; setView(ui.index, null, false); }
   }
 
   function setupControls() {
     const slider = $("cutoff"), fromSlider = $("cutoff-from");
-    slider.max = fromSlider.max = String(lastIndex());
-    slider.addEventListener("input", () => setView(Number(slider.value), ui.from, false));
-    fromSlider.addEventListener("input", () => {
-      const from = Math.min(Number(fromSlider.value), ui.index - 1);
-      fromSlider.value = String(from);
-      setView(ui.index, from, false);
+    // In a range a handle dragged past the other pushes it along, so the two can meet on one year and never jam.
+    slider.addEventListener("input", () => {
+      const value = Number(slider.value);
+      if (ui.from === null) setIndex(value, false); else setView(value + 1, Math.min(ui.from, value), false);
     });
-    // Only the thumbs take the pointer, so a press on the bare track moves the nearer handle there.
+    fromSlider.addEventListener("input", () => {
+      const value = Number(fromSlider.value);
+      setView(Math.max(ui.index, value + 1), value, false);
+    });
+    // Only the thumbs take the pointer, so a press on the bare track moves a handle there: in a range, the one on that
+    // side of the selected years, or the nearer one inside them.
     $("slider").addEventListener("pointerdown", (event) => {
       if (event.target !== event.currentTarget && event.target !== $("slider-fill")) return;
       const box = event.currentTarget.getBoundingClientRect(), inset = 8;
-      const at = Math.round(clamp((event.clientX - box.left - inset) / Math.max(1, box.width - 2 * inset), 0, 1) * lastIndex());
-      if (ui.from === null) setIndex(at, false);
-      else if (Math.abs(at - ui.from) < Math.abs(at - ui.index)) setView(ui.index, Math.min(at, ui.index - 1), false);
-      else setView(Math.max(at, ui.from + 1), ui.from, false);
+      const at = Math.round(clamp((event.clientX - box.left - inset) / Math.max(1, box.width - 2 * inset), 0, 1) * Number(slider.max));
+      if (ui.from === null) { setIndex(at, false); return; }
+      const first = ui.from, lastYear = ui.index - 1;
+      if (at < first || (at <= lastYear && at - first < lastYear - at)) setView(ui.index, at, false);
+      else setView(at + 1, ui.from, false);
     });
     $("mode-point").addEventListener("click", () => setMode(false));
     $("mode-range").addEventListener("click", () => setMode(true));
     if (DATA.snapshots.length < 2) $("mode-range").disabled = true;
-    const ticks = $("ticks"), last = Math.max(1, lastIndex());
-    const every = Math.ceil(DATA.snapshots.length / 9);
-    DATA.snapshots.forEach((snap, i) => {
-      if (i % every && i !== DATA.snapshots.length - 1) return;
-      ticks.append(el("span", { style: `left:${(i / last) * 100}%`, text: snap.cutoff.slice(0, 4) }));
-    });
+    renderTicks(false);
     $("play").addEventListener("click", togglePlay);
     for (const type of DATA.types) {
       const swatch = type === "supplies_to" ? STATUS_STROKE.active : TYPE_STROKE[type];
