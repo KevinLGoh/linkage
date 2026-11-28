@@ -103,7 +103,7 @@ name is part of a block's id. Commit `388d070` is the last where v1 is the index
 
     python -m linkgraph.benchmarks.parsing.passage_map --manifest linkgraph/annotation/semis_all_manifest.json --from-map passage_map_semis_all.json --sample 0 --jobs 6 --out passage_map_semis_all_v2.json
 
-Until it is run for a corpus, that corpus's stored ids reach v1 passages only. A rebuilt graph holds current ids, but the Gate 1 sheets do not change with it: they name passages in 270 filings by older ids. So the two v1 rules and `index="source_index_v1"` stay until the sheets' ids are mapped or the sheets are drawn again.
+Until it is run for a corpus, that corpus's stored ids reach v1 passages only. A rebuilt graph holds current ids, but the sheets do not change with it. The two Gate 1 sheets now have their current ids beside them (below). The three labelled sheets and the stores still name passages by older ids, and `annotation/sheet_reading.py` builds v1 to read any such sheet, so the two v1 rules and `index="source_index_v1"` stay.
 
 **The graph on the new pipeline: tried on 20 filings, not yet rebuilt** (28 November 2026)
 
@@ -127,10 +127,43 @@ The rebuild of the 741 filings, under new names beside the old files (the export
 
 `annotation/runbook.py` is not the way to do it: its names are `semis_all_links.json` and `graph/semis_all.sqlite`, which it writes over. `score_recall.py` and `eval_sheets.py` hold the Gate 1 sheets to `semis_all_links.json` by its hash, so the rebuilt files cannot take those names without ending that freeze. Whether they do is the owner's.
 
+**The Gate 1 sheets under the new parser** (28 November 2026, on branch `feat/gate-1-new-parser-freeze`)
+
+The two unlabelled Gate 1 sheets were drawn by the old parser: `labels/relations_eval.csv` (750 rows of 267 filings) and `labels/relations_recall.csv` (4,451 rows, 6 whole filings). Their rows hold `narrative_v3` ids and the old parser's text, and their freezes hold the rules' predictions on that text and the old pipeline's links. The graph to be judged at Gate 1 is the new parser's. `annotation/sheet_reading.py` reads each row with the new parser and writes, beside each sheet and before any row is labelled, what the new parser reads there and what the rules predict from it. The sheets and their freezes are not changed: their hashes are the same before and after.
+
+- **The freeze still reproduces.** Today's rules give both frozen prediction files byte for byte. The scorers predict from a row's text alone, so a row read with the same text needs nothing new.
+- **Prose rows.** All 664 on the evaluation sheet and 4,080 of 4,084 on the recall sheet go to a current passage at the same place with the same text. The other 4 are the first row of four filings: a line of SEC's envelope, which is no longer a passage.
+- **Table rows** (built again with edgartools, 58 filings). Evaluation sheet: 35 of 53 read the same; of the 18 that changed, the rules predict the same on 8 and otherwise on 10 (6 lose a name, 3 gain one, 1 swaps one). Recall sheet: 348 of 362 the same; of the 14 that changed, 12 are tables the rules do not read, and one loses a name.
+- **Exhibit 21 rows.** All 38 changed in one way: the row is the old text less its first three lines, which were the envelope's. These rows are labelled with a count, and the rules predict nothing from them.
+- **The rules' predictions in all:** 570 links on the evaluation sheet against 574 frozen, and 48 against 49 on the recall sheet. No row with the same text is predicted otherwise.
+- **The recall filings' links** (`corpus_links` on the 6 filings): 158 against 159 frozen. Text 29 and XBRL 4, all the same; table 19 the same and 1 gone; Exhibit 21 102 the same, 4 gone and 4 new. Each of the 48 links that names a passage is on a sheet row.
+- **The labelled development sheet,** tried in a scratch directory: all 157 passage rows the same, the 10 exhibit rows changed as above, and the same score as today.
+
+| File beside the sheet | Holds |
+| --- | --- |
+| `relations_<name>_reading_source_index_v2.json` | Each row's current passage id, how it was joined, whether its text is the same, and the current text where it changed. For the recall sheet also the new parser's links, each placed on its sheet row |
+| `predictions_rules_<name>_source_index_v2.json` | The rules' predictions on each row as now read, under the rules hash of the draw |
+
+Once rows are labelled:
+
+    python -m linkgraph.annotation.sheet_reading linkgraph/annotation/labels/relations_eval.csv --score
+    python -m linkgraph.annotation.score_recall --reading linkgraph/annotation/labels/relations_recall_reading_source_index_v2.json
+
+The first gives the rules' score as the new parser reads the rows, on every row and on the rows read the same, beside the frozen score. The second scores the new parser's links against the owner's whole-document labels and says in its heading that it is not the score of the pipeline the sheet was drawn with. Without `--reading`, `score_recall` refuses today: the code tags of `hybrid` and `verify_rules` changed when the files they hash were moved to the new parser (commit `52ca9aa`, seven hours after the draw).
+
+**Limits.**
+
+- The readings were made with the parser as of commit `00bc678`. The files name the index, the passage ruleset, edgartools' version and the rules' hash, but no hash of the table code.
+- The evaluation sheet was drawn from the old parser's rows and is weighted by the old pools. A row only the new parser would give could not be drawn, so the new parser's score on this sheet is its score on the old parser's rows.
+- Reading the table rows asked edgartools about 58 filings; the other 215 were read by the index alone.
+- No model arm has run on either sheet (`labels/runs/` holds no such run), and the tags recorded at the draw can no longer be reproduced. So a hybrid or semantic-check run on these sheets will show as made under changed code, though no row is labelled. How to treat such a run is the owner's.
+
+**For the owner.** A label describes the text the owner reads, which is the old parser's. For the 32 table rows and 38 exhibit rows whose text changed, whether the label holds for the new text is the owner's to say; the tool reports them apart and decides nothing. The three labelled sheets (`relations_dev`, `relations_holdout`, `relations_fresh`) have no such reading; the fresh holdout is closed and was not read.
+
 **Not done**
 
 - `PLAN.md` still says the opposite of all this. Amending it is the owner's.
-- The stores under `annotation/graph/`, the links files and the Gate 1 sheets hold `narrative_v3` ids. None was rebuilt or changed; the maps join them to the new ids.
+- The stores under `annotation/graph/`, the links files and the sheets hold `narrative_v3` ids. None was rebuilt or changed; the maps join them to the new ids, and the two Gate 1 sheets have a reading by the new parser beside them.
 - Nothing can score recovery: there are no labelled section starts. The owner's run over the 741 filings (`recovery_run.json`, on `source_index_v1`, 40 minutes with 6 workers) named 466 sections in 292 filings: 41 proposed, 317 abstained, 108 with no description to compare with (items 4, 5, 6, 9, 9B, 9C, 10 to 14, 16 and 1B).
 - The limits of `recover.py` are still not calibrated, and the run shows which one works. 303 of the 317 abstentions score 0.6 or more, so the score limit hardly binds; every abstention is by the margin. Read by their headings alone, not against the filings: about 30 of the 41 proposals name a likely start (an "Item 8" or "Item 7" heading, "Consolidated Financial Statements", "PART IV" for item 15); 10 look wrong or doubtful (a note or a sub-heading inside the item, "Introduction", a risk factor for item 3), and 9 of those 10 have a margin under 0.07. The tenth, a start one heading early, has 0.105. A margin limit near 0.075 would drop 12 proposals, 3 of them likely ones. This is a reading, not a measure, and the limits are unchanged.
 - 260 of the 466 are item 8: 149 placed with almost no text under it, 109 placed by an anchor alone. The first is an item 8 that only points to the statements at the end of the filing, which is a pointer to follow, not a start to find. Recovery abstains on 235 of the 260.
