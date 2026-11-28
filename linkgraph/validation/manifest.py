@@ -55,8 +55,8 @@ PIPELINE_ENTRIES = (
     "research/*.py",
     "validation/*.py",
 )
-DECLARED = ("RULESET", "INDEX", "PARSER", "MAPPER", "METHOD", "SCHEMES", "FACT_SCHEME", "PROMPT_VERSION", "PINNED_VERSION",
-            "MODEL")
+DECLARED = ("RULESET", "INDEX", "PARSER", "MAPPER", "VALIDATOR", "RECOVERY", "METHOD", "SCHEMES", "FACT_SCHEME", "PROMPT_VERSION",
+            "PINNED_VERSION", "MODEL")
 EXTRACTION_FILES = ("extract/llm_arm.py", "extract/hybrid.py", "extract/verify.py")
 EXTRACTION_NAMES = ("PROMPT_VERSION", "SYSTEM", "TOOL", "MAX_OUTPUT")
 NOT_RECORDED = (
