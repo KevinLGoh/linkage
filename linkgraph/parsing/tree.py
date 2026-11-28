@@ -53,6 +53,7 @@ class Element:
     parent: "Element | None" = None
     index: int = 1              # 1-based position among same-named siblings, for the path
     position: int = 0           # where the element opens in the text stream; an empty element has no other place
+    envelope: bool = False      # one of the tags of SEC's envelope, put round the document's tree by hand
     discarded: list | None = None   # root only: comments and processing instructions (Discarded)
 
 
@@ -147,10 +148,10 @@ def build_tree(content: bytes) -> Element:
             (to or open_elements[-1]).children.append(Text(value, position, position + len(value)))
             position += len(value)
 
-    def open_element(tag: str, attrs: dict[str, str]) -> None:
+    def open_element(tag: str, attrs: dict[str, str], envelope: bool = False) -> None:
         counts = sibling_counts[-1]
         counts[tag] = counts.get(tag, 0) + 1
-        element = Element(tag, attrs, parent=open_elements[-1], index=counts[tag], position=position)
+        element = Element(tag, attrs, parent=open_elements[-1], index=counts[tag], position=position, envelope=envelope)
         open_elements[-1].children.append(element)
         open_elements.append(element)
         sibling_counts.append({})
@@ -163,7 +164,7 @@ def build_tree(content: bytes) -> Element:
         add_text(opening.group("before").decode(encoding))
         for tag in _ENVELOPE_TAGS:
             if opening.group(tag) is not None:
-                open_element(tag, {})
+                open_element(tag, {}, envelope=True)
                 add_text(opening.group(tag).decode(encoding))
     envelope_depth = len(open_elements)
 

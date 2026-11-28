@@ -14,8 +14,8 @@ from ..core.errors import LinkgraphError
 from ..sources.sec.delivery import without_delivery_script
 from . import kinds, parts
 from .invariants import source_problems
-from .lines import Line, _Table
-from .model import (EXCLUSION_REASONS, INDEX, KINDS, Exclusion, SourceBlock, SourceIndex, TableInfo, block_id, content_digest,
+from .lines import Line, _Table, as_v1
+from .model import (EXCLUSION_REASONS, INDEX, INDEX_V1, KINDS, Exclusion, SourceBlock, SourceIndex, TableInfo, block_id, content_digest,
                     frozen_signals)
 from .tree import MAX_DEPTH, PARSER, build_tree, decode, path, text_stream, visible_characters
 
@@ -48,12 +48,23 @@ def _deep_calls() -> Iterator[None]:
         sys.setrecursionlimit(before)
 
 
-def build_index(raw: bytes, name: str) -> SourceIndex:
-    """The source index of one HTML document as received from SEC.
+def build_index(raw: bytes, name: str, *, index: str = INDEX) -> SourceIndex:
+    """The source index of one HTML document as received from SEC. `index` names the rules it is built by: the current
+    ones, or those of source_index_v1, whose ids stored links and sheets may still hold.
 
     Raises:
-        LinkgraphError: the document is not HTML, nests too deep, or its blocks' paths pass MAX_PATH_CHARACTERS.
+        LinkgraphError: the document is not HTML, nests too deep, or its blocks' paths pass MAX_PATH_CHARACTERS; or
+            `index` is no index this can build.
     """
+    if index == INDEX_V1:
+        with as_v1():
+            return _build(raw, name, INDEX_V1)
+    if index != INDEX:
+        raise LinkgraphError(f"{index!r} is not an index this builds; it builds {INDEX} and {INDEX_V1}")
+    return _build(raw, name, INDEX)
+
+
+def _build(raw: bytes, name: str, index: str) -> SourceIndex:
     _refuse_non_html(raw, name)
     # Parsed without SEC's delivery script, so its random path cannot reach anything derived here.
     content, removed = without_delivery_script(raw)
@@ -88,7 +99,7 @@ def build_index(raw: bytes, name: str) -> SourceIndex:
         if paths > MAX_PATH_CHARACTERS:
             raise LinkgraphError(f"{name}: the document's blocks sit so deep that the paths to them pass {MAX_PATH_CHARACTERS:,} "
                                  f"characters after {len(blocks):,} blocks, so it is not read. This is markup left open over and over.")
-        blocks.append(SourceBlock(block_id(content_hash, INDEX, item.start, item.end), len(blocks), kind, text,
+        blocks.append(SourceBlock(block_id(content_hash, index, item.start, item.end), len(blocks), kind, text,
                                   hashlib.sha256(text.encode("utf-8")).hexdigest(), item.start, item.end, element_path,
                                   frozen_signals(signals), table))
 
@@ -96,5 +107,5 @@ def build_index(raw: bytes, name: str) -> SourceIndex:
     excluded.sort(key=lambda e: (e.start is None, e.start or 0, e.end or 0, e.reason))
     if any(e.reason not in EXCLUSION_REASONS for e in excluded):
         raise LinkgraphError("internal: unknown exclusion reason")
-    arguments = (content_hash, INDEX, PARSER, encoding, len(stream), tuple(blocks), tuple(excluded), anchors, links, tables)
+    arguments = (content_hash, index, PARSER, encoding, len(stream), tuple(blocks), tuple(excluded), anchors, links, tables)
     return SourceIndex(name, content_hash, removed, *arguments[1:], content_digest(*arguments))

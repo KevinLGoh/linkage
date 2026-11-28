@@ -9,13 +9,16 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Mapping
 
-# A rule change that alters any output is a new index name, which changes every block_id visibly.
-INDEX = "source_index_v1"
+# A rule change that alters any output is a new index name, which changes every block_id visibly. v2 is v1 without two
+# rules: the lines of SEC's envelope are no longer blocks, and a line is no longer a heading for opening with an item
+# or note label. v1 can still be built, by name, to map its passage ids to v2's.
+INDEX = "source_index_v2"
+INDEX_V1 = "source_index_v1"
 
 KINDS = frozenset({"heading", "paragraph", "list_item", "footnote", "caption", "text", "table", "page_artifact"})
 # Text that is in the stream and was left out of the blocks, and markup that holds none of the stream. Only the first
 # kind counts in text conservation; the second is reported so that nothing vanishes silently.
-TEXT_EXCLUSIONS = frozenset({"non_content", "ixbrl_header", "hidden"})
+TEXT_EXCLUSIONS = frozenset({"non_content", "ixbrl_header", "hidden", "sec_envelope"})
 MARKUP_EXCLUSIONS = frozenset({"comment", "declaration"})
 EXCLUSION_REASONS = TEXT_EXCLUSIONS | MARKUP_EXCLUSIONS
 

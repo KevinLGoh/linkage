@@ -6,9 +6,32 @@ signals and document shape only, never financial meaning."""
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
+from typing import Iterator
 
 from .tree import Element, Text, visible_characters
+
+# Two rules of source_index_v1 that source_index_v2 does not have: the lines of SEC's envelope read as blocks of the
+# document, and a line taken for a heading because it opens with "Item 7." or "Note 3". They are still here so that an
+# index can be built as v1 was, which is what maps v1's passage ids to v2's. Once the stored ids are mapped, both go.
+V1_ONLY = frozenset({"envelope_blocks", "item_note_headings"})
+_without: ContextVar[frozenset[str]] = ContextVar("rules_without", default=V1_ONLY)
+
+
+def without(rule: str) -> bool:
+    return rule in _without.get()
+
+
+@contextmanager
+def as_v1() -> Iterator[None]:
+    """Build with every rule of source_index_v1, for the length of the block."""
+    token = _without.set(frozenset())
+    try:
+        yield
+    finally:
+        _without.reset(token)
 
 BLOCK_TAGS = {"address", "article", "aside", "blockquote", "body", "center", "dd", "details", "dir", "div", "dl", "dt",
               "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "html",
@@ -214,6 +237,11 @@ class _Collector:
     def walk(self, element: Element, style: _Style, run: _Run, out: list) -> None:
         for child in element.children:
             if isinstance(child, Text):
+                if element.envelope and without("envelope_blocks"):
+                    # The envelope's own words, a form type or a file name, are SEC's and not the filing's.
+                    if visible_characters(child.text):
+                        self.excluded.append(Excluded("sec_envelope", child.start, child.end, visible_characters(child.text)))
+                    continue
                 run.pieces.append((child.text, child.start, child.end, style, element))
                 continue
             reason = _hidden_reason(child)

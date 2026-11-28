@@ -70,20 +70,45 @@ class Envelope(unittest.TestCase):
         heading = next(block for block in index.blocks if block.text == "Exhibit 21")
         self.assertEqual(dict(heading.signals), {"bold": True, "font_size": "10pt"})
 
-    def test_the_envelope_lines_stay_blocks_and_the_title_stays_left_out(self):
+    def test_the_envelope_lines_are_left_out_as_secs_own_words(self):
         index = build_index(self.RAW, "ex21.htm")
-        self.assertEqual([block.text for block in index.blocks], ["EX-21", "5", "ex21.htm", "EXHIBIT 21", "Exhibit 21", PROSE])
-        self.assertEqual([(e.reason, e.characters) for e in index.excluded], [("non_content", len("Subsidiaries"))])
+        self.assertEqual([block.text for block in index.blocks], ["Exhibit 21", PROSE])
+        self.assertEqual(sorted((e.reason, e.characters) for e in index.excluded),
+                         sorted([("non_content", len("Subsidiaries")), ("sec_envelope", 1), ("sec_envelope", len("EX-21")),
+                                 ("sec_envelope", len("EXHIBIT21")), ("sec_envelope", len("ex21.htm"))]))
         self.assertEqual({check: found for check, found in invariants.all_problems(index, self.RAW).items() if found}, {})
 
     def test_an_envelope_in_another_form_is_refused(self):
         with self.assertRaisesRegex(LinkgraphError, "envelope"):
             build_index(b"<DOCUMENT>\n<SEQUENCE>5\n<TEXT>\n" + self.DOCUMENT + b"\n</TEXT>\n</DOCUMENT>\n", "ex21.htm")
 
-    def test_the_document_alone_gives_the_same_blocks_after_the_envelope_lines(self):
+    def test_the_document_alone_gives_the_same_blocks(self):
         with_envelope = [(b.kind, b.text, dict(b.signals)) for b in build_index(self.RAW, "ex21.htm").blocks]
         alone = [(b.kind, b.text, dict(b.signals)) for b in build_index(self.DOCUMENT, "ex21.htm").blocks]
-        self.assertEqual(with_envelope[4:], alone)
+        self.assertEqual(with_envelope, alone)
+
+
+class TheIndexBefore(unittest.TestCase):
+    """source_index_v1 can still be built by name, so that ids stored under it can be mapped."""
+    ITEM = page(f"<p>Item 7. Management's discussion and analysis of the year's results, which follows below here</p><p>{PROSE}</p>")
+
+    def test_v1_reads_the_envelope_lines_as_blocks_and_v2_does_not(self):
+        old = build_index(Envelope.RAW, "ex21.htm", index="source_index_v1")
+        new = build_index(Envelope.RAW, "ex21.htm")
+        self.assertEqual((old.index, new.index), ("source_index_v1", INDEX))
+        self.assertEqual([b.text for b in old.blocks][:4], ["EX-21", "5", "ex21.htm", "EXHIBIT 21"])
+        self.assertEqual([(b.start, b.end, b.text) for b in old.blocks[4:]], [(b.start, b.end, b.text) for b in new.blocks])
+        self.assertTrue({b.block_id for b in old.blocks}.isdisjoint({b.block_id for b in new.blocks}))
+
+    def test_a_line_is_no_longer_a_heading_for_opening_with_an_item_label(self):
+        self.assertEqual(build_index(self.ITEM, "a.htm", index="source_index_v1").blocks[0].kind, "heading")
+        self.assertEqual(build_index(self.ITEM, "a.htm").blocks[0].kind, "paragraph")
+
+    def test_building_as_v1_leaves_the_next_index_as_v2(self):
+        build_index(self.ITEM, "a.htm", index="source_index_v1")
+        self.assertEqual(build_index(self.ITEM, "a.htm").blocks[0].kind, "paragraph")
+        with self.assertRaisesRegex(LinkgraphError, "not an index"):
+            build_index(self.ITEM, "a.htm", index="source_index_v0")
 
 
 class WholeDocument(unittest.TestCase):

@@ -8,7 +8,7 @@ import re
 from collections import Counter
 
 from .lines import (_BULLET_LINE, _CONTINUED, _DATE_LINE, _FOOTNOTE_LINE, _GLOSSARY_LINE, _HEADER_MAX, _ITEM_HEADING,
-                    _MARKER_ONLY, _NOTE_HEADING, _PAGE_NUMBER, _SENTENCE_END, Excluded, Line, _Break, _Collector, _Run, _Style)
+                    _MARKER_ONLY, _NOTE_HEADING, _PAGE_NUMBER, _SENTENCE_END, Excluded, Line, _Break, _Collector, _Run, _Style, without)
 from .tree import Element
 
 
@@ -113,7 +113,7 @@ def _classify(line: Line, body_size: float | None = None) -> str:
         return "paragraph"      # a whole passage set in italics
     if line.heading_tag:
         return "heading"
-    if len(text) <= 200 and (_ITEM_HEADING.match(text) or _NOTE_HEADING.match(text)):
+    if len(text) <= 200 and not without("item_note_headings") and (_ITEM_HEADING.match(text) or _NOTE_HEADING.match(text)):
         return "heading"
     if len(text) <= 300 and (line.bold or line.italic or line.underline):
         return "heading"
