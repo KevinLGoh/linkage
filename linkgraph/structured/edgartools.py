@@ -12,6 +12,7 @@ import os
 import re
 from dataclasses import dataclass
 from importlib import metadata
+from pathlib import Path
 from typing import Any, Mapping
 
 from ..core.errors import LinkgraphError
@@ -45,6 +46,14 @@ def _writable_directories() -> None:
             raise LinkgraphError(f"{variable}: {directory} cannot be created ({exc})") from exc
         if not os.access(directory, os.W_OK | os.X_OK):
             raise LinkgraphError(f"{variable}: {directory} is not writable, and edgartools would then return fewer sections with no error")
+
+
+def own_directories() -> None:
+    """Give this worker process its own edgartools directories. edgartools writes an anchor cache as it reads, and several
+    processes writing one cache has not been checked, so none share one."""
+    for variable, name in _DIRECTORIES.items():
+        base = os.environ.get(variable) or str(_cache.CACHE_DIR / "edgartools" / name)
+        os.environ[variable] = str(Path(base) / f"worker-{os.getpid()}")
 
 
 def _library() -> Any:
@@ -148,16 +157,19 @@ def _opening(section: Any) -> str:
         return ""
 
 
+def _section_hints(parsed: Any, library: Any, form: str) -> SectionHints:
+    hints = tuple(SectionHint(str(name), str(section.detection_method), _anchor(section, name), _opening(section))
+                  for name, section in parsed.sections.items())
+    return SectionHints(SOURCE, library.__version__, form, hints, dependency_versions())
+
+
 def section_hints(html: str, form: str) -> SectionHints:
     """The sections edgartools finds in one document's decoded text, in its order. `html` is a copy for edgartools alone:
     the local parser reads the original bytes, and no position in edgartools' tree is kept."""
     library = _library()
     _bound_backtracking()
     documents = importlib.import_module("edgar.documents")
-    parsed = documents.HTMLParser(documents.ParserConfig(form=form)).parse(html)
-    hints = tuple(SectionHint(str(name), str(section.detection_method), _anchor(section, name), _opening(section))
-                  for name, section in parsed.sections.items())
-    return SectionHints(SOURCE, library.__version__, form, hints, dependency_versions())
+    return _section_hints(documents.HTMLParser(documents.ParserConfig(form=form)).parse(html), library, form)
 
 
 @dataclass(frozen=True)
@@ -184,16 +196,33 @@ def _cells(cells: Any) -> tuple[str, ...]:
     return tuple(str(cell.text() or "") for cell in cells)
 
 
+def _table_hints(parsed: Any, library: Any) -> TableHints:
+    hints = tuple(TableHint(order, tuple(_cells(row) for row in table.headers), tuple(_cells(row.cells) for row in table.rows),
+                            tuple(_cells(row.cells) for row in table.footer), _text(table.caption), table.table_type.name)
+                  for order, table in enumerate(parsed.tables or ()))
+    return TableHints(SOURCE, library.__version__, hints, dependency_versions())
+
+
 def table_hints(html: str, form: str | None = None) -> TableHints:
     """The tables edgartools finds in one document's decoded text, in its order. `html` is a copy for edgartools alone,
     and should be the text the source index parsed (`parsing.tree.document_text`), so that both readers see one document."""
     library = _library()
     documents = importlib.import_module("edgar.documents")
+    return _table_hints(documents.HTMLParser(documents.ParserConfig(form=form)).parse(html), library)
+
+
+def document_hints(html: str, form: str, sections: bool = True) -> tuple[SectionHints | None, TableHints]:
+    """The sections and the tables of one document from a single reading of it. `html` is the text the source index
+    parsed, so that an anchor or a table edgartools names is one the index has too. With `sections` False, as for an
+    exhibit, which has no items, only the tables are read."""
+    library = _library()
+    if sections:
+        _bound_backtracking()
+    documents = importlib.import_module("edgar.documents")
     parsed = documents.HTMLParser(documents.ParserConfig(form=form)).parse(html)
-    hints = tuple(TableHint(order, tuple(_cells(row) for row in table.headers), tuple(_cells(row.cells) for row in table.rows),
-                            tuple(_cells(row.cells) for row in table.footer), _text(table.caption), table.table_type.name)
-                  for order, table in enumerate(parsed.tables or ()))
-    return TableHints(SOURCE, library.__version__, hints, dependency_versions())
+    # Tables first: reading the sections moves nodes of the tree about.
+    tables = _table_hints(parsed, library)
+    return (_section_hints(parsed, library, form) if sections else None), tables
 
 
 def _fact(fact: Any) -> dict[str, Any]:
