@@ -44,7 +44,7 @@ filing.read_table(accession="0000104169-17-000021", ticker="WMT", narrative_id="
 | `annotation/` | Phase 0 annotation | Label file checkers, the corpus fetchers, and the semiconductor corpus's labelling, scoring and coverage scripts; `eval_sheets.py` draws the unlabelled Gate 1 sheets (relationships, recall documents, resolution) and freezes the rules' predictions beside each; `score_recall.py` scores the recall sheet filing by filing against the frozen links; `fetch_histories.py` lists and fetches the SEC name histories the resolver lacks |
 | `research/` | Features, models, backtest | Phase 2: `contracts.py` holds the seams (links as knowable at a cutoff, the market data panel, the node-to-security map) and `spec.py` the choices of `RESEARCH.md` and the guard on its reserved test periods; then market data readers for files on disk, the signal, target and controls, the E0 to E5 relationship switch, baselines B0 to B5, rank IC statistics, the quintile portfolio with costs, ablations and the variant log. `securities.py` maps a graph node to a dated SEC registrant and counts registrant breadth. `synthetic.py` is a made-up market for tests |
 | `validation/` | Best model, paper trading | Phase 3: model selection by criteria fixed beforehand, the pipeline freeze manifest, the one final test, and the append-only paper-trading ledger |
-| `benchmarks/parsing/` | Parse and chunk | Reports over corpus files: `pipeline_report.py` reads and checks every document of a manifest and writes the report a run is watched by; `table_join.py` counts how edgartools' tables pair with the index's; `link_report.py` compares two links files; `workers.py` runs them in processes with a time limit |
+| `benchmarks/parsing/` | Parse and chunk | Reports over corpus files: `pipeline_report.py` reads and checks every document of a manifest and writes the report a run is watched by; `table_join.py` counts how edgartools' tables pair with the index's; `link_report.py` compares two links files; `passage_map.py` maps the passage ids of `source_index_v1` to the current ones; `workers.py` runs them in processes with a time limit |
 
 ## Settings
 
@@ -72,11 +72,11 @@ The model for search by meaning is installed with
 
 ## Fixed identifiers
 
-The index name (`source_index_v1`), the passage ruleset (`passages_v1`), the join mappers, the fact identity scheme
+The index name (`source_index_v2`), the passage ruleset (`passages_v1`), the join mappers, the fact identity scheme
 (`fact_v1`), role tokens and `narrative_id` must not change, because they feed digests and stored identifiers. A
-`narrative_id` is now a passage id of `passages_v1`. The ids of `narrative_v3`, which every graph and sheet made before
-28 November 2026 holds, are mapped to them in the `passage_map_*.json` files written before the old parser was removed
-(`../PARSER_PLAN.md`).
+`narrative_id` is now a passage id of `passages_v1` on `source_index_v2`. Every graph and sheet made before
+28 November 2026 holds ids of `narrative_v3`. The `passage_map_*.json` files map those to passages of `source_index_v1`,
+and `benchmarks/parsing/passage_map.py` maps v1's to the current ones (`../PARSER_PLAN.md`).
 
 ## Gaps for Phase 0
 

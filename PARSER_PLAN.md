@@ -15,7 +15,7 @@ On 28 November 2026 the owner said to remove the old parser completely. `linkgra
 
 | Step | Module |
 | --- | --- |
-| Bytes to blocks, cells, anchors | `parsing/` (`source_index_v1`), and `parsing/text_index.py` for a plain-text document |
+| Bytes to blocks, cells, anchors | `parsing/` (`source_index_v2`; first built as `source_index_v1`), and `parsing/text_index.py` for a plain-text document |
 | Blocks to passages and the narrative | `parsing/passages.py` (`passages_v1`), `parsing/document.py` |
 | Sections, table rows, facts from edgartools | `structured/section_join.py` (`section_join_v3`), `structured/tables.py`, `structured/table_view.py`, `structured/facts.py` |
 | One document or filing end to end | `pipeline.py` |
@@ -56,7 +56,7 @@ On 28 November 2026 the owner said to remove the old parser completely. `linkgra
 | --- | --- | --- |
 | The forms' items as data | `structured/schema.py` | The item tables of the old rules, carried over. One date only, 23 August 2004 for Form 8-K's numbering, since no other was sourced: an item has no "from" date, so none is called missing for its date |
 | Validation (section 7) | `validate.py` (`document_checks_v1`) | A pure function of a document as read, its form and its filing date. Checks of schema, boundaries, ordering, provenance, duplication and completeness, and guards for edgartools: a contents page it did not use, tables it has not, a document it could not read, markup deeper than it reads. The status is a plain rule with no learned threshold |
-| Recovery (section 8) | `recover.py` (`section_proposals_v1`) | Proposals only. For each section the validator names, the document's headings are compared by meaning with what the item is about, and the best is proposed or nothing is. A proposal changes no section. **It has not been run on a filing:** the sentence encoder is read from `~/.cache/huggingface`, which the sandbox this was built in may not read. Its two limits are not calibrated |
+| Recovery (section 8) | `recover.py` (`section_proposals_v1`) | Proposals only. For each section the validator names, the document's headings are compared by meaning with what the item is about, and the best is proposed or nothing is. A proposal changes no section. The owner ran it over the 741 filings on 28 November 2026 (below); the sandbox this was built in cannot, since it may not read the encoder in `~/.cache/huggingface`. Its two limits are not calibrated |
 | A kept reading (phase 6) | `structured/hints_cache.py` | edgartools' reading of a document, as JSON written whole, under a key of the text, the form and the versions. Off unless `LINKGRAPH_HINTS_CACHE=1` |
 | Workers (phase 6) | `benchmarks/parsing/workers.py` | One task at a time to each worker, a time limit, and a dead worker costs one task |
 | The run report (phase 8) | `benchmarks/parsing/pipeline_report.py` | Reads and checks every document of a manifest; counts by status, finding and placement; lists documents read without edgartools; times each; compares some read three ways |
@@ -79,15 +79,41 @@ On 28 November 2026 the owner said to remove the old parser completely. `linkgra
 - `loading.py` adds to a loaded filing's notes what the validator found of edgartools' reading: tables it has not, a document it could not read.
 - `loading.section_gaps` still has its own copy of the short-section rule, the same three items and 500 characters.
 
+**Stage two of the index** (28 November 2026, on branch `feat/index-stage-two`)
+
+The index is now `source_index_v2`. It is v1 less two rules. Every block id and passage id changed again, since the index
+name is part of a block's id. Commit `388d070` is the last where v1 is the index; v1 can still be built by name
+(`build_index(..., index="source_index_v1")`), so that ids stored under it can be mapped.
+
+| Rule of v1 | Where it fires, in all 2,079 HTML files | Decision |
+| --- | --- | --- |
+| The lines of SEC's envelope read as blocks of the document | 1,548 files. Without it, 6,153 envelope lines are no longer blocks and 228 blocks near the top are no longer marked page furniture: the envelope's sequence number had been read as a page number | **Dropped.** The words are SEC's, not the filing's. They are left out with the reason `sec_envelope`, and still counted, so no text goes unaccounted |
+| A line is a heading because it opens with "Item 7." or "Note 3" | 120 files, 187 blocks, which become paragraphs or plain text | **Dropped.** Naming items is edgartools' part now. A section still starts on such a line; the line is only no longer of kind heading |
+| Printed lines joined into paragraphs, where half a document's lines are preformatted | 10 files, of four filers (TSMC, Boeing, Walmart, Exxon); none in the 741 filings. Without it, 1,401 paragraphs become 7,711 single lines | **Kept, as a general rule.** It fires on a property of the document, in several filers' filings, and without it sentences are cut across blocks |
+| A row of prose under a table's figures read as a footnote, not as part of the table | 345 files, 1,404 blocks. Without it about 165,000 characters of footnote prose leave the passages and sit only in table text | **Kept, as a general rule.** It is what keeps a table's notes readable and searchable as text |
+
+**Measured on 20 filings spread over the 741, with their exhibits** (the owner set about 20 as the size of a test run, and 100 as the most):
+
+- With every rule on, each index has the digest in the run report and each filing's links are those of the saved links file, so the switch itself changed nothing.
+- With the two dropped rules off together: 11 filings change; 44 envelope lines stop being blocks, 6 blocks stop being page furniture, 1 heading becomes a paragraph; 34 passages change, none of them one that a stored assertion or a sheet row names; no section moves; no table join changes; **no link is lost or gained.**
+- With the note rule off, which was kept: 3,187 characters of prose leave the passages and no link changes in these 20.
+- The 69 carried cases for 8-Ks and signatures stand as before: 23 hold, 46 are expected failures, none changed side.
+
+**Passage ids.** `benchmarks/parsing/passage_map.py` maps a v1 passage to the current passage at the same offsets, and joins a map from older ids on in front. On the 20 filings: 19,486 of 19,519 v1 passages map; the 33 that do not are the envelope's lines; all 84 ids there that a stored assertion or sheet row names map. **The map for a whole corpus has not been written:** the sheets name passages in 270 filings and the store in 710, which is more than a test run. It is one command, reading no edgartools:
+
+    python -m linkgraph.benchmarks.parsing.passage_map --manifest linkgraph/annotation/semis_all_manifest.json --from-map passage_map_semis_all.json --sample 0 --jobs 6 --out passage_map_semis_all_v2.json
+
+Until it is run for a corpus, that corpus's stored ids reach v1 passages only. Once the stored ids are mapped or the graph is rebuilt, the two v1 rules and `index="source_index_v1"` can be deleted.
+
 **Not done**
 
 - `PLAN.md` still says the opposite of all this. Amending it is the owner's.
 - The stores under `annotation/graph/`, the links files and the Gate 1 sheets hold `narrative_v3` ids. None was rebuilt or changed; the maps join them to the new ids.
-- Recovery has never run on a filing, and nothing can score it: there are no labelled section starts.
-- The limits of `recover.py` were set with no knowledge of the encoder's usual range. If unrelated text scores above 0.6 under it, only the margin does any work.
+- Nothing can score recovery: there are no labelled section starts. The owner's run over the 741 filings (`recovery_run.json`, on `source_index_v1`, 40 minutes with 6 workers) named 466 sections in 292 filings: 41 proposed, 317 abstained, 108 with no description to compare with (items 4, 5, 6, 9, 9B, 9C, 10 to 14, 16 and 1B).
+- The limits of `recover.py` are still not calibrated, and the run shows which one works. 303 of the 317 abstentions score 0.6 or more, so the score limit hardly binds; every abstention is by the margin. Read by their headings alone, not against the filings: about 30 of the 41 proposals name a likely start (an "Item 8" or "Item 7" heading, "Consolidated Financial Statements", "PART IV" for item 15); 10 look wrong or doubtful (a note or a sub-heading inside the item, "Introduction", a risk factor for item 3), and 9 of those 10 have a margin under 0.07. The tenth, a start one heading early, has 0.105. A margin limit near 0.075 would drop 12 proposals, 3 of them likely ones. This is a reading, not a measure, and the limits are unchanged.
+- 260 of the 466 are item 8: 149 placed with almost no text under it, 109 placed by an anchor alone. The first is an item 8 that only points to the statements at the end of the filing, which is a pointer to follow, not a start to find. Recovery abstains on 235 of the 260.
 - The key of a kept reading names edgartools' version and not the adapter's own code. A change to what the hints hold needs `hints_cache.FORMAT` changed by hand.
 - An amended filing is held to the same expected sections as an original.
-- Stage two of the index, the removal of its filer-specific rules, is not started. Any such change is a new index name and new ids, and the three passage maps are written for `source_index_v1`. It needs the owner's decision.
 - Semantic consistency (section 7), the persistent result cache beyond edgartools' hints, and a learned size band are not built.
 - Two test helpers do one job, `tests/hints.py` and `tests/hand_hints.py`.
 
@@ -257,10 +283,10 @@ The package name `parsing/` is a proposal.
 - **Properties.** Bold, italic, underline, centred, font size relative to the document's body text, heading tag, list item, inside a layout table.
 - **Tables.** Every `table` element the filing shows is indexed with its rows and cells: each cell with its text, its place in the stream, its spans, whether it is a header cell, and how many characters the filing hides in it. A cell's text is read as the block rules read it, so a footnote mark stays where the filing sets it and hidden text is left out. The old table reader differs on both points; which reading the new table reader gives is decided at the table adapter. **The index decides data or layout,** because EdgarTools does not, by the old parser's general rule: figures outside the first cell in at least two rows, or three cells in at least two rows, and short cells. A data table is one block of kind `table` with empty text, as consumers expect. A layout table's rows become lines: a row of one-line cells is one block, its cells joined by a space. This is what reads 80% of the EX-21 entries today.
 - **Kind.** The index gives each block one of today's kinds, because kept consumers filter on it. Three are read from the source alone: `table`, `list_item` (an `li`, or a bullet cell beside a text cell) and `caption`. `heading` is decided from properties by one general rule: a short block set apart by a heading tag or by bold, underline, centring or size against the body text. The old parser's patterns for item and note headings (`rules.py:42-43`) are carried in stage one and removed in stage two (below). `footnote` and `page_artifact` are decided by the general rules for a marker line and for a short block whose shape repeats through the document. Everything else is `paragraph`.
-- **Two stages.** First the index reproduces the old blocks, on every HTML file on disk. This stage is built: it holds on 2,059 of 2,079 files. The other 20 are still to be read one by one; the four read so far differ because the two tree builders repair damaged markup differently, which no change to the rules can remove (section 3). In this stage the envelope's own lines (`EX-21`, `5`, the file name, the description) are still blocks, as they were. Only then are the filer-specific rules removed, one at a time, each with its effect on blocks and links counted: the envelope's lines as blocks (its sequence number is read as a page number today, which marks text near the top as page furniture), the patterns for item and note headings, the joining of printed lines written for one filer's 20-F (`rules.py:441-465`), and the splitting of note rows out of data tables (`:332-359`). A rule whose removal loses links stays, recorded as a general rule or as a known exception.
+- **Two stages.** First the index reproduces the old blocks, on every HTML file on disk. This stage is built: it holds on 2,059 of 2,079 files. The other 20 are still to be read one by one; the four read so far differ because the two tree builders repair damaged markup differently, which no change to the rules can remove (section 3). In this stage the envelope's own lines (`EX-21`, `5`, the file name, the description) are still blocks, as they were. Only then are the filer-specific rules removed, one at a time, each with its effect on blocks and links counted: the envelope's lines as blocks (its sequence number is read as a page number today, which marks text near the top as page furniture), the patterns for item and note headings, the joining of printed lines written for one filer's 20-F (`rules.py:441-465`), and the splitting of note rows out of data tables (`:332-359`). A rule whose removal loses links stays, recorded as a general rule or as a known exception. **Stage two is done** (section 0): the first two rules are removed in `source_index_v2`, and the other two are kept as general rules.
 - **Anchors and links.** Every `id`, every `name` on an `<a>`, and every `href`, each placed in the stream, with a mark on those inside hidden text, where the facts of an Inline XBRL header sit. The old blocks dropped all of these.
 - **Exclusions.** Hidden content (`ix:header`, `hidden`, `display:none`, script, style) is recorded with its path and character count, apart from the blocks.
-- **Identity.** `block_id = sha256(content_sha256 | index name | start | end)[:16]`, the old recipe with stream offsets in place of byte offsets. The index name is `source_index_v1`.
+- **Identity.** `block_id = sha256(content_sha256 | index name | start | end)[:16]`, the old recipe with stream offsets in place of byte offsets. The index name was `source_index_v1` in stage one and is `source_index_v2` since stage two.
 - **Invariants.** `build_index` itself refuses a document that lxml read only in part. The rest are checks to call, as the old ones were, and the pipeline is to run them on every document and record what they find: every visible character of the stream is in exactly one block, table or exclusion; blocks follow the stream in order and do not overlap; no id repeats; the stream between a block's offsets, less exclusions, is the block's text; each block's path names an element that holds the block's start. They rebuild the tree from the bytes and do not use the block rules.
 
 **What EdgarTools decides, and how each decision reaches the index**
