@@ -15,7 +15,9 @@ from pathlib import Path
 from unittest import mock
 
 from linkgraph.core.errors import LinkgraphError
-from linkgraph.structured import compare_facts, edgartools, sections
+from linkgraph.parsing import build_index
+from linkgraph.parsing.tree import document_text
+from linkgraph.structured import compare_facts, edgartools, sections, tables
 
 from .test_structured_sections import ITEMS, filing_html
 
@@ -204,6 +206,25 @@ class WithTheLibrary(unittest.TestCase):
         for line, furniture in (("12", True), ("Table of Contents | 45", True), ("12345 678", True), ("back to top 12.", True),
                                 ("Index to Financial Statements 7 8", True), ("Total 12", False), ("1 2 3 4 5 x", False)):
             self.assertEqual(bool(pattern.match(line)), furniture, line)
+
+    def test_its_tables_join_the_index_and_only_the_roles_are_its_own(self):
+        prose = "The Company sells widgets to customers in many markets, and the tables below name the largest of them. " * 2
+        customers = ("<table><tr><th>Customer</th><th>2025</th><th>2024</th></tr><tr><td>Acme Ltd.</td><td>12%</td><td>11%</td></tr>"
+                     "<tr><td>Bolt Inc.</td><td>10%</td><td>9%</td></tr></table>")
+        hiding = ('<table><tr><td>Assets</td><td>2025</td><td>2024</td></tr><tr><td><span style="display:none">Total assets</span></td>'
+                  "<td>1,372</td><td>1,532</td></tr><tr><td>Cash and equivalents</td><td>82</td><td>91</td></tr></table>")
+        raw = f"<html><body><p>{prose}</p>{customers}<p>{prose}</p>{hiding}</body></html>".encode()
+        index = build_index(raw, "document.htm")
+        hints = edgartools.table_hints(document_text(raw), "10-K")
+        self.assertEqual((hints.source, hints.version, len(hints.tables)), ("edgartools", edgartools.PINNED_VERSION, 2))
+        joined = tables.join(index, hints)
+        first, second = joined.tables
+        self.assertEqual((first.method, first.row_roles), (tables.TEXT_UNIQUE, ("header", "body", "body")))
+        # edgartools shows the label the filing hides; the index does not, and its rows are still found.
+        self.assertIn("Totalassets", tables.alnum("".join(cell for row in hints.tables[1].body_rows + hints.tables[1].header_rows for cell in row)))
+        self.assertEqual(second.method, tables.HIDDEN_TEXT)
+        self.assertNotIn(tables.UNMATCHED, second.row_roles)
+        self.assertEqual([cell.text for cell in index.tables[1].rows[1]], ["", "1,372", "1,532"])
 
     def test_the_contents_page_sections_come_with_their_anchors(self):
         hints = edgartools.section_hints(filing_html().decode(), "10-K")
