@@ -26,6 +26,9 @@ from ..extract.rules import NEGATED, PROPOSED, TERMINATED
 from ..store.load import KIND, edge
 from .entity import FAIL, NOT_CHECKED, PASS, Claim, Finding, Verdict, counterparty_node, filer_node, locate, verdict, without_asides
 
+# The name stored with each outcome. A change to any rule's behaviour is a new name, so stored outcomes of the old rules
+# stay beside the new ones and are never read as theirs.
+RULESET = "temporal_v1"
 PROSE_METHODS = {"text", "llm", None}
 # How far, in characters, a cue may sit from the counterparty's name and still be read as about it.
 NEAR = 60

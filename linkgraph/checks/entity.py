@@ -31,6 +31,9 @@ from ..store.load import FOREIGN_FORMS, US_FORMS, IssuerName, Resolver, entity_w
 
 PASS, FAIL, NOT_CHECKED = "pass", "fail", "not_checked"
 OUTCOMES = (PASS, FAIL, NOT_CHECKED)
+# The name stored with each outcome. A change to any rule's behaviour is a new name, so stored outcomes of the old rules
+# stay beside the new ones and are never read as theirs.
+RULESET = "entity_v1"
 
 
 @dataclass(frozen=True)

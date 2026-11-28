@@ -5,13 +5,15 @@ import json
 import sqlite3
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 from linkgraph.checks import graph_checks
+from linkgraph.checks.entity import NameIndex
 from linkgraph.store import Store
-from linkgraph.store.load import issuer_names, load
+from linkgraph.store.load import IssuerName, issuer_names, load
 
 ISSUERS = {"nvidia": ("NVIDIA CORP", "0000000001"), "amd": ("ADVANCED MICRO DEVICES INC", "0000000002")}
 
@@ -89,6 +91,92 @@ class ReadOnlyTest(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 graph_checks.open_read_only(Path(folder) / "absent.sqlite")
             self.assertFalse((Path(folder) / "absent.sqlite").exists())
+
+
+class WriteTest(unittest.TestCase):
+    """`--write` stores the outcomes the report counts, once per ruleset; the default stays read-only."""
+
+    def setUp(self):
+        held = tempfile.TemporaryDirectory()
+        self.addCleanup(held.cleanup)
+        self.folder = Path(held.name)
+        self.path = self.folder / "graph.sqlite"
+        store = Store(str(self.path))
+        load(store, SLOTS, ACCEPTANCE, datetime(2026, 11, 28, tzinfo=timezone.utc))
+        store.db.close()
+
+    def main(self, *extra: str) -> tuple[int, str]:
+        with redirect_stdout(io.StringIO()) as printed, redirect_stderr(io.StringIO()) as errors:
+            code = graph_checks.main(["--db", str(self.path), "--annotation", str(self.folder), *extra])
+        return code, printed.getvalue() + errors.getvalue()
+
+    def test_the_stored_outcomes_are_the_reported_ones(self):
+        out = self.folder / "report.json"
+        self.assertEqual(self.main("--write", "--out", str(out))[0], 0)
+        report = json.loads(out.read_text())
+        db = graph_checks.open_read_only(self.path)
+        stored = graph_checks.stored_counts(db)
+        self.assertEqual(set(stored), {"entity", "temporal"})
+        for check, ruleset in graph_checks.RULESETS.items():
+            self.assertEqual(stored[check][ruleset], {type: found["outcomes"] for type, found in report["checks"][check].items()})
+        failures = {(f["assertion"], f["check"]): f["reasons"] for f in report["failures"]}
+        self.assertEqual({(row[0], row[1]): json.loads(row[2]) for row in db.execute(
+            "SELECT assertion_id, check_name, reasons FROM check_outcomes WHERE outcome = 'fail'")}, failures)
+        digests = dict(db.execute("SELECT DISTINCT check_name, inputs_sha256 FROM check_outcomes").fetchall())
+        self.assertEqual(len(digests["entity"]), 64)
+        self.assertIsNone(digests["temporal"])
+        db.close()
+        store = Store(str(self.path))
+        intel = store.db.execute("SELECT id FROM assertions WHERE raw_counterparty = 'Intel'").fetchone()[0]
+        found = store.check_outcomes(datetime(2020, 1, 1, tzinfo=timezone.utc), assertion_id=intel)
+        self.assertEqual([(o.check, o.ruleset, o.outcome) for o in found],
+                         [("entity", "entity_v1", "pass"), ("temporal", "temporal_v1", "fail")])
+        self.assertEqual(store.check_outcomes(datetime(2019, 1, 1, tzinfo=timezone.utc), assertion_id=intel), [])
+        store.db.close()
+
+    def test_a_second_write_of_the_same_rulesets_is_refused_and_writes_nothing(self):
+        self.assertEqual(self.main("--write")[0], 0)
+        before = self.path.read_bytes()
+        code, printed = self.main("--write")
+        self.assertEqual(code, 1)
+        self.assertIn("already stored", printed)
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_a_new_ruleset_of_one_check_is_added_beside_the_old_outcomes(self):
+        self.assertEqual(self.main("--write")[0], 0)
+        db = graph_checks.open_read_only(self.path)
+        entity_before = db.execute("SELECT * FROM check_outcomes WHERE check_name = 'entity' ORDER BY id").fetchall()
+        db.close()
+        with mock.patch.dict(graph_checks.RULESETS, {"temporal": "temporal_v2"}):
+            code, printed = self.main("--write")
+        self.assertEqual(code, 0)
+        self.assertIn("entity not written", printed)
+        db = graph_checks.open_read_only(self.path)
+        self.assertEqual(db.execute("SELECT * FROM check_outcomes WHERE check_name = 'entity' ORDER BY id").fetchall(),
+                         entity_before)
+        self.assertEqual(dict(db.execute("SELECT ruleset, COUNT(*) FROM check_outcomes WHERE check_name = 'temporal' "
+                                         "GROUP BY 1").fetchall()), {"temporal_v1": 5, "temporal_v2": 5})
+        db.close()
+
+    def test_the_names_digest_takes_open_and_closed_dates_of_one_name(self):
+        names = NameIndex([IssuerName("acme", "ACME INC", None, "2015-01-01"), IssuerName("acme", "ACME INC", "2016-01-01")])
+        again = NameIndex(list(reversed(names.names)))
+        self.assertEqual(graph_checks.names_sha256(names), graph_checks.names_sha256(again))
+
+    def test_writing_needs_the_dated_names_and_the_default_writes_nothing(self):
+        before = self.path.read_bytes()
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+            graph_checks.main(["--db", str(self.path), "--write", "--no-names"])
+        self.assertEqual(self.main()[0], 0)
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_writing_never_creates_a_database(self):
+        with self.assertRaises(FileNotFoundError):
+            graph_checks.open_for_writing(self.folder / "absent.sqlite")
+        empty = self.folder / "empty.sqlite"
+        sqlite3.connect(empty).close()
+        with self.assertRaisesRegex(ValueError, "no graph"):
+            graph_checks.open_for_writing(empty)
 
 
 if __name__ == "__main__":
