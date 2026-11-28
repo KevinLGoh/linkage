@@ -34,8 +34,13 @@ def _passages(index: Any) -> list[tuple[str, int, int]]:
 
 def map_document(raw: bytes, name: str) -> dict[str, Any]:
     """v1 passage id to current passage id for one document, how each was joined, and the v1 passages left unjoined."""
-    old = _passages(build_index(raw, name, index=INDEX_V1))
-    new = _passages(build_index(raw, name))
+    return join(build_index(raw, name, index=INDEX_V1), build_index(raw, name))
+
+
+def join(old_index: Any, new_index: Any) -> dict[str, Any]:
+    """The same for two indexes of one document already built."""
+    name = new_index.name
+    old, new = _passages(old_index), _passages(new_index)
     at = {(start, end): identifier for identifier, start, end in new}
     joined: dict[str, str] = {}
     methods: Counter[str] = Counter()
