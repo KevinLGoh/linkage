@@ -28,6 +28,7 @@ filing.read_table(accession="0000104169-17-000021", ticker="WMT", narrative_id="
 | --- | --- | --- |
 | `core/` | All | Error types, document and filing identities (`refs.py`) and evidence identities |
 | `sources/sec/` | Data sources | Fetch from sec.gov only: throttle, retries, cache, filing lists with `acceptance_datetime` |
+| `sources/public.py` | Data sources | Fetch over https from three other hosts only: the Kenneth French Data Library, FRED and OpenFIGI. Any other host, and a redirect off these, is refused. It names itself as this project and sends nothing about its user; it caches nothing |
 | `parsing/` | Parse and chunk | The source index: lxml at a pinned version on the original bytes, to ordered blocks, each located in the document's text stream, with every anchor, link and table cell; invariants that no text is lost or repeated, and a refusal of a document lxml read only in part. `passages.py` joins blocks into passages (`passages_v1`), and `document.py` sets them under sections as the narrative consumers read. `text_index.py` indexes a plain-text document line by line |
 | `pipeline.py` | Parse and chunk | One document read end to end: the index, edgartools' sections and tables joined to it, and a filing's narrative |
 | `validate.py` | Parse and chunk | Check a document as the pipeline read it against the index and the form's items: every finding, a status (accepted, partially resolved, unresolved) and the sections to look for again. It asks no model and no edgartools |
@@ -42,7 +43,7 @@ filing.read_table(accession="0000104169-17-000021", ticker="WMT", narrative_id="
 | `extract/` | Extract links | The benchmark arms: rules on a passage's text and tables, an LLM through one frozen prompt, the hybrid of the two, and a model's semantic check of each claim |
 | `store/` | Store | The bitemporal relationship store on SQLite (`temporal.py`), its loader from extracted links, a Gephi export, and the company master |
 | `annotation/` | Phase 0 annotation | Label file checkers, the corpus fetchers, and the semiconductor corpus's labelling, scoring and coverage scripts; `eval_sheets.py` draws the unlabelled Gate 1 sheets (relationships, recall documents, resolution) and freezes the rules' predictions beside each. Labelling stopped on 28 November 2026 (`../PLAN.md`, second amendment), so the two sheets drawn stay unlabelled and the scorers have nothing new to score; `score_recall.py` scores the recall sheet filing by filing against the frozen links; `sheet_reading.py` reads a sheet the old parser drew with the current one, and freezes beside it each row's current passage, the rules' predictions on rows read otherwise and, for the recall sheet, the current links; `fetch_histories.py` lists and fetches the SEC name histories the resolver lacks |
-| `research/` | Features, models, backtest | Phase 2: `contracts.py` holds the seams (links as knowable at a cutoff, the market data panel, the node-to-security map) and `spec.py` the choices of `RESEARCH.md` and the guard on its reserved test periods; then market data readers for files on disk, the signal, target and controls, the E0 to E5 relationship switch, baselines B0 to B5, rank IC statistics, the quintile portfolio with costs, ablations and the variant log. `securities.py` maps a graph node to a dated SEC registrant and counts registrant breadth. `synthetic.py` is a made-up market for tests |
+| `research/` | Features, models, backtest | Phase 2: `contracts.py` holds the seams (links as knowable at a cutoff, the market data panel, the node-to-security map) and `spec.py` the choices of `RESEARCH.md` and the guard on its reserved test periods; then market data readers for files on disk, the signal, target and controls, the E0 to E5 relationship switch, baselines B0 to B5, rank IC statistics, the quintile portfolio with costs, ablations and the variant log. `securities.py` maps a graph node to a dated SEC registrant and counts registrant breadth. `fetch_market.py` downloads the French daily factors and 49 industry portfolios, a FRED series (the 3-month Treasury bill rate by default) and OpenFIGI's identifiers for US tickers, and pins each file by address, time and SHA-256 in `manifest.json` beside it; Git ignores `research/data/`, the place meant for its `--out`. `synthetic.py` is a made-up market for tests |
 | `validation/` | Best model, paper trading | Phase 3: model selection by criteria fixed beforehand, the pipeline freeze manifest, the one final test, and the append-only paper-trading ledger |
 | `benchmarks/parsing/` | Parse and chunk | Reports over corpus files: `pipeline_report.py` reads and checks every document of a manifest and writes the report a run is watched by; `table_join.py` counts how edgartools' tables pair with the index's; `link_report.py` compares two links files; `passage_map.py` maps the passage ids of `source_index_v1` to the current ones; `workers.py` runs them in processes with a time limit |
 
@@ -64,6 +65,8 @@ Each can be exported in the shell or written as `NAME=value` in a `.env` file, i
 - `LINKGRAPH_LLM_CONTEXT_TOKENS`: the context length of a model with no profile in `llm/model.py`. Required for a local
   server.
 - `LINKGRAPH_LLM_OUTPUT_TOKENS`: the most output tokens such a model writes in one reply, when under 32,000.
+- `OPENFIGI_API_KEY`: optional, for `research/fetch_market.py figi`. With it OpenFIGI is asked 100 tickers a request, without
+  it 10.
 - `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `DASHSCOPE_API_KEY`: the key of the provider named in
   `--model`, for the extraction arms. Local servers need none, only `<PROVIDER>_BASE_URL` when not on their default address.
 
@@ -96,7 +99,10 @@ and `benchmarks/parsing/passage_map.py` maps v1's to the current ones (`../PARSE
 - Plain-text exhibits (`.txt`, common before 2001) are indexed line by line on request, never by `load`. Their tables are not
   read into columns. PDF exhibits are not read: `load_exhibits` names each one in a note.
 - Facts are a filing's Inline XBRL facts only. A filing whose facts are in a separate instance document has none.
-- `sources/` has SEC only. GLEIF, OpenFIGI and market data need their own clients.
+- `sources/` has SEC, and `public.py` for the French library, FRED and OpenFIGI. None of those three fetchers has run
+  against its live site: the answers in their tests are written by hand, from the sites' formats as remembered. There is
+  no price source and no fetcher for one, and no GLEIF client. OpenFIGI gives the identifiers a ticker has today, not
+  those it had on a past date.
 - `research/` and `validation/` have run on made-up data only. No market data is on disk, no price source or E2 benchmark is
   chosen, and `RESEARCH.md` is not frozen, so `research/spec.py` refuses any real panel on the 2021 to 2025 test periods.
   XGBoost (B6), the news baselines (B7, B8) and graph learning (B9) are not built. The Kenneth French file parser has not
