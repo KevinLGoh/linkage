@@ -50,12 +50,45 @@ On 28 November 2026 the owner said to remove the old parser completely. `linkgra
 - The output baseline of the old parser (`tests/output_baseline.py`), and every tool that compared old with new.
 - In `filing`: the refusal when a document changes between loading a filing and reading one of its tables, since a table is no longer read from the bytes a second time; the line of column labels as a line a quote may be checked against (`extract/tables.py` still gives it to the rules arm's check); and `mid_table_headings`, in whose place `read_table` gives `headings_in_rows`.
 
+**Built after the removal** (28 November 2026, on branch `feat/pipeline-validation`)
+
+| Piece | Module | State |
+| --- | --- | --- |
+| The forms' items as data | `structured/schema.py` | The item tables of the old rules, carried over. One date only, 23 August 2004 for Form 8-K's numbering, since no other was sourced: an item has no "from" date, so none is called missing for its date |
+| Validation (section 7) | `validate.py` (`document_checks_v1`) | A pure function of a document as read, its form and its filing date. Checks of schema, boundaries, ordering, provenance, duplication and completeness, and guards for edgartools: a contents page it did not use, tables it has not, a document it could not read, markup deeper than it reads. The status is a plain rule with no learned threshold |
+| Recovery (section 8) | `recover.py` (`section_proposals_v1`) | Proposals only. For each section the validator names, the document's headings are compared by meaning with what the item is about, and the best is proposed or nothing is. A proposal changes no section. **It has not been run on a filing:** the sentence encoder is read from `~/.cache/huggingface`, which the sandbox this was built in may not read. Its two limits are not calibrated |
+| A kept reading (phase 6) | `structured/hints_cache.py` | edgartools' reading of a document, as JSON written whole, under a key of the text, the form and the versions. Off unless `LINKGRAPH_HINTS_CACHE=1` |
+| Workers (phase 6) | `benchmarks/parsing/workers.py` | One task at a time to each worker, a time limit, and a dead worker costs one task |
+| The run report (phase 8) | `benchmarks/parsing/pipeline_report.py` | Reads and checks every document of a manifest; counts by status, finding and placement; lists documents read without edgartools; times each; compares some read three ways |
+
+**The run over the 741 filings and their 725 exhibits** (`annotation/semis_all_pipeline_report.json`, untracked; 6 workers)
+
+- **Time.** The first run, asking edgartools for every document, took 412 seconds; a primary document took a median of 3.2 seconds and at most 7.6. The old parser took about 0.8 (`FEASIBILITY.md:410`). A second run, with edgartools' readings kept, took 76 seconds, a median of 0.58 a document.
+- **Primary documents:** 423 accepted, 317 partially resolved, 1 unresolved (Texas Instruments 2010, where no section is placed). Accepted means the checks found nothing, not that the sections are right.
+- **What makes a document partly resolved:** in 255, an expected section holds under 500 characters, and for 123 of them that is the only finding. It is nearly always Item 8 (249), which in the five read only says the statements are at Item 15 or at the end of the report. That is the pointer the old rules followed and nothing follows now. In 137, a section placed weakly; in 34, sections out of the form's order; in 29, sections on one block (78 sections); in 13, a section edgartools named that could not be placed; in 13, an expected section missing.
+- **It reproduces what was known:** 32 sections unresolved, 266 placed weakly, 228 tables with no partner (60 of them in Maxim 2009), no table at all for Monolithic Power 2016, and blocks out of order in Skyworks 2010.
+- **A guard that was wrong at first.** "A contents page edgartools did not use" fired on 22 filings when it counted any five links that find an anchor; in the one read, all 79 were links back to the top. It now asks that the document's links lead to the starts of three placed sections, and fires on none of the 741.
+- **Exhibits:** 724 accepted. Maxim's EX-21 of 2009 has no table from edgartools.
+- **No document was read without edgartools,** primary or exhibit, which answers what the links file could not.
+- **Determinism:** 12 primary documents spread over the manifest were read three ways: in a worker; in one process with edgartools' own cache empty; and again with it warm. The index, sections and tables were the same each time. This guard had never run.
+- **Other forms** (the 16 development filings, `annotation/manifest.json`): 7 accepted, 9 partially resolved. The two 10-Qs are accepted with keys such as `part_i_item_2` and `part_ii_item_1a`. The 20-F has 21 sections placed and a note that the schema holds nothing for its form. The amended 10-K is faulted for three expected sections it does not hold, which for an amendment may be no fault.
+
+**Where the validator is used**
+
+- `annotation/corpus_links.py` writes each filing's status, finding counts and reading notes beside its links.
+- `loading.py` adds to a loaded filing's notes what the validator found of edgartools' reading: tables it has not, a document it could not read.
+- `loading.section_gaps` still has its own copy of the short-section rule, the same three items and 500 characters.
+
 **Not done**
 
 - `PLAN.md` still says the opposite of all this. Amending it is the owner's.
 - The stores under `annotation/graph/`, the links files and the Gate 1 sheets hold `narrative_v3` ids. None was rebuilt or changed; the maps join them to the new ids.
-- Validation beyond the index's own checks, recovery, a result cache and monitoring (sections 7, 8 and 10) are not built.
-- Where edgartools cannot read a document at all, the pipeline reads it with no section and no header named, and says so in a note. That happened for none of the 741 primary documents. For the EX-21 exhibits it was not counted: the links file keeps no notes.
+- Recovery has never run on a filing, and nothing can score it: there are no labelled section starts.
+- The limits of `recover.py` were set with no knowledge of the encoder's usual range. If unrelated text scores above 0.6 under it, only the margin does any work.
+- The key of a kept reading names edgartools' version and not the adapter's own code. A change to what the hints hold needs `hints_cache.FORMAT` changed by hand.
+- An amended filing is held to the same expected sections as an original.
+- Stage two of the index, the removal of its filer-specific rules, is not started. Any such change is a new index name and new ids, and the three passage maps are written for `source_index_v1`. It needs the owner's decision.
+- Semantic consistency (section 7), the persistent result cache beyond edgartools' hints, and a learned size band are not built.
 - Two test helpers do one job, `tests/hints.py` and `tests/hand_hints.py`.
 
 ## 1. Summary
