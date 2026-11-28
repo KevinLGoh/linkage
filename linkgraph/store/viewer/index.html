@@ -40,12 +40,20 @@
       <div class="timeline">
         <button type="button" id="play" class="play" aria-label="Play through the cutoffs" title="Play through the cutoffs"><span></span></button>
         <div class="timeline-track">
-          <div class="timeline-head"><span class="eyebrow">Knowable at</span><b id="cutoff-label"></b><span id="cutoff-counts" class="cutoff-counts"></span></div>
-          <input id="cutoff" type="range" min="0" max="0" step="1" value="0" aria-label="Cutoff date">
+          <div class="timeline-head"><span class="eyebrow" id="cutoff-eyebrow">Knowable at</span><b id="cutoff-label"></b><span id="cutoff-counts" class="cutoff-counts"></span>
+            <div class="mode" role="group" aria-label="Timeline mode">
+              <button type="button" id="mode-point" aria-pressed="true">Point in time</button>
+              <button type="button" id="mode-range" aria-pressed="false">Year range</button>
+            </div></div>
+          <div class="slider" id="slider">
+            <div class="slider-fill" id="slider-fill"></div>
+            <input id="cutoff-from" type="range" min="0" max="0" step="1" value="0" aria-label="Start of the year range" hidden>
+            <input id="cutoff" type="range" min="0" max="0" step="1" value="0" aria-label="Cutoff date">
+          </div>
           <div class="ticks" id="ticks" aria-hidden="true"></div>
         </div>
       </div>
-      <div class="empty-state" id="empty" hidden><h2>Nothing knowable yet.</h2><p>No link of the chosen types and statuses was public by this cutoff.</p></div>
+      <div class="empty-state" id="empty" hidden><h2>Nothing to show.</h2><p id="empty-text"></p></div>
     </section>
     <aside class="inspector" id="inspector" aria-live="polite">
       <div class="inspector-top"><div><span class="eyebrow" id="eyebrow">Graph guide</span><span class="status-dot" id="pin-state" hidden></span></div>

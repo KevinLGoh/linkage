@@ -306,7 +306,7 @@ largest Louvain communities, giving more even ones.
 
 `view.py` writes one HTML file that opens from disk with no server, after the viewer of the mental-model project: a canvas
 that can be dragged and zoomed, a side panel that previews on hover and pins on click, and a search box (`/`). It adds a time
-slider, with a play button and the arrow keys.
+slider, with a play button and the arrow keys, that shows either one cutoff or a range of years.
 
 ```bash
 python3 -m linkgraph.store.view --db linkgraph/annotation/graph/semis_all.sqlite
@@ -314,7 +314,8 @@ python3 -m linkgraph.store.view --db linkgraph/annotation/graph/semis_all.sqlite
 
 | Part | What it shows |
 | --- | --- |
-| Cutoffs | 1 January of each year from the year after the first filing to the year after the last; `--cutoffs` gives others |
+| Cutoffs | 1 January of each year from the year of the first filing, which sees nothing, to the year after the last; `--cutoffs` gives others |
+| Year range | A second handle on the slider, behind the Year range switch. The graph is as knowable at the range's end, kept to the links with a claim that became available on or after its start; a link's evidence lists those claims, with the earlier ones folded below. Status and counts stay the end cutoff's own, from every filing to then. ← and → and the play button slide the range with its width kept |
 | Edges | `edges()` of the Gephi export at each cutoff: the same statuses, evidence counts and exposures. Customer and supplier links are on by default; rivals and partners are behind switches, and `owns` is in the file only with `--include-owns` |
 | Evidence | For a link, every claim of its `State` at that cutoff: the quote, kind, method, source check, the filing's accession and a link to it on sec.gov, from the fetch manifests |
 | Communities | Found, as in the export, on customer and supplier links alone at each cutoff. A colour carries over from the cutoff before to the community that overlaps it most, so no colour depends on later data. A node with no supply link has none |

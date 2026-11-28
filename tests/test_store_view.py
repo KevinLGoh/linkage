@@ -137,8 +137,8 @@ class PageTest(Built):
 
 
 class CommandTest(Built):
-    def test_default_cutoffs_run_from_the_year_after_the_first_filing_to_the_year_after_the_last(self):
-        self.assertEqual(default_cutoffs(self.store), [cutoff(2015), cutoff(2016), cutoff(2017)])
+    def test_default_cutoffs_run_from_the_year_of_the_first_filing_to_the_year_after_the_last(self):
+        self.assertEqual(default_cutoffs(self.store), [cutoff(2014), cutoff(2015), cutoff(2016), cutoff(2017)])
         self.assertEqual(default_cutoffs(Store()), [])
 
     def test_filings_reads_manifests_that_exist_and_prefers_the_10k(self):

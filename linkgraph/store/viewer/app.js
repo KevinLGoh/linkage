@@ -7,7 +7,8 @@
   function guide() {
     const snap = snapshot();
     const cards = [
-      ["01", "Move through time", "Drag the slider or press ← and →. Each cutoff shows only what filings had made public by then."],
+      ["01", "Move through time", "Drag the slider or press ← and →. Each cutoff shows only what filings had made public by then. "
+        + "Choose Year range to keep only the links with a claim filed in those years."],
       ["02", "Read the evidence", "Hover a company or a link. A link lists every quoted claim visible at the cutoff, with its filing."],
       ["03", "Pin and follow", "Click to pin, then step through the years to watch one relationship start, go stale or end."],
     ].map(([n, title, text]) => el("div", { class: "guide-card" }, el("span", { text: n }), el("div", {}, el("b", { text: title }), el("p", { text }))));
@@ -20,9 +21,9 @@
   }
 
   function linkRow(edge, otherId) {
+    const count = ui.from === null ? `${edge.evidence_count} claim${edge.evidence_count === 1 ? "" : "s"}` : `${edge.range.length} in range`;
     return el("li", {}, el("button", { type: "button", onclick: () => { ui.pinned = { kind: "edge", data: edge }; ui.hover = null; render(); } },
-      el("span", { class: "name", text: nodeName(otherId) }), statusBadge(edge.status),
-      el("span", { class: "count", text: `${edge.evidence_count} claim${edge.evidence_count === 1 ? "" : "s"}` })));
+      el("span", { class: "name", text: nodeName(otherId) }), statusBadge(edge.status), el("span", { class: "count", text: count })));
   }
 
   function nodePanel(node) {
@@ -77,11 +78,11 @@
 
   function edgePanel(edge) {
     const directed = DIRECTED.has(edge.type);
-    const claims = [...edge.claims].sort((x, y) => {
-      const a = DATA.claims[String(x)], b = DATA.claims[String(y)];
-      const da = (DATA.documents[a && a.document_id] || {}).published_at || "", db = (DATA.documents[b && b.document_id] || {}).published_at || "";
-      return db.localeCompare(da) || x - y;
-    });
+    const newestFirst = (ids) => [...ids].sort((x, y) => (CLAIM_TIME.get(y) || 0) - (CLAIM_TIME.get(x) || 0) || x - y);
+    const claims = newestFirst(edge.range);
+    const shown = new Set(edge.range);
+    const earlier = newestFirst(edge.claims.filter((id) => !shown.has(id)));
+    const ranged = ui.from !== null;
     const facts = [["Status", statusBadge(edge.status)], ["Evidence", `${edge.evidence_count} positive claim${edge.evidence_count === 1 ? "" : "s"}`],
       ["Exposure", edge.exposure], ["Valid from", edge.valid_from], ["Valid to", edge.valid_to], ["Last confirmed", day(edge.last_confirmed_at)]]
       .filter(([, value]) => value);
@@ -93,8 +94,12 @@
     el("div", { class: "note-body" },
       CAVEATS[edge.status] && el("p", { class: "caveat", text: CAVEATS[edge.status] }),
       el("dl", { class: "facts" }, facts.map(([k, v]) => [el("dt", { text: k }), el("dd", {}, v)])),
-      el("h2", {}, "Evidence", el("small", { text: `${claims.length} visible at ${day(snapshot().cutoff)}` })),
-      claims.map(claimCard))];
+      ranged && el("p", { class: "provenance", text: `Status and counts are as knowable at ${day(snapshot().cutoff)}, from every filing to then.` }),
+      el("h2", {}, "Evidence", el("small", { text: ranged ? `${claims.length} filed in ${rangeLabel()}` : `${claims.length} visible at ${day(snapshot().cutoff)}` })),
+      claims.map(claimCard),
+      earlier.length > 0 && el("details", { class: "earlier" },
+        el("summary", { text: `${earlier.length} earlier claim${earlier.length === 1 ? "" : "s"}, filed before the range` }),
+        earlier.map(claimCard)))];
   }
 
   function render() {
@@ -120,9 +125,18 @@
 
   function renderStats() {
     const snap = snapshot();
-    const shownClaims = scene.edges.reduce((sum, edge) => sum + edge.claims.length, 0);
-    $("cutoff-label").textContent = day(snap.cutoff);
-    $("cutoff-counts").textContent = `${scene.nodes.length} companies · ${scene.edges.length} links shown`;
+    const ranged = ui.from !== null;
+    const shownClaims = scene.edges.reduce((sum, edge) => sum + edge.range.length, 0);
+    $("cutoff-eyebrow").textContent = ranged ? "Filed in" : "Knowable at";
+    $("cutoff-label").textContent = ranged ? rangeLabel() : day(snap.cutoff);
+    $("cutoff-counts").textContent = `${scene.nodes.length} companies · ${scene.edges.length} links shown`
+      + (ranged ? ` · as knowable at ${day(snap.cutoff)}` : "");
+    $("empty-text").textContent = ranged ? "No link of the chosen types and statuses has a claim filed in these years."
+      : "No link of the chosen types and statuses was public by this cutoff.";
+    const last = Math.max(1, DATA.snapshots.length - 1);
+    const from = ranged ? ui.from / last : 0, to = ui.index / last;
+    $("slider-fill").style.left = `calc(var(--thumb) / 2 + (100% - var(--thumb)) * ${from})`;
+    $("slider-fill").style.width = `calc((100% - var(--thumb)) * ${to - from})`;
     $("stats").replaceChildren(el("span", {}, el("b", { text: String(scene.nodes.length) }), " companies"),
       el("span", {}, el("b", { text: String(scene.edges.length) }), " links"), el("span", {}, el("b", { text: String(shownClaims) }), " claims"),
       el("span", { text: snap.communities_by.split(" ")[0] }));
@@ -142,18 +156,64 @@
         el("span", { class: `s-${s}` }, el("i", { class: "stroke", style: s === "stale" ? "border-top-style:dashed" : "" }), s))));
   }
 
-  function setIndex(index, refit) {
-    ui.index = Math.max(0, Math.min(DATA.snapshots.length - 1, index));
+  const lastIndex = () => DATA.snapshots.length - 1;
+  const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+
+  /** Moves the end of the view, and the start of a range, keeping a range at least one cutoff wide. */
+  function setView(index, from, refit) {
+    if (from === null) ui.index = clamp(index, 0, lastIndex());
+    else {
+      ui.from = clamp(from, 0, lastIndex() - 1);
+      ui.index = clamp(index, ui.from + 1, lastIndex());
+    }
     $("cutoff").value = String(ui.index);
+    $("cutoff-from").value = String(ui.from === null ? 0 : ui.from);
     buildScene(); renderStats(); render();
     if (refit) requestAnimationFrame(() => fit(true));
   }
+  const setIndex = (index, refit) => setView(index, ui.from, refit);
+
+  /** Steps the view: a point moves by one cutoff, a range slides with its width kept, until it meets an end. */
+  function step(by) {
+    if (ui.from === null) { setIndex(ui.index + by, false); return; }
+    const shift = clamp(by, -ui.from, lastIndex() - ui.index);
+    if (shift) setView(ui.index + shift, ui.from + shift, false);
+  }
+
+  function setMode(ranged) {
+    if (ranged === (ui.from !== null) || DATA.snapshots.length < 2) return;
+    $("mode-point").setAttribute("aria-pressed", String(!ranged));
+    $("mode-range").setAttribute("aria-pressed", String(ranged));
+    $("cutoff-from").hidden = !ranged;
+    $("cutoff").setAttribute("aria-label", ranged ? "End of the year range" : "Cutoff date");
+    $("play").setAttribute("aria-label", ranged ? "Slide the year range forward" : "Play through the cutoffs");
+    // A new range spans the five years before the current cutoff, or as many as there are.
+    if (ranged) setView(Math.max(ui.index, 1), Math.max(0, Math.max(ui.index, 1) - 5), false);
+    else { ui.from = null; setView(ui.index, null, false); }
+  }
 
   function setupControls() {
-    const slider = $("cutoff");
-    slider.max = String(DATA.snapshots.length - 1);
-    slider.addEventListener("input", () => setIndex(Number(slider.value), false));
-    const ticks = $("ticks"), last = Math.max(1, DATA.snapshots.length - 1);
+    const slider = $("cutoff"), fromSlider = $("cutoff-from");
+    slider.max = fromSlider.max = String(lastIndex());
+    slider.addEventListener("input", () => setView(Number(slider.value), ui.from, false));
+    fromSlider.addEventListener("input", () => {
+      const from = Math.min(Number(fromSlider.value), ui.index - 1);
+      fromSlider.value = String(from);
+      setView(ui.index, from, false);
+    });
+    // Only the thumbs take the pointer, so a press on the bare track moves the nearer handle there.
+    $("slider").addEventListener("pointerdown", (event) => {
+      if (event.target !== event.currentTarget && event.target !== $("slider-fill")) return;
+      const box = event.currentTarget.getBoundingClientRect(), inset = 8;
+      const at = Math.round(clamp((event.clientX - box.left - inset) / Math.max(1, box.width - 2 * inset), 0, 1) * lastIndex());
+      if (ui.from === null) setIndex(at, false);
+      else if (Math.abs(at - ui.from) < Math.abs(at - ui.index)) setView(ui.index, Math.min(at, ui.index - 1), false);
+      else setView(Math.max(at, ui.from + 1), ui.from, false);
+    });
+    $("mode-point").addEventListener("click", () => setMode(false));
+    $("mode-range").addEventListener("click", () => setMode(true));
+    if (DATA.snapshots.length < 2) $("mode-range").disabled = true;
+    const ticks = $("ticks"), last = Math.max(1, lastIndex());
     const every = Math.ceil(DATA.snapshots.length / 9);
     DATA.snapshots.forEach((snap, i) => {
       if (i % every && i !== DATA.snapshots.length - 1) return;
@@ -198,7 +258,7 @@
       const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement && document.activeElement.tagName);
       if (event.key === "/" && !typing) { event.preventDefault(); search.focus(); }
       else if (event.key === "Escape" && !typing) { ui.pinned = null; render(); }
-      else if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && !typing) setIndex(ui.index + (event.key === "ArrowLeft" ? -1 : 1), false);
+      else if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && !typing) step(event.key === "ArrowLeft" ? -1 : 1);
     });
     new ResizeObserver(resize).observe(canvas.parentElement);
   }
@@ -206,11 +266,14 @@
   function togglePlay() {
     const button = $("play");
     if (ui.playing) { clearInterval(ui.playing); ui.playing = null; button.classList.remove("playing"); return; }
-    if (ui.index >= DATA.snapshots.length - 1) setIndex(0, true);
+    // At the end, a point starts again from the first cutoff and a range from the earliest years, keeping its width.
+    if (ui.index >= lastIndex()) {
+      if (ui.from === null) setIndex(0, true); else setView(ui.index - ui.from, 0, true);
+    }
     button.classList.add("playing");
     ui.playing = setInterval(() => {
-      if (ui.index >= DATA.snapshots.length - 1) { togglePlay(); return; }
-      setIndex(ui.index + 1, false);
+      if (ui.index >= lastIndex()) { togglePlay(); return; }
+      step(1);
     }, 1500);
   }
 

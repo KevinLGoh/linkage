@@ -17,7 +17,8 @@
   const ctx = canvas.getContext("2d");
   const view = { width: 0, height: 0, dpr: 1, x: 0, y: 0, scale: 0.8 };
   const nodeCache = new Map();
-  const ui = { index: DATA.snapshots.length - 1, query: "", statuses: null, types: new Set(DATA.community_types),
+  // `index` is the cutoff the graph is knowable at; `from`, when set, is the earlier cutoff a year range starts at.
+  const ui = { index: DATA.snapshots.length - 1, from: null, query: "", statuses: null, types: new Set(DATA.community_types),
     hover: null, pinned: null, playing: null };
   let scene = { nodes: [], edges: [], byId: new Map(), edgeById: new Map(), adjacency: new Map() };
   let heat = 0;
@@ -43,13 +44,28 @@
   const keyOf = (item) => item ? `${item.kind}:${item.data.id}` : "";
   const colourOf = (node) => node.colour === null || node.colour === undefined ? NO_COMMUNITY : PALETTE[node.colour % PALETTE.length];
   const snapshot = () => DATA.snapshots[ui.index];
+  const CLAIM_TIME = new Map(Object.entries(DATA.claims).map(([id, claim]) =>
+    [Number(id), Date.parse((DATA.documents[claim.document_id] || {}).available_at)]));
+  // A range keeps the view knowable at its end and shows only evidence that became public on or after its start, so
+  // every claim it can show was already in the end cutoff's snapshot.
+  const rangeStart = () => ui.from === null ? null : Date.parse(DATA.snapshots[ui.from].cutoff);
+  const isNewYear = (iso) => iso.slice(5, 19) === "01-01T00:00:00";
+  function rangeLabel() {
+    const start = DATA.snapshots[ui.from].cutoff, end = snapshot().cutoff;
+    if (!isNewYear(start) || !isNewYear(end)) return `${day(start)} – ${day(end)}`;
+    const first = Number(start.slice(0, 4)), last = Number(end.slice(0, 4)) - 1;
+    return first === last ? String(first) : `${first}–${last}`;
+  }
 
   // ---- scene -------------------------------------------------------------------------------------------------------
 
   function buildScene() {
     const snap = snapshot();
     const meta = new Map(snap.nodes.map((node) => [node.id, node]));
-    const rows = snap.edges.filter((edge) => ui.types.has(edge.type) && (!ui.statuses || ui.statuses.has(edge.status)));
+    const start = rangeStart();
+    const rows = snap.edges.filter((edge) => ui.types.has(edge.type) && (!ui.statuses || ui.statuses.has(edge.status)))
+      .map((edge) => ({ ...edge, range: start === null ? edge.claims : edge.claims.filter((id) => CLAIM_TIME.get(id) >= start) }))
+      .filter((edge) => start === null || edge.range.length);
     const ids = new Set(rows.flatMap((edge) => [edge.source, edge.target]));
     const adjacency = new Map([...ids].map((id) => [id, []]));
     for (const edge of rows) { adjacency.get(edge.source).push(edge); adjacency.get(edge.target).push(edge); }

@@ -4,8 +4,9 @@ slider, and for every link the quoted evidence visible at the chosen cutoff.
     python -m linkgraph.store.view [--db PATH] [--out FILE.html] [--cutoffs YYYY-MM-DD ...] [--include-owns]
                                    [--communities auto|leiden|louvain] [--manifest FILE.json ...]
 
-Without `--cutoffs`, the cutoffs are 1 January of every year from the year after the first filing became available to the
-year after the last, so the final one sees every filing. Each cutoff's edges, statuses, evidence counts and exposures are
+Without `--cutoffs`, the cutoffs are 1 January of every year from the year the first filing became available to the year
+after the last. The first sees nothing and the last sees every filing, so a year range from the first to the last spans
+every filing. Each cutoff's edges, statuses, evidence counts and exposures are
 `export.edges()` at that cutoff, and its evidence is the claims of that cutoff's `State`, so moving the slider back never
 shows a later filing. Customer and supplier edges always appear; rivals and partners named in prose are in the page behind a
 switch, and `owns` edges only with `--include-owns`. Communities are found, as in the Gephi export, on the customer and
@@ -37,7 +38,7 @@ def default_cutoffs(store: Store) -> list[datetime]:
     first, last = store.db.execute("SELECT min(available_at), max(available_at) FROM documents").fetchone()
     if first is None:
         return []
-    start, end = datetime.fromisoformat(first).year + 1, datetime.fromisoformat(last).year + 1
+    start, end = datetime.fromisoformat(first).year, datetime.fromisoformat(last).year + 1
     return [datetime(year, 1, 1, tzinfo=timezone.utc) for year in range(start, end + 1)]
 
 
