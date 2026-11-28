@@ -259,10 +259,10 @@ class RealPackage(unittest.TestCase):
         self.assertEqual(unresolved, [])
         for pinned in ("__init__.py", "research/evaluate.py", "store/load.py", "store/temporal.py", "extract/rules.py",
                        "extract/llm_arm.py", "annotation/corpus_links.py", "annotation/score_relations.py",
-                       "documents/blocks/models.py", "validation/manifest.py", "llm/providers/openai_compatible.py"):
+                       "pipeline.py", "parsing/model.py", "parsing/lines.py", "structured/edgartools.py", "structured/tables.py",
+                       "structured/section_join.py", "validation/manifest.py", "llm/providers/openai_compatible.py"):
             self.assertIn(pinned, sources)
-        for left in ("benchmarks/parsing/run.py", "questions/routing.py", "search/bm25.py", "structured/edgartools.py",
-                     "annotation/runbook.py"):
+        for left in ("questions/routing.py", "search/bm25.py", "annotation/runbook.py"):
             self.assertNotIn(left, sources)
         self.assertFalse(any(name.startswith("tests/") for name in sources))
 
