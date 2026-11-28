@@ -1,0 +1,405 @@
+# Parser replacement plan
+
+Draft 2 of 28 November 2026, for a full replacement. Phase 2 has started: the blocks of the new source index are built in `linkgraph/parsing/` (section 10). Nothing reads the new index yet, no consumer has changed, and nothing is deleted. This plan binds the architecture document "SEC filing parser: architecture and implementation plan" (called "the architecture" below) to this repository. It does not repeat the architecture; it says what each part means here, what the evidence on disk supports, and in what order to do the work.
+
+Draft 1 kept the existing block parser as the source index. The owner chose to replace everything, tokenizer included, so this draft does.
+
+## 1. Summary
+
+1. **Everything that reads a filing is replaced.** `documents/` (blocks, passages, sections, loader), `tables/` and `xbrl/` go: about 11,200 lines, and about 24 of the 84 files under `tests/`. EdgarTools becomes the primary parser for sections, table structure, XBRL facts and filing metadata.
+2. **A new source index is still needed, and it must be written.** The architecture requires an index that is independent of EdgarTools (its sections 5 and 18). EdgarTools 6.4.0 cannot be that index: it rewrites the HTML before parsing, keeps no source position on any node, and gives each node a random id on every parse. The new index is an lxml reader of the original bytes. It is not rule-free: EdgarTools does not say which tables are layout, so the index must still turn layout-table rows into lines and tell a data table from a layout one, by general rules carried over from the old parser (section 5).
+3. **Byte spans end.** lxml reports only a line number for an element, and the largest filing on disk (12.9 MB) has 8 newlines. The new index locates text by its character offsets in the document's text stream (the tree's text nodes joined in document order), and keeps the element path for display. The architecture allows this ("source offsets or reproducible DOM references"). The source check compares a quote with passage text and table lines, never with the bytes at a span, so it still works. What is lost is the ability to verify a location without the pinned lxml (decision D2).
+4. **Quoted text never comes from EdgarTools.** Passage text and table cell text come from the new index reading the original bytes. EdgarTools supplies structure: which blocks form a section, which cells form a row and a header, which element is a fact. Each is mapped to the index and checked there.
+5. **Every stored identifier changes.** All block and passage ids, both ruleset names, and the table cell and fact identities. The stores hold 33,814 assertions in `semis_all.sqlite`; all are rebuilt.
+6. **Those assertions are the regression oracle, and most of them depend on the new index, not on EdgarTools.** 21,998 of them (65%) come from EX-21 subsidiary lists. On the 725 EX-21 exhibits of the corpus, 80% of the entries are read from text lines, most of them rows of layout tables, and 20% from table rows. That risk is now measured on the built index: on 2,059 of the 2,079 HTML files on disk it gives the old parser's blocks exactly, in kind, text, signals and table shape (1,008,459 blocks in all). The other 20 files differ in signals, a few kinds and, in five, where one block ends and the next begins. In each of the 20 the prose, table and hidden characters total the same under both parsers, so no text is lost or moved between them. The four differences read so far come from tags the filer opened or closed out of order, which libxml2 repairs differently from the old tokenizer; the rest were not read (section 3). Getting there needed three guards against libxml2 dropping content with no error. What remains unmeasured is EdgarTools itself: tables, facts, and sections outside 10-Ks.
+7. **There are no acceptance gates (decision D9).** Each part of the old code is compared with its replacement once, as a report, and is then deleted when its consumers have moved. The comparison is kept because the old parser is the only check on the new one: it found every case so far of lxml dropping content.
+8. **This rewrites most of today's amendment to `PLAN.md`,** which is frozen. The owner must amend it first (decision D1).
+
+## 2. Decisions needed from the owner
+
+| # | Decision | Default in this plan | Note |
+| --- | --- | --- | --- |
+| D1 | Amend the frozen `PLAN.md` | Yes, with the wording in section 12 | Blocks everything. The amendment is wider than in draft 1 |
+| D2 | How text is located | **Settled on 28 November 2026: no byte spans; positions hold under a pinned lxml.** The vendored tokenizer goes with the rest. As built, a position is a character range in the text stream, with the element path beside it | Read from the owner's answer "Completely replace it" to this question; say so if it meant something else |
+| D8 | Phase 1 comparisons of EdgarTools with the current table and XBRL readers | **Settled on 28 November 2026: skipped** ("Continue without measurement") | The stop point before the index is gone. The first evidence on EdgarTools tables and facts now comes from the adapter in Phase 3 |
+| D9 | Acceptance gates before cutover | **Settled on 28 November 2026: dropped** ("No, drop them") | The thresholds, the holdout and the rule that a failing part stays on the old code are gone (section 9). Tests of new code and one comparison of each part with the old parser remain, as reports. This departs from the architecture's own sections 14.5 and 19, which set thresholds before release |
+| D3 | Plain-text exhibits (`plaintext_v5`, 665 lines of layout rules) | Index them line by line with exact character offsets; drop the column-reading rules | EdgarTools has no reader for them. All 41 `.txt` files on disk are in `samples/`; no stored assertion comes from one. Affects filings before about 2001 |
+| D4 | 8-K item-to-exhibit linking (`loader.py:382-958`, about 577 lines) | Not carried over now. Rewritten as a downstream module after the 8-K cutover, if 8-Ks enter extraction | It is linking, not parsing, and EdgarTools has no equivalent. Until then an 8-K's exhibits load without item links |
+| D5 | When to cut over | After the Gate 1 sheets are scored, and before the pipeline freeze | `score_recall.py` joins sheet rows to links by `narrative_id`. Nothing is frozen yet (`research/spec.py:15`, no manifest on disk) |
+| D6 | Test tooling | Add Hypothesis as a development dependency. Keep `unittest` style; pytest may run it | The suite has no pytest config |
+| D7 | Embedding model for recovery | Reuse the pinned `BAAI/bge-base-en-v1.5` of `search/dense.py` | Installed, pinned by revision, loaded offline. `sentence-transformers` is not installed |
+
+D1 is still the owner's to make: `PLAN.md` is frozen and says the opposite of this work. D5 is a matter of one join, not a gate: `score_recall.py` joins the Gate 1 sheets to links by `narrative_id`. The passage map now covers every sheet row and every stored assertion of the 741-filing corpus (section 3), so the join survives the cutover whenever it happens.
+
+## 3. What the evidence says
+
+Each figure names where it came from. Four things were run for this plan: a probe of lxml on local filings, counts from the stores, a count of how EX-21 exhibits are read, and a comparison of the old block rules on the two trees. Everything else is read from source or from result files already on disk.
+
+**EdgarTools 6.4.0** (read from the installed source, with small offline runs)
+
+- Rewrites the HTML by regex before lxml sees it, including inside attributes. Decodes bytes as UTF-8 with replacement.
+- Nodes have no source line, offset or path. Node ids are `uuid4`.
+- Two text renderings that disagree: document text rewrites dashes and punctuation spacing; section text from a contents page is built from another tree and does not.
+- Table cell text is rewritten (entities, whitespace, break markers). A table keeps only its `id` and classes from the source.
+- Inline XBRL facts keep the source element's `id` and a scaled value, not the text displayed.
+- Sections from a contents page carry no usable offsets. The real boundary is on a private object, `Document._section_extractor.section_boundaries`, which holds the source anchor id. Section objects have no parent or children.
+- Without `ParserConfig(form=...)` the contents-page path does not run, even when the form is detected.
+- Silent failures: every detection strategy returns nothing on error; contents-page trees are parsed without `huge_tree`, so text below depth 256 is dropped with no error; an unwritable cache gives fewer sections with no error.
+- `_CRUMB_LINE_RE` backtracks exponentially and has no timeout. `structured/edgartools.py:70-88` already makes it atomic.
+- The anchor cache is a pickle written non-atomically and read with `pickle.load`, with no lock. A parser object is not safe to share between threads. Reading `.sections` changes live nodes.
+- Sections are supported for 10-K, 10-Q, 8-K, 20-F and their amendments, plus some title-based schemas.
+- Its table types are financial, metrics, reference, general, contents and exhibit index (`documents/types.py:43`). It has no "layout" type, and no layout decision was found in the package.
+- Local entry points exist for all four jobs: `HTMLParser.parse`, `parse_inline_xbrl_set`, `XBRL.from_files`, `FilingSGML.from_text`.
+
+**lxml 6.2.0 with libxml2 2.14.6** (measured for this plan)
+
+- An element exposes `sourceline` and nothing else about position.
+- `jpm-20251231.htm`: 12,927,437 bytes, 8 newlines, 140,026 elements. Line numbers locate nothing.
+- Element paths from `getpath()` were unique for every element checked and identical on a second parse of the same bytes, on that file and on a 3.3 MB filing of 40,759 lines.
+- `benchmarks/parsing/trees.py` already builds an lxml tree from the original bytes for the benchmark, with positions left empty for this reason.
+- lxml's own paths do not resolve under a tag with a colon in it: `tree.xpath()` on the path of an `ix:` element raises "Undefined namespace prefix". The index counts its own steps instead.
+- libxml2 drops content with no error in three ways found so far. The index guards each, and a fourth check covers ways not yet found:
+  1. **Depth.** It stops at about 2,047 levels of nesting, even with `huge_tree`: at 5,000 nested tags both the deep text and a paragraph after it were lost. The index refuses a document deeper than 1,500. The deepest filing read so far nests 27 deep.
+  2. **SEC's envelope.** 1,548 of the 2,079 files start with `<DOCUMENT><TYPE>…<TEXT>`. Given that, libxml2 opens its own `<html><body>` and then discards the filing's real `<body>` tag with its attributes, so a size or weight set there is lost: 59 files came out with other signals, and some headings became plain text. The index parses the document inside the envelope on its own and puts the envelope round the tree by hand.
+  3. **An early `</html>`.** libxml2 reads nothing after it. Two Photronics 10-Ks close their body and html after the cover page and go on for hundreds of pages: 45 blocks were read where the old parser reads 768 and 834. The index takes the `</body>` and `</html>` end tags out before parsing, which is how a browser treats them.
+  4. **The general check.** Every other invariant reads the tree lxml built, so none can see text lxml never read. The index therefore compares the stream's visible characters with those left when the bytes are stripped of comments and tags by pattern, with no parser. The two agree to four decimal places on all 2,079 files, and the cut-short 10-K stood at about 1%. `build_index` refuses a document under 99.9%, so a document read in part never reaches a consumer.
+  5. **An envelope in another form.** A document that starts with `<DOCUMENT>` but not in the form the index takes apart is refused, because parsed whole it would lose the body's styles with nothing to show it. None of the 2,079 files is such a document.
+
+**The current parser** (read from source)
+
+- Byte spans come from a vendored copy of the standard library's `html.parser`, the only one of the three tree builders benchmarked here that reports positions.
+- `checks/source.py:57-78` compares a quote with passage text, or with the row lines of the table reader. It never reads the bytes at a span. Spans are passed on to callers (`checks/source.py:74`, `questions/collect.py:51`) and used to find a table in the bytes (`filing.py:96`).
+- `tables/` is one parser. Its ten modules under `tables/table/` (3,204 lines) are imported only by `tables/parser.py`. Callers use `reader.read_table`, `table_intervals`, `enclosing` and `row_text`.
+- `xbrl/` reads the raw bytes itself. Its callers are `filing.verify_citations` (facts by id), `measure_semis.xbrl_customers` (customer members from dimensions) and `structured/compare_facts.py`.
+- `extract/subsidiaries.py:68-91` reads an EX-21 two ways, from table rows and from text lines, and keeps the longer list.
+- Block text is assembled in `rules.py:218-260`: the text nodes of a run are joined with nothing between them, invisible characters are removed, whitespace runs become one space, and the ends are trimmed (`normalise`, `:122`). A run ends at a `<br>`, at a block element, at a table and at a page break. So an inline element adds no space, and a `<br>` starts a new block.
+- A table is a data table when at least two rows have a figure outside the first cell, or at least two rows have three cells, and cells average 200 characters or fewer (`rules.py:389-400`). It becomes one block with empty text. Any other table is layout: a row of one-line cells becomes one line, its cells joined by a space (`:322-330`, `:362`).
+- A block's kind (heading, paragraph, list item, footnote, caption, table, page artifact) is decided by rule (`rules.py:486-520`). Kept consumers filter on it: `corpus_links.py:55` and `relations_sheet.py:92` skip headings, `checks/source.py:64-65` treats a table with empty text as a table, and `subsidiaries.py:79` reads headings, text and paragraphs as lines.
+
+**Measurements on disk**
+
+| Measurement | Result | Limits |
+| --- | --- | --- |
+| Stores under `annotation/graph/` (counted for this plan) | `semis_all.sqlite`: 21,998 `ex21`, 10,460 `text`, 1,081 `table`, 275 `xbrl` assertions | Rule output, not truth. The seven stores differ from each other (`text` 10,147 to 10,465; `table` 998 to 1,084), so none is a fixed baseline |
+| How `subsidiaries()` reads the 725 HTML EX-21 exhibits of `semis_all_manifest.json` (run for this plan) | Text lines give the longer list on 563 exhibits (78%), with 19,317 entries; table rows on 162, with 4,951. The 563 hold 16,864 blocks that are layout-table rows | Entries before entity resolution, so not the same count as assertions |
+| `semis_section_joins_v2.json`: 741 10-Ks, 53 registrants, EdgarTools 6.4.0 | Of 14,678 comparable sections, 14,485 (98.7%) start on the same block as the existing parser; 32 of 14,989 unresolved; 0 failures | Agreement, not accuracy. 10-K only, one sector. The join maps through the old blocks, which this plan removes |
+| The old block rules on an lxml tree (`benchmarks/parsing/trees.build_lxml`) against the old tree (run for this plan) | All 725 EX-21 exhibits: 27,588 blocks identical in kind and text; `subsidiaries()` gives the same 24,268 entries on every exhibit. 116 primary documents: 145,332 blocks identical. Parsing took 35 s on lxml against 55 s | Compared kind and text only, not signals, which is where the envelope's effect showed later. Timing is one sequential run |
+| The new index against the old blocks (`python -m linkgraph.benchmarks.parsing.index_equality`, all 2,079 HTML files under `annotation/filings/`) | 2,059 files the same: kind, text, signals, table shape, hidden text left out, and the same answers from the invariants. 1,008,459 blocks. 20 files differ (19 distinct documents; 16 among the 8-K and older samples, 4 in the semiconductor corpus). In 10 only signals differ (66 blocks); in 5 a kind also changes (7 blocks, a heading read as text or the reverse); in 5 the number of blocks differs (192 against 156, 98 against 99 twice, 239 against 238, 1,136 against 1,133). No file fails a new invariant that it passed under the old parser, and the stream share is 1.0000 on every file. In each of the 20, prose, page-furniture, table and hidden characters total the same under both parsers; in 15 the block texts are the same set, and in 5 the same characters are divided into blocks differently | The causes read so far are tags out of order: formatting opened before a block (`<U><B><P>…</B></U>`), where libxml2 closes it and the old tokenizer keeps it, and an end tag that closes several open elements at once, where the reverse happens. Neither parser is a browser. The five files with other block counts were not read line by line |
+| Anchors of the new index against the old join's search of the bytes (`index_parts`, all 2,079 files) | Of 22,703 anchors that a link of the same document points to, 22,702 land on the same blocks under both. The one that does not is in the Maxim 10-K, whose blocks are divided differently. No file passed the limit of 400 anchors compared. 470 link targets have no anchor in the document | Anchors nothing links to were not compared; a search of the bytes for each is what makes the old method slow |
+| Passages on the new blocks against the old joining rule on the old blocks (`index_parts`, all 2,079 files) | 2,069 files give the same passages: kind, text and number of blocks. The other 10 are among the 20 files whose blocks differ | Whole-document joining on both sides, so this tests the carried rule, not the old sections |
+| Table cells of the new index against the rows the old table reader shows (`index_parts --tables`, the 725 EX-21 exhibits and 100 of the 741 10-Ks drawn at random) | 18,712 tables in 824 files. 18,140 give the same characters row by row, and 17,920 of those the same spaces too; in the other 220 a space falls elsewhere, which matters to patterns that read a row. In 77 the same text falls into other rows, and in 55 a footnote mark sits elsewhere in its row: the old reader moves a mark set inside a cell's text to the end of the cell, and the index leaves it where the filing has it. For 132 the old reader shows no rows, as for a page number set in a table of one cell. Not compared: 302 tables with a cell spanning rows, which the old reader repeats on each row, and 6 set inside another table. The 825th file, Intel's 10-K for 2022, was not compared at all: it has 3 tables under `display:none`, which the index leaves out, so its tables did not line up one for one | On the 18 development files, 3 tables differ because the old reader shows text the filing hides in a cell, a row label or a dash under `display:none`; the index leaves it out, as the blocks always have, and records how much each cell hides |
+| The passage map (`passage_map --form 10-K`, the 741 10-Ks of `semis_all_manifest.json`) | 727,178 old passages: 726,226 joined through equal blocks, 889 by text, 56 tables by their rows, columns and characters, 3 by being held in one new passage, 4 not joined (four short headings of the Maxim 10-K). No new id is named twice. Every one of the 11,541 assertions of `semis_all.sqlite` that names a passage, and every row of `relations_eval.csv` (717) and `relations_recall.csv` (4,446), is in the map | The other corpora were not mapped. The map lives in a scratch directory |
+| `PLAN.md:332`: 54 filings, 6.4.0 | 651 of 665 comparable sections on the same block | No script, filing list or result file on disk |
+| Deleted `U1_RESULTS.md` (`git show 6549676^:linkgraph/docs/foundation/U1_RESULTS.md`): 10 filings, EdgarTools **5.62.1** | The existing block rules on an lxml tree: paragraph recall 1.0, headings 0.987, the same as on the standard-library tree. EdgarTools' own blocks: paragraphs 0.952, headings 0.481, list items 0.0, 237 page-furniture blocks in prose against 1 | Old version. The adapter (`benchmarks/parsing/run.py:59-61`) passes no form, so its section figures say nothing about 6.4.0 |
+| `FEASIBILITY.md:114`, `:410` | Existing parser: 69 of 69 10-Ks parsed; about 0.8 s a filing | — |
+
+**What does not exist**
+
+- No section-boundary truth. `annotation/truth/` is absent. The sibling `edgar_agent` corpus has truth files, but they are labelled by a model, not reviewed by a person, and their holdouts are spent.
+- No measurement of EdgarTools tables or XBRL against the local readers. `compare_facts.py` exists and has no recorded result.
+- No measurement of EdgarTools on 10-Q, 8-K, 20-F or amendments.
+- No 8-K in any manifest. `annotation/manifest.json` lists 50 10-Ks, 11 10-Qs, 4 20-Fs and one 10-K/A, with only its 16 development slots on disk. `annotation/filings/samples/` holds 641 files of 8-Ks and exhibits outside any manifest.
+
+**What follows for the design.** The lxml tree is a safe replacement for the tokenizer: the old block rules give identical blocks on it, on every document checked. What the old code adds above the tree is line assembly, the layout-table reading, typing, table reading and section rules. EdgarTools replaces the last two and nothing else, so the first three must be carried into the new index as general rules. EX-21 lists, which produce two thirds of the stored assertions, depend mostly on the layout-table reading, so the index must reproduce it exactly before any rule is dropped. Sections have agreement data on 10-Ks only. EdgarTools tables and facts have no measurement at all.
+
+## 4. Scope: what happens to each module
+
+Line counts are from `wc -l`.
+
+| Module | Lines | Fate |
+| --- | --- | --- |
+| `sources/sec/` | 921 | **Keep.** Ingestion. One SEC rate budget; EdgarTools never fetches. Gains the listing of a filing's documents, moved from `loader.py`, because that is discovery, not parsing |
+| `documents/blocks/` with the vendored `_html_parser.py` | 2,142 | **Delete.** Replaced by the lxml source index. Kept until the differential test of section 9 passes |
+| `documents/blocks/text.py` (`plaintext_v5`) | 665 | **Delete** (D3). A line-by-line index replaces the blocks; the column reading is dropped |
+| `documents/passages/` | 803 | **Delete.** Sections come from EdgarTools; grouping is rewritten on the new model (about 60 lines today) |
+| `documents/loader.py` | 958 | **Delete.** Document listing moves to `sources/sec`; exhibit loading moves to the new pipeline; 8-K item linking is not carried over (D4) |
+| `tables/` | 5,365 | **Delete.** Replaced by EdgarTools table structure over index cell text, behind a small reader with today's four functions |
+| `xbrl/` | 1,260 | **Delete.** Replaced by EdgarTools' inline and instance readers behind the adapter |
+| `core/evidence_ids.py` schemes `html_cell_v1`, `xbrl_fact_v1` | — | **Retire** with the readers they describe. New schemes are named in Phase 2 |
+| `structured/edgartools.py` | 214 | **Extend.** Still the only importer. Adds section boundaries, tables, facts and the guards of section 7 |
+| `structured/sections.py`, `audit.py` | 540 | **Rewrite.** The join's method (anchor, then opening text, confirmed in the source) is kept; its code maps to old blocks and is rewritten against the new index. Its worker pool moves to a shared module |
+| `structured/compare_facts.py` | 152 | **Use, then delete.** It is the fact comparison of Phase 1 |
+| `filing.py` | 355 | **Rewrite** as the stable interface: `load`, `exhibits`, `read_table`, `verify_citations` keep their names and meanings |
+| `checks/source.py`, `questions/` | — | **Keep the logic.** They read passage text and table lines. The location they return changes shape (D2) |
+| `search/` | — | **Keep.** Reads passages. `dense.py`'s encoder is reused for recovery (D7) |
+| `extract/`, `annotation/` | — | **Keep the rules.** Their imports of `documents` and `tables` move to the new interface. `subsidiaries.py` and `extract/tables.py` are the callers most at risk |
+| `benchmarks/parsing/` | 390 | **Rewrite** for byte-independent truth and the four baselines |
+| `tests/` | about 24 of 84 files | **Rewrite.** The cases stay as requirements; the fixtures are synthetic HTML and carry over |
+
+**Four things EdgarTools cannot do, and what happens to each**
+
+1. **Plain-text exhibits.** Indexed, not interpreted (D3). A subsidiary list in a typed exhibit is still found as lines by `subsidiaries.py`; a typed table is no longer read into columns.
+2. **Exhibits and EX-21.** An exhibit has no items. It is indexed like any document and placed under one section named for its type, as now. Its lines come from the index and its data tables from the table adapter. This path carries 65% of the assertions and is measured first.
+3. **Layout tables.** EdgarTools has no layout decision. The index makes it and turns layout rows into lines (section 5).
+4. **Following a 10-K item into an EX-13.** Today a short item that only points elsewhere is followed to its title in the EX-13 (`sections.py:294-350`). EdgarTools reads one document. In the new design this is a completeness finding, and recovery looks for the target among the EX-13's headings. If recovery cannot do it on truth filings that have an EX-13, the item is reported as unresolved; the old rule is not kept.
+
+Not in scope: scheduled incremental ingestion, PDFs, Docling, and any change to extraction rules or the store schema.
+
+One gap against the architecture's section 4: the HTTP cache drops a response 30 days after its last fetch. Only `annotation/filings/`, pinned by SHA-256 in the manifests, is an immutable archive. Every processed filing must be in a manifest-pinned archive; that is a small addition to the fetchers in Phase 2.
+
+## 5. Target design
+
+```text
+original bytes (sources/sec, manifest-pinned)
+    │
+    ├── source index        parsing/index      lxml on the original bytes: blocks, cells, anchors, exclusions
+    │
+    ├── EdgarTools adapter  structured/        on a decoded copy: sections, table structure, facts, header metadata
+    │        │
+    │        └── mapped to the index by anchors, element ids, order and text; never by EdgarTools' own ids or text
+    │
+    ├── validator           parsing/validate   deterministic checks against the index only
+    ├── recovery            parsing/recover    embeddings and structure, only on the validator's targets
+    └── document            parsing/model      sections, passages, tables, facts, report; the one interface for consumers
+```
+
+The package name `parsing/` is a proposal.
+
+**The source index**
+
+- **Parse.** `lxml.html` with `huge_tree` and `recover`, on the bytes after SEC's delivery script is removed, with the encoding decided as now (UTF-8, then cp1252, then latin-1). The lxml and libxml2 versions are part of the index version.
+- **Text stream.** The tree's text nodes joined in document order. It depends on the bytes and the pinned lxml alone, so a position in it can be checked without the block rules. Comments and processing instructions hold none of it and are recorded apart.
+- **Block.** A run of text between breaks, where a break is a `<br>`, a block element, a table or a page break. This is the old parser's unit. Its fields: order, start and end in the text stream, the path of the element that holds its first text, text, text hash, kind and properties.
+- **Text.** The run's text nodes joined with nothing between them, entities decoded by lxml, invisible characters removed, whitespace runs made one space, ends trimmed. No punctuation or dash rewriting. An inline element adds no space; a `<br>` ends the block. This is `normalise` of `unstructured_v3`, restated, so that the rules arm's patterns and the whole-word test of `checks/source.py` meet the text they were written for. The differential test of section 9 holds the index to it, spaces included.
+- **Properties.** Bold, italic, underline, centred, font size relative to the document's body text, heading tag, list item, inside a layout table.
+- **Tables.** Every `table` element the filing shows is indexed with its rows and cells: each cell with its text, its place in the stream, its spans, whether it is a header cell, and how many characters the filing hides in it. A cell's text is read as the block rules read it, so a footnote mark stays where the filing sets it and hidden text is left out. The old table reader differs on both points; which reading the new table reader gives is decided at the table adapter. **The index decides data or layout,** because EdgarTools does not, by the old parser's general rule: figures outside the first cell in at least two rows, or three cells in at least two rows, and short cells. A data table is one block of kind `table` with empty text, as consumers expect. A layout table's rows become lines: a row of one-line cells is one block, its cells joined by a space. This is what reads 80% of the EX-21 entries today.
+- **Kind.** The index gives each block one of today's kinds, because kept consumers filter on it. Three are read from the source alone: `table`, `list_item` (an `li`, or a bullet cell beside a text cell) and `caption`. `heading` is decided from properties by one general rule: a short block set apart by a heading tag or by bold, underline, centring or size against the body text. The old parser's patterns for item and note headings (`rules.py:42-43`) are carried in stage one and removed in stage two (below). `footnote` and `page_artifact` are decided by the general rules for a marker line and for a short block whose shape repeats through the document. Everything else is `paragraph`.
+- **Two stages.** First the index reproduces the old blocks, on every HTML file on disk. This stage is built: it holds on 2,059 of 2,079 files. The other 20 are still to be read one by one; the four read so far differ because the two tree builders repair damaged markup differently, which no change to the rules can remove (section 3). In this stage the envelope's own lines (`EX-21`, `5`, the file name, the description) are still blocks, as they were. Only then are the filer-specific rules removed, one at a time, each with its effect on blocks and links counted: the envelope's lines as blocks (its sequence number is read as a page number today, which marks text near the top as page furniture), the patterns for item and note headings, the joining of printed lines written for one filer's 20-F (`rules.py:441-465`), and the splitting of note rows out of data tables (`:332-359`). A rule whose removal loses links stays, recorded as a general rule or as a known exception.
+- **Anchors and links.** Every `id`, every `name` on an `<a>`, and every `href`, each placed in the stream, with a mark on those inside hidden text, where the facts of an Inline XBRL header sit. The old blocks dropped all of these.
+- **Exclusions.** Hidden content (`ix:header`, `hidden`, `display:none`, script, style) is recorded with its path and character count, apart from the blocks.
+- **Identity.** `block_id = sha256(content_sha256 | index name | start | end)[:16]`, the old recipe with stream offsets in place of byte offsets. The index name is `source_index_v1`.
+- **Invariants.** `build_index` itself refuses a document that lxml read only in part. The rest are checks to call, as the old ones were, and the pipeline is to run them on every document and record what they find: every visible character of the stream is in exactly one block, table or exclusion; blocks follow the stream in order and do not overlap; no id repeats; the stream between a block's offsets, less exclusions, is the block's text; each block's path names an element that holds the block's start. They rebuild the tree from the bytes and do not use the block rules.
+
+**What EdgarTools decides, and how each decision reaches the index**
+
+| EdgarTools gives | Mapped to the index by | Checked by |
+| --- | --- | --- |
+| Section names with a source anchor id, or with opening text | The anchor's element in the index; then opening text near it; then opening text alone. The method of `section_join_v2` | The mapping method is recorded; weak methods are recovery targets |
+| `signatures` and `exhibit_index` sections | The same | They must be mapped too, or the last item absorbs them |
+| Tables: rows, header rows, spans, caption | Table order in the document, confirmed by the cell texts under one normalisation | Every cell EdgarTools reports must match an index cell; a table that does not match is unresolved and its index rows are still citable as lines |
+| Inline XBRL facts | The fact's source element `id` | The element exists in the index, and its displayed text is taken from there |
+| Instance and linkbase facts | Not located in a displayed document | Reported as facts with no display location |
+| Header metadata from the full submission | — | Filing-scoped only; checked on real submissions before use (the reader has run on a made-up one only) |
+
+**Passages.** One block is one passage, with the two joins of `grouping.py`: two pieces of a sentence split by a page break, when both sides show it and only page artifacts lie between; and a heading broken across two lines. A page artifact is left out of the passages with its reason recorded. A passage's kind is its first block's. Its id is the hash of its block ids and does not depend on sections.
+
+**What this means.** The index is the old block rules rewritten on an lxml tree, with paths in place of byte spans, the filer-specific parts removed and anchors and cells added. That is what "an independent source index" costs once the old one is deleted. As built, the package is 1,328 lines, of which the carried rules are 554 (`lines.py` and `kinds.py`); it replaces the 2,142 lines of `documents/blocks/`. The project keeps owning those rules. The old rules give identical blocks on an lxml tree on every document checked for this plan (section 3), so the approach is known to work; the rewrite is what the tests of section 9 check.
+
+**Sections** tile each document. Every block is in exactly one top-level section. A stretch with no label is an explicit `unclassified` section. Section keys keep today's spelling (`item_7a`, `part_i_item_2`, `item_2_02`, `front_matter`, `signatures`, `exhibit_21`). The subsection path under a section comes from relative prominence in the index, because EdgarTools has no hierarchy.
+
+**Rules the design keeps**
+
+- EdgarTools gets a decoded copy and makes no request. No text, offset or node id from it is stored.
+- A section label never removes a passage from extraction or search.
+- A form with no EdgarTools sections keeps every passage and gets no items, as `unsupported_form` does now.
+- A disagreement is recorded, never silently resolved.
+
+## 6. Identity and migration
+
+**Everything changes.** `unstructured_v3`, `narrative_v3` and `plaintext_v5` retire. Every `block_id` and `narrative_id` is new, because the ids hash byte offsets and ruleset names that no longer exist. `linkgraph/README.md:74` says these names must not change; that rule is amended, not worked around.
+
+**Versions.** The index has one version (its rules, lxml, libxml2). The structure stage has another (EdgarTools and its pinned dependencies, adapter, schema data, validator, model revision, configuration). Passage ids depend only on the first, so a later EdgarTools upgrade changes no passage id.
+
+**Old-to-new map.** Written at stage one of the index. Where the new blocks equal the old ones, which is 2,059 of the 2,079 files on disk, each `narrative_v3` passage maps to the new passage made of the same blocks in the same order, one to one. In the files where blocks differ, and above all the five where they are divided differently, passages are joined by text and containment and listed. When a filer-specific rule is later removed, the passages it changes are joined by text and containment and listed. The map is kept with the corpus.
+
+**What is rebuilt**
+
+| Artefact | Effect | Action |
+| --- | --- | --- |
+| Stores under `annotation/graph/` | Every `narrative_id` is void | Rebuild. They already need a rebuild to gain `check_outcomes` and `document_extractions` (`linkgraph/README.md:136`) |
+| `semis*_links*.json` | The same | Regenerate; compare with the old links (section 9) |
+| Gate 1 sheets and frozen predictions | Rows carry their own text and are keyed by `row_id`; still valid | Do not redraw. Score them before cutover (D5), or through the map |
+| LLM cache (570 files) | The key holds section, heading and text; most keys will miss | Rerun. Estimate the cost from the cached records first |
+| Dense vectors | Stored under the old digest | Rebuilt on first use |
+| `tests/baseline/*.json.gz` | Every digest changes | Kept as the old parser's record until deletion; a new baseline is captured at each cutover |
+| `semis_section_joins*.json` | Refer to old blocks | Historical |
+| Freeze manifest | Pins the import closure of `corpus_links.py` and the ruleset names | Nothing is frozen yet. The cutover must finish before the freeze |
+| `linkgraph/README.md`, `SCHEMA.md`, `ANNOTATION.md`, `.env.example` | Describe the old parser | Rewritten at cutover |
+
+## 7. Validation: checks and guards
+
+The validator reads the index, the schema data and the adapter's mapped result. It never asks EdgarTools whether EdgarTools was right.
+
+| Check (architecture, section 8) | Here |
+| --- | --- |
+| Schema | Each label is an item of the form on the filing date, including the 8-K numbering before 23 August 2004. The item tables move from `sections.py:31-50` to data |
+| Boundaries | Each section start is an index block; sections tile the document |
+| Hierarchy | Parents and children resolve; no cycle |
+| Ordering | Item order follows the form; known exceptions are data, not code |
+| Provenance | How each section, table and fact was mapped; every reported cell and fact element exists in the index with the same text |
+| Coverage | The index invariants; per section, the share of prose and tables against size bands learned from the development set |
+| Duplication | No block in two sections; an anchor shared by several sections is a finding |
+| Completeness | Expected items missing, after optional items, amendments and incorporation by reference |
+| Semantic consistency | A section far from its item's description is a finding, not a correction |
+
+**Guards for EdgarTools as primary.** The library reports none of these itself.
+
+- **Silent fallback.** The index shows a contents page (internal links to anchors) but sections came back as `pattern` or `html_fallback`, or with the anomalous confidence 0.5.
+- **Depth.** The index tree is deeper than 256 at or after a section start, where EdgarTools' contents-page parse drops text.
+- **Lost tables and facts.** The index has more `table` elements with numeric cells, or more `ix:` elements, than EdgarTools returned.
+- **Determinism.** The same filing gives the same result with a cold and a warm anchor cache, and in one process and in many.
+- **Cache isolation.** Each worker has its own EdgarTools directories inside the project cache, cleared per run. The pickle cache is never shared.
+- **Time.** Each filing runs in a worker with a time limit, because the library has none.
+- **Private attributes.** `_section_extractor`, `section_boundaries` and `_CRUMB_LINE_RE` are read or patched. A change of shape is an error, never "no sections". An upgrade reruns the whole regression suite before the pin moves.
+
+**Recovery targets:** unresolved, anchor-only and ambiguous mappings; shared anchors; missing expected items; coverage outliers; ordering findings; unmatched tables.
+
+## 8. Semantic recovery
+
+- **Candidates** come from the index, not from EdgarTools: prominent short blocks, targets of contents-page links, blocks at the edges of unaccounted regions, and for a pointer, the headings of the EX-13.
+- **Scoring** combines the similarity between a candidate (heading and following text) and each item's description with relative structure: prominence against the document's own body text, position, link targets, agreement with EdgarTools.
+- **Abstention.** Thresholds come from the development truth only. Below them the section is `unresolved`, its blocks stay under `unclassified`, and the alternatives are recorded.
+- **Limits.** Recovery edits only the targeted region, never an accepted result, records each edit with its evidence, and goes back through the same validator.
+- **Model.** The pinned encoder of `search/dense.py`, loaded once per worker, descriptions cached, candidates batched across filings.
+- **Not built unless the benchmark asks:** a learned heading classifier, a sequence decoder over the whole document, or a larger model.
+
+## 9. Evaluation
+
+Three instruments. Since decision D9 none of them is a gate: each gives a report. The first two need the old code, so each is run once on a part before that part's old code is deleted.
+
+**1. Differential text test.** For each of the 2,079 HTML files on disk, two comparisons of the new index with the old blocks. Every difference is listed and explained. This tests the index alone and needs no labels.
+
+- **Document level.** All visible text in document order, with whitespace removed, character by character, and the exclusions apart. This finds text lost, duplicated or moved.
+- **Block level.** Each old block against the new block at the same place: the same text with its spaces, and the same kind. This finds words joined or split at a `<br>` or an inline boundary, a layout row read differently, and a changed kind. At stage one of the index the two must be equal on every file. At stage two, blocks that differ are counted under the rule that was removed.
+
+**2. Link oracle.** Run the unchanged extraction rules through both pipelines at the same commit, over the 741 10-Ks and their exhibits, and compare the two sets of links by filing, method, counterparty and quote, ignoring whitespace. The baseline is regenerated, not read from a store, because the stores on disk differ from each other. The sizes below, from `semis_all.sqlite`, show what is at stake.
+
+| Method | Assertions | Reads through |
+| --- | --- | --- |
+| `ex21` | 21,998 | Exhibit blocks as lines (80% of entries), table rows (20%) |
+| `text` | 10,460 | Passages |
+| `table` | 1,081 | Table rows in the filing |
+| `xbrl` | 275 | Inline fact dimensions |
+
+Every lost link is listed. A lost link may be a fault the old parser had, so losses are read, in full where they are few and by a drawn sample where they are many. New links are sampled the same way.
+
+**3. Section truth.** Labels that neither parser produced.
+
+- **Unit.** For each filing: where each item and the signatures start, the item's label, and which items are absent or incorporated by reference. A start is recorded two ways: the opening words of the heading with its occurrence number in the document, and its byte offset. The first depends on neither parser's blocks; the second lets the old parser be scored on the same labels while it exists.
+- **Method.** A person marks each start in the filing as a browser shows it. The viewer shows neither parser's sections. A model may propose marks; a person confirms every one in the holdout, and a tenth of the filings are labelled twice.
+- **Sample (proposal).** 40 development and 60 holdout filings, split by company. Holdout: about 25 10-K (at least 5 with an EX-13 that holds the discussion or the statements), 15 10-Q, 15 8-K (5 filed before 23 August 2004), 5 20-F, with amendments among them, from companies in none of the existing manifests, spread over 2001 to 2026 and over sectors. The semiconductor corpus is development data.
+- **Status.** Not started, and no longer required before cutover. Without these labels there will be no accuracy figure for sections, only agreement with the old parser on the forms it has rules for. Whether to label them at all is the owner's choice.
+
+**Baselines** (the architecture's section 14.2), all on the same local bytes: the existing parser; EdgarTools alone through the guarded adapter with the form passed; with validation; with validation and recovery.
+
+**What is reported, in place of acceptance (D9)**
+
+| Measure | Reported as |
+| --- | --- |
+| Index refusals and invariants | Counts by kind, on every run |
+| Differential text | Files that differ from the old blocks, and how |
+| Links, by method | Links lost and gained against the old pipeline at the same commit, each listed |
+| Sections | Agreement with the old parser where it has rules; accuracy only if the truth labels are made |
+| Tables and facts | Rows, cells and facts that differ from the old readers |
+| Throughput | Sequential and `--jobs N` timings |
+
+**What triggers deleting a part.** Its replacement is built and tested, the comparison with the old part has been run once and its report written, and every consumer of the old part has moved to the new interface. No threshold has to be met. A report that shows a large loss is put to the owner before the deletion, not after.
+
+**What is never overwritten.** The stores under `annotation/graph/`, the links files and the Gate 1 sheets are untracked, so Git cannot restore them. New output is written beside them under a new name.
+
+## 10. Phases
+
+Work marked ∥ can run in parallel with the item before it.
+
+**Phase 0. Decisions.** D2, D8 and D9 are settled. D1, the amendment of `PLAN.md`, is the owner's and is still open.
+
+**Phase 1. Baseline, with nothing replaced yet.**
+- **Done:** the old block rules on an lxml tree over the 725 EX-21 exhibits and 116 primary documents (section 3).
+- **Skipped by the owner (D8):** EdgarTools tables against `tables/reader`, and `compare_facts.py` on the Inline XBRL filings. Both comparisons now happen in Phase 3, on the adapter.
+- **Optional since D9:** the truth filings and their labels, and `benchmarks/parsing/` rewritten to score them.
+
+There is no stop point before the index, and nothing in this phase holds up the phases below.
+
+**Phase 2. Source index and model.**
+- **Built on 28 November 2026, uncommitted:** `linkgraph/parsing/` holds the lxml tree with its guards (`tree.py`), the block rules carried over (`lines.py`, `kinds.py`), the model (`model.py`), the builder (`index.py`) and seven invariants (`invariants.py`). `tests/test_source_index.py` has 28 tests. `benchmarks/parsing/index_equality.py` is the block-level differential test, with `--jobs`; its result on all 2,079 HTML files is in section 3.
+- **Built on 28 November 2026, uncommitted:** anchors, links and table cells in the index (`parts.py`), and passages on its blocks (`passages.py`, ruleset `passages_v1`). `benchmarks/parsing/index_parts.py` compares them with the old code, and `benchmarks/parsing/passage_map.py` writes the old-to-new passage map. 14 more tests, and an eighth invariant: each cell reproduces from its offsets. Results in section 3. On 40 of the 10-Ks (115 MB) the new index with all of this took 19.8 s against 19.9 s for the old blocks alone, in one sequential run.
+- **To do:** read the five files whose block counts differ, line by line, and decide for each of the 20 whether the new reading stands.
+- **To do:** the schema data.
+- The line index for `.txt` documents.
+- **To do:** write the passage map of each corpus to a file kept with the corpus, before the old parser is deleted. The run for the 741 10-Ks is 31 MB and was written to a scratch directory only.
+- Document listing moved into `sources/sec`; manifest-pinned archive for every processed filing.
+
+Done when: the index holds cells and anchors, passages are built on it, and the map exists for every corpus filing.
+
+**Phase 3. Adapter.** Tables first, then sections, then facts, each mapped to the index; `structured/edgartools.py` extended; the new `filing.py` interface and table reader. Tables come first because they have no evidence at all and, since D8 and D9, no fallback. Done when: the link comparison runs end to end on the new pipeline and its report is written.
+
+**Phase 4. Validation.** The checks and guards of section 7. Done when: known failures are detected (unresolved mappings, seeded faults, the depth and fallback cases, a dropped table).
+
+**Phase 5. Recovery.** Section 8. Without truth labels its effect cannot be scored, so it is built only as far as abstention is safe: a section it cannot place stays unresolved.
+
+**Phase 6. Performance.** A shared worker pool with `--jobs`, a time limit and per-worker directories; a persistent result cache keyed by content hash and both versions; batched embedding. Done when: sequential and parallel timings on the 741 10-Ks are recorded, output order is deterministic, and one failed filing never stops a run.
+
+**Phase 7. Cutover.**
+- Both pipelines run once on every corpus, and the reports of section 9 are written.
+- For each part (blocks and passages, then tables and exhibits, sections, XBRL): switch consumers to the new interface, rebuild the artefacts of section 6, capture a new baseline, delete the old code and its tests for that part.
+- Rewrite `linkgraph/README.md` and `SCHEMA.md`.
+
+Done when: `documents/`, `tables/` and `xbrl/` are gone.
+
+**Phase 8. Monitoring.** Each run writes one report: counts by status, mapping method, finding and form; coverage; recovery rate; time and memory. Unresolved cases are collected. The improvements of the architecture's section 10 are considered only when these reports or a new audit show a systematic limit.
+
+## 11. Tests
+
+| Kind | Here |
+| --- | --- |
+| Unit | Index blocks, cells, exclusions and properties; each mapping method; each validator check; schema dates; recovery scoring and abstention |
+| Carried cases | The synthetic cases of the 24 test files being rewritten stay as requirements. A case the new pipeline cannot pass is a recorded finding, not a deleted test |
+| Property (Hypothesis) | Index invariants on generated HTML; sections tile; passage ids independent of sections; validation idempotent |
+| Perturbation | Whitespace, case, punctuation, nesting and style changes leave block text and section labels unchanged |
+| Provenance | Every path resolves on a re-parse to the same text; `verify_citations` passes on the old baseline's citations after the id map |
+| Concurrency and determinism | One process against many; cold cache against warm; the same digests |
+| Dependency | An upgrade of EdgarTools or lxml reruns everything above and the differential test before a pin moves |
+| End to end | A filing through `load`, `exhibits`, `read_table`, `verify_citations` and the rules arm |
+
+## 12. Proposed amendment to `PLAN.md`
+
+For the owner to make; this plan does not edit the frozen file. Line numbers are those of the file today.
+
+- **Diagram (`:262-282`) and tech stack table.** "Parse and chunk: Existing EDGAR parser on the original bytes" becomes: "A source index on lxml reads the original bytes. edgartools gives sections, table structure and XBRL facts, each mapped to the index and validated, with semantic recovery where validation fails." The dotted "advisory" edge goes.
+- **Two-branch section (`:304-332`).** The branch "original HTML bytes → existing parser" becomes "original HTML bytes → source index", and "exact byte spans" becomes "exact offsets into the document's text stream, under pinned lxml" (D2).
+- **Condition 1 (`:336`).** "The existing parser reads the original bytes" becomes "The source index reads the original bytes". The rest of the condition stands: edgartools' rendered output never reaches the index.
+- **Condition 4 (`:339`).** Decided by D9: edgartools' facts become canonical under a new identity scheme when the fact adapter is built. The comparison with `linkgraph/xbrl` is run once and reported.
+- **Precedence table (`:344-351`).** Narrative text: the source index. Displayed tables: edgartools' structure over the index's cell text. Sections: edgartools, validated, with recovery or an explicit unresolved label. Citation locations: the source index.
+- **The sentence at `:353`.** "No edgartools result creates, changes, validates or replaces a source assertion" becomes "No edgartools result supplies the text, the location or the validation of a source assertion. It supplies structure only."
+- **Risks table.** Add: edgartools fails silently on some filings (independent validation and guards; no holdout since D9); locations depend on a pinned lxml (versions recorded with every result; the upgrade test).
+- **The freeze sentence (`:538`).** It allows one exception. This work adds a source index, validation, embedding-based recovery and Hypothesis, so it needs a second exception that names this document.
+- **`linkgraph/README.md:74`.** "Ruleset names … and `narrative_id` must not change" is replaced at cutover by the new names.
+- **Unchanged:** one SEC rate budget, the pin, filing-scoped data only, every passage eligible whatever its section, and no disagreement silently resolved.
+
+## 13. Risks
+
+| Risk | Handling |
+| --- | --- |
+| The new index reads layout-table rows differently, and EX-21 lists (65% of the assertions, 80% of them from lines) change | The tree itself changes nothing on the 725 exhibits (section 3). The rewrite must first equal the old blocks on every file, then the link oracle |
+| EdgarTools reads data tables worse than the table reader | No handling beyond the adapter's own comparison report (D8, D9). The source check still refuses a quote that is not in the row as read |
+| The index is a second hand-written parser in all but name | Its rules are general and listed in section 5; filer-specific ones are dropped and their effect counted; Hypothesis and perturbation tests |
+| lxml repairs malformed HTML differently from the old tokenizer | Measured: 20 of 2,079 files, signals and a few kinds, no text lost (section 3). Each is to be read and decided |
+| libxml2 drops part of a document with no error | Three cases found and guarded, and the stream-share check for any other (section 3). It fails the document, never passes it short |
+| Locations cannot be checked without the pinned lxml | Versions recorded with every result; the text hash still proves the content. D2 offers byte spans instead |
+| Block typing by rule is gone, and passages or page-break joins change | The link oracle counts the effect on extraction; the carried test cases |
+| EdgarTools is worse on 8-K or 10-Q, where nothing is measured | No handling beyond the agreement report against the old rules (D8, D9). The carried test cases for 8-K and signatures still have to pass or be recorded as findings |
+| Truth labels lean towards one parser | Labels by heading words, a viewer that shows neither parser, human confirmation, double labelling |
+| Reliance on private attributes of a pinned library | Errors on any change of shape; upgrades gated by the regression suite; one importer |
+| The id change breaks a join that was missed | The old-to-new map, and the link oracle |
+| The work lands during Gate 1 or after the freeze | D5 |
+| A long period with two parsers in the repository | Cutover per part; each deletion is its own change |
+
+## 14. What this plan has not verified
+
+- The join and the parsing benchmark were not re-executed. The test suite was: 1,089 tests pass with the new package in place, 4 skipped.
+- The cause of each of the 20 differing files. Four were read; the five with other block counts were not.
+- The new index on a document that is not on disk. The three ways libxml2 dropped content were each found by the comparison with the old parser, which will not exist after cutover; the stream-share check is what stands in for it.
+- Whether the links come out the same from the new index. The link oracle has not been run, because no consumer reads the new index yet.
+- EdgarTools tables against `tables/reader`, and its facts against `xbrl/`. Both are Phase 1 work.
+- The pinned libxml2 is the one this machine's lxml wheel carries. A wheel for another platform may carry another, and the index would then refuse every document until the comparison is rerun there.
+- The latin-1 path on a real filing. No file on disk takes it; one unit test does.
+- The 302 tables with a cell spanning rows and the 6 set inside another table: their cells were not compared with the old reader.
+- Anchors have no invariant of their own yet; cells have one.
+- `tables/_cell_text.py` and the rest of the old table parser were not read; only `tables/reader.py` was. They must be read before the table adapter.
+- EdgarTools on 10-Q, 8-K, 20-F and amendments; where it starts the signatures; its cost per filing.
+- Whether EdgarTools exposes a fact's dimensions in the form `measure_semis.xbrl_customers` needs.
+- Whether table order survives EdgarTools' preprocessing well enough to map tables by order.
+- That element paths stay reproducible on malformed HTML across the whole corpus; the probe covered two files.
+- Whether recovery can follow a pointer into an EX-13.
+- The 54-filing comparison behind today's amendment has no artefact on disk.
+- Consumers outside this repository.
