@@ -12,21 +12,30 @@ python -m linkgraph.store.load [--replace]                     # semis_links.jso
 python -m linkgraph.store.load --db linkgraph/annotation/graph/semis_all.sqlite --links linkgraph/annotation/semis_all_links.json \
     --manifest linkgraph/annotation/semis_all_manifest.json --replace     # the all-years graph, kept apart
 python -m linkgraph.store.export --cutoff 2020-01-01 [--include-owns] [--include-prose-roles] [--communities auto|leiden|louvain]
+python -m linkgraph.checks.graph_checks --db GRAPH [--write]    # checks 3 and 4 on every assertion; --write stores them
 ```
 
 ## Tables
 
 Three of the plan's nine tables exist: `relationships`, `documents` and `assertions` (the plan's
 `relationship_assertions`). `entities`, `securities`, `entity_identifiers`, `entity_aliases`, `events` and `market_data`
-do not. All three are in `temporal.py`.
+do not. Three tables outside the plan hold check outcomes and extraction identity. All six are in `temporal.py`.
 
 | Table | Holds |
 | --- | --- |
 | `relationships` | One canonical edge: `source`, `target`, `type`, `scope` (unused, empty), unique together |
 | `documents` | One source document: `id`, `published_at`, `available_at`, `ingested_at`, `availability_observed` |
 | `assertions` | One dated claim from one document: `relationship_id`, `document_id`, `ordinal`, `kind`, `valid_from`, `valid_to`, `exposure`, `quote`, `supersedes`, `confidence`, and the provenance columns below |
+| `check_outcomes` | One check's outcome for one assertion under one ruleset; see Check outcomes |
+| `document_extractions` | What extracted one document's links; see Extraction identity |
+| `assertion_models` | The model and prompt version one LLM link carried; see Extraction identity |
 
 Times are ISO 8601 text in UTC, to the second. Indexes: `assertions(relationship_id)` and `documents(available_at)`.
+
+The last three tables are not in `SCHEMA`, so a graph built before them lacks them and needs no rebuild. A writer
+creates them when it first writes (`CHECK_TABLES` and `EXTRACTION_TABLES`, `CREATE ... IF NOT EXISTS`); opening a graph
+creates nothing. Every reader takes an absent table as nothing stored, never as an error. No query of state, snapshot,
+export or `research/contracts.py` reads them, so storing an outcome hides no link.
 
 Provenance is a set of nullable columns on `assertions`, not a child table. It is one-to-one with the assertion, so the
 assertion's write-once triggers cover it, and no claim can exist with half its provenance written. `state()` reads only
@@ -131,6 +140,80 @@ One document per 10-K slot (`amd_2019`).
 A slot with no links still gets a document, since silence is evidence too. A database is never appended to: the loader
 refuses an existing file unless `--replace` rebuilds it.
 
+## Check outcomes
+
+The plan's four checks on every link (PLAN.md, Research method). Check 1, the source check, is the `source_check` column,
+written with the assertion. Checks 3 and 4 run on a built graph (`checks/graph_checks.py`), and `--write` stores their
+outcomes in `check_outcomes`, one row per assertion and check.
+
+| Column | Holds |
+| --- | --- |
+| `assertion_id` | The assertion checked |
+| `check_name` | `source`, `semantic`, `entity` or `temporal` (checked) |
+| `ruleset` | The check module's `RULESET`: `entity_v1`, `temporal_v1`. A change to any rule's behaviour is a new name |
+| `outcome` | `pass`, `fail` or `not_checked` (checked) |
+| `reasons` | The reason codes behind the outcome (`Verdict.reasons`), as a JSON list |
+| `model`, `prompt_version` | The semantic check's model and prompt; required for it and refused for every other check |
+| `inputs_sha256` | What the check read besides the graph: for the entity check, the dated names it rebuilt; else empty |
+| `checked_at` | When the outcome was written |
+
+- **Written once per assertion, check and ruleset** (and, for the semantic check, model and prompt version): a unique index
+  enforces it, and the runner skips a check whose outcomes the graph already holds under the same ruleset. A later ruleset
+  adds rows beside the old ones and replaces none.
+- **Point in time through the assertion.** `read_check_outcomes(db, cutoff, assertion_id=... | relationship_id=...)` returns
+  an outcome only when its assertion's document was available by the cutoff. `checked_at` is not filtered on.
+- **Stored, not gating.** Nothing reads the table to drop, hide or weigh a link.
+- **No semantic outcome is stored.** Check 2 is a model's verdict, made by `extract/verify.py` on sheet rows, not on stored
+  assertions. The table can hold one, with its model and prompt version, when one is supplied.
+
+On a copy of `semis_all.sqlite` (33,814 assertions), `--write` stored 67,628 outcomes, equal to the read-only report:
+
+| Check | Type | Pass | Fail | Not checked |
+| --- | --- | --- | --- | --- |
+| Entity | `supplies_to` | 6,011 | 305 | 245 |
+| Entity | `owns` | 20,689 | 1,306 | 3 |
+| Entity | `competes_with` | 4,712 | 0 | 0 |
+| Entity | `partners_with` | 543 | 0 | 0 |
+| Temporal | `supplies_to` | 4,859 | 11 | 1,691 |
+| Temporal | `owns` | 0 | 0 | 21,998 |
+| Temporal | `competes_with` | 4,660 | 52 | 0 |
+| Temporal | `partners_with` | 541 | 2 | 0 |
+
+The owner's graphs under `annotation/graph/` hold no outcomes: none was written there.
+
+## Extraction identity
+
+What extracted a document's links, so a freeze can say what built the graph. The loader writes one `document_extractions`
+row per document, and an `assertion_models` row for each LLM link that carries a model or prompt version.
+
+| Column | Holds |
+| --- | --- |
+| `extractor` | `rules`, or an arm of `extract/arm_tags.py`; empty when nothing says |
+| `rules_sha256` | SHA-256 of `extract/rules.py` (`rules_sha256()` in relations_sheet.py) |
+| `code_tag` | The arm's code tag from `arm_tags.py`; empty for `rules`, which has no tag there |
+| `recorded` | `extraction` when the link file recorded the values, `load` when the loader did |
+| `links_sha256` | SHA-256 of the link file's bytes as loaded; empty when the links came from no file |
+| `recorded_at` | The loader's `ingested_at` |
+| `model`, `prompt_version` (`assertion_models`) | As the LLM link carries them, under the key names `llm_arm.py` writes |
+
+What each step records:
+
+| Step | Records | Does not record |
+| --- | --- | --- |
+| `corpus_links.py` partial file | `rules_sha256` in its header line, to refuse resuming under other rules | — |
+| `corpus_links.py` link file, before 28 November 2026 | Per link: `source` (text, table, xbrl, ex21), `source_check`, names, quote, dates | The extractor, any rules hash or code tag, any model |
+| `corpus_links.py` link file, since | Per slot also `extraction`: `{"extractor": "rules", "rules_sha256": ...}` | A code tag (the rules extractor has none); hashes of the other code it runs |
+| `store/load.py` | Per document a `document_extractions` row; per LLM link with them, its model and prompt version | Anything the link file does not carry, apart from the load-time values below |
+
+A slot's own `extraction` record is used whole, marked `extraction`; a value it leaves out stays empty. Without it, the
+loader records what it can, marked `load`: the extractor is `rules` only when every link in the file is a text, table,
+XBRL or Exhibit 21 link, which only `corpus_links.py` makes, and then the rules hash is the one present at load. Otherwise
+the extractor and rules hash stay empty. No code tag, model or prompt version is ever filled in by the loader.
+
+The freeze manifest (`validation/manifest.py`) pins each graph's stored identity under `graph_extraction`, and says in
+plain words when a graph stores none or some of it was recorded at load. Verification fails when the identity a graph
+stores now differs from the pinned one.
+
 ## Update rules and how they are enforced
 
 | Rule (PLAN.md) | Enforcement | Test |
@@ -142,8 +225,13 @@ refuses an existing file unless `--replace` rebuilds it.
 | Conflicting assertions are all kept | `asserts` plus `negates` gives `conflicted`, with every claim listed | `test_conflicting_assertions_are_all_kept` |
 | A historical query cannot see later evidence | Every query filters on `documents.available_at <= cutoff` | `test_a_cutoff_hides_evidence_available_later`, `test_a_snapshot_sees_only_filings_available_by_the_cutoff` |
 | Derived values are point-in-time | Status, last confirmation, evidence count and exposure are computed per query, never stored; export labels too | `test_derived_values_are_point_in_time` |
+| Check outcomes are written once; a later check adds beside the old | Triggers `check_outcomes_fixed_u` and `_d` abort UPDATE and DELETE; unique index `check_outcomes_once` on assertion, check, ruleset, model and prompt version; the runner skips a stored ruleset | `test_outcomes_are_written_once_and_a_new_ruleset_adds_beside_the_old`, `test_a_second_write_of_the_same_rulesets_is_refused_and_writes_nothing`, `test_a_new_ruleset_of_one_check_is_added_beside_the_old_outcomes` |
+| A check outcome is seen only with its assertion | `read_check_outcomes` filters on the assertion's `documents.available_at <= cutoff` | `test_an_outcome_is_seen_only_once_its_assertion_is` |
+| Extraction identity is written once | Triggers `document_extractions_fixed_u` and `_d`, `assertion_models_fixed_u` and `_d`; one row per document or assertion (primary key) | `test_identity_is_counted_by_document_and_written_once` |
+| An older graph reads as nothing stored | Readers check `sqlite_master`; opening a store creates no table | `tests/test_store_older_graphs.py` |
 
-Tests are in `tests/test_temporal.py`, `tests/test_store_load.py` and `tests/test_communities.py`.
+Tests are in `tests/test_temporal.py`, `tests/test_store_load.py`, `tests/test_communities.py`, `tests/test_checks_graph.py`
+and `tests/test_store_older_graphs.py`.
 
 ## Derived state
 
@@ -238,4 +326,19 @@ largest Louvain communities, giving more even ones.
 - Exposure is free text, not parsed into the plan's five exposure classes.
 - `available_at` is reconstructed for every document; `availability_observed` is never true.
 - A database built before `ordinal` and the provenance columns must be rebuilt with `--replace`.
+- No semantic outcome (check 2) is stored. `extract/verify.py` judges sheet rows, not stored assertions.
+- Entity outcomes are stored per assertion's availability, but not computed point in time: the dated names they read are
+  rebuilt from every document in the graph and from submission histories saved today, so a name's end date and a
+  registrant's place of incorporation can come from later filings.
+- A ruleset name is a promise, not a hash. The temporal check reads the end, negation and proposal words of
+  `extract/rules.py`, so a change there changes its outcomes under the same name unless the name is changed too. The
+  freeze manifest pins the `RULESET` names, not the check modules' files, which its pipeline closure does not reach.
+- Extraction identity recorded at load is weaker than at extraction: it names the rules present when the graph was loaded,
+  which need not be those that extracted the links. Every link file written before 28 November 2026 gives only that.
+- `rules_sha256` covers `extract/rules.py` alone, not the table, Exhibit 21, XBRL and passage code that `corpus_links.py`
+  also runs, nor `corpus_links.py` itself. The rules extractor has no code tag in `arm_tags.py`.
+- The LLM path (`assertion_models`, an arm as extractor) is exercised only by synthetic links in tests: no link file holds
+  an LLM link.
+- `semis.sqlite` and `semis_all.sqlite` were built before extraction identity was stored, so they store none, and the
+  manifest says so. Loaded again with `--replace`, they would get identity recorded at load.
 - No entity, security or market data tables, so nothing yet maps a node to a tradable security.
