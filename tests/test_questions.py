@@ -1,18 +1,19 @@
 """The evidence half of the question layer, on a fictional company's 10-K. Nothing is fetched: every SEC response comes from the
 pages below."""
 
-import html
-import re
 import unittest
 from unittest import mock
 
 from linkgraph import filing, questions
+from linkgraph import loading as loader
 from linkgraph.core.errors import LinkgraphError
-from linkgraph.documents import loader
-from linkgraph.documents.passages import RULESET
+from linkgraph.parsing.passages import RULESET
+from linkgraph.parsing.tree import build_tree, text_stream
 from linkgraph.questions import quotes
 from linkgraph.sources.sec import transport
 from linkgraph.sources.sec.delivery import without_delivery_script
+
+from .hand_hints import in_place_of_edgartools
 
 CIK, ACCESSION = "0000000002", "0000000002-26-000001"
 BASE = "https://www.sec.gov/Archives/edgar/data/2/000000000226000001"
@@ -60,14 +61,13 @@ def ask(question, **options):
     return questions.evidence(accession=ACCESSION, ticker="QUIL", question=question, **options)
 
 
-def visible_words(raw: bytes) -> str:
-    return " ".join(html.unescape(re.sub(r"<[^>]*>", " ", raw.decode("utf-8"))).split())
-
-
 class Case(unittest.TestCase):
     def setUp(self):
         loader.clear_cache()
         self.sec = FakeSec()
+        hints = in_place_of_edgartools()
+        hints.start()
+        self.addCleanup(hints.stop)
         for target, value in (("linkgraph.sources.sec.transport.http_get", self.sec),
                               ("linkgraph.filing.resolve_entity", mock.Mock(return_value=dict(ENTITY))),
                               ("linkgraph.filing._filing", mock.Mock(return_value=dict(FILING)))):
@@ -100,15 +100,16 @@ class EvidenceTest(Case):
         self.assertEqual(prose["matched_terms"], ["gross", "margin"])
         self.assertEqual(prose["section"], "item_7")
 
-    def test_byte_span_of_a_prose_passage_holds_the_quoted_words(self):
+    def test_the_place_of_a_prose_passage_in_the_text_stream_holds_the_quoted_words(self):
         content, _ = without_delivery_script(transport.http_get(f"{BASE}/{PRIMARY_NAME}"))
+        stream = text_stream(build_tree(content))
         for question in self.QUESTIONS:
             for record in ask(question)["evidence"]:
                 if record["kind"] == "table":
                     continue
                 with self.subTest(question=question, passage=record["passage_id"]):
                     self.assertEqual(record["document"], PRIMARY_NAME)
-                    shown = visible_words(content[record["byte_start"]:record["byte_end"]])
+                    shown = " ".join(stream[record["start"]:record["end"]].split())
                     self.assertIn(" ".join(record["quote"].split()), shown)
 
     def test_a_table_hit_quotes_a_displayed_row(self):
@@ -118,7 +119,9 @@ class EvidenceTest(Case):
         self.assertTrue(table["verification"]["table"])
         shown = filing.read_table(accession=ACCESSION, ticker="QUIL", narrative_id=table["passage_id"])
         self.assertIn(table["quote"], [" ".join(cell for cell in row if cell) for row in shown["rows"]])
-        self.assertEqual((table["byte_start"], table["byte_end"], table["section"]), (shown["start"], shown["end"], shown["section"]))
+        self.assertEqual((table["start"], table["end"], table["section"]), (shown["start"], shown["end"], shown["section"]))
+        self.assertEqual((shown["header_lines"], shown["headers_from"]), (["2025 2024"], "edgartools"))
+        self.assertFalse({"scales", "currency", "label_blocks", "warnings"} & set(shown))
 
     def test_passage_ids_are_the_loaders_own(self):
         by_id = loader.load(FILING).by_id
@@ -129,7 +132,7 @@ class EvidenceTest(Case):
                     self.assertEqual(record["passage_id"], passage.narrative_id)
                     self.assertRegex(record["passage_id"], r"\A[0-9a-f]{16}\Z")
                     self.assertEqual(record["ruleset"], RULESET)
-                    self.assertEqual((record["document"], record["byte_start"], record["byte_end"], record["section"],
+                    self.assertEqual((record["document"], record["start"], record["end"], record["section"],
                                       record["heading_path"], record["kind"]),
                                      (passage.document, passage.start, passage.end, passage.section_key, list(passage.heading_path),
                                       passage.kind))
@@ -267,7 +270,7 @@ SECOND_TABLE = (b"<p>(In millions)</p><table><tr><td></td><td>2025</td><td>2024<
 
 
 class SingleReadTest(Case):
-    """One call reads and checks each document once, however many tables it holds."""
+    """Tables are shown from the reading held with the filing, so no document is fetched again for them."""
 
     def setUp(self):
         super().setUp()
@@ -276,15 +279,10 @@ class SingleReadTest(Case):
         pages.start()
         self.addCleanup(pages.stop)
 
-    def test_the_document_is_read_once_for_all_its_tables(self):
+    def test_no_document_is_fetched_again_for_its_tables(self):
         _, _, loaded = filing.load(ACCESSION, "QUIL", None)
         self.assertGreaterEqual(len([p for p in loaded.result.blocks if p.kind == "table" and not p.text]), 2)
         self.sec.asked.clear()
-        questions.evidence(accession=ACCESSION, question="How much was revenue?", ticker="QUIL")
-        self.assertEqual(self.sec.asked.count(f"{BASE}/{PRIMARY_NAME}"), 1)
-
-    def test_a_document_that_changed_since_it_was_parsed_is_still_refused(self):
-        filing.load(ACCESSION, "QUIL", None)
-        with mock.patch.dict(PAGES, {f"{BASE}/{PRIMARY_NAME}": PRIMARY.replace(b"</body>", b"<p>Added later.</p></body>")}):
-            with self.assertRaisesRegex(LinkgraphError, "changed while it was being read"):
-                questions.evidence(accession=ACCESSION, question="How much was revenue?", ticker="QUIL")
+        out = questions.evidence(accession=ACCESSION, question="How much was revenue?", ticker="QUIL")
+        self.assertEqual(self.sec.asked, [])
+        self.assertIn("table", {r["kind"] for r in out["evidence"]})

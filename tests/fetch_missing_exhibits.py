@@ -16,7 +16,7 @@ from pathlib import Path
 
 from linkgraph.annotation.fetch_corpus import parse_index_page
 from linkgraph.core.errors import LinkgraphError
-from linkgraph.documents.loader import header_page_names
+from linkgraph.sources.sec.documents import header_page_names
 from linkgraph.sources.sec import transport
 from linkgraph.sources.sec.delivery import content_sha256
 from linkgraph.sources.sec.filings import filing_base_url

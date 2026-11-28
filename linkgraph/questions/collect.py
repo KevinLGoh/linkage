@@ -8,7 +8,6 @@ from typing import Any
 from .. import checks, filing
 from ..core.errors import LinkgraphError
 from ..search import METHOD, query_terms, search
-from ..tables import reader as table_reader
 from . import quotes, routing
 
 MAX_LIMIT = 20
@@ -28,16 +27,14 @@ def _table_lines(loaded: Any) -> tuple[dict[str, list[str]], int]:
     such tables could not be read into rows."""
     tables: dict[str, list[str]] = {}
     unread = 0
-    held: filing.Held = {}
     for passage in loaded.result.blocks:
         if passage.kind != "table" or passage.text:
             continue
-        view = filing._read_table_of(loaded, passage, held=held)
+        view = filing._read_table_of(loaded, passage)
         if view is None:
             unread += 1
             continue
-        tables[passage.narrative_id] = [*view.header_lines, table_reader.row_text(view.column_labels),
-                                        *(table_reader.row_text(row) for row in view.rows)]
+        tables[passage.narrative_id] = filing.table_lines(view)
     return tables, unread
 
 
@@ -48,8 +45,8 @@ def _quote(passage: Any, lines: list[str] | None, terms: tuple[str, ...]) -> tup
 
 
 def _record(hit: Any, passage: Any, ruleset: str, quote: quotes.Quote, source: str) -> dict[str, Any]:
-    return {"passage_id": passage.narrative_id, "ruleset": ruleset, "document": passage.document, "byte_start": passage.start,
-            "byte_end": passage.end, "section": passage.section_key, "heading_path": list(passage.heading_path),
+    return {"passage_id": passage.narrative_id, "ruleset": ruleset, "document": passage.document, "start": passage.start,
+            "end": passage.end, "section": passage.section_key, "heading_path": list(passage.heading_path),
             "kind": passage.kind, "quote": quote.text, "quote_source": source, "matched_terms": list(quote.matched_terms),
             "score": hit.score, "rank": hit.rank}
 
@@ -58,9 +55,9 @@ def evidence(*, accession: str, question: str, ticker: str | None = None, cik: s
     """Passages and displayed tables of one filing that bear on `question`, best first, at most `limit` (1 to 20).
 
     The filing is read as `filing.load` reads it, the primary document and any EX-13, and searched with BM25. Each record names
-    its passage by the loader's own `narrative_id` (`passage_id`) and `ruleset`, and locates it by `document`, `byte_start` and
-    `byte_end`: the byte span of the whole passage in that document as SEC serves it less its delivery script, not of the quote
-    alone. `quote` is taken verbatim from the passage, or for a table is one row or header line as `read_table` displays it.
+    its passage by the loader's own `narrative_id` (`passage_id`) and `ruleset`, and locates it by `document`, `start` and
+    `end`: where the whole passage, not the quote alone, sits in that document's text stream, which is the document's text
+    in order as the pinned parser reads it. `quote` is taken verbatim from the passage, or for a table is one row or header line as `read_table` displays it.
     Every quote is run through the source check before it is returned; one that fails is dropped and named in `notes`.
 
     `route` is "structured" or "narrative", by the rule in `questions.routing`. It changes no evidence: a structured question gets

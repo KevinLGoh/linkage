@@ -5,8 +5,10 @@ import unittest
 from unittest import mock
 
 from linkgraph import filing
-from linkgraph.documents import loader
+from linkgraph import loading as loader
+from linkgraph.sources.sec import documents as listing
 from tests import test_exhibits
+from tests.hand_hints import in_place_of_edgartools
 from tests.test_exhibits import ENTITY, FakeSec
 from tests.test_exhibits_8k import ACCESSION, BASE, FILING, PRESENTATION, PRESS_RELEASE, PRIMARY
 
@@ -57,22 +59,25 @@ LISTED = [("EX-99.1", "ex99-1.htm"), ("EX-99.2", "ex99-2.htm"), ("EX-99.3", "ex9
 
 class HeaderPageNamesTest(unittest.TestCase):
     def test_escaped_tags(self):
-        self.assertEqual(loader.header_page_names(HEADERS), LISTED)
+        self.assertEqual(listing.header_page_names(HEADERS), LISTED)
 
     def test_raw_tags(self):
         raw = b"<DOCUMENT>\n<TYPE>EX-10.1\n<SEQUENCE>2\n<FILENAME>ex10-1.htm\n</DOCUMENT>\n<DOCUMENT>\n<TYPE>EX-101.SCH\n<FILENAME>acme.xsd\n"
-        self.assertEqual(loader.header_page_names(raw), [("EX-10.1", "ex10-1.htm"), ("EX-101.SCH", "acme.xsd")])
+        self.assertEqual(listing.header_page_names(raw), [("EX-10.1", "ex10-1.htm"), ("EX-101.SCH", "acme.xsd")])
 
     def test_documents_without_a_type_or_a_plain_name_are_left_out(self):
         raw = b"<DOCUMENT>\n<TYPE>EX-99.1\n</DOCUMENT>\n<DOCUMENT>\n<FILENAME>ex99-2.htm\n</DOCUMENT>\n<DOCUMENT>\n<TYPE>EX-99.3\n<FILENAME>../x.htm\n"
-        self.assertEqual(loader.header_page_names(raw), [])
-        self.assertEqual(loader.header_page_names(b"<html><body>nothing</body></html>"), [])
+        self.assertEqual(listing.header_page_names(raw), [])
+        self.assertEqual(listing.header_page_names(b"<html><body>nothing</body></html>"), [])
 
 
 class Case(unittest.TestCase):
     def setUp(self):
         loader.clear_cache()
         self.sec = FakeSec(dict(PAGES))
+        hints = in_place_of_edgartools()
+        hints.start()
+        self.addCleanup(hints.stop)
         for target, value in (("linkgraph.sources.sec.transport.http_get", self.sec), ("linkgraph.filing.resolve_entity", mock.Mock(return_value=ENTITY)),
                               ("linkgraph.filing._filing", mock.Mock(return_value=dict(FILING)))):
             patcher = mock.patch(target, value)
@@ -91,13 +96,12 @@ class ListingFallbackTest(Case):
         self.assertEqual(again.notes, loaded.notes)
         self.assertEqual(self.sec.asked.count(f"{BASE}/{ACCESSION}-index-headers.html"), 1)
 
-    def test_filing_exhibits_and_item_links(self):
+    def test_filing_exhibits_carry_the_note(self):
         out = filing.exhibits(ACCESSION, "ACME", None, types=("EX-99",))
         self.assertIn(loader.HEADERS_NOTE, out["notes"])
-        self.assertEqual(out["item_exhibits"], {"item_2_02": ["ex99-1.htm"], "item_9_01": ["ex99-1.htm", "ex99-2.htm"]})
         page = filing.exhibits(ACCESSION, "ACME", None, exhibit="ex99-2.htm")
         self.assertIn(loader.HEADERS_NOTE, page["notes"])
-        self.assertEqual(page["exhibits"][0]["cited_by_items"], ["item_9_01"])
+        self.assertEqual([e["name"] for e in page["exhibits"]], ["ex99-2.htm"])
 
     def test_an_unreadable_header_page(self):
         del self.sec.pages[f"{BASE}/{ACCESSION}-index-headers.html"]
@@ -119,7 +123,7 @@ class ListingFallbackTest(Case):
         self.assertEqual([d.source.name for d in loaded.documents], ["acme-8k.htm"])      # an 8-K's EX-99s are not read by load
         self.assertEqual(loaded.notes[0], loader.HEADERS_NOTE)
         self.assertIn(f"{BASE}/{ACCESSION}-index-headers.html", self.sec.asked)
-        self.assertEqual(loader.exhibit_13_names(SCRIPTED_INDEX), [])
+        self.assertEqual(listing.exhibit_13_names(SCRIPTED_INDEX), [])
 
 
 ANNUAL = dict(test_exhibits.FILING)
@@ -139,9 +143,9 @@ class LoadFallbackTest(unittest.TestCase):
         pages[f"{ANNUAL_BASE}/{ANNUAL_ACCESSION}-index.htm"] = SCRIPTED_INDEX
         pages[f"{ANNUAL_BASE}/{ANNUAL_ACCESSION}-index-headers.html"] = ANNUAL_HEADERS
         self.sec = FakeSec(pages)
-        patcher = mock.patch("linkgraph.sources.sec.transport.http_get", self.sec)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for patcher in (mock.patch("linkgraph.sources.sec.transport.http_get", self.sec), in_place_of_edgartools()):
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.addCleanup(loader.clear_cache)
 
     def from_table_index(self):

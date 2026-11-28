@@ -5,13 +5,14 @@ import unittest
 from unittest import mock
 
 from linkgraph import filing
+from linkgraph import loading as loader
+from linkgraph import pipeline
 from linkgraph.core.errors import LinkgraphError
-from linkgraph.core.refs import Document, FilingId
-from linkgraph.documents import loader
-from linkgraph.documents.blocks import extract
-from linkgraph.documents.passages import RULESET, extract_narrative
-from linkgraph.documents.passages.invariants import all_problems
-from linkgraph.tables import reader as table_reader
+from linkgraph.parsing.passages import RULESET
+from linkgraph.parsing.text_index import TEXT_INDEX, build_text_index
+from linkgraph.sources.sec import documents as listing
+
+from .hand_hints import document_hints, in_place_of_edgartools
 
 CIK, ACCESSION = "0000000001", "0000000001-25-000001"
 BASE = "https://www.sec.gov/Archives/edgar/data/1/000000000125000001"
@@ -51,8 +52,7 @@ EX21 = b"""<html><body><p style="text-align:center"><b>EXHIBIT 21</b></p><p>Subs
 <tr><td>Acme Europe B.V.</td><td>Netherlands</td><td>100%</td></tr>
 <tr><td>Acme Japan K.K.</td><td>Japan</td><td>60%</td></tr></table></body></html>"""
 
-# Names and places with a spacer column and no figures: the block rules read this as a layout table, so its rows are text passages,
-# and the table parser, looking for a header, takes the first six rows for one.
+# Names and places with a spacer column and no figures: the block rules read this as a layout table, so its rows are text passages.
 SUBSIDIARIES = [["Acme Anvils Ltd.", "England"], ["Acme Canada Inc.", "Ontario"], ["Acme Brasil Ltda.", "Brazil"], ["Acme Chile SpA", "Chile"],
                 ["Acme Korea Co., Ltd.", "Korea"], ["Acme India Private Limited", "India"], ["Acme Mexico S.A. de C.V.", "Mexico"],
                 ["Acme Nordic AB", "Sweden"]]
@@ -72,6 +72,8 @@ PAGES = {f"{BASE}/{ACCESSION}-index.htm": INDEX, f"{BASE}/acme-20251231.htm": PR
          f"{BASE}/ex21.htm": EX21, f"{BASE}/ex21-1.htm": EX21_1, f"{BASE}/ex10-1.htm": EX10_1, f"{BASE}/ex10-2.htm": EX10_2,
          f"{BASE}/ex10-4.htm": b"Plain text only, with no markup at all.", f"{BASE}/ex99.htm": EX13}
 
+TYPED = b"                    SUBSIDIARIES OF THE REGISTRANT\n\n  Acme Holdings LLC          Delaware\n\n  Acme Europe B.V.           Netherlands\n"
+
 
 class FakeSec:
     """Serves PAGES and records each URL asked for; anything else fails as SEC's 404 would."""
@@ -88,47 +90,64 @@ class FakeSec:
 
 
 def direct_narrative(pairs, form, lead_section=None):
-    identity = FilingId(CIK, ACCESSION)
-    documents = [extract(Document.of(f"{BASE}/{name}", name, raw, identity), role=role) for name, raw, role in pairs]
-    return extract_narrative(documents, form=form, lead_section=lead_section)
+    """The narrative of documents read straight through the pipeline, with the tests' stand-in for edgartools."""
+    reads = [pipeline.read_document(raw, name, form, hints=document_hints(raw.decode(), form), sections=position == 0 and lead_section is None)
+             for position, (name, raw) in enumerate(pairs)]
+    return pipeline.read_filing(reads, form, lead_section=lead_section).narrative
 
 
 class Case(unittest.TestCase):
     def setUp(self):
         loader.clear_cache()
         self.sec = FakeSec()
-        patcher = mock.patch("linkgraph.sources.sec.transport.http_get", self.sec)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for patcher in (mock.patch("linkgraph.sources.sec.transport.http_get", self.sec), in_place_of_edgartools()):
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.addCleanup(loader.clear_cache)
 
 
 class FilingLoadTest(Case):
     def test_exhibit_13_names_ignore_other_exhibits(self):
-        self.assertEqual(loader.exhibit_13_names(INDEX), ["ex13.htm"])
+        self.assertEqual(listing.exhibit_13_names(INDEX), ["ex13.htm"])
 
     def test_load_reads_the_primary_document_and_ex13_only(self):
         loaded = loader.load(FILING)
-        self.assertEqual([d.source.name for d in loaded.documents], ["acme-20251231.htm", "ex13.htm"])
+        self.assertEqual([(d.source.name, d.source.role) for d in loaded.documents], [("acme-20251231.htm", "primary_html"), ("ex13.htm", "exhibit")])
         self.assertEqual(self.sec.asked, [f"{BASE}/acme-20251231.htm", f"{BASE}/{ACCESSION}-index.htm", f"{BASE}/ex13.htm"])
-        expected = direct_narrative([("acme-20251231.htm", PRIMARY, "primary_html"), ("ex13.htm", EX13, "exhibit")], "10-K")
+        expected = direct_narrative([("acme-20251231.htm", PRIMARY), ("ex13.htm", EX13)], "10-K")
         self.assertEqual(loaded.result.digest, expected.digest)
         self.assertEqual(set(loaded.by_id), {p.narrative_id for p in expected.blocks})
+
+    def test_the_items_are_sections_and_the_ex13_has_none_of_its_own(self):
+        loaded = loader.load(FILING)
+        self.assertEqual(loaded.result.status, "ok")
+        self.assertEqual([(s.key, s.document) for s in loaded.result.sections],
+                         [("front_matter", "acme-20251231.htm"), ("item_1", "acme-20251231.htm"), ("item_7", "acme-20251231.htm"),
+                          ("exhibit_other", "ex13.htm")])
+        self.assertEqual({p.section_key for p in loaded.result.blocks if p.document == "ex13.htm"}, {"exhibit_other"})
+
+    def test_a_filing_with_too_little_under_an_expected_item_says_so(self):
+        self.assertTrue(any("no content was found for" in note and "item_8" in note for note in loader.load(FILING).notes))
+
+    def test_a_filing_with_no_primary_document_is_refused(self):
+        with self.assertRaisesRegex(LinkgraphError, "no primary document"):
+            loader.load({**FILING, "primary_document": None})
 
 
 class ExhibitNamesTest(unittest.TestCase):
     def test_types_take_their_numbered_parts_in_page_order(self):
-        self.assertEqual(loader.exhibit_names(INDEX, ("EX-21", "EX-10")), [
+        self.assertEqual(listing.exhibit_names(INDEX, ("EX-21", "EX-10")), [
             ("EX-10.1", "ex10-1.htm"), ("EX-10.2", "ex10-2.htm"), ("EX-10.4", "ex10-4.htm"),
             ("EX-21", "ex21.htm"), ("ex-21.1", "ex21-1.htm"), ("EX-21", "ex21.htm")])
 
     def test_a_row_holding_a_nested_table_is_skipped_and_later_rows_still_read(self):
         # The index reader keeps only the inner table's row there, as it does for the corpus fetcher.
-        self.assertEqual(loader.exhibit_names(INDEX, ("EX-99",)), [])
-        self.assertEqual(loader.exhibit_names(INDEX, ("EX-21",))[-1], ("EX-21", "ex21.htm"))
+        self.assertEqual(listing.exhibit_names(INDEX, ("EX-99",)), [])
+        self.assertEqual(listing.exhibit_names(INDEX, ("EX-21",))[-1], ("EX-21", "ex21.htm"))
 
     def test_no_document_table(self):
-        self.assertEqual(loader.exhibit_names(b"<html><p>nothing</p></html>", ("EX-21",)), [])
+        self.assertEqual(listing.exhibit_names(b"<html><p>nothing</p></html>", ("EX-21",)), [])
+        self.assertFalse(listing.has_document_table(b"<html><p>nothing</p></html>"))
 
 
 class LoadExhibitsTest(Case):
@@ -141,14 +160,14 @@ class LoadExhibitsTest(Case):
         self.assertIn("exhibit ex10-4.htm could not be read", loaded.notes[1])
         for exhibit in loaded.exhibits:
             result = exhibit.narrative.result
-            self.assertEqual((result.status, result.form), ("unsupported_form", exhibit.type))
+            self.assertEqual((result.status, result.form), ("no_sections", exhibit.type))
             self.assertEqual([(d.source.name, d.source.role) for d in exhibit.narrative.documents], [(exhibit.name, "exhibit")])
             self.assertTrue(result.blocks)
             self.assertEqual(set(exhibit.narrative.by_id), {p.narrative_id for p in result.blocks})
 
     def test_passages_are_those_of_the_exhibit_read_alone(self):
         ex21 = next(e for e in loader.load_exhibits(FILING, ("EX-21",)).exhibits if e.name == "ex21.htm")
-        expected = direct_narrative([("ex21.htm", EX21, "exhibit")], "EX-21", ("exhibit_21", "EX-21"))
+        expected = direct_narrative([("ex21.htm", EX21)], "EX-21", ("exhibit_21", "EX-21"))
         self.assertEqual(ex21.narrative.result.digest, expected.digest)
         self.assertEqual([p.kind for p in ex21.narrative.result.blocks], ["heading", "heading", "table"])
 
@@ -159,9 +178,7 @@ class LoadExhibitsTest(Case):
             with self.subTest(exhibit=exhibit.name):
                 self.assertEqual([(s.key, s.title, s.method) for s in result.sections], [(key, exhibit.type, "structural")])
                 self.assertEqual({(p.section_key, p.section_role, p.heading_path[0]) for p in result.blocks}, {(key, "content", exhibit.type)})
-                self.assertEqual(result.notes, (f"{exhibit.type} has no section rules; its passages are under {key} and carry no item",))
-                self.assertEqual(all_problems(result, exhibit.narrative.documents), {k: [] for k in ("coverage", "text", "provenance", "structure")})
-                plain = extract_narrative(exhibit.narrative.documents, form=exhibit.type)
+                plain = pipeline.read_filing([exhibit.narrative.documents[0].read], exhibit.type).narrative
                 self.assertEqual([p.narrative_id for p in result.blocks], [p.narrative_id for p in plain.blocks])
                 self.assertEqual({p.section_key for p in plain.blocks}, {"front_matter"})
 
@@ -253,139 +270,44 @@ class LoadExhibitsTest(Case):
         for loaded in (after_exhibits, cached):
             self.assertEqual(loaded.result.digest, before.result.digest)
             self.assertEqual(loaded.notes, before.notes)
-            self.assertEqual([d.digest for d in loaded.documents], [d.digest for d in before.documents])
+            self.assertEqual([d.read.index.digest for d in loaded.documents], [d.read.index.digest for d in before.documents])
         self.assertIs(cached, after_exhibits)
 
 
-class HeaderRowTest(unittest.TestCase):
-    def view(self, *rows):
-        return table_reader.TableView("", ("",) * len(rows[0]), tuple(tuple(row) for row in rows))
+class PlainTextExhibitTest(Case):
+    """An exhibit named .txt is indexed line by line. Its lines are its passages, and no table of it is read into columns."""
 
-    def test_header_rows_of_subsidiary_lists(self):
-        for header in (("Name", "Jurisdiction"), ("Name of Subsidiary", "Jurisdiction"), ("", "Jurisdiction of Incorporation"),
-                       ("Subsidiaries of the Registrant", "State or Other Jurisdiction of Incorporation or Organization"),
-                       ("Subsidiaries of Registrant (All 100% owned)", "State or Other Jurisdiction of Incorporation"),
-                       ("December 31, 2025 Name", "Organized Under The Laws Of"), ("Company Name", "Where Incorporated or Organized"),
-                       ("Subsidiary", "Country", "% Owned"), ("Name Under Which Doing Business Other Than Subsidiary’s", "Percent of Equity Securities Owned")):
-            with self.subTest(header=header):
-                view = table_reader.first_row_as_labels(self.view(header, ("Acme Holdings LLC",) + ("Delaware",) * (len(header) - 1)))
-                self.assertEqual((view.column_labels, len(view.rows)), (header, 1))
-                self.assertEqual(view.header_lines, (" ".join(cell for cell in header if cell),))
+    def setUp(self):
+        super().setUp()
+        index = INDEX.replace(b"<td>ex21.htm</td><td>EX-21</td><td>9 KB</td></tr>\n  <tr><td>8</td>",
+                              b"<td>ex21.txt</td><td>EX-21</td><td>9 KB</td></tr>\n  <tr><td>8</td>")
+        self.assertIn(b"ex21.txt", index)
+        self.sec.pages = {**PAGES, f"{BASE}/{ACCESSION}-index.htm": index, f"{BASE}/ex21.txt": TYPED}
+        for target, value in (("resolve_entity", ENTITY), ("_filing", FILING)):
+            patcher = mock.patch(f"linkgraph.filing.{target}", return_value=dict(value))
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
-    def test_other_first_rows_are_rows(self):
-        for first in (("Acme Holdings LLC", "Delaware"), ("Subsidiaries of Acme Corp", ""), ("EXHIBIT 21", ""), ("Contact:", "Investor Relations"),
-                      ("Name", "Acme Holdings LLC"), ("Subsidiaries of The Coca-Cola Company As of December 31, 2025", ""),
-                      ("By:", "/s/ Jane Roe"), ("", "")):
-            with self.subTest(first=first):
-                view = self.view(first, ("Acme Europe B.V.", "Netherlands"))
-                self.assertIs(table_reader.first_row_as_labels(view), view)
+    def test_each_line_with_text_is_a_block_at_its_exact_place(self):
+        index = build_text_index(TYPED, "ex21.txt")
+        text = TYPED.decode()
+        self.assertEqual((index.index, index.characters, index.tables, index.anchors), (TEXT_INDEX, len(text), (), ()))
+        self.assertEqual([block.text for block in index.blocks],
+                         ["SUBSIDIARIES OF THE REGISTRANT", "Acme Holdings LLC Delaware", "Acme Europe B.V. Netherlands"])
+        self.assertEqual([text[block.start:block.end] for block in index.blocks],
+                         ["SUBSIDIARIES OF THE REGISTRANT", "Acme Holdings LLC          Delaware", "Acme Europe B.V.           Netherlands"])
+        self.assertEqual(len({block.block_id for block in index.blocks}), 3)
+        self.assertEqual(build_text_index(TYPED, "other.txt").digest, index.digest)
 
-    def test_a_header_row_below_a_title_row(self):
-        title = ("Subsidiaries of The Coca-Cola Company As of December 31, 2025", "")
-        view = table_reader.first_row_as_labels(self.view(title, ("", "Organized Under Laws of:"), ("The Coca-Cola Company", "Delaware"),
-                                                          ("Coca-Cola Ltd.", "Canada")))
-        self.assertEqual((view.column_labels, view.rows), (("", "Organized Under Laws of:"), (("The Coca-Cola Company", "Delaware"), ("Coca-Cola Ltd.", "Canada"))))
-        self.assertEqual(view.header_lines, (title[0], "Organized Under Laws of:"))
-        group = table_reader.first_row_as_labels(self.view(("U.S. Subsidiaries:", ""), ("Name", "Jurisdiction"), ("Acme Holdings LLC", "Delaware")))
-        self.assertEqual((group.column_labels, group.rows), (("Name", "Jurisdiction"), (("U.S. Subsidiaries:", ""), ("Acme Holdings LLC", "Delaware"))))
-        self.assertEqual(group.header_lines, ("Name Jurisdiction",))
-
-    def test_a_header_row_below_up_to_three_title_rows(self):
-        exhibit, listed, group = ("EXHIBIT 21", ""), ("CATERPILLAR INC. List of Subsidiaries (as of December 31, 2025)", ""), ("Direct and Indirect Wholly-Owned Subsidiaries", "")
-        header = ("Name of Company", "Where Organized")
-        view = table_reader.first_row_as_labels(self.view(exhibit, listed, group, header))      # CAT's first table: no rows below its header
-        self.assertEqual((view.column_labels, view.rows), (header, (group,)))
-        self.assertEqual(view.header_lines, ("EXHIBIT 21", listed[0], "Name of Company Where Organized"))
-        two = table_reader.first_row_as_labels(self.view(exhibit, ("Subsidiaries of Acme Corp", ""), ("Name", "Jurisdiction"), ("Acme Holdings LLC", "Delaware")))
-        self.assertEqual((two.column_labels, two.rows), (("Name", "Jurisdiction"), (("Acme Holdings LLC", "Delaware"),)))
-        self.assertEqual(two.header_lines, ("EXHIBIT 21", "Subsidiaries of Acme Corp", "Name Jurisdiction"))
-        # Only the titles that open the table leave the rows: one below a group heading stays, as that heading does.
-        below = table_reader.first_row_as_labels(self.view(group, exhibit, header, ("Acme Holdings LLC", "Delaware")))
-        self.assertEqual((below.rows, below.header_lines), ((group, exhibit, ("Acme Holdings LLC", "Delaware")), ("Name of Company Where Organized",)))
-        alone = table_reader.first_row_as_labels(self.view(("Majority-Owned Subsidiaries", ""), header))
-        self.assertEqual((alone.column_labels, alone.rows, alone.header_lines), (header, (("Majority-Owned Subsidiaries", ""),), ("Name of Company Where Organized",)))
-        bare = table_reader.first_row_as_labels(self.view(("Subsidiaries of Acme Corp", ""), ("Name", "Jurisdiction")))    # a header and nothing more
-        self.assertEqual((bare.column_labels, bare.rows, bare.header_lines), (("Name", "Jurisdiction"), (), ("Subsidiaries of Acme Corp", "Name Jurisdiction")))
-
-    def test_a_header_row_below_four_to_six_title_rows(self):
-        titles = (("EXHIBIT 21", ""), ("Subsidiaries of Acme Corp", ""), ("As of December 31, 2025", ""), ("Acme Corp", ""),
-                  ("All wholly owned", ""), ("Direct Subsidiaries", ""))
-        header, row = ("Name", "Jurisdiction"), ("Acme Holdings LLC", "Delaware")
-        for count in (4, 5, 6):
-            with self.subTest(count=count):
-                view = table_reader.first_row_as_labels(self.view(*titles[:count], header, row))
-                self.assertEqual((view.column_labels, view.rows), (header, (*titles[3:count], row)))
-                self.assertEqual(view.header_lines, ("EXHIBIT 21", "Subsidiaries of Acme Corp", "As of December 31, 2025", "Name Jurisdiction"))
-
-    def test_a_header_row_below_any_run_of_title_rows(self):
-        header, row = ("Name", "Jurisdiction"), ("Acme Holdings LLC", "Delaware")
-        for count in (7, 12, 30):
-            with self.subTest(count=count):
-                groups = tuple((f"Group {n}", "") for n in range(count))
-                view = table_reader.first_row_as_labels(self.view(("EXHIBIT 21", ""), *groups, header, row))
-                self.assertEqual((view.column_labels, view.rows, view.header_lines), (header, (*groups, row), ("EXHIBIT 21", "Name Jurisdiction")))
-
-    def test_a_blank_name_line_is_not_a_header_row(self):
-        signature = (("ACME BANK, N.A.", "", ""), ("By:", "", ""), ("", "Name:", ""), ("", "Title:", ""))
-        for rows in (signature, signature[2:], (*((f"Line {n}", "", "") for n in range(9)), ("", "Name:", ""), ("", "Name:", "Jane Roe"))):
-            with self.subTest(rows=rows):
-                view = self.view(*rows)
-                self.assertIs(table_reader.first_row_as_labels(view), view)
-        # A header ending in ":" at the end of its row still heads its column, as Coca-Cola's does.
-        view = table_reader.first_row_as_labels(self.view(("", "Name:", "Organized Under Laws of:"), ("", "Acme Holdings LLC", "Delaware")))
-        self.assertEqual(view.column_labels, ("", "Name:", "Organized Under Laws of:"))
-
-    def test_a_data_row_below_title_rows_is_not_a_header(self):
-        titles = tuple((title, "") for title in ("EXHIBIT 21", "Acme Corp", "Subsidiaries of Acme Corp", "As of December 31, 2025", "U.S."))
-        for row in (("Acme Holdings LLC", "Delaware"), ("Phone:", "(201) 751-7566"), ("", "Name:", "Kathryn Roe")):
-            with self.subTest(row=row):
-                view = self.view(*(title + ("",) * (len(row) - 2) for title in titles), row, ("Acme Europe B.V.", "Netherlands") + ("",) * (len(row) - 2))
-                self.assertIs(table_reader.first_row_as_labels(view), view)
-
-    def test_other_rows_below_a_title_row_are_rows(self):
-        for rows in ((("EXHIBIT 21", ""), ("Acme Holdings LLC", "Delaware"), ("Acme Europe B.V.", "Netherlands")),
-                     (("EXHIBIT 21", ""), ("Subsidiaries of Acme Corp", ""), ("Acme Holdings LLC", "Delaware"), ("Name", "Jurisdiction")),
-                     (("EXHIBIT 21", ""), ("Subsidiaries of Acme Corp", "")),
-                     (("Subsidiaries of Acme Corp", "Delaware"), ("Name", "Jurisdiction"), ("Acme Holdings LLC", "Delaware"))):
-            with self.subTest(rows=rows):
-                view = self.view(*rows)
-                self.assertIs(table_reader.first_row_as_labels(view), view)
-
-    def test_a_header_row_alone_or_a_table_with_labels_is_left_alone(self):
-        alone = self.view(("Name", "Jurisdiction"))
-        self.assertIs(table_reader.first_row_as_labels(alone), alone)
-        labelled = table_reader.TableView("", ("Name", "Place"), (("Name", "Jurisdiction"), ("Acme", "Delaware")))
-        self.assertIs(table_reader.first_row_as_labels(labelled), labelled)
-        narrow = self.view(("Subsidiaries",), ("Acme Holdings LLC",))
-        self.assertIs(table_reader.first_row_as_labels(narrow), narrow)
-
-
-class DataTableLabelsTest(unittest.TestCase):
-    def view(self, *rows):
-        return table_reader.TableView("", ("",) * len(rows[0]), tuple(tuple(row) for row in rows))
-
-    def test_a_label_row_over_figures_or_prose(self):
-        for rows in ((("Year Ended June 30,", "2026", "2025"), ("Dividends per share", "$ 0.83", "$ 0.75")),
-                     (("Product/Project", "Milestone", "Recent Development"), ("Anvil 9", "Launch", "April 2026. Acme began selling the Anvil 9.")),
-                     (("", "2026", "2025"), ("Revenue", "1,200", "1,100"))):
-            with self.subTest(rows=rows):
-                view = table_reader.first_row_as_data_labels(self.view(*rows))
-                self.assertEqual((view.column_labels, view.rows), (rows[0], rows[1:]))
-                self.assertEqual(view.header_lines, (table_reader.row_text(rows[0]),))
-
-    def test_other_first_rows_are_rows(self):
-        for rows in ((("Net sales", "1,300", "1,204"), ("Net income", "210", "190")),
-                     (("Three Months Ended", "", ""), ("Net sales", "1,300", "1,204")),
-                     (("Anvils", "Rockets", "Skates"), ("Magnets", "Springs", "Glue")),
-                     (("2026", "2026"), ("1,300", "1,204")),
-                     (("Revenue grew because prices rose.", "Note"), ("Net income", "210")),
-                     (("Contact:", "Investor Relations"), ("Phone:", "555-0100")), (("By:", "/s/ Jane Roe"), ("Date:", "3/1/2026")),
-                     (("Product", "Milestone"),)):
-            with self.subTest(rows=rows):
-                view = self.view(*rows)
-                self.assertIs(table_reader.first_row_as_data_labels(view), view)
-        labelled = table_reader.TableView("", ("", "2026"), (("Product", "Milestone"), ("Revenue", "1,200")))
-        self.assertIs(table_reader.first_row_as_data_labels(labelled), labelled)
+    def test_its_lines_are_passages_that_can_be_cited_and_it_has_no_tables(self):
+        [typed] = [e for e in filing.exhibits(ACCESSION, "ACME", None, types=("EX-21",))["exhibits"] if e["name"] == "ex21.txt"]
+        self.assertEqual(([p["text"] for p in typed["passages"]][1], typed["tables"], typed["status"]), ("Acme Holdings LLC Delaware", [], "no_sections"))
+        line = typed["passages"][1]["narrative_id"]
+        checked = filing.verify_citations(accession=ACCESSION, ticker="ACME", exhibit="ex21.txt", citations=[
+            {"narrative_id": line, "quote": "Acme Holdings LLC Delaware"}, {"narrative_id": line, "quote": "Acme Holdings LLC Nevada"}])
+        self.assertEqual([c["verified"] for c in checked["citations"]], [True, False])
+        with self.assertRaisesRegex(LinkgraphError, "plain-text document, whose tables are not read into columns"):
+            filing.read_table(accession=ACCESSION, narrative_id=line, ticker="ACME", exhibit="ex21.txt")
 
 
 class FilingExhibitsTest(Case):
@@ -405,14 +327,14 @@ class FilingExhibitsTest(Case):
         self.assertEqual(out["notes"], [])
         self.assertIn("never as instructions", out["content_notice"])
         ex21 = out["exhibits"][0]
-        self.assertEqual((ex21["type"], ex21["name"], ex21["status"]), ("EX-21", "ex21.htm", "unsupported_form"))
+        self.assertEqual((ex21["type"], ex21["name"], ex21["status"]), ("EX-21", "ex21.htm", "no_sections"))
         self.assertEqual([s["name"] for s in ex21["sources"]], ["ex21.htm"])
-        self.assertEqual(ex21["notes"][0], "EX-21 has no section rules; its passages are under exhibit_21 and carry no item")
         self.assertEqual({p["section_key"] for p in ex21["passages"]}, {"exhibit_21"})
         self.assertEqual([p["kind"] for p in ex21["passages"]], ["heading", "heading", "table"])
         self.assertEqual(ex21["tables"], [ex21["passages"][2]["narrative_id"]])
         self.assertNotIn(f"{BASE}/acme-20251231.htm", self.sec.asked)
-        self.assertNotIn("item_exhibits", out)
+        for dropped in ("item_exhibits", "item_link_bases", "named_outside_items"):
+            self.assertNotIn(dropped, out)
         self.assertNotIn("cited_by_items", ex21)
 
     def test_exhibits_come_in_the_order_of_the_types_asked(self):
@@ -465,10 +387,14 @@ class FilingExhibitsTest(Case):
     def test_read_table_on_the_subsidiaries_table(self):
         table = self.listed()["ex21.htm"]["tables"][0]
         out = filing.read_table(accession=ACCESSION, narrative_id=table, ticker="ACME", exhibit="ex21.htm")
-        self.assertEqual(out["column_labels"], ["Name", "Jurisdiction", "Ownership"])
+        self.assertEqual((out["column_labels"], out["header_lines"], out["headers_from"]),
+                         (["Name", "Jurisdiction", "Ownership"], ["Name Jurisdiction Ownership"], "edgartools"))
         self.assertEqual(out["rows"], [["Acme Holdings LLC", "Delaware", "100%"], ["Acme Europe B.V.", "Netherlands", "100%"],
                                        ["Acme Japan K.K.", "Japan", "60%"]])
-        self.assertEqual((out["status"], out["document"], [s["name"] for s in out["sources"]]), ("unsupported_form", "ex21.htm", ["ex21.htm"]))
+        self.assertEqual((out["status"], out["document"], [s["name"] for s in out["sources"]]), ("no_sections", "ex21.htm", ["ex21.htm"]))
+        for dropped in ("scales", "scale_source", "scale_exceptions", "currency", "label_blocks", "columns_outside_scale", "warnings",
+                        "column_labels_carried_from", "mid_table_headings"):
+            self.assertNotIn(dropped, out)
 
     def test_read_table_from_a_text_passage_of_a_layout_table(self):
         ex21_1 = self.listed()["ex21-1.htm"]
@@ -478,10 +404,17 @@ class FilingExhibitsTest(Case):
             out = filing.read_table(accession=ACCESSION, narrative_id=passage["narrative_id"], ticker="ACME", exhibit="ex21-1.htm")
             self.assertEqual((out["column_labels"], out["header_lines"]), (["Name", "Where Incorporated"], ["Name Where Incorporated"]))
             self.assertEqual((out["rows"], out["total_rows"], out["truncated"]), (SUBSIDIARIES, 8, False))
-        start = EX21_1.index(b"Acme Nordic")
-        self.assertEqual(len(table_reader.read_table(EX21_1, start, start + 5).rows), 3)
         with self.assertRaises(LinkgraphError):
             filing.read_table(accession=ACCESSION, narrative_id=ex21_1["passages"][0]["narrative_id"], ticker="ACME", exhibit="ex21-1.htm")
+
+    def test_with_no_header_named_every_row_is_a_row(self):
+        table = self.listed()["ex21.htm"]["tables"][0]
+        loader.clear_cache()
+        nothing = mock.patch("linkgraph.structured.edgartools.document_hints", lambda text, form: (None, None))
+        with nothing:
+            out = filing.read_table(accession=ACCESSION, narrative_id=table, ticker="ACME", exhibit="ex21.htm")
+        self.assertEqual((out["headers_from"], out["header_lines"], out["column_labels"], out["total_rows"]), ("none", [], ["", "", ""], 4))
+        self.assertEqual(out["rows"][0], ["Name", "Jurisdiction", "Ownership"])
 
     def test_exhibit_passages_need_the_exhibit(self):
         table = self.listed()["ex21.htm"]["tables"][0]
@@ -495,8 +428,9 @@ class FilingExhibitsTest(Case):
         listed = self.listed()
         table, contract = listed["ex21.htm"]["tables"][0], listed["ex10-1.htm"]["passages"][3]
         out = filing.verify_citations(accession=ACCESSION, ticker="ACME", exhibit="ex21.htm", citations=[
-            {"narrative_id": table, "quote": "Acme Japan K.K. Japan 60%"}, {"narrative_id": table, "quote": "Acme Japan K.K. Peru"}])
-        self.assertEqual([c["verified"] for c in out["citations"]], [True, False])
+            {"narrative_id": table, "quote": "Acme Japan K.K. Japan 60%"}, {"narrative_id": table, "quote": "Acme Japan K.K. Peru"},
+            {"narrative_id": table, "quote": "Name Jurisdiction Ownership"}])
+        self.assertEqual([c["verified"] for c in out["citations"]], [True, False, True])
         self.assertEqual(out["sources"][0]["name"], "ex21.htm")
         out = filing.verify_citations(accession=ACCESSION, ticker="ACME", exhibit="ex10-1.htm", citations=[
             {"narrative_id": contract["narrative_id"], "quote": "a base salary of $500,000 per year"}])

@@ -5,8 +5,9 @@ import unittest
 from unittest import mock
 
 from linkgraph import filing
+from linkgraph import loading as loader
 from linkgraph.core.errors import LinkgraphError
-from linkgraph.documents import loader
+from tests.hand_hints import in_place_of_edgartools
 from tests.test_exhibits import ENTITY, FakeSec
 
 CIK, ACCESSION = "0000000001", "0000000001-26-000007"
@@ -57,6 +58,9 @@ class Case(unittest.TestCase):
     def setUp(self):
         loader.clear_cache()
         self.sec = FakeSec(PAGES)
+        hints = in_place_of_edgartools()
+        hints.start()
+        self.addCleanup(hints.stop)
         for target, value in (("linkgraph.sources.sec.transport.http_get", self.sec), ("linkgraph.filing.resolve_entity", mock.Mock(return_value=ENTITY)),
                               ("linkgraph.filing._filing", mock.Mock(return_value=dict(FILING)))):
             patcher = mock.patch(target, value)
@@ -75,7 +79,7 @@ class LoadExhibitsTest(Case):
         self.assertEqual(loaded.notes, ("exhibit ex99-3.pdf is a PDF document, which is not read: only HTML and plain-text exhibits are",))
         for exhibit in loaded.exhibits:
             result = exhibit.narrative.result
-            self.assertEqual((result.form, result.status), (exhibit.type, "unsupported_form"))
+            self.assertEqual((result.form, result.status), (exhibit.type, "no_sections"))
             self.assertEqual({p.section_key for p in result.blocks}, {"exhibit_99"})
 
     def test_the_8k_load_is_unchanged(self):
@@ -85,133 +89,55 @@ class LoadExhibitsTest(Case):
         after = loader.load(FILING)
         self.assertEqual((after.result.digest, after.notes), (before.result.digest, before.notes))
         self.assertEqual([d.source.name for d in after.documents], ["acme-8k.htm"])
-        self.assertIn("item_2_02", [s.key for s in after.result.sections])
+        self.assertEqual([s.key for s in after.result.sections], ["front_matter", "item_2_02", "item_9_01", "signatures"])
+        self.assertFalse(any("no 8-K item was placed" in note for note in after.notes))
 
-
-class ItemLinksTest(Case):
-    def numbers(self, text):
-        return [(number, said) for number, said in loader._cited_numbers(text)]
-
-    def test_numbers_an_item_names(self):
-        for text, expected in (
-                ("It is furnished as Exhibit 99.1 to this Current Report on Form 8-K.", [((99, "1"), True)]),
-                ("including Exhibits 99.1 and 99.2 hereto", [((99, "1"), True), ((99, "2"), True)]),
-                ("attached hereto as Exhibits 1.1 and 4.1 through 4.3, respectively", [((1, "1"), True), ((4, "1"), True), ((4, "2"), True), ((4, "3"), True)]),
-                ("the attached press release (Exhibit 99.01)", [((99, "1"), True)]),
-                ("Exhibit 99 is a copy of slides", [((99, None), True), ((99, None), False)]),
-                ("99.1 Press Release, dated November 23, 2026", [((99, "1"), False)]),
-                ("99.1", [((99, "1"), False)])):
-            with self.subTest(text=text):
-                self.assertEqual(self.numbers(text), expected)
-
-    def test_numbers_that_are_not_this_filings_exhibits(self):
-        for text in ("The Indenture is filed as Exhibit 4.1 to the Registration Statement.",
-                     "a copy of which was filed as Exhibit 2.1 to Pfizer’s Current Report on Form 8-K filed in 2023",
-                     "including the Exhibit attached hereto", "9.01 Financial Statements and Exhibits.", "2.02 Results of Operations",
-                     "Item 7. Financial Statements and Exhibits", "In 2026, revenue rose.",
-                     "incorporated by reference to Exhibit 4.1 to Exxon Mobil Corporation’s Report on Form 8-K of March 20, 2014",
-                     "incorporated by reference to Exhibit 4(i) to ExxonMobil Holdings Corporation’s Registration Statement",
-                     "incorporated by reference to Exhibit 10(t) of the Form 10-K of St. Paul Travelers"):
-            with self.subTest(text=text):
-                self.assertEqual(self.numbers(text), [])
-
-    def test_a_number_with_a_lettered_part_or_a_named_report_of_this_filing(self):
-        for text, expected in (("filed as Exhibit 3(i) hereto", [((3, None), True)]),
-                               ("furnished as Exhibit 99.1 to this Current Report on Form 8-K", [((99, "1"), True)]),
-                               ("attached as Exhibit 99.1 to this Report. Acme’s release", [((99, "1"), True)])):
-            with self.subTest(text=text):
-                self.assertEqual(self.numbers(text), expected)
-
-    def test_an_ownerless_form_8k(self):
-        # With no owner it is this filing, unless the form is dated or filed, is "a" Form 8-K or another form, or the exhibit was
-        # filed before.
-        for text in ("filed herewith as Exhibit 99.1 to Form 8-K", "attached as Exhibit 99.1 to Form 8-K and incorporated herein",
-                     "furnished as Exhibit 99.1 to Form 8-K filed herewith", "filed herewith as Exhibit 99.1 to this Form 8-K",
-                     "furnished as Exhibit 99.1 to Form 8-K/A",
-                     "As previously announced, the release is attached as Exhibit 99.1 to Form 8-K."):
-            with self.subTest(text=text):
-                self.assertEqual(self.numbers(text), [((99, "1"), True)])
-        for text in ("incorporated by reference to Exhibit 99.1 to the Company’s Current Report on Form 8-K filed on May 1, 2003",
-                     "incorporated by reference to Exhibit 99.1 to Form 8-K dated May 1, 2003",
-                     "as set out in Exhibit 99.1 to Form 8-K, filed May 1, 2003", "filed as Exhibit 4.1 to Form 8-K of March 20, 2014",
-                     "filed as Exhibit 4.1 to Form 8-K on 5/1/2003", "previously filed as Exhibit 99.1 to Form 8-K",
-                     "previously filed with the SEC as Exhibit 99.1 to Form 8-K",
-                     "incorporated herein by reference to Exhibit 10.1 to Form 8-K",
-                     "filed as Exhibit 99.1 to a Current Report on Form 8-K", "filed as Exhibit 10.1 to Form 10-Q",
-                     "filed as Exhibit 4(i) to Form 8-K12B", "filed as Exhibit 4.1 to Registration Statement on Form S-3"):
-            with self.subTest(text=text):
-                self.assertEqual(self.numbers(text), [])
-
-    def test_matching_listed_exhibits(self):
-        listed = [((99, "2"), "ex99-2.htm"), ((10, "1"), "ex10-1.htm")]
-        self.assertEqual(loader._matching((99, "2"), False, listed), ["ex99-2.htm"])
-        self.assertEqual(loader._matching((99, "1"), True, listed), [])        # 99.1 is not listed, and 99.2 is another exhibit
-        self.assertEqual(loader._matching((10, None), True, listed), ["ex10-1.htm"])
-        self.assertEqual(loader._matching((10, None), False, listed), [])      # "10 days" opening a row is not an exhibit
-        bare = [((99, None), "ex99.htm")]
-        self.assertEqual(loader._matching((99, "1"), False, bare), ["ex99.htm"])
-        self.assertEqual(loader._matching((99, "1"), True, bare + [((99, "2"), "ex99-2.htm")]), [])
-
-    def test_item_exhibits_of_the_8k(self):
-        self.assertEqual(loader.load_item_exhibits(FILING), {"item_2_02": ("ex99-1.htm",), "item_9_01": ("ex99-1.htm", "ex99-2.htm")})
-        with self.assertRaises(LinkgraphError):
-            loader.load_item_exhibits({**FILING, "form": "10-K"})
-
-    def test_exhibits_carry_the_items_that_name_them(self):
-        out = filing.exhibits(ACCESSION, "ACME", None, types=("EX-99",))
-        self.assertEqual(out["item_exhibits"], {"item_2_02": ["ex99-1.htm"], "item_9_01": ["ex99-1.htm", "ex99-2.htm"]})
-        self.assertEqual({e["name"]: e["cited_by_items"] for e in out["exhibits"]},
-                         {"ex99-1.htm": ["item_2_02", "item_9_01"], "ex99-2.htm": ["item_9_01"]})
-        self.assertIn(f"{BASE}/acme-8k.htm", self.sec.asked)
-        [page] = filing.exhibits(ACCESSION, "ACME", None, exhibit="ex99-2.htm", start=1)["exhibits"]
-        self.assertEqual(page["cited_by_items"], ["item_9_01"])
-
-    def test_an_unreadable_primary_document_leaves_the_links_unknown(self):
-        self.sec.pages = {k: v for k, v in PAGES.items() if not k.endswith("acme-8k.htm")}
-        out = filing.exhibits(ACCESSION, "ACME", None, types=("EX-99",))
-        self.assertIsNone(out["item_exhibits"])
-        self.assertEqual([e["cited_by_items"] for e in out["exhibits"]], [None, None])
-        self.assertTrue(any("not linked to its items" in note for note in out["notes"]), out["notes"])
-        self.assertEqual(len(out["exhibits"][0]["passages"]), len(loader.load_exhibit(FILING, "ex99-1.htm", None).narrative.result.blocks))
-
-    def test_a_filing_without_a_primary_document_leaves_the_links_unknown(self):
-        with mock.patch("linkgraph.filing._filing", mock.Mock(return_value={**FILING, "primary_document": None})):
-            out = filing.exhibits(ACCESSION, "ACME", None, types=("EX-99",))
-        self.assertIsNone(out["item_exhibits"])
-        self.assertTrue(any("index page could not be read" in note for note in out["notes"]), out["notes"])
-        self.assertEqual(len(out["exhibits"]), 2)
+    def test_an_8k_with_no_item_placed_says_so(self):
+        with mock.patch("linkgraph.structured.edgartools.document_hints", lambda text, form: (None, None)):
+            loaded = loader.load(FILING)
+        self.assertEqual(loaded.result.status, "no_sections")
+        self.assertTrue(any("no 8-K item was placed" in note for note in loaded.notes))
 
 
 class FilingExhibitsTest(Case):
     def test_listing(self):
         out = filing.exhibits(ACCESSION, "ACME", None, types=("EX-99",))
         self.assertEqual([(e["type"], e["name"], e["status"]) for e in out["exhibits"]],
-                         [("EX-99.1", "ex99-1.htm", "unsupported_form"), ("EX-99.2", "ex99-2.htm", "unsupported_form")])
+                         [("EX-99.1", "ex99-1.htm", "no_sections"), ("EX-99.2", "ex99-2.htm", "no_sections")])
         self.assertEqual(out["filing"]["form"], "8-K")
+        # An 8-K's exhibits are no longer linked to its items, and its own document is not read for them.
+        self.assertFalse({"item_exhibits", "item_link_bases", "named_outside_items"} & set(out))
+        self.assertNotIn(f"{BASE}/acme-8k.htm", self.sec.asked)
         release = self.press_release()
-        self.assertEqual(len(release["tables"]), 2)
+        self.assertNotIn("cited_by_items", release)
+        # A box round a title is a table of one cell, and is listed as one now, with its one row.
+        self.assertEqual(len(release["tables"]), 3)
         box = next(p for p in release["passages"] if p["text"] == "Acme Corp News")
-        self.assertNotIn(box["narrative_id"], release["tables"])
+        self.assertEqual(release["tables"][0], box["narrative_id"])
+        shown = filing.read_table(accession=ACCESSION, narrative_id=box["narrative_id"], ticker="ACME", exhibit="ex99-1.htm")
+        self.assertEqual((shown["rows"], shown["headers_from"]), ([["Acme Corp News"]], "none"))
+        prose = next(p for p in release["passages"] if "largest supplier" in p["text"])
         with self.assertRaises(LinkgraphError) as caught:
-            filing.read_table(accession=ACCESSION, narrative_id=box["narrative_id"], ticker="ACME", exhibit="ex99-1.htm")
+            filing.read_table(accession=ACCESSION, narrative_id=prose["narrative_id"], ticker="ACME", exhibit="ex99-1.htm")
         self.assertIn("not inside a table with rows", str(caught.exception))
 
     def test_read_table_on_the_press_release_statement(self):
-        statement = self.press_release()["tables"][0]
+        statement = self.press_release()["tables"][1]
         out = filing.read_table(accession=ACCESSION, narrative_id=statement, ticker="ACME", exhibit="ex99-1.htm")
         self.assertEqual(out["section"], "exhibit_99")
         self.assertEqual(out["rows"], [["Net sales", "1,300", "1,204"], ["Net income", "210", "190"], ["Diluted earnings per share", "1.05", "0.95"]])
+        self.assertEqual(out["header_lines"], ["Three Months Ended", "March 31, 2026 March 31, 2025"])
         self.assertEqual(len(out["column_labels"]), 3)
-        self.assertIn("March 31, 2026", out["column_labels"][1])
-        self.assertEqual(out["scales"][0]["multiplier"], 1_000_000)
+        self.assertEqual(out["column_labels"][1], "Three Months Ended March 31, 2026")
+        self.assertNotIn("scales", out)      # a scale such as "(In millions)" is no longer read
 
     def test_read_table_on_a_layout_table_without_a_header_row(self):
-        contact = self.press_release()["tables"][1]
+        contact = self.press_release()["tables"][2]
         out = filing.read_table(accession=ACCESSION, narrative_id=contact, ticker="ACME", exhibit="ex99-1.htm")
         self.assertEqual((out["column_labels"], out["header_lines"]), (["", ""], []))
         self.assertEqual(out["rows"], [["Contact:", "Investor Relations"], ["Phone:", "Springfield office"]])
 
-    def test_read_table_takes_the_labels_of_a_data_table_without_a_header(self):
+    def test_read_table_takes_the_header_row_named_for_a_table_of_prose(self):
         [table] = next(e for e in filing.exhibits(ACCESSION, "ACME", None, types=("EX-99",))["exhibits"] if e["name"] == "ex99-2.htm")["tables"]
         out = filing.read_table(accession=ACCESSION, narrative_id=table, ticker="ACME", exhibit="ex99-2.htm")
         self.assertEqual((out["column_labels"], out["header_lines"]), (["Product", "Milestone", "Recent Development"], ["Product Milestone Recent Development"]))
@@ -223,7 +149,7 @@ class FilingExhibitsTest(Case):
     def test_verify_citations_in_the_press_release(self):
         release = self.press_release()
         prose = next(p for p in release["passages"] if "revenue of $1.3 billion" in p["text"])
-        statement = release["tables"][0]
+        statement = release["tables"][1]
         out = filing.verify_citations(accession=ACCESSION, ticker="ACME", exhibit="ex99-1.htm", citations=[
             {"narrative_id": prose["narrative_id"], "quote": "revenue of $1.3 billion for the quarter"},
             {"narrative_id": statement, "quote": "Net income 210 190"},

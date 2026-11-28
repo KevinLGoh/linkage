@@ -4,7 +4,7 @@ import unittest
 
 from linkgraph.annotation.fetch_corpus import parse_index_page
 from linkgraph.core.errors import LinkgraphError
-from linkgraph.documents.loader import exhibit_13_names
+from linkgraph.sources.sec.documents import exhibit_13_names
 
 PAGE = b"""<html><body>
 <table class="tableFile" summary="Document Format Files">
