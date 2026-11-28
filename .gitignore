@@ -9,3 +9,4 @@ linkgraph/annotation/llm_cache/
 linkgraph/annotation/sec_names/
 linkgraph/annotation/graph/
 linkgraph/annotation/.*.lock
+linkgraph/research/data/
