@@ -206,7 +206,12 @@ def run(root: Path, manifest_name: str, links_name: str, process: Any = filing_l
     # Both holdouts: the first one's businesses and the prototype registrants kept for the fresh one.
     held = holdout_businesses() | fresh_businesses()
     partial = root / f"{links_name}.partial.jsonl"
+    # Each filing records the rules that extracted it, for the graph loader. Resumed filings were made by the same rules:
+    # `_resume` refuses a partial file written by others.
+    extraction = {"extractor": "rules", "rules_sha256": rules_sha256()}
     filings = _resume(partial)
+    for result in filings.values():
+        result.setdefault("extraction", dict(extraction))
     timed_out: list[str] = []
     if filings:
         print(f"Resuming: {len(filings)} filing(s) already done in {partial}", flush=True)
@@ -230,6 +235,7 @@ def run(root: Path, manifest_name: str, links_name: str, process: Any = filing_l
                 signal.signal(signal.SIGALRM, previous)
             result["economics"]["total_seconds"] = round(time.perf_counter() - started, 2)
             result["holdout"] = business(entry["anchor"]) in held
+            result["extraction"] = dict(extraction)
             filings[slot] = result
             saved.write(json.dumps({"slot": slot, "result": result}) + "\n")
             saved.flush()

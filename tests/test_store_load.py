@@ -1,15 +1,21 @@
 """Loading extracted links into the point-in-time store, and the Gephi export, on small synthetic link lists."""
 
+import hashlib
+import io
+import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 
 from linkgraph.store import Store
 from linkgraph.store.export import GEXF_NS, communities, edges, export, parse_cutoff
+from linkgraph.annotation.relations_sheet import rules_sha256
 from linkgraph.store.load import IssuerName, Resolver, load
+from linkgraph.store.load import main as load_main
 
 INGESTED = datetime(2026, 11, 27, tzinfo=timezone.utc)
 ISSUERS = {"nvidia": "NVIDIA CORP", "amkor": "AMKOR TECHNOLOGY, INC.", "qualcomm": "QUALCOMM INC/DE", "amd": "ADVANCED MICRO DEVICES INC",
@@ -291,6 +297,55 @@ class ProseRoleTest(Loaded):
         cutoff = parse_cutoff("2020-01-01")
         self.assertEqual({e.type for e in edges(self.store, cutoff)}, {"supplies_to"})
         self.assertEqual({e.type for e in edges(self.store, cutoff, include_prose=True)}, {"supplies_to", "competes_with"})
+
+
+class ExtractionIdentityTest(unittest.TestCase):
+    """What extracted each document's links: from the link file when it says, else what the loader can say, never mixed."""
+
+    def load(self, slots: dict, links_sha256: str | None = "f" * 64) -> Store:
+        store = Store()
+        self.counts = load(store, slots, {slot: f"{slot[-4:]}-02-20T21:00:00.000Z" for slot in slots}, INGESTED,
+                           links_sha256=links_sha256)
+        return store
+
+    def identities(self, store: Store) -> dict[str, tuple]:
+        return {row[0]: tuple(row[1:]) for row in store.db.execute(
+            "SELECT document_id, extractor, rules_sha256, code_tag, recorded, links_sha256 FROM document_extractions")}
+
+    def test_a_file_from_before_the_field_is_recorded_at_load_as_the_rules_extractors(self):
+        store = self.load({"nvidia_2019": {"links": [link("nvidia_2019", "Dell")]}, "nvidia_2024": {"links": []}})
+        expected = ("rules", rules_sha256(), None, "load", "f" * 64)
+        self.assertEqual(self.identities(store), {"nvidia_2019": expected, "nvidia_2024": expected})
+        self.assertEqual(self.counts["extraction recorded at load"], 2)
+
+    def test_the_link_files_own_record_is_kept_and_never_filled_in_at_load(self):
+        recorded = {"extractor": "rules", "rules_sha256": "0" * 64}
+        store = self.load({"nvidia_2019": {"links": [link("nvidia_2019", "Dell")], "extraction": recorded},
+                           "nvidia_2024": {"links": []}}, links_sha256=None)
+        self.assertEqual(self.identities(store), {"nvidia_2019": ("rules", "0" * 64, None, "extraction", None),
+                                                  "nvidia_2024": ("rules", rules_sha256(), None, "load", None)})
+
+    def test_an_llm_link_keeps_the_model_and_prompt_it_carries_and_nothing_is_guessed(self):
+        store = self.load({"nvidia_2019": {"links": [
+            link("nvidia_2019", "Dell", source="llm", model="some-model", prompt_version="relations_v1"),
+            link("nvidia_2019", "HP", source="llm"), link("nvidia_2019", "Apple")]}})
+        self.assertEqual(self.identities(store), {"nvidia_2019": (None, None, None, "load", "f" * 64)})
+        found = store.extraction_identity()
+        self.assertEqual((found["llm_assertions"], found["llm_assertions_without_model"], found["models"]),
+                         (2, 1, [{"model": "some-model", "prompt_version": "relations_v1", "assertions": 1}]))
+
+    def test_main_records_the_hash_of_the_bytes_it_loaded(self):
+        slots = {"nvidia_2019": {"links": [link("nvidia_2019", "Dell")]}}
+        with tempfile.TemporaryDirectory() as folder:
+            links, manifest, db = Path(folder) / "links.json", Path(folder) / "manifest.json", Path(folder) / "g.sqlite"
+            links.write_text(json.dumps(slots, indent=1))
+            manifest.write_text(json.dumps({"slots": {"nvidia_2019": {"acceptance_datetime": "2019-02-20T21:00:00.000Z"}}}))
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(load_main(["--db", str(db), "--links", str(links), "--manifest", str(manifest),
+                                            "--ingested-at", "2026-11-28T00:00:00+00:00"]), 0)
+            store = Store(str(db))
+            self.assertEqual(self.identities(store)["nvidia_2019"][4], hashlib.sha256(links.read_bytes()).hexdigest())
+            store.db.close()
 
 
 if __name__ == "__main__":

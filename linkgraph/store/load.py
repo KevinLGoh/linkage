@@ -10,6 +10,7 @@ submission histories `resolve_semis --fetch` has saved."""
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -19,10 +20,10 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-from ..annotation.relations_sheet import business
+from ..annotation.relations_sheet import business, rules_sha256
 from ..annotation.score_relations import same_firm, words
 from .master import STILL_FILING_WITHIN, SUBMISSIONS, registrant_names
-from .temporal import Provenance, Store, available_from_acceptance
+from .temporal import Extraction, Provenance, Store, available_from_acceptance
 
 ANNOTATION = Path(__file__).resolve().parent.parent / "annotation"
 DEFAULT_DB = ANNOTATION / "graph" / "semis.sqlite"
@@ -192,13 +193,39 @@ def edge(link: dict[str, Any], issuer_node: str, counterparty_node: str) -> tupl
     raise ValueError(f"unknown role {link['role']!r}")
 
 
+RULE_METHODS = {"text", "table", "xbrl", "ex21"}
+
+
+def extraction_at_load(slots: Mapping[str, Mapping[str, Any]], links_sha256: str | None) -> Extraction:
+    """For a link file that does not say what extracted it: what the loader can say, marked as recorded at load. Only
+    corpus_links.py's rules make text, table, XBRL and Exhibit 21 links, so a file of those alone is the rules extractor's,
+    with the rules present now; for any other file the extractor is left unknown. No code tag or model is ever guessed."""
+    methods = {link["source"] for entry in slots.values() for link in entry["links"]}
+    extractor = "rules" if methods <= RULE_METHODS else None
+    return Extraction(extractor=extractor, rules_sha256=rules_sha256() if extractor else None, recorded="load",
+                      links_sha256=links_sha256)
+
+
+def extraction_of(entry: Mapping[str, Any], at_load: Extraction) -> Extraction:
+    """The slot's own record, written when its links were extracted, or else what the loader found. The two are never
+    mixed: a value the link file leaves out stays empty."""
+    found = entry.get("extraction")
+    if found is None:
+        return at_load
+    return Extraction(extractor=found.get("extractor"), rules_sha256=found.get("rules_sha256"),
+                      code_tag=found.get("code_tag"), recorded="extraction", links_sha256=at_load.links_sha256)
+
+
 def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, str], ingested_at: datetime,
-         submissions: Mapping[str, Mapping[str, Any]] | None = None) -> Counter[str]:
+         submissions: Mapping[str, Mapping[str, Any]] | None = None, *, links_sha256: str | None = None) -> Counter[str]:
     """Write one document per slot and one assertion per loadable link; returns counts of what was written and skipped.
     `slots` has the shape of semis_links.json, `acceptance` maps each slot to EDGAR's acceptanceDateTime (UTC), and
     `submissions` holds saved EDGAR submission histories by 10-digit CIK, for dated former names. Each assertion's ordinal
-    is the link's position in its slot's list, counted before any skips."""
+    is the link's position in its slot's list, counted before any skips. Each document also gets what extracted its links
+    (`extraction_of`), with `links_sha256`, the hash of the link file read, and each LLM link the model and prompt version
+    it carries, if any."""
     resolver = Resolver(issuer_names(slots, acceptance, submissions))
+    at_load = extraction_at_load(slots, links_sha256)
     counts: Counter[str] = Counter()
     for slot in sorted(slots):
         published = datetime.fromisoformat(acceptance[slot].replace("Z", "+00:00"))
@@ -207,7 +234,10 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
             raise ValueError(f"{slot}: links disagree on available_at: {sorted(available)}")
         available_at = datetime.fromisoformat(available.pop()) if available else available_from_acceptance(acceptance[slot])
         store.document(slot, published, available_at, ingested_at, availability_observed=False)
+        extraction = extraction_of(slots[slot], at_load)
+        store.record_extraction(slot, extraction, ingested_at)
         counts["documents"] += 1
+        counts[f"extraction recorded at {extraction.recorded}"] += 1
         for ordinal, link in enumerate(slots[slot]["links"]):
             kind = KIND.get(link["status"])
             if kind is None:
@@ -226,10 +256,14 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
                                     raw_issuer=link["issuer"], raw_counterparty=link["counterparty"],
                                     narrative_id=link.get("narrative_id") or None, jurisdiction=link.get("jurisdiction"),
                                     source_check=link.get("source_check"))
-            store.assert_(store.relationship(source, target, type), slot, kind, link["quote"],
-                          exposure=link.get("exposure") or None, ordinal=ordinal, confidence=link.get("confidence"),
-                          provenance=provenance)
+            assertion = store.assert_(store.relationship(source, target, type), slot, kind, link["quote"],
+                                      exposure=link.get("exposure") or None, ordinal=ordinal,
+                                      confidence=link.get("confidence"), provenance=provenance)
             counts[f"assertions {kind}"] += 1
+            # The key names are those llm_arm.py writes into each cached answer.
+            if link["source"] == "llm" and (link.get("model") or link.get("prompt_version")):
+                store.record_model(assertion, link.get("model") or None, link.get("prompt_version") or None)
+                counts["llm assertions with a model or prompt version"] += 1
     counts["relationships"] = store.db.execute("SELECT COUNT(*) FROM relationships").fetchone()[0]
     counts["ambiguous names"] = sum(resolver.ambiguous.values())
     counts["names of another legal form"] = sum(resolver.other_form.values())
@@ -251,14 +285,18 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         args.db.unlink()
     args.db.parent.mkdir(parents=True, exist_ok=True)
-    slots = json.loads(args.links.read_text())
+    raw = args.links.read_bytes()
+    slots = json.loads(raw)
     manifest = json.loads(args.manifest.read_text())["slots"]
     acceptance = {slot: manifest[slot]["acceptance_datetime"] for slot in slots}
     submissions = {path.stem.removeprefix("CIK"): json.loads(path.read_text(encoding="utf-8"))
                    for path in sorted((ANNOTATION / SUBMISSIONS).glob("CIK*.json"))}
     store = Store(str(args.db))
-    counts = load(store, slots, acceptance, args.ingested_at or datetime.now(timezone.utc).replace(microsecond=0), submissions)
+    links_sha256 = hashlib.sha256(raw).hexdigest()
+    counts = load(store, slots, acceptance, args.ingested_at or datetime.now(timezone.utc).replace(microsecond=0), submissions,
+                  links_sha256=links_sha256)
     print(f"links read: {sum(len(s['links']) for s in slots.values())}")
+    print(f"links file sha256: {links_sha256}")
     for key in sorted(counts):
         print(f"{key}: {counts[key]}")
     print(f"wrote {args.db}")

@@ -81,6 +81,19 @@ class ResumeTest(unittest.TestCase):
         self.run_pass(again)
         self.assertEqual(again.seen, ["b_2014"])
 
+    def test_each_filing_records_the_rules_that_extracted_it_resumed_ones_too(self):
+        from linkgraph.annotation.relations_sheet import rules_sha256
+        with self.assertRaises(RuntimeError):
+            self.run_pass(Processor(fail_on="b_2014"))
+        lines = self.partial.read_text().splitlines()
+        first = json.loads(lines[1])
+        del first["result"]["extraction"]       # a filing saved before the field
+        self.partial.write_text("\n".join([lines[0], json.dumps(first)]) + "\n")
+        self.run_pass(Processor())
+        saved = json.loads((self.root / "l.json").read_text())
+        self.assertEqual({slot: entry["extraction"] for slot, entry in saved.items()},
+                         {slot: {"extractor": "rules", "rules_sha256": rules_sha256()} for slot in ("a_2014", "b_2014", "c_2014")})
+
     def test_results_of_other_rules_are_not_mixed_in(self):
         self.partial.write_text(json.dumps({"rules_sha256": "0" * 64}) + "\n", encoding="utf-8")
         with self.assertRaises(SystemExit):
