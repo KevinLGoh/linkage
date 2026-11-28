@@ -3,14 +3,17 @@
 One canonical relationship collects many assertions, each from one document. Documents and assertions are written once:
 the database refuses to update or delete them, so a correction or termination is a new assertion. Every derived value
 (status, last confirmation, evidence count, exposure) is computed at query time from the assertions whose document was
-available by the cutoff, so a historical query cannot see later evidence."""
+available by the cutoff, so a historical query cannot see later evidence. Check outcomes and what extracted each document's
+links sit in tables of their own, also written once; no query of state reads them."""
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta, timezone
 from itertools import groupby
+from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
 EASTERN = ZoneInfo("America/New_York")
@@ -44,6 +47,44 @@ CREATE TRIGGER documents_fixed_d BEFORE DELETE ON documents BEGIN SELECT RAISE(A
 CREATE TRIGGER assertions_fixed_u BEFORE UPDATE ON assertions BEGIN SELECT RAISE(ABORT, 'assertions are written once'); END;
 CREATE TRIGGER assertions_fixed_d BEFORE DELETE ON assertions BEGIN SELECT RAISE(ABORT, 'assertions are written once'); END;
 """
+
+CHECKS = ("source", "semantic", "entity", "temporal")
+OUTCOMES = ("pass", "fail", "not_checked")
+RECORDED = ("extraction", "load")
+
+# Tables added after SCHEMA. A graph built before them lacks them, so a writer creates them when it first writes and every
+# reader treats an absent table as nothing stored. Each statement runs on its own, inside the caller's transaction.
+CHECK_TABLES = (
+    "CREATE TABLE IF NOT EXISTS check_outcomes ("
+    " id INTEGER PRIMARY KEY, assertion_id INTEGER NOT NULL REFERENCES assertions(id),"
+    " check_name TEXT NOT NULL CHECK (check_name IN ('source','semantic','entity','temporal')), ruleset TEXT NOT NULL,"
+    " outcome TEXT NOT NULL CHECK (outcome IN ('pass','fail','not_checked')), reasons TEXT NOT NULL,"
+    " model TEXT, prompt_version TEXT, inputs_sha256 TEXT, checked_at TEXT NOT NULL,"
+    " CHECK (CASE WHEN check_name = 'semantic' THEN model IS NOT NULL AND prompt_version IS NOT NULL"
+    " ELSE model IS NULL AND prompt_version IS NULL END))",
+    "CREATE UNIQUE INDEX IF NOT EXISTS check_outcomes_once ON check_outcomes"
+    " (assertion_id, check_name, ruleset, coalesce(model, ''), coalesce(prompt_version, ''))",
+    "CREATE TRIGGER IF NOT EXISTS check_outcomes_fixed_u BEFORE UPDATE ON check_outcomes"
+    " BEGIN SELECT RAISE(ABORT, 'check outcomes are written once'); END",
+    "CREATE TRIGGER IF NOT EXISTS check_outcomes_fixed_d BEFORE DELETE ON check_outcomes"
+    " BEGIN SELECT RAISE(ABORT, 'check outcomes are written once'); END",
+)
+EXTRACTION_TABLES = (
+    "CREATE TABLE IF NOT EXISTS document_extractions ("
+    " document_id TEXT PRIMARY KEY REFERENCES documents(id), extractor TEXT, rules_sha256 TEXT, code_tag TEXT,"
+    " recorded TEXT NOT NULL CHECK (recorded IN ('extraction','load')), links_sha256 TEXT, recorded_at TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS assertion_models ("
+    " assertion_id INTEGER PRIMARY KEY REFERENCES assertions(id), model TEXT, prompt_version TEXT,"
+    " CHECK (model IS NOT NULL OR prompt_version IS NOT NULL))",
+    "CREATE TRIGGER IF NOT EXISTS document_extractions_fixed_u BEFORE UPDATE ON document_extractions"
+    " BEGIN SELECT RAISE(ABORT, 'extraction identity is written once'); END",
+    "CREATE TRIGGER IF NOT EXISTS document_extractions_fixed_d BEFORE DELETE ON document_extractions"
+    " BEGIN SELECT RAISE(ABORT, 'extraction identity is written once'); END",
+    "CREATE TRIGGER IF NOT EXISTS assertion_models_fixed_u BEFORE UPDATE ON assertion_models"
+    " BEGIN SELECT RAISE(ABORT, 'extraction identity is written once'); END",
+    "CREATE TRIGGER IF NOT EXISTS assertion_models_fixed_d BEFORE DELETE ON assertion_models"
+    " BEGIN SELECT RAISE(ABORT, 'extraction identity is written once'); END",
+)
 
 
 def _iso(moment: datetime) -> str:
@@ -95,6 +136,110 @@ class Provenance:
     narrative_id: str | None = None
     jurisdiction: str | None = None
     source_check: bool | None = None
+
+
+@dataclass(frozen=True)
+class CheckOutcome:
+    """One check's outcome for one assertion under one ruleset, written once. A later ruleset of the same check adds
+    outcomes beside the earlier ones and replaces none. The last three fields are read from the assertion, never written."""
+    assertion_id: int
+    check: str                        # source, semantic, entity or temporal
+    ruleset: str
+    outcome: str                      # pass, fail or not_checked
+    reasons: tuple[str, ...]
+    model: str | None = None          # the semantic check's model and prompt version; no other check has them
+    prompt_version: str | None = None
+    inputs_sha256: str | None = None  # what the check read besides the graph, such as the entity check's dated names
+    checked_at: str = ""
+    relationship_id: int | None = None
+    document_id: str | None = None
+    available_at: str | None = None
+
+
+@dataclass(frozen=True)
+class Extraction:
+    """What extracted one document's links. `recorded` says where each value came from: the link file, written when the
+    links were extracted, or the loader, which can say only what was present when it loaded them, not what ran."""
+    extractor: str | None = None      # rules, or an arm of extract/arm_tags.py; None when nothing says
+    rules_sha256: str | None = None   # SHA-256 of extract/rules.py
+    code_tag: str | None = None       # the arm's code tag from extract/arm_tags.py; the rules extractor has none
+    recorded: str = "load"            # extraction or load
+    links_sha256: str | None = None   # SHA-256 of the link file loaded; None when the links came from no file
+
+
+def has_table(db: sqlite3.Connection, name: str) -> bool:
+    return db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone() is not None
+
+
+def _create(db: sqlite3.Connection, statements: tuple[str, ...]) -> None:
+    for statement in statements:
+        db.execute(statement)
+
+
+def write_check_outcomes(db: sqlite3.Connection, outcomes: Iterable[CheckOutcome]) -> int:
+    """Write outcomes in the caller's transaction, creating the table if absent; the caller commits. Returns how many.
+
+    Raises:
+        ValueError: the graph already holds outcomes of one of these checks under the same ruleset (and, for the semantic
+            check, model and prompt version), so a rerun never adds to or mixes with an earlier run."""
+    rows = list(outcomes)
+    _create(db, CHECK_TABLES)
+    for check, ruleset, model, prompt in sorted({(o.check, o.ruleset, o.model or "", o.prompt_version or "") for o in rows}):
+        if db.execute("SELECT 1 FROM check_outcomes WHERE check_name = ? AND ruleset = ? AND coalesce(model, '') = ? "
+                      "AND coalesce(prompt_version, '') = ? LIMIT 1", (check, ruleset, model, prompt)).fetchone():
+            raise ValueError(f"{check} outcomes of ruleset {ruleset} are already stored; they are written once")
+    db.executemany(
+        "INSERT INTO check_outcomes (assertion_id, check_name, ruleset, outcome, reasons, model, prompt_version, "
+        "inputs_sha256, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [(o.assertion_id, o.check, o.ruleset, o.outcome, json.dumps(list(o.reasons)), o.model, o.prompt_version,
+          o.inputs_sha256, o.checked_at) for o in rows])
+    return len(rows)
+
+
+def read_check_outcomes(db: sqlite3.Connection, cutoff: datetime, *, assertion_id: int | None = None,
+                        relationship_id: int | None = None) -> list[CheckOutcome]:
+    """The stored outcomes of one assertion, or of every assertion of one relationship, whose document was available by
+    the cutoff: an outcome is seen exactly when its assertion is. When it was checked is not filtered on. Empty for a
+    graph without the table.
+
+    Raises:
+        ValueError: not exactly one of `assertion_id` and `relationship_id` is given."""
+    if (assertion_id is None) == (relationship_id is None):
+        raise ValueError("name one assertion or one relationship")
+    if not has_table(db, "check_outcomes"):
+        return []
+    rows = db.execute(
+        "SELECT c.assertion_id, c.check_name, c.ruleset, c.outcome, c.reasons, c.model, c.prompt_version, c.inputs_sha256, "
+        "c.checked_at, a.relationship_id, a.document_id, d.available_at FROM check_outcomes c "
+        "JOIN assertions a ON a.id = c.assertion_id JOIN documents d ON d.id = a.document_id "
+        f"WHERE d.available_at <= ? AND {'a.id' if assertion_id is not None else 'a.relationship_id'} = ? "
+        "ORDER BY c.assertion_id, c.check_name, c.ruleset, c.id",
+        (_iso(cutoff), assertion_id if assertion_id is not None else relationship_id)).fetchall()
+    return [CheckOutcome(r[0], r[1], r[2], r[3], tuple(json.loads(r[4])), *r[5:]) for r in rows]
+
+
+def extraction_identity(db: sqlite3.Connection) -> dict[str, Any] | None:
+    """What the graph stores about how its links were extracted: each distinct identity with its number of documents, the
+    documents with none, and the models and prompt versions LLM links carried. None when the graph has no such table,
+    because it was built before extraction identity was stored."""
+    if not has_table(db, "document_extractions"):
+        return None
+    identities = [dict(zip(("extractor", "rules_sha256", "code_tag", "recorded", "links_sha256", "documents"), row))
+                  for row in db.execute("SELECT extractor, rules_sha256, code_tag, recorded, links_sha256, COUNT(*) "
+                                        "FROM document_extractions GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5")]
+    documents = db.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+    without = db.execute("SELECT COUNT(*) FROM documents d LEFT JOIN document_extractions e ON e.document_id = d.id "
+                         "WHERE e.document_id IS NULL").fetchone()[0]
+    llm = db.execute("SELECT COUNT(*) FROM assertions WHERE method = 'llm'").fetchone()[0]
+    models, unmodelled = [], llm
+    if has_table(db, "assertion_models"):
+        models = [dict(zip(("model", "prompt_version", "assertions"), row))
+                  for row in db.execute("SELECT model, prompt_version, COUNT(*) FROM assertion_models GROUP BY 1, 2 "
+                                        "ORDER BY 1, 2")]
+        unmodelled = db.execute("SELECT COUNT(*) FROM assertions a LEFT JOIN assertion_models m ON m.assertion_id = a.id "
+                                "WHERE a.method = 'llm' AND m.assertion_id IS NULL").fetchone()[0]
+    return {"documents": documents, "documents_without_identity": without, "identities": identities,
+            "llm_assertions": llm, "models": models, "llm_assertions_without_model": unmodelled}
 
 
 _VISIBLE = ("SELECT a.relationship_id, a.id, a.kind, a.supersedes, a.valid_from, a.valid_to, a.exposure, a.source_status, "
@@ -173,6 +318,30 @@ class Store:
              source.method, source.role, source.source_status, source.raw_issuer, source.raw_counterparty,
              source.narrative_id, source.jurisdiction, None if source.source_check is None else int(source.source_check)))
         return int(cursor.lastrowid)
+
+    def record_extraction(self, document_id: str, extraction: Extraction, recorded_at: datetime) -> None:
+        """Write once what extracted one document's links, creating the tables if absent."""
+        if extraction.recorded not in RECORDED:
+            raise ValueError(f"recorded must be one of {RECORDED}")
+        _create(self.db, EXTRACTION_TABLES)
+        self.db.execute("INSERT INTO document_extractions VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (document_id, extraction.extractor, extraction.rules_sha256, extraction.code_tag,
+                         extraction.recorded, extraction.links_sha256, _iso(recorded_at)))
+
+    def record_model(self, assertion_id: int, model: str | None, prompt_version: str | None) -> None:
+        """Write once the model and prompt version an LLM link carried, creating the tables if absent."""
+        _create(self.db, EXTRACTION_TABLES)
+        self.db.execute("INSERT INTO assertion_models VALUES (?, ?, ?)", (assertion_id, model, prompt_version))
+
+    def record_check_outcomes(self, outcomes: Iterable[CheckOutcome]) -> int:
+        return write_check_outcomes(self.db, outcomes)
+
+    def check_outcomes(self, cutoff: datetime, *, assertion_id: int | None = None,
+                       relationship_id: int | None = None) -> list[CheckOutcome]:
+        return read_check_outcomes(self.db, cutoff, assertion_id=assertion_id, relationship_id=relationship_id)
+
+    def extraction_identity(self) -> dict[str, Any] | None:
+        return extraction_identity(self.db)
 
     def state(self, relationship_id: int, cutoff: datetime) -> State:
         visible = self.db.execute(_VISIBLE.format("AND a.relationship_id = ?"), (_iso(cutoff), relationship_id)).fetchall()

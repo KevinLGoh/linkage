@@ -6,7 +6,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 from linkgraph.store import Store, available_from_acceptance, next_session_open
-from linkgraph.store.temporal import _VISIBLE, EASTERN, Provenance
+from linkgraph.store.temporal import _VISIBLE, EASTERN, CheckOutcome, Extraction, Provenance, has_table
 
 
 def at(text: str) -> datetime:
@@ -175,6 +175,87 @@ class ProvenanceTest(Fixture):
             self.store.assert_(self.link, doc, "asserts", "A supplies B", provenance=Provenance(method="guess"))
         with self.assertRaises(sqlite3.IntegrityError):
             self.store.assert_(self.link, doc, "asserts", "A supplies B", confidence=1.5)
+
+
+class CheckOutcomeTest(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.early = self.store.assert_(self.link, self.filing("d2022", "2022-01-15"), "asserts", "A supplies B")
+        self.late = self.store.assert_(self.link, self.filing("d2024", "2024-01-15"), "asserts", "A supplies B")
+
+    def outcome(self, assertion: int, check: str = "entity", ruleset: str = "entity_v1", outcome: str = "pass",
+                **extra) -> CheckOutcome:
+        return CheckOutcome(assertion, check, ruleset, outcome, ("name_in_quote",), checked_at="2026-11-28T00:00:00+00:00",
+                            **extra)
+
+    def test_a_graph_without_the_table_reads_as_no_outcomes_and_is_not_changed_by_reading(self):
+        self.assertEqual(self.store.check_outcomes(at("2030-01-01"), relationship_id=self.link), [])
+        self.assertFalse(has_table(self.store.db, "check_outcomes"))
+
+    def test_an_outcome_is_seen_only_once_its_assertion_is(self):
+        self.store.record_check_outcomes([self.outcome(self.early), self.outcome(self.late, outcome="fail")])
+        self.assertEqual([o.assertion_id for o in self.store.check_outcomes(at("2023-01-01"), relationship_id=self.link)],
+                         [self.early])
+        found = self.store.check_outcomes(at("2025-01-01"), assertion_id=self.late)
+        self.assertEqual([(o.outcome, o.reasons, o.document_id, o.available_at) for o in found],
+                         [("fail", ("name_in_quote",), "d2024", "2024-01-15T00:00:00+00:00")])
+        self.assertEqual(self.store.check_outcomes(at("2023-01-01"), assertion_id=self.late), [])
+        with self.assertRaises(ValueError):
+            self.store.check_outcomes(at("2025-01-01"))
+
+    def test_outcomes_are_written_once_and_a_new_ruleset_adds_beside_the_old(self):
+        self.store.record_check_outcomes([self.outcome(self.early)])
+        with self.assertRaisesRegex(ValueError, "already stored"):
+            self.store.record_check_outcomes([self.outcome(self.late)])
+        with self.assertRaisesRegex(sqlite3.DatabaseError, "written once"):
+            self.store.db.execute("UPDATE check_outcomes SET outcome = 'fail'")
+        with self.assertRaisesRegex(sqlite3.DatabaseError, "written once"):
+            self.store.db.execute("DELETE FROM check_outcomes")
+        self.store.record_check_outcomes([self.outcome(self.early, ruleset="entity_v2", outcome="fail")])
+        found = self.store.check_outcomes(at("2025-01-01"), assertion_id=self.early)
+        self.assertEqual([(o.ruleset, o.outcome) for o in found], [("entity_v1", "pass"), ("entity_v2", "fail")])
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.store.record_check_outcomes([self.outcome(self.early, "temporal", "t1"), self.outcome(self.early, "temporal", "t1")])
+
+    def test_only_a_semantic_outcome_has_a_model_and_it_needs_its_prompt_version(self):
+        self.store.record_check_outcomes([self.outcome(self.early, "semantic", "code-ec04f5aff621", model="m1",
+                                                       prompt_version="verify_v1")])
+        self.store.record_check_outcomes([self.outcome(self.early, "semantic", "code-ec04f5aff621", model="m2",
+                                                       prompt_version="verify_v1")])
+        self.assertEqual(len(self.store.check_outcomes(at("2025-01-01"), assertion_id=self.early)), 2)
+        for bad in (self.outcome(self.late, "semantic", "s", model="m1"), self.outcome(self.late, model="m1"),
+                    self.outcome(self.late, outcome="maybe"), self.outcome(self.late, "llm_check", "x")):
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.store.record_check_outcomes([bad])
+
+
+class ExtractionIdentityTest(Fixture):
+    def test_a_graph_without_the_tables_stores_none(self):
+        self.assertIsNone(self.store.extraction_identity())
+
+    def test_identity_is_counted_by_document_and_written_once(self):
+        self.filing("d1", "2022-01-15")
+        self.filing("d2", "2023-01-15")
+        self.store.record_extraction("d1", Extraction("rules", "r" * 64, None, "extraction", "l" * 64), at("2026-11-28"))
+        claim = self.store.assert_(self.link, "d2", "asserts", "A supplies B", provenance=Provenance(method="llm"))
+        self.store.record_model(claim, "some-model", "relations_v1")
+        found = self.store.extraction_identity()
+        self.assertEqual((found["documents"], found["documents_without_identity"], found["llm_assertions"],
+                          found["llm_assertions_without_model"]), (2, 1, 1, 0))
+        self.assertEqual(found["identities"], [{"extractor": "rules", "rules_sha256": "r" * 64, "code_tag": None,
+                                                "recorded": "extraction", "links_sha256": "l" * 64, "documents": 1}])
+        self.assertEqual(found["models"], [{"model": "some-model", "prompt_version": "relations_v1", "assertions": 1}])
+        for table in ("document_extractions", "assertion_models"):
+            with self.assertRaisesRegex(sqlite3.DatabaseError, "written once"):
+                self.store.db.execute(f"DELETE FROM {table}")
+            with self.assertRaisesRegex(sqlite3.DatabaseError, "written once"):
+                self.store.db.execute(f"UPDATE {table} SET rowid = rowid")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.store.record_extraction("d1", Extraction("rules"), at("2026-11-28"))
+        with self.assertRaises(ValueError):
+            self.store.record_extraction("d2", Extraction("rules", recorded="later"), at("2026-11-28"))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.store.record_model(claim, None, None)
 
 
 class SnapshotTest(unittest.TestCase):
