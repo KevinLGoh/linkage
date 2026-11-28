@@ -23,7 +23,8 @@ if np is not None:
     from linkgraph.research.evaluate import Variant, evaluate
     from linkgraph.research.relations import Study
     from linkgraph.research.synthetic import synthetic_market
-    from linkgraph.store.temporal import Store
+    from linkgraph.store.temporal import Extraction, Store
+    from linkgraph.validation.records import digest_of
     from linkgraph.validation import manifest as manifests
     from linkgraph.validation.manifest import (create_manifest, extraction_declarations, manifest_problems,
                                                pipeline_sources, read_manifest, verify_manifest)
@@ -152,6 +153,51 @@ class Synthetic(unittest.TestCase):
         self.case.criteria.write_text(json.dumps(saved, indent=2))      # same criteria, other bytes
         self.assertIn("the selection criteria file changed", self.problems())
 
+    def test_a_graph_that_stores_no_extraction_identity_is_reported_so(self):
+        pinned = read_manifest(self.case.manifest).record["graph_extraction"]
+        self.assertIsNone(pinned["conventional"])
+        self.assertEqual(pinned["extracted"], {"stored": False, "statements": [manifests.NO_IDENTITY]})
+
+    def with_identity(self, name: str) -> "Study":
+        study = file_study(self.market, self.case.folder / name)
+        documents = [row[0] for row in study.extracted.db.execute("SELECT id FROM documents ORDER BY id")]
+        for document in documents:
+            study.extracted.record_extraction(document, Extraction("rules", "0" * 64, None, "load", "1" * 64),
+                                              datetime(2026, 11, 28, tzinfo=timezone.utc))
+        study.extracted.db.commit()
+        return study
+
+    def test_the_stored_extraction_identity_is_pinned_and_a_change_to_it_fails(self):
+        study = self.with_identity("identified.sqlite")
+        made = self.case.freeze(study, name="second.json")
+        pinned = made.record["graph_extraction"]["extracted"]
+        self.assertTrue(pinned["stored"])
+        self.assertEqual([(i["extractor"], i["rules_sha256"], i["recorded"]) for i in pinned["identities"]],
+                         [("rules", "0" * 64, "load")])
+        self.assertEqual(pinned["statements"], [manifests.AT_LOAD])
+        self.assertEqual(manifest_problems(made.path, study=study)[1], [])
+        when = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        study.extracted.document("late", when, when, when, availability_observed=False)
+        study.extracted.record_extraction("late", Extraction("hybrid", "2" * 64, "code-000000000000", "extraction"), when)
+        study.extracted.db.commit()
+        found = manifest_problems(made.path, study=study)[1]
+        self.assertIn("the extracted graph's stored extraction identity differs from the manifest's", found)
+        self.assertIn("the study's graph extraction identity is not the one the manifest pinned", found)
+
+    def test_another_graph_with_another_identity_in_the_study_fails(self):
+        self.assertNotIn("the study's graph extraction identity is not the one the manifest pinned",
+                         self.problems(self.study))
+        self.assertIn("the study's graph extraction identity is not the one the manifest pinned",
+                      self.problems(replace(self.study, extracted=self.with_identity("other.sqlite").extracted)))
+
+    def test_a_manifest_from_before_graph_extraction_was_pinned_fails(self):
+        record = json.loads(self.case.manifest.read_text())
+        del record["digest"], record["graph_extraction"]
+        older = self.case.folder / "older.json"
+        older.write_text(json.dumps({**record, "digest": digest_of(record)}))
+        self.assertIn("the manifest pins no graph extraction identity; it was made before graphs stored one",
+                      manifest_problems(older)[1])
+
     def test_a_study_on_another_panel_is_refused(self):
         other = Study(replace(self.study.panel, source="another made-up source", synthetic=True), self.study.securities,
                       extracted=self.study.extracted)
@@ -226,6 +272,7 @@ class RealPackage(unittest.TestCase):
         self.assertEqual(found["files"]["extract/llm_arm.py"]["PROMPT_VERSION"], "relations_v1")
         self.assertEqual(found["files"]["extract/llm_arm.py"]["MAX_OUTPUT"], 1200)
         self.assertIn("--model", found["not_recorded"][0])
+        self.assertIn("graph_extraction", found["not_recorded"][3])
 
 
 if __name__ == "__main__":

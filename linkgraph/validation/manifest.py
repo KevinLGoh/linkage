@@ -18,6 +18,8 @@ A manifest pins:
   refuses creation and fails verification; one not installed is recorded as such, since the pipeline cannot be using it;
 - what the code declares about the extraction model and prompt, and a plain statement of what it does not;
 - the graph each store of the study holds, and the database file behind it;
+- what each graph stores about the extraction that built it (`graph_extraction`): extractor, rules hash, code tag, link
+  file hash, and the models and prompt versions of LLM links, or a plain statement that the graph stores none;
 - the variant log as a prefix: its bytes when the manifest is made. After it the log may hold only this manifest's
   Phase 3 run, written by `final.final_test` as its result line and a marker line; any other line fails verification;
 - the selection criteria file and digest, the selection, and `spec.FROZEN`.
@@ -30,6 +32,7 @@ from __future__ import annotations
 import ast
 import json
 import re
+import sqlite3
 from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
@@ -38,7 +41,7 @@ from typing import Any, Iterable, Sequence
 from ..core.errors import LinkgraphError
 from ..research import spec
 from ..research.relations import Study
-from ..store.temporal import Store
+from ..store.temporal import Store, extraction_identity
 from .records import digest_of, file_sha256, sha256, stamp, utc_now, write_new
 from .selection import MARKER, Selection, load_criteria, log_lines, reads
 
@@ -61,8 +64,13 @@ NOT_RECORDED = (
     "and is written only into run file names under annotation/labels/runs and the 'model' field of cached answers.",
     "No sampling setting (temperature, top_p, seed) is set anywhere; requests take the provider's defaults.",
     "A provider can change the weights behind a model id; nothing here can pin them.",
-    "The graph database records each assertion's method (text, table, xbrl, ex21, llm) but no model or prompt version.",
+    "The graph database records each assertion's method (text, table, xbrl, ex21, llm). What extracted its links is pinned "
+    "under graph_extraction only as far as the graph stores it, and a graph built before that was stored holds none.",
 )
+NO_IDENTITY = ("This graph stores no extraction identity: nothing in it says which extractor, rules, code, model or prompt "
+               "produced its links.")
+AT_LOAD = ("Some of this graph's extraction identity was recorded when the graph was loaded, not when its links were "
+           "extracted: it names the rules present at load, which need not be the rules that ran.")
 SYNTHETIC_STATEMENT = "Synthetic study, made up to test the code: this manifest freezes no research result."
 _PIN = re.compile(r"^\s*([A-Za-z0-9_.\-]+)\s*==\s*([^\s#;]+)")
 
@@ -257,6 +265,37 @@ def graph_digests(study: Study) -> dict[str, Any]:
     return found
 
 
+def identity_of(db: sqlite3.Connection) -> dict[str, Any]:
+    """The graph's stored extraction identity, with plain statements of what it lacks."""
+    found = extraction_identity(db)
+    if found is None:
+        return {"stored": False, "statements": [NO_IDENTITY]}
+    statements = []
+    if not found["identities"]:
+        statements.append(NO_IDENTITY)
+    if any(identity["recorded"] == "load" for identity in found["identities"]):
+        statements.append(AT_LOAD)
+    if found["documents_without_identity"]:
+        statements.append(f"{found['documents_without_identity']} document(s) have no extraction identity.")
+    if found["llm_assertions_without_model"]:
+        statements.append(f"{found['llm_assertions_without_model']} LLM assertion(s) carry no model or prompt version.")
+    return {"stored": True, **found, "statements": statements}
+
+
+def graph_extraction(study: Study) -> dict[str, Any]:
+    """For each store of the study, what it stores about the extraction that built its links."""
+    return {name: None if getattr(study, name) is None else identity_of(getattr(study, name).db)
+            for name in ("conventional", "extracted")}
+
+
+def _file_extraction(file: str) -> dict[str, Any]:
+    db = sqlite3.connect(f"{Path(file).resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        return identity_of(db)
+    finally:
+        db.close()
+
+
 def log_prefix(log: str | Path) -> dict[str, Any]:
     data = Path(log).read_bytes() if Path(log).exists() else b""
     if data and not data.endswith(b"\n"):
@@ -322,7 +361,8 @@ def create_manifest(path: str | Path, study: Study, selection: Selection, *, cri
         raise LinkgraphError("manifest: a real study's graph must be a database file the verifier can read again")
     record = {"kind": "linkgraph freeze manifest", "created_at": stamp(utc_now()), "synthetic": synthetic,
               "statements": [SYNTHETIC_STATEMENT] if synthetic else [], "spec_frozen": spec.FROZEN,
-              "panel_source": study.panel.source, **parts, "graphs": graphs, "log": log_prefix(log),
+              "panel_source": study.panel.source, **parts, "graphs": graphs,
+              "graph_extraction": graph_extraction(study), "log": log_prefix(log),
               "criteria": {"path": saved.path, "digest": saved.digest, "file_sha256": saved.file_sha256,
                            "saved_at": saved.saved_at},
               "selection": selection.record()}
@@ -409,10 +449,19 @@ def manifest_problems(path: str | Path, *, study: Study | None = None) -> tuple[
     for name, version in installed["installed"].items():
         if pins["installed"].get(name) != version:
             problems.append(f"{name} is installed at {version}, not {pins['installed'].get(name)} as when frozen")
+    pinned_extraction = record.get("graph_extraction")
+    if pinned_extraction is None:
+        problems.append("the manifest pins no graph extraction identity; it was made before graphs stored one")
     for name, found in record["graphs"].items():
         if found and found["file"] and (not Path(found["file"]).is_file()
                                          or file_sha256(found["file"]) != found["file_sha256"]):
             problems.append(f"the {name} graph database {found['file']} changed")
+        if found and found["file"] and pinned_extraction is not None and Path(found["file"]).is_file():
+            try:
+                if _file_extraction(found["file"]) != pinned_extraction.get(name):
+                    problems.append(f"the {name} graph's stored extraction identity differs from the manifest's")
+            except sqlite3.Error as error:
+                problems.append(f"the {name} graph's extraction identity cannot be read: {error}")
     if study is not None:
         if study.panel.synthetic != manifest.synthetic:
             problems.append("the study's panel is synthetic and the manifest's is not, or the other way round")
@@ -421,6 +470,8 @@ def manifest_problems(path: str | Path, *, study: Study | None = None) -> tuple[
                 problems.append("the study's graph is not the one the manifest pinned")
         except LinkgraphError as error:
             problems.append(str(error))
+        if pinned_extraction is not None and graph_extraction(study) != pinned_extraction:
+            problems.append("the study's graph extraction identity is not the one the manifest pinned")
     problems += phase_3_result(manifest)[1]
     criteria = record["criteria"]
     try:
