@@ -78,5 +78,5 @@ complete run.
 
 - [ ] Fields marked **WRDS** filled from the checks under `FEASIBILITY.md` item 1
 - [ ] The E2 source confirmed, or the narrower benchmark adopted and the limit stated
-- [ ] Extraction precision and recall from the labelled sheet, to decide whether E3 and E5 use rules, the LLM or both
+- [ ] Extraction precision and recall from the sheets already labelled (`FEASIBILITY.md`), to decide whether E3 and E5 use rules, the LLM or both. No further sheet is labelled (`PLAN.md`, second amendment)
 - [ ] Sign-off by the project owner

@@ -2,6 +2,8 @@
 
 Started 27 November 2026 · KG
 
+**Labelling stopped on 28 November 2026** ([`PLAN.md`](PLAN.md), second amendment). This file is kept as the definition of the labels already made: the three relationship sheets and the resolution sheet scored in [`FEASIBILITY.md`](FEASIBILITY.md). Nothing more is labelled under it.
+
 This file defines the relationships that Phase 0 and Phase 1 label, and how to label them. The labels measure extraction
 precision and recall (see [`PLAN.md`](PLAN.md), Annotation). The first set is about 150 passages from the semiconductor
 corpus in [`FEASIBILITY.md`](FEASIBILITY.md): 167 rows.
@@ -109,5 +111,5 @@ Rules changed from now on are tuned on development rows only.
 
 ## Second annotator
 
-The plan asks for a second annotator on a subset. Labels by anyone else go in a separate file with the same columns, and
+The plan asked for a second annotator on a subset. Its second amendment removed that, and none reviewed any row. Had there been one: labels by anyone else go in a separate file with the same columns, and
 `check_relations --compare OTHER.csv` reports where the two disagree. Disagreements are kept, not resolved silently.
