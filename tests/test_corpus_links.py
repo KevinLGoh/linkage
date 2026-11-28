@@ -92,12 +92,19 @@ class ResumeTest(unittest.TestCase):
         self.run_pass(Processor())
         saved = json.loads((self.root / "l.json").read_text())
         self.assertEqual({slot: entry["extraction"] for slot, entry in saved.items()},
-                         {slot: {"extractor": "rules", "rules_sha256": rules_sha256()} for slot in ("a_2014", "b_2014", "c_2014")})
+                         {slot: {"extractor": "rules", "rules_sha256": rules_sha256(), "index": "source_index_v2",
+                                 "passages": "passages_v1"} for slot in ("a_2014", "b_2014", "c_2014")})
 
     def test_results_of_other_rules_are_not_mixed_in(self):
-        self.partial.write_text(json.dumps({"rules_sha256": "0" * 64}) + "\n", encoding="utf-8")
+        self.partial.write_text(json.dumps({**corpus_links._identity(), "rules_sha256": "0" * 64}) + "\n", encoding="utf-8")
         with self.assertRaises(SystemExit):
             self.run_pass(Processor())
+
+    def test_results_with_passage_ids_of_another_index_are_not_mixed_in(self):
+        for header in ({**corpus_links._identity(), "index": "source_index_v1"}, {"rules_sha256": corpus_links._identity()["rules_sha256"]}):
+            self.partial.write_text(json.dumps(header) + "\n", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                self.run_pass(Processor())
 
 
 if __name__ == "__main__":

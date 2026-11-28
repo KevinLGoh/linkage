@@ -27,6 +27,8 @@ from .. import pipeline, validate
 from ..extract import hybrid, llm_arm, rules
 from ..extract.subsidiaries import subsidiaries
 from ..extract.tables import customer_tables
+from ..parsing.model import INDEX
+from ..parsing.passages import RULESET
 from .check_truth import document_text, squeeze
 from ..store.temporal import EASTERN, available_from_acceptance
 from .fetch_semis import MANIFEST_NAME
@@ -166,13 +168,20 @@ def economics(filings: dict[str, Any], output_per_request: int = 300, output_per
     return out
 
 
+def _identity() -> dict[str, str]:
+    """What a filing's result depends on beside its bytes: the rules that extract, and the index and passage ruleset its
+    `narrative_id`s are ids of."""
+    return {"rules_sha256": rules_sha256(), "index": INDEX, "passages": RULESET}
+
+
 def _resume(partial: Path) -> dict[str, Any]:
-    """Filings finished by an earlier run, from its partial file. Results from other rules are refused, never mixed in."""
+    """Filings finished by an earlier run, from its partial file. Results from other rules, or with passage ids of another
+    index, are refused, never mixed in."""
     if not partial.exists():
         return {}
     header, *lines = partial.read_text(encoding="utf-8").splitlines()
-    if json.loads(header).get("rules_sha256") != rules_sha256():
-        raise SystemExit(f"{partial} was written by other rules; delete it to start again")
+    if json.loads(header) != _identity():
+        raise SystemExit(f"{partial} was written by other rules or on another index; delete it to start again")
     done = {}
     for line in lines:
         try:
@@ -204,9 +213,9 @@ def run(root: Path, manifest_name: str, links_name: str, process: Any = filing_l
     # Both holdouts: the first one's businesses and the prototype registrants kept for the fresh one.
     held = holdout_businesses() | fresh_businesses()
     partial = root / f"{links_name}.partial.jsonl"
-    # Each filing records the rules that extracted it, for the graph loader. Resumed filings were made by the same rules:
-    # `_resume` refuses a partial file written by others.
-    extraction = {"extractor": "rules", "rules_sha256": rules_sha256()}
+    # Each filing records what extracted it, for the graph loader, and the index its passage ids are of. Resumed filings
+    # were made by the same: `_resume` refuses a partial file written by others.
+    extraction = {"extractor": "rules", **_identity()}
     filings = _resume(partial)
     for result in filings.values():
         result.setdefault("extraction", dict(extraction))
@@ -214,7 +223,7 @@ def run(root: Path, manifest_name: str, links_name: str, process: Any = filing_l
     if filings:
         print(f"Resuming: {len(filings)} filing(s) already done in {partial}", flush=True)
     else:
-        partial.write_text(json.dumps({"rules_sha256": rules_sha256()}) + "\n", encoding="utf-8")
+        partial.write_text(json.dumps(_identity()) + "\n", encoding="utf-8")
     with partial.open("a", encoding="utf-8") as saved:
         for slot, entry in sorted(manifest["slots"].items()):
             if entry.get("status") != "ok" or slot in filings:
