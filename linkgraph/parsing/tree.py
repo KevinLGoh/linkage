@@ -96,6 +96,28 @@ def _library() -> tuple[Any, Any]:
     return etree, html
 
 
+def _inside_envelope(content: bytes) -> tuple[re.Match[bytes] | None, re.Match[bytes] | None, bytes]:
+    """The envelope's opening and closing, if the document has one, and the bytes that are parsed: the document inside
+    it, without the end tags that would stop the parser early.
+
+    Raises:
+        LinkgraphError: the document starts with an envelope in a form this does not read.
+    """
+    opening = _ENVELOPE.match(content)
+    if opening is None and _ENVELOPE_START.match(content):
+        raise LinkgraphError("the document starts with SEC's <DOCUMENT> envelope, but not in the form this reads, so it is not "
+                             "read: parsed with the envelope, the styles set on the document's <body> would be lost unnoticed")
+    closing = _ENVELOPE_END.search(content) if opening else None
+    inner = content[opening.end():closing.start() if closing else len(content)] if opening else content
+    return opening, closing, _ENDS_DOCUMENT.sub(b"", inner)
+
+
+def document_text(content: bytes) -> str:
+    """The document as the index parses it, decoded: for a second reader that must see the same document, since it too
+    would stop at an early </html>."""
+    return _inside_envelope(content)[2].decode(decode(content)[1])
+
+
 def build_tree(content: bytes) -> Element:
     """The tree of one document's bytes, as SEC serves them less its delivery script.
 
@@ -104,13 +126,7 @@ def build_tree(content: bytes) -> Element:
     """
     etree, html = _library()
     _, encoding = decode(content)
-    opening = _ENVELOPE.match(content)
-    if opening is None and _ENVELOPE_START.match(content):
-        raise LinkgraphError("the document starts with SEC's <DOCUMENT> envelope, but not in the form this reads, so it is not "
-                             "read: parsed with the envelope, the styles set on the document's <body> would be lost unnoticed")
-    closing = _ENVELOPE_END.search(content) if opening else None
-    inner = content[opening.end():closing.start() if closing else len(content)] if opening else content
-    inner = _ENDS_DOCUMENT.sub(b"", inner)
+    opening, closing, inner = _inside_envelope(content)
     read_as = encoding
     if encoding == "latin-1":
         # libxml2 does not know the name, and under its own name for it reads the bytes 0x80 to 0x9F as cp1252 does.
