@@ -68,28 +68,38 @@ def _filing_header(entity: dict[str, str], filing: dict[str, Any], loaded: Any) 
     }
 
 
-def _content_of(loaded: Any, name: str) -> tuple[bytes, Any]:
-    """A document's content as the narrative was built from it. It is read again, from the cache, and must still match."""
+Held = dict[str, tuple[bytes, Any]]
+
+
+def _content_of(loaded: Any, name: str, held: Held | None = None) -> tuple[bytes, Any]:
+    """A document's content as the narrative was built from it. It is read again, from the cache, and must still match.
+
+    `held` is a mapping a caller keeps for one call that reads many tables: each document is then read and checked once in
+    that call, not once per table, which on a filing with hundreds of tables was most of the time."""
+    if held is not None and name in held:
+        return held[name]
     document = next(d for d in loaded.documents if d.source.name == name)
     raw = _transport.http_get(document.source.document.url)
     content, _ = without_delivery_script(raw)
     if _content_hash(raw) != document.content_sha256:
         raise LinkgraphError(f"{name} changed while it was being read. Try again.")
+    if held is not None:
+        held[name] = (content, document)
     return content, document
 
 
-def _read_table_of(loaded: Any, passage: Any, find_header: bool = True) -> Any:
+def _read_table_of(loaded: Any, passage: Any, find_header: bool = True, held: Held | None = None) -> Any:
     """Read the table holding one passage from the bytes the narrative was built from."""
-    content, document = _content_of(loaded, passage.document)
+    content, document = _content_of(loaded, passage.document, held)
     if document.ruleset == TEXT_RULESET:
         return _read_text_table(content, document, passage, find_header)
     return _table_reader.read_table(content, passage.start, passage.end, document.encoding, find_header=find_header)
 
 
-def _exhibit_table_of(loaded: Any, passage: Any) -> Any:
+def _exhibit_table_of(loaded: Any, passage: Any, held: Held | None = None) -> Any:
     """Read a table of an exhibit read alone. A layout table, whose rows are text passages, is read without a header, and a data
     table the parser found no header for, with its first row as the labels if that row reads as them."""
-    view = _read_table_of(loaded, passage, find_header=passage.kind == "table")
+    view = _read_table_of(loaded, passage, find_header=passage.kind == "table", held=held)
     if view is None or loaded.documents[0].ruleset == TEXT_RULESET:
         return view
     return _table_reader.first_row_as_data_labels(view) if passage.kind == "table" else _table_reader.first_row_as_labels(view)
@@ -280,10 +290,11 @@ def verify_citations(
         except LinkgraphError as exc:
             notes.append(f"facts could not be read, so fact citations cannot be verified: {exc}")
     tables: dict[str, list[str]] = {}
+    held: Held = {}
     for citation in citations:
         passage = loaded.by_id.get(citation.get("narrative_id")) if isinstance(citation, Mapping) and isinstance(citation.get("narrative_id"), str) else None
         if passage is not None and passage.kind == "table" and passage.narrative_id not in tables:
-            view = _read_table_of(loaded, passage) if exhibit is None else _exhibit_table_of(loaded, passage)
+            view = _read_table_of(loaded, passage, held=held) if exhibit is None else _exhibit_table_of(loaded, passage, held)
             if view is not None:
                 tables[passage.narrative_id] = [*view.header_lines, _table_reader.row_text(view.column_labels), *(_table_reader.row_text(row) for row in view.rows)]
     checked = _analysis.check_citations(citations, passages=loaded.by_id, facts=facts, tables=tables)

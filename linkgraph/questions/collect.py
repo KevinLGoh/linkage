@@ -28,10 +28,11 @@ def _table_lines(loaded: Any) -> tuple[dict[str, list[str]], int]:
     such tables could not be read into rows."""
     tables: dict[str, list[str]] = {}
     unread = 0
+    held: filing.Held = {}
     for passage in loaded.result.blocks:
         if passage.kind != "table" or passage.text:
             continue
-        view = filing._read_table_of(loaded, passage)
+        view = filing._read_table_of(loaded, passage, held=held)
         if view is None:
             unread += 1
             continue

@@ -260,3 +260,31 @@ class QuoteTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+SECOND_TABLE = (b"<p>(In millions)</p><table><tr><td></td><td>2025</td><td>2024</td></tr>"
+                b"<tr><td>Lens revenue</td><td>700</td><td>650</td></tr><tr><td>Mount revenue</td><td>500</td><td>450</td></tr></table>")
+
+
+class SingleReadTest(Case):
+    """One call reads and checks each document once, however many tables it holds."""
+
+    def setUp(self):
+        super().setUp()
+        self.assertIn(b"</body>", PRIMARY)
+        pages = mock.patch.dict(PAGES, {f"{BASE}/{PRIMARY_NAME}": PRIMARY.replace(b"</body>", SECOND_TABLE + b"</body>")})
+        pages.start()
+        self.addCleanup(pages.stop)
+
+    def test_the_document_is_read_once_for_all_its_tables(self):
+        _, _, loaded = filing.load(ACCESSION, "QUIL", None)
+        self.assertGreaterEqual(len([p for p in loaded.result.blocks if p.kind == "table" and not p.text]), 2)
+        self.sec.asked.clear()
+        questions.evidence(accession=ACCESSION, question="How much was revenue?", ticker="QUIL")
+        self.assertEqual(self.sec.asked.count(f"{BASE}/{PRIMARY_NAME}"), 1)
+
+    def test_a_document_that_changed_since_it_was_parsed_is_still_refused(self):
+        filing.load(ACCESSION, "QUIL", None)
+        with mock.patch.dict(PAGES, {f"{BASE}/{PRIMARY_NAME}": PRIMARY.replace(b"</body>", b"<p>Added later.</p></body>")}):
+            with self.assertRaisesRegex(LinkgraphError, "changed while it was being read"):
+                questions.evidence(accession=ACCESSION, question="How much was revenue?", ticker="QUIL")
