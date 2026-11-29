@@ -17,9 +17,10 @@
   const ctx = canvas.getContext("2d");
   const view = { width: 0, height: 0, dpr: 1, x: 0, y: 0, scale: 0.8 };
   const nodeCache = new Map();
-  // `index` is the cutoff the graph is knowable at; `from`, when set, is the earlier cutoff a year range starts at.
-  const ui = { index: DATA.snapshots.length - 1, from: null, query: "", statuses: null, types: new Set(DATA.community_types),
-    hover: null, pinned: null, playing: null };
+  // The view is the filing years from `from` to `index - 1`: knowable at cutoff `index`, kept to claims available on or
+  // after cutoff `from`. It opens on every year. With a single cutoff there is no year, and `from` is null: that cutoff alone.
+  const ui = { index: DATA.snapshots.length - 1, from: DATA.snapshots.length > 1 ? 0 : null, query: "", statuses: null, types: new Set(DATA.community_types),
+    hover: null, pinned: null, playing: null, replay: null, replayLabel: "" };
   let scene = { nodes: [], edges: [], byId: new Map(), edgeById: new Map(), adjacency: new Map() };
   let heat = 0;
   let version = 0;

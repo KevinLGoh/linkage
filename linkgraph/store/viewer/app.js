@@ -7,8 +7,8 @@
   function guide() {
     const snap = snapshot();
     const cards = [
-      ["01", "Move through time", "Drag the slider or press ← and →. Each cutoff shows only what filings had made public by then. "
-        + "Choose Year range to keep only the links with a claim filed in those years; put both handles on one year to see it alone."],
+      ["01", "Choose the years", "Drag the handles, type years into the label, or press ← and →. Only links with a claim filed in "
+        + "those years show, as knowable at the end of them; put both handles on one year to see it alone."],
       ["02", "Read the evidence", "Hover a company or a link. A link lists every quoted claim visible at the cutoff, with its filing."],
       ["03", "Pin and follow", "Click to pin, then step through the years to watch one relationship start, go stale or end."],
     ].map(([n, title, text]) => el("div", { class: "guide-card" }, el("span", { text: n }), el("div", {}, el("b", { text: title }), el("p", { text }))));
@@ -137,7 +137,7 @@
     const ranged = ui.from !== null;
     const shownClaims = scene.edges.reduce((sum, edge) => sum + edge.range.length, 0);
     $("cutoff-eyebrow").textContent = ranged ? "Filed in" : "Knowable at";
-    $("cutoff-label").textContent = ranged ? rangeLabel() : day(snap.cutoff);
+    showYears();
     $("cutoff-counts").textContent = `${scene.nodes.length} companies · ${scene.edges.length} links shown`
       + (ranged ? ` · as knowable at ${day(snap.cutoff)}` : "");
     $("empty-text").textContent = ranged ? "No link of the chosen types and statuses has a claim filed in these years."
@@ -196,7 +196,7 @@
     if (shift) setView(ui.index + shift, ui.from + shift, false);
   }
 
-  /** Point mode slides over cutoffs; range mode over filing years, one fewer, since the last cutoff opens no year. */
+  /** The slider runs over filing years, one fewer than the cutoffs, since the last cutoff opens no year. */
   function renderTicks(ranged) {
     const max = ranged ? lastIndex() - 1 : lastIndex();
     $("cutoff").max = $("cutoff-from").max = String(max);
@@ -206,17 +206,46 @@
       .filter(Boolean));
   }
 
-  function setMode(ranged) {
-    if (ranged === (ui.from !== null) || DATA.snapshots.length < 2) return;
+  // Typed years map to filing years only when every cutoff is 1 January, as the default cutoffs are.
+  const YEARLY = DATA.snapshots.every((snap) => isNewYear(snap.cutoff));
+  const yearIndex = new Map(DATA.snapshots.slice(0, -1).map((snap, i) => [Number(snap.cutoff.slice(0, 4)), i]));
+  const firstYear = () => Number(DATA.snapshots[0].cutoff.slice(0, 4));
+  const lastYear = () => Number(DATA.snapshots[lastIndex() - 1].cutoff.slice(0, 4));
+
+  const yearsLabel = () => ui.from === null ? day(snapshot().cutoff) : rangeLabel();
+
+  /** The label shows the selected years, unless someone is typing in it. */
+  function showYears() {
+    const field = $("years");
+    if (document.activeElement === field) return;
+    field.value = yearsLabel();
+    field.style.width = `${Math.max(4, field.value.length) + 1}ch`;
+  }
+
+  /** Reads "2024", "2015-2019", "2015–2019" or "2015 to 2019" into filing years, or says why it cannot. */
+  function readYears(text) {
+    const found = String(text).trim().match(/^(\d{4})(?:\s*(?:-|–|—|to)\s*(\d{4}))?$/i);
+    if (!found) return { error: "Type a year, such as 2024, or a range, such as 2015–2019." };
+    let first = Number(found[1]), last = Number(found[2] || found[1]);
+    if (first > last) [first, last] = [last, first];
+    if (!yearIndex.has(first) || !yearIndex.has(last))
+      return { error: `Filings run from ${firstYear()} to ${lastYear()}; type years in that span.` };
+    return { first: yearIndex.get(first), last: yearIndex.get(last) };
+  }
+
+  function setYearsError(message) {
+    $("years-error").textContent = message || "";
+    $("years-error").hidden = !message;
+    $("years").setAttribute("aria-invalid", String(Boolean(message)));
+  }
+
+  function applyYears() {
+    const read = readYears($("years").value);
+    if (read.error) { setYearsError(read.error); return false; }
+    setYearsError("");
     stopPlay();
-    $("mode-point").setAttribute("aria-pressed", String(!ranged));
-    $("mode-range").setAttribute("aria-pressed", String(ranged));
-    $("cutoff-from").hidden = !ranged;
-    $("cutoff").setAttribute("aria-label", ranged ? "Last filing year" : "Cutoff date");
-    renderTicks(ranged);
-    // A new range is the five filing years before the current cutoff, or as many as there are.
-    if (ranged) setView(Math.max(ui.index, 1), Math.max(0, Math.max(ui.index, 1) - 5), false);
-    else { ui.from = null; setView(ui.index, null, false); }
+    setView(read.last + 1, read.first, false);
+    return true;
   }
 
   function setupControls() {
@@ -244,10 +273,26 @@
       if (at < first || (at <= lastYear && at - first < lastYear - at)) setView(ui.index, at, false);
       else setView(at + 1, ui.from, false);
     });
-    $("mode-point").addEventListener("click", () => setMode(false));
-    $("mode-range").addEventListener("click", () => setMode(true));
-    if (DATA.snapshots.length < 2) $("mode-range").disabled = true;
-    renderTicks(false);
+    renderTicks(ui.from !== null);
+    $("cutoff-from").hidden = ui.from === null;
+    setYearsError("");
+    const field = $("years");
+    if (ui.from === null || !YEARLY) {
+      // One cutoff opens no year, and cutoffs off 1 January have no year to type; the handles still work.
+      field.disabled = true;
+      field.title = ui.from === null ? "There is only one cutoff, so there are no years to choose." : "Drag the handles: these cutoffs are not yearly.";
+    }
+    field.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") { if (applyYears()) field.blur(); }
+      else if (event.key === "Escape") { setYearsError(""); field.value = yearsLabel(); field.blur(); }
+    });
+    field.addEventListener("input", () => { setYearsError(""); field.style.width = `${Math.max(4, field.value.length) + 1}ch`; });
+    field.addEventListener("focus", () => field.select());
+    // Leaving the field applies a changed value that reads as years; otherwise the selection stays and the label shows it.
+    field.addEventListener("blur", () => {
+      if (field.value !== yearsLabel() && !readYears(field.value).error) applyYears(); else setYearsError("");
+      showYears();
+    });
     $("play").addEventListener("click", togglePlay);
     for (const type of DATA.types) {
       const swatch = type === "supplies_to" ? STATUS_STROKE.active : TYPE_STROKE[type];
@@ -292,33 +337,42 @@
     new ResizeObserver(resize).observe(canvas.parentElement);
   }
 
-  function stopPlay() {
+  /** Stops play. A paused replay remembers where it was going, so the button resumes it; any other move forgets it. */
+  function stopPlay(pause = false) {
+    if (!pause) ui.replay = null;
     if (!ui.playing) return;
     clearInterval(ui.playing);
     ui.playing = null;
     $("play").classList.remove("playing");
+    playLabel();
   }
 
   /** What play does now: replay a range's filings, slide a single year, or step through the cutoffs. */
   function playLabel() {
-    const text = ui.from === null ? "Play through the cutoffs"
+    const paused = ui.replay && !ui.playing;
+    const text = ui.playing ? "Pause" : paused ? `Resume the filings of ${ui.replayLabel}` : ui.from === null ? "Play through the cutoffs"
       : ui.index - 1 > ui.from ? `Play the filings of ${rangeLabel()} a year at a time` : "Slide the year forward";
     $("play").setAttribute("aria-label", text);
     $("play").title = text;
   }
 
   function togglePlay() {
-    if (ui.playing) { stopPlay(); return; }
+    if (ui.playing) { stopPlay(ui.replay !== null); return; }
     $("play").classList.add("playing");
-    if (ui.from !== null && ui.index - 1 > ui.from) {
+    if (ui.replay || (ui.from !== null && ui.index - 1 > ui.from)) {
       // A range of years replays its filings as they came: its first year alone, then each next year added, until it
-      // stops on the whole range it started from.
-      const first = ui.from, end = ui.index;
-      setView(first + 1, first, false);
+      // stops on the whole range it started from. A paused replay carries on from where it stopped.
+      if (!ui.replay) {
+        ui.replay = { first: ui.from, end: ui.index };
+        ui.replayLabel = rangeLabel();
+        setView(ui.from + 1, ui.from, false);
+      }
+      const { first, end } = ui.replay;
       ui.playing = setInterval(() => {
         setView(ui.index + 1, first, false);
         if (ui.index >= end) stopPlay();
       }, 1500);
+      playLabel();
       return;
     }
     // A point steps through the cutoffs and a single year slides forward, each from the start again once at the end.
@@ -329,6 +383,7 @@
       step(1);
       if (ui.index >= lastIndex()) stopPlay();
     }, 1500);
+    playLabel();
   }
 
   document.title = DATA.title || document.title;

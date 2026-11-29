@@ -306,7 +306,7 @@ largest Louvain communities, giving more even ones.
 
 `view.py` writes one HTML file that opens from disk with no server, after the viewer of the mental-model project: a canvas
 that can be dragged and zoomed, a side panel that previews on hover and pins on click, and a search box (`/`). It adds a time
-slider, with a play button and the arrow keys, that shows either one cutoff or a range of years.
+slider over filing years, with two handles, a label that takes typed years, a play button and the arrow keys.
 
 ```bash
 python3 -m linkgraph.store.view --db linkgraph/annotation/graph/semis_all.sqlite
@@ -315,7 +315,9 @@ python3 -m linkgraph.store.view --db linkgraph/annotation/graph/semis_all.sqlite
 | Part | What it shows |
 | --- | --- |
 | Cutoffs | 1 January of each year from the year of the first filing, which sees nothing, to the year after the last; `--cutoffs` gives others |
-| Year range | Behind the Year range switch, two handles mark the first and last filing year, both included; on one year they show that year alone. Filing year Y runs from the cutoff of 1 January Y to that of the next, so the graph is as knowable at 1 January after the last year, kept to the links with a claim that became available on or after 1 January of the first; a link's evidence lists those claims, with the earlier ones folded below. Status and counts stay that cutoff's own, from every filing to then. A handle dragged past the other pushes it along, and ← and → slide the years with their number kept. Play replays the range's filings a year at a time, from its first year alone to the whole range, where it stops; on a single year it slides the year forward. Moving a handle, switching mode or pressing an arrow key stops it |
+| Years | Two handles mark the first and last filing year, both included; on one year they show that year alone, and the page opens on every year. Filing year Y runs from the cutoff of 1 January Y to that of the next, so the graph is as knowable at 1 January after the last year, kept to the links with a claim that became available on or after 1 January of the first; a link's evidence lists those claims, with the earlier ones folded below. Status and counts stay that cutoff's own, from every filing to then. Every year from the first opens with nothing before it, so the years from the first to Y show what was knowable at 1 January Y+1, and no separate point-in-time view is needed. A handle dragged past the other pushes it along, and ← and → slide the years with their number kept |
+| Typed years | The label is a field: `2024`, `2015-2019`, `2015–2019` or `2015 to 2019`, then Enter; years in either order. A year outside the filings, or text that is no year, shows why and changes nothing; Escape restores the label. It takes years only when every cutoff is 1 January, as the default ones are; otherwise only the handles move |
+| Play | Replays the years' filings a year at a time, from the first year alone to the whole span, where it stops; the button pauses and resumes. On a single year it slides the year forward. Moving a handle, typing years or pressing an arrow key ends it |
 | Edges | `edges()` of the Gephi export at each cutoff: the same statuses, evidence counts and exposures. Customer and supplier links are on by default; rivals and partners are behind switches, and `owns` is in the file only with `--include-owns` |
 | Evidence | For a link, every claim of its `State` at that cutoff: the quote, kind, method, source check, the filing's accession, and a link to its own document on sec.gov that opens at the quote (below) |
 | Communities | Found, as in the export, on customer and supplier links alone at each cutoff. A colour carries over from the cutoff before to the community that overlaps it most, so no colour depends on later data. A node with no supply link has none |

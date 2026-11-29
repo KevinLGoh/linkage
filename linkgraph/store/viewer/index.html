@@ -38,17 +38,18 @@
       </div>
       <div class="legend" id="legend" aria-hidden="true"></div>
       <div class="timeline">
-        <button type="button" id="play" class="play" aria-label="Play through the cutoffs" title="Play through the cutoffs"><span></span></button>
+        <button type="button" id="play" class="play" aria-label="Play the filings a year at a time" title="Play the filings a year at a time"><span></span></button>
         <div class="timeline-track">
-          <div class="timeline-head"><span class="eyebrow" id="cutoff-eyebrow">Knowable at</span><b id="cutoff-label"></b><span id="cutoff-counts" class="cutoff-counts"></span>
-            <div class="mode" role="group" aria-label="Timeline mode">
-              <button type="button" id="mode-point" aria-pressed="true">Point in time</button>
-              <button type="button" id="mode-range" aria-pressed="false">Year range</button>
-            </div></div>
+          <div class="timeline-head"><label class="eyebrow" id="cutoff-eyebrow" for="years">Filed in</label>
+            <input id="years" class="years" type="text" inputmode="numeric" autocomplete="off" spellcheck="false"
+              aria-describedby="years-help years-error" title="Type a year, such as 2024, or a range, such as 2015–2019, then press Enter">
+            <span id="cutoff-counts" class="cutoff-counts"></span>
+            <span id="years-error" class="years-error" role="alert" hidden></span>
+            <span id="years-help" class="visually-hidden">Type a year or a range of years, then press Enter.</span></div>
           <div class="slider" id="slider">
             <div class="slider-fill" id="slider-fill"></div>
-            <input id="cutoff-from" type="range" min="0" max="0" step="1" value="0" aria-label="Start of the year range" hidden>
-            <input id="cutoff" type="range" min="0" max="0" step="1" value="0" aria-label="Cutoff date">
+            <input id="cutoff-from" type="range" min="0" max="0" step="1" value="0" aria-label="First filing year">
+            <input id="cutoff" type="range" min="0" max="0" step="1" value="0" aria-label="Last filing year">
           </div>
           <div class="ticks" id="ticks" aria-hidden="true"></div>
         </div>
