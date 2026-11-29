@@ -184,7 +184,7 @@
     $("cutoff-from").value = String(ranged ? ui.from : 0);
     // Handles on one year overlap; the start's goes on top there, except at the first year, where only the end can move.
     $("cutoff-from").classList.toggle("on-top", ranged && ui.index - 1 === ui.from && ui.from > 0);
-    buildScene(); renderStats(); render();
+    buildScene(); renderStats(); render(); playLabel();
     if (refit) requestAnimationFrame(() => fit(true));
   }
   const setIndex = (index, refit) => setView(index, ui.from, refit);
@@ -208,11 +208,11 @@
 
   function setMode(ranged) {
     if (ranged === (ui.from !== null) || DATA.snapshots.length < 2) return;
+    stopPlay();
     $("mode-point").setAttribute("aria-pressed", String(!ranged));
     $("mode-range").setAttribute("aria-pressed", String(ranged));
     $("cutoff-from").hidden = !ranged;
     $("cutoff").setAttribute("aria-label", ranged ? "Last filing year" : "Cutoff date");
-    $("play").setAttribute("aria-label", ranged ? "Slide the years forward" : "Play through the cutoffs");
     renderTicks(ranged);
     // A new range is the five filing years before the current cutoff, or as many as there are.
     if (ranged) setView(Math.max(ui.index, 1), Math.max(0, Math.max(ui.index, 1) - 5), false);
@@ -223,10 +223,12 @@
     const slider = $("cutoff"), fromSlider = $("cutoff-from");
     // In a range a handle dragged past the other pushes it along, so the two can meet on one year and never jam.
     slider.addEventListener("input", () => {
+      stopPlay();
       const value = Number(slider.value);
       if (ui.from === null) setIndex(value, false); else setView(value + 1, Math.min(ui.from, value), false);
     });
     fromSlider.addEventListener("input", () => {
+      stopPlay();
       const value = Number(fromSlider.value);
       setView(Math.max(ui.index, value + 1), value, false);
     });
@@ -234,6 +236,7 @@
     // side of the selected years, or the nearer one inside them.
     $("slider").addEventListener("pointerdown", (event) => {
       if (event.target !== event.currentTarget && event.target !== $("slider-fill")) return;
+      stopPlay();
       const box = event.currentTarget.getBoundingClientRect(), inset = 8;
       const at = Math.round(clamp((event.clientX - box.left - inset) / Math.max(1, box.width - 2 * inset), 0, 1) * Number(slider.max));
       if (ui.from === null) { setIndex(at, false); return; }
@@ -284,22 +287,47 @@
       const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement && document.activeElement.tagName);
       if (event.key === "/" && !typing) { event.preventDefault(); search.focus(); }
       else if (event.key === "Escape" && !typing) { ui.pinned = null; render(); }
-      else if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && !typing) step(event.key === "ArrowLeft" ? -1 : 1);
+      else if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && !typing) { stopPlay(); step(event.key === "ArrowLeft" ? -1 : 1); }
     });
     new ResizeObserver(resize).observe(canvas.parentElement);
   }
 
+  function stopPlay() {
+    if (!ui.playing) return;
+    clearInterval(ui.playing);
+    ui.playing = null;
+    $("play").classList.remove("playing");
+  }
+
+  /** What play does now: replay a range's filings, slide a single year, or step through the cutoffs. */
+  function playLabel() {
+    const text = ui.from === null ? "Play through the cutoffs"
+      : ui.index - 1 > ui.from ? `Play the filings of ${rangeLabel()} a year at a time` : "Slide the year forward";
+    $("play").setAttribute("aria-label", text);
+    $("play").title = text;
+  }
+
   function togglePlay() {
-    const button = $("play");
-    if (ui.playing) { clearInterval(ui.playing); ui.playing = null; button.classList.remove("playing"); return; }
-    // At the end, a point starts again from the first cutoff and a range from the earliest years, keeping its width.
-    if (ui.index >= lastIndex()) {
-      if (ui.from === null) setIndex(0, true); else setView(ui.index - ui.from, 0, true);
+    if (ui.playing) { stopPlay(); return; }
+    $("play").classList.add("playing");
+    if (ui.from !== null && ui.index - 1 > ui.from) {
+      // A range of years replays its filings as they came: its first year alone, then each next year added, until it
+      // stops on the whole range it started from.
+      const first = ui.from, end = ui.index;
+      setView(first + 1, first, false);
+      ui.playing = setInterval(() => {
+        setView(ui.index + 1, first, false);
+        if (ui.index >= end) stopPlay();
+      }, 1500);
+      return;
     }
-    button.classList.add("playing");
+    // A point steps through the cutoffs and a single year slides forward, each from the start again once at the end.
+    if (ui.index >= lastIndex()) {
+      if (ui.from === null) setIndex(0, true); else setView(1, 0, true);
+    }
     ui.playing = setInterval(() => {
-      if (ui.index >= lastIndex()) { togglePlay(); return; }
       step(1);
+      if (ui.index >= lastIndex()) stopPlay();
     }, 1500);
   }
 
