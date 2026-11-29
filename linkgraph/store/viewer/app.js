@@ -7,8 +7,8 @@
   function guide() {
     const snap = snapshot();
     const cards = [
-      ["01", "Choose the years", "Drag the handles, type years into the label, or press ← and →. Only links with a claim filed in "
-        + "those years show, as knowable at the end of them; put both handles on one year to see it alone."],
+      ["01", "Choose the years", "Pick Single year or Year range, then drag the handle, type years into the label, or press ← and →. "
+        + "Only links with a claim filed in those years show, as knowable at the end of them."],
       ["02", "Read the evidence", "Hover a company or a link. A link lists every quoted claim visible at the cutoff, with its filing."],
       ["03", "Pin and follow", "Click to pin, then step through the years to watch one relationship start, go stale or end."],
     ].map(([n, title, text]) => el("div", { class: "guide-card" }, el("span", { text: n }), el("div", {}, el("b", { text: title }), el("p", { text }))));
@@ -212,21 +212,30 @@
   const firstYear = () => Number(DATA.snapshots[0].cutoff.slice(0, 4));
   const lastYear = () => Number(DATA.snapshots[lastIndex() - 1].cutoff.slice(0, 4));
 
-  const yearsLabel = () => ui.from === null ? day(snapshot().cutoff) : rangeLabel();
+  const yearBoxes = () => [$("years-from"), $("years-to")];
+  const typing = () => yearBoxes().includes(document.activeElement);
 
-  /** The label shows the selected years, unless someone is typing in it. */
-  function showYears() {
-    const field = $("years");
-    if (document.activeElement === field) return;
-    field.value = yearsLabel();
-    field.style.width = `${Math.max(4, field.value.length) + 1}ch`;
+  /** What each box shows: the first and last filing year, or, off yearly cutoffs, the dates the years run between. */
+  function yearTexts() {
+    if (ui.from === null) return ["", day(snapshot().cutoff)];
+    if (!YEARLY) return [day(DATA.snapshots[ui.from].cutoff), day(snapshot().cutoff)];
+    return [DATA.snapshots[ui.from].cutoff.slice(0, 4), DATA.snapshots[ui.index - 1].cutoff.slice(0, 4)];
   }
 
-  /** Reads "2024", "2015-2019", "2015–2019" or "2015 to 2019" into filing years, or says why it cannot. */
-  function readYears(text) {
-    const found = String(text).trim().match(/^(\d{4})(?:\s*(?:-|–|—|to)\s*(\d{4}))?$/i);
-    if (!found) return { error: "Type a year, such as 2024, or a range, such as 2015–2019." };
-    let first = Number(found[1]), last = Number(found[2] || found[1]);
+  const fitBox = (box) => { box.style.width = `${Math.max(4, box.value.length) + 0.6}ch`; };
+
+  /** The boxes show the selected years, unless someone is typing in them or `force` says to overwrite. */
+  function showYears(force = false) {
+    if (typing() && !force) return;
+    yearTexts().forEach((text, i) => { yearBoxes()[i].value = text; fitBox(yearBoxes()[i]); });
+  }
+
+  /** Reads the boxes into filing years, or says why it cannot. Single year reads only the second box. */
+  function readYears() {
+    const [fromText, toText] = yearBoxes().map((box) => box.value.trim());
+    const texts = ui.single ? [toText, toText] : [fromText, toText];
+    if (!texts.every((text) => /^\d{4}$/.test(text))) return { error: "Type a four-digit year in each box, such as 2024." };
+    let [first, last] = texts.map(Number);
     if (first > last) [first, last] = [last, first];
     if (!yearIndex.has(first) || !yearIndex.has(last))
       return { error: `Filings run from ${firstYear()} to ${lastYear()}; type years in that span.` };
@@ -236,15 +245,38 @@
   function setYearsError(message) {
     $("years-error").textContent = message || "";
     $("years-error").hidden = !message;
-    $("years").setAttribute("aria-invalid", String(Boolean(message)));
+    for (const box of yearBoxes()) box.setAttribute("aria-invalid", String(Boolean(message)));
+  }
+
+  /**
+   * Single year shows one filing year with one handle; Year range, two handles. Going to Single year keeps the range's
+   * last year and remembers the range, which going back restores.
+   */
+  function setSingle(single) {
+    if (single === ui.single || ui.from === null) return;
+    stopPlay();
+    ui.single = single;
+    $("mode-single").setAttribute("aria-pressed", String(single));
+    $("mode-range").setAttribute("aria-pressed", String(!single));
+    $("cutoff-from").hidden = single;
+    $("cutoff").setAttribute("aria-label", single ? "Filing year" : "Last filing year");
+    // Single year keeps one box; the first box and the dash between them go with the start handle.
+    $("years-from").hidden = $("years-dash").hidden = single;
+    $("years-to").setAttribute("aria-label", single ? "Filing year" : "Last filing year");
+    $("cutoff-eyebrow").htmlFor = single ? "years-to" : "years-from";
+    if (single) {
+      ui.lastRange = { index: ui.index, from: ui.from };
+      setView(ui.index, ui.index - 1, false);
+    } else if (ui.lastRange) setView(ui.lastRange.index, ui.lastRange.from, false);
   }
 
   function applyYears() {
-    const read = readYears($("years").value);
+    const read = readYears();
     if (read.error) { setYearsError(read.error); return false; }
     setYearsError("");
     stopPlay();
     setView(read.last + 1, read.first, false);
+    showYears(true);
     return true;
   }
 
@@ -254,7 +286,8 @@
     slider.addEventListener("input", () => {
       stopPlay();
       const value = Number(slider.value);
-      if (ui.from === null) setIndex(value, false); else setView(value + 1, Math.min(ui.from, value), false);
+      if (ui.from === null) setIndex(value, false);
+      else setView(value + 1, ui.single ? value : Math.min(ui.from, value), false);
     });
     fromSlider.addEventListener("input", () => {
       stopPlay();
@@ -269,29 +302,49 @@
       const box = event.currentTarget.getBoundingClientRect(), inset = 8;
       const at = Math.round(clamp((event.clientX - box.left - inset) / Math.max(1, box.width - 2 * inset), 0, 1) * Number(slider.max));
       if (ui.from === null) { setIndex(at, false); return; }
+      if (ui.single) { setView(at + 1, at, false); return; }
       const first = ui.from, lastYear = ui.index - 1;
       if (at < first || (at <= lastYear && at - first < lastYear - at)) setView(ui.index, at, false);
       else setView(at + 1, ui.from, false);
     });
     renderTicks(ui.from !== null);
     $("cutoff-from").hidden = ui.from === null;
+    $("mode-single").addEventListener("click", () => setSingle(true));
+    $("mode-range").addEventListener("click", () => setSingle(false));
+    $("mode-single").disabled = $("mode-range").disabled = ui.from === null;
     setYearsError("");
-    const field = $("years");
+    const group = $("years");
     if (ui.from === null || !YEARLY) {
       // One cutoff opens no year, and cutoffs off 1 January have no year to type; the handles still work.
-      field.disabled = true;
-      field.title = ui.from === null ? "There is only one cutoff, so there are no years to choose." : "Drag the handles: these cutoffs are not yearly.";
+      for (const box of yearBoxes()) box.disabled = true;
+      group.title = ui.from === null ? "There is only one cutoff, so there are no years to choose." : "Drag the handles: these cutoffs are not yearly.";
     }
-    field.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") { if (applyYears()) field.blur(); }
-      else if (event.key === "Escape") { setYearsError(""); field.value = yearsLabel(); field.blur(); }
-    });
-    field.addEventListener("input", () => { setYearsError(""); field.style.width = `${Math.max(4, field.value.length) + 1}ch`; });
-    field.addEventListener("focus", () => field.select());
-    // Leaving the field applies a changed value that reads as years; otherwise the selection stays and the label shows it.
-    field.addEventListener("blur", () => {
-      if (field.value !== yearsLabel() && !readYears(field.value).error) applyYears(); else setYearsError("");
-      showYears();
+    for (const box of yearBoxes()) {
+      box.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") { if (applyYears()) box.blur(); }
+        else if (event.key === "Escape") { setYearsError(""); showYears(true); box.blur(); }
+      });
+      // A box holds four digits and nothing else, so the dash between the boxes is the only separator.
+      box.addEventListener("input", () => {
+        // A pasted range such as 2015–2019 fills both boxes in Year range; elsewhere only its first year is kept.
+        const pasted = box.value.match(/(\d{4})\D+(\d{4})/);
+        if (pasted && !ui.single) {
+          [$("years-from").value, $("years-to").value] = [pasted[1], pasted[2]];
+          setYearsError(""); yearBoxes().forEach(fitBox);
+          return;
+        }
+        const digits = box.value.replace(/\D/g, "").slice(0, 4);
+        if (digits !== box.value) box.value = digits;
+        setYearsError(""); fitBox(box);
+      });
+      box.addEventListener("focus", () => box.select());
+    }
+    // Leaving both boxes applies changed years that read well; otherwise the selection stays and the boxes show it.
+    group.addEventListener("focusout", (event) => {
+      if (yearBoxes().includes(event.relatedTarget)) return;
+      const changed = yearBoxes().some((box, i) => box.value !== yearTexts()[i]);
+      if (changed && !readYears().error) applyYears(); else setYearsError("");
+      showYears(true);
     });
     $("play").addEventListener("click", togglePlay);
     for (const type of DATA.types) {
@@ -351,7 +404,7 @@
   function playLabel() {
     const paused = ui.replay && !ui.playing;
     const text = ui.playing ? "Pause" : paused ? `Resume the filings of ${ui.replayLabel}` : ui.from === null ? "Play through the cutoffs"
-      : ui.index - 1 > ui.from ? `Play the filings of ${rangeLabel()} a year at a time` : "Slide the year forward";
+      : ui.index - 1 > ui.from ? `Play the filings of ${rangeLabel()} a year at a time` : "Play the years one at a time";
     $("play").setAttribute("aria-label", text);
     $("play").title = text;
   }

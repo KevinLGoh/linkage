@@ -40,12 +40,20 @@
       <div class="timeline">
         <button type="button" id="play" class="play" aria-label="Play the filings a year at a time" title="Play the filings a year at a time"><span></span></button>
         <div class="timeline-track">
-          <div class="timeline-head"><label class="eyebrow" id="cutoff-eyebrow" for="years">Filed in</label>
-            <input id="years" class="years" type="text" inputmode="numeric" autocomplete="off" spellcheck="false"
-              aria-describedby="years-help years-error" title="Type a year, such as 2024, or a range, such as 2015–2019, then press Enter">
+          <div class="timeline-head"><label class="eyebrow" id="cutoff-eyebrow" for="years-from">Filed in</label>
+            <span class="years" id="years" role="group" aria-label="Filing years" aria-describedby="years-help years-error"
+              title="Type four-digit years, then press Enter">
+              <input id="years-from" class="year" type="text" inputmode="numeric" maxlength="4" autocomplete="off" spellcheck="false" aria-label="First filing year">
+              <span class="dash" id="years-dash" aria-hidden="true">–</span>
+              <input id="years-to" class="year" type="text" inputmode="numeric" maxlength="4" autocomplete="off" spellcheck="false" aria-label="Last filing year">
+            </span>
             <span id="cutoff-counts" class="cutoff-counts"></span>
+            <div class="mode" role="group" aria-label="Choose by">
+              <button type="button" id="mode-single" aria-pressed="false">Single year</button>
+              <button type="button" id="mode-range" aria-pressed="true">Year range</button>
+            </div>
             <span id="years-error" class="years-error" role="alert" hidden></span>
-            <span id="years-help" class="visually-hidden">Type a year or a range of years, then press Enter.</span></div>
+            <span id="years-help" class="visually-hidden">Type four-digit years, then press Enter.</span></div>
           <div class="slider" id="slider">
             <div class="slider-fill" id="slider-fill"></div>
             <input id="cutoff-from" type="range" min="0" max="0" step="1" value="0" aria-label="First filing year">
