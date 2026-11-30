@@ -81,8 +81,8 @@ class ResumeTest(unittest.TestCase):
         self.run_pass(again)
         self.assertEqual(again.seen, ["b_2014"])
 
-    def test_each_filing_records_the_rules_that_extracted_it_resumed_ones_too(self):
-        from linkgraph.annotation.relations_sheet import rules_sha256
+    def test_each_filing_records_the_model_answers_it_read_resumed_ones_too(self):
+        from linkgraph.extract import model_arm
         with self.assertRaises(RuntimeError):
             self.run_pass(Processor(fail_on="b_2014"))
         lines = self.partial.read_text().splitlines()
@@ -92,21 +92,20 @@ class ResumeTest(unittest.TestCase):
         self.run_pass(Processor())
         saved = json.loads((self.root / "l.json").read_text())
         self.assertEqual({slot: entry["extraction"] for slot, entry in saved.items()},
-                         {slot: {"extractor": "rules", "rules_sha256": rules_sha256(), "index": "source_index_v2",
-                                 "passages": "passages_v1", "result": "cited_passages_v1"}
+                         {slot: {"extractor": "model_arm", "model": None, "prompt_version": model_arm.PROMPT_VERSION,
+                                 "index": "source_index_v2", "passages": "passages_v1", "result": "model_links_v1"}
                           for slot in ("a_2014", "b_2014", "c_2014")})
 
-    def test_results_of_other_rules_are_not_mixed_in(self):
-        self.partial.write_text(json.dumps({**corpus_links._identity(), "rules_sha256": "0" * 64}) + "\n", encoding="utf-8")
+    def test_results_read_from_another_models_answers_are_not_mixed_in(self):
+        self.partial.write_text(json.dumps({**corpus_links._identity(self.root), "model": "other"}) + "\n", encoding="utf-8")
         with self.assertRaises(SystemExit):
             self.run_pass(Processor())
 
     def test_results_with_passage_ids_of_another_index_are_not_mixed_in(self):
-        for header in ({**corpus_links._identity(), "index": "source_index_v1"}, {"rules_sha256": corpus_links._identity()["rules_sha256"]}):
+        for header in ({**corpus_links._identity(self.root), "index": "source_index_v1"}, {"model": None}):
             self.partial.write_text(json.dumps(header) + "\n", encoding="utf-8")
             with self.assertRaises(SystemExit):
                 self.run_pass(Processor())
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -218,7 +218,7 @@ def extraction_of(entry: Mapping[str, Any], at_load: Extraction) -> Extraction:
                       code_tag=found.get("code_tag"), recorded="extraction", links_sha256=at_load.links_sha256)
 
 
-SEMANTIC_SOURCES = ("text", "table")
+SEMANTIC_SOURCES = ("llm", "text", "table")
 FAILED = "failed"                   # verify.py's mark for a claim without a valid verdict
 
 

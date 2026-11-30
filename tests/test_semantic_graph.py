@@ -75,16 +75,13 @@ class WorkTest(unittest.TestCase):
 
 
 class CitedPassagesTest(unittest.TestCase):
-    def test_a_table_is_its_intro_and_rows_and_text_is_flattened(self):
-        block = SimpleNamespace(narrative_id="n1", text="Dell  accounted\nfor 22%.", section_key="item_7", heading_path=("A", "B"))
-        table = SimpleNamespace(passage=block, context="Sales to the following customers were:", rows=("Dell 22%",))
-        found = [(block, None, "text"), (block, None, "table"), (block, None, "text")]
-        out = corpus_links.cited_passages(found, [table])
-        self.assertEqual(set(out), {"text:n1", "table:n1"})
-        self.assertEqual(out["text:n1"]["text"], "Dell accounted for 22%.")
-        self.assertTrue(out["table:n1"]["text"].endswith(" || Dell 22%"))
-        self.assertEqual(out["text:n1"]["heading"], "A > B")
-
+    def test_each_cited_passage_is_saved_once_as_the_model_read_it(self):
+        from linkgraph.extract.model_arm import Passage
+        text = Passage("n1", "text", "item_7", "A > B", "Dell accounted for 22%.", ())
+        table = Passage("n2", "table", "item_8", "A", "Customers || Dell 22%", ("Customers", "Dell 22%"))
+        out = corpus_links.cited_passages([(text, None), (table, None), (text, None)])
+        self.assertEqual(out, {"llm:n1": {"section": "item_7", "heading": "A > B", "text": "Dell accounted for 22%."},
+                               "llm:n2": {"section": "item_8", "heading": "A", "text": "Customers || Dell 22%"}})
 
 class StoredTest(unittest.TestCase):
     def build(self, by_ordinal: dict) -> Store:
@@ -184,6 +181,12 @@ class ReadVerdictsTest(unittest.TestCase):
         (annotation / f"{stem}.verdicts.b.json").write_text(json.dumps({**current, "complete": False}))
         (annotation / f"{stem}.verdicts.c.json").write_text(json.dumps({**current, "links_sha256": "0" * 64}))
         self.assertEqual(book.verdicts(), [runbook.ANNOTATION / f"{stem}.verdicts.a.json"])
+
+
+class ModelLinksAreChecked(unittest.TestCase):
+    def test_a_model_link_takes_its_semantic_verdict(self):
+        from linkgraph.store import load
+        self.assertEqual(load.semantic_outcome({"source": "llm"}, {"verdict": "supported"})[0], "pass")
 
 
 if __name__ == "__main__":

@@ -1,9 +1,9 @@
-"""The semantic check on a whole links file: the verifier of extract/verify.py reads every text and table link's own passage.
+"""The semantic check on a whole links file: the verifier of extract/verify.py reads every passage link's own passage.
 
     python -m linkgraph.annotation.verify_corpus --links semis_all_links.json --dry-run
     python -m linkgraph.annotation.verify_corpus --links semis_all_links.json --model SPEC --budget USD [--price-as PROFILE]
 
-The passages are the ones corpus_links saved beside the links, so the model reads exactly what the rules read; a links file
+The passages are the ones corpus_links saved beside the links, so the verifier reads exactly what was extracted from; a links file
 written before passages were saved is refused. Only links the loader would store are asked about. XBRL and Exhibit 21 links
 have no passage and are not asked about. Verdicts are cached per passage by verify.py, so a run stopped by its budget is
 finished by running it again, at no cost for what was answered.
@@ -30,7 +30,8 @@ from ..store.load import KIND
 from .corpus_links import passage_key
 
 ROOT = Path(__file__).resolve().parent
-CHECKED_SOURCES = ("text", "table")
+# The model's links, and the rules' text and table links of a links file written before the model replaced them.
+CHECKED_SOURCES = ("llm", "text", "table")
 
 Work = tuple[list[dict[str, str]], dict[str, list[dict[str, str]]], dict[str, list[tuple[str, int]]]]
 

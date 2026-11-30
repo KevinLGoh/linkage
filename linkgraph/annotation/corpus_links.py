@@ -1,12 +1,13 @@
-"""Rule links from the whole semiconductor corpus, for Phase 0 items 6, 7, 9 and 10 (FEASIBILITY.md).
+"""Links from the whole semiconductor corpus, for Phase 0 items 6, 7, 9 and 10 (FEASIBILITY.md).
 
     python3 -m linkgraph.annotation.corpus_links       # writes semis_links.json; offline
     python3 -m linkgraph.annotation.corpus_links --manifest semis_all_manifest.json --links semis_all_links.json
 
-For each filing: the rules arm on every text passage, each candidate put through the source check (checks/), and the named
-customers its Inline XBRL tags. It also times the rules and counts the tokens an LLM would read, both for the whole filing
-and for the passages a keyword filter would send. These are unverified candidates: their precision is measured on the
-labelled sheet, not here."""
+For each filing: the model's answers for the passages of the items it reads (extract/model_arm.py), each put through the
+source check (checks/); the named customers its Inline XBRL tags; and its Exhibit 21 subsidiaries. Offline: it reads only
+the answers model_arm has cached, so a passage no model has answered yet gives no links and is counted as awaiting. Run
+it again after each model_arm run, then verify_corpus on the file it writes. It also counts the tokens a model reads,
+for the routed passages and for the whole filing. These are unverified candidates: verify_corpus checks them."""
 
 from __future__ import annotations
 
@@ -24,9 +25,8 @@ from typing import Any
 from ..checks import check_citations
 from ..checks.source import MAX_CITATIONS
 from .. import pipeline, validate
-from ..extract import hybrid, llm_arm, rules
+from ..extract import llm_arm, model_arm
 from ..extract.subsidiaries import subsidiaries
-from ..extract.tables import customer_tables
 from ..parsing.model import INDEX
 from ..parsing.passages import RULESET
 from .check_truth import document_text, squeeze
@@ -34,32 +34,28 @@ from ..store.temporal import EASTERN, available_from_acceptance
 from .fetch_semis import MANIFEST_NAME
 from .measure_semis import xbrl_customers
 from . import xbrl_members
-from .relations_sheet import ROW_SEPARATOR, _flat, business, frame_of, fresh_businesses, holdout_businesses, rules_sha256
+from .relations_sheet import business, fresh_businesses, holdout_businesses
 
 LINKS_NAME = "semis_links.json"
 # Each filing's result holds the text of every passage a text or table link cites, so the semantic check reads exactly what
 # was extracted from. A parser change moves passage ids, so the text cannot be found again later by id.
-RESULT_SHAPE = "cited_passages_v1"
-# One request reads about this many passage tokens when a whole filing is sent in pieces.
-CHUNK_TOKENS = 8000
+RESULT_SHAPE = "model_links_v1"
+AWAITING = "awaiting_extraction"
 
 
 def passage_key(source: str, narrative_id: str) -> str:
-    """A table block can carry text links on its raw text and table links on its rows, so the method is part of the key."""
+    """A table block once carried text links on its raw text and table links on its rows, so the method is part of the key."""
     return f"{source}:{narrative_id}"
 
 
-def cited_passages(found: list[tuple[Any, Any, str]], tables: list[Any]) -> dict[str, dict[str, str]]:
-    """The passages the text and table links cite, as the labelled sheets show them to a reader: a text passage flattened,
-    a table as the sentence that introduces it and then its rows."""
-    table_text = {t.passage.narrative_id: ROW_SEPARATOR.join([rules.table_intro(t.context) or "", *t.rows]) for t in tables}
-    out: dict[str, dict[str, str]] = {}
-    for passage, _, source in found:
-        key = passage_key(source, passage.narrative_id)
-        if key not in out:
-            text = table_text[passage.narrative_id] if source == "table" else _flat(passage.text)
-            out[key] = {"section": passage.section_key or "", "heading": " > ".join(passage.heading_path), "text": text}
-    return out
+def cited_passages(found: list[tuple[model_arm.Passage, Any]]) -> dict[str, dict[str, str]]:
+    """The passages the model's links cite, exactly as the model read them: a text passage flattened, a table as its rows."""
+    return {passage_key(model_arm.SOURCE, p.narrative_id): {"section": p.section, "heading": p.heading, "text": p.text}
+            for p, _ in found}
+
+
+def tokens(passages: list[model_arm.Passage]) -> int:
+    return sum(llm_arm.estimate_tokens(p.text) for p in passages)
 
 
 def filing_links(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
@@ -67,19 +63,25 @@ def filing_links(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
     raw = (root / primary["path"]).read_bytes()
     read = pipeline.read_document(raw, primary["name"], "10-K")
     narrative = pipeline.read_filing([read], "10-K").narrative
-    texts = [p for p in narrative.blocks if p.kind != "heading" and p.text]
-    tables = list(customer_tables(narrative, read))
-    started = time.perf_counter()
-    year = rules.fiscal_year_of(entry.get("report_date"))
-    found = [(p, c, "text") for p in texts for c in rules.extract(p.text, entry["company"], year)]
-    found += [(t.passage, c, "table") for t in tables for c in rules.extract_table(list(t.rows), t.context, entry["company"])]
-    rule_seconds = time.perf_counter() - started
+    every = model_arm.passages(narrative, read)
+    chosen, routing = model_arm.routed(every)
+    cache, model = model_arm.cache_folder(root), model_arm.extracting_model(root)
+    found: list[tuple[model_arm.Passage, Any]] = []
+    answered = awaiting = dropped = 0
+    for passage in chosen:
+        given = model_arm.answer(cache, model, passage.row(entry["company"]))
+        if given is None:
+            awaiting += 1
+            continue
+        answered += 1
+        dropped += given[1]
+        found += [(passage, c) for c in given[0]]
     by_id = {p.narrative_id: p for p in narrative.blocks}
-    table_rows = {t.passage.narrative_id: list(t.citation_rows) for t in tables}
+    table_rows = {p.narrative_id: list(p.rows) for p in chosen if p.read_as == "table"}
     verified: list[bool] = []
     for start in range(0, len(found), MAX_CITATIONS):
         batch = found[start:start + MAX_CITATIONS]
-        result = check_citations([{"narrative_id": p.narrative_id, "quote": c.quote} for p, c, _ in batch], passages=by_id, facts={},
+        result = check_citations([{"narrative_id": p.narrative_id, "quote": c.quote} for p, c in batch], passages=by_id, facts={},
                                  tables=table_rows)
         verified += [r["verified"] for r in result["citations"]]
     # Without an acceptance time, assume the end of the filing date: never earlier than the filing could have been seen.
@@ -88,9 +90,10 @@ def filing_links(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
                  else datetime.fromisoformat(entry["filing_date"]).replace(hour=23, minute=59, tzinfo=EASTERN)).isoformat()
     common = {"slot": entry["slot"], "anchor": entry["anchor"], "business": business(entry["anchor"]), "issuer": entry["company"],
               "issuer_cik": entry["cik"], "filing_date": entry["filing_date"], "available_at": available}
-    links = [{**common, **vars(c), "narrative_id": p.narrative_id, "source": source, "source_check": ok}
-             for (p, c, source), ok in zip(found, verified)]
-    passages = cited_passages(found, tables)
+    links = [{**common, **vars(c), "narrative_id": p.narrative_id, "source": model_arm.SOURCE, "read_as": p.read_as,
+              "model": model, "prompt_version": model_arm.PROMPT_VERSION, "source_check": ok}
+             for (p, c), ok in zip(found, verified)]
+    passages = cited_passages(found)
     xbrl = xbrl_customers(raw, primary["name"])
     # A member links only once a model has judged its name (xbrl_members --judge); until then it is counted as awaiting.
     customers, members = xbrl_members.customer_links(root, entry, (xbrl or {}).get("customer_members", {}))
@@ -104,28 +107,26 @@ def filing_links(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
             links.append({**common, "counterparty": sub.name, "role": "subsidiary", "status": "current", "exposure": "",
                           "quote": sub.line, "narrative_id": "", "source": "ex21", "jurisdiction": sub.jurisdiction,
                           "source_check": squeeze(sub.line) in ex_text})
-    by_passage: dict[str, list[Any]] = {}
-    for p, c, source in found:
-        if source == "text":
-            by_passage.setdefault(p.narrative_id, []).append(c)
-    to_model = [p for p in texts if hybrid.routed(p.text, by_passage.get(p.narrative_id, []))]
-    keyword = [p for p in texts if frame_of({"text": p.text})]
-    passage_tokens = sum(llm_arm.estimate_tokens(p.text) for p in texts)
+    def sent(passages: list[model_arm.Passage]) -> dict[str, int]:
+        requests = [model_arm.request_tokens(b) for b in model_arm.batches([p.row(entry["company"]) for p in passages])]
+        return {"passages": len(passages), "passage_tokens": tokens(passages), "requests": len(requests),
+                "input_tokens": sum(t.input for t in requests)}
     economics = {
-        "passages": len(texts), "rule_seconds": round(rule_seconds, 3),
-        "whole_filing": {"passage_tokens": passage_tokens, "requests": -(-passage_tokens // CHUNK_TOKENS)},
-        "keyword_filtered": {"passages": len(keyword), "passage_tokens": sum(llm_arm.estimate_tokens(p.text) for p in keyword)},
-        "hybrid": {"passages": len(to_model), "passage_tokens": sum(llm_arm.estimate_tokens(p.text) for p in to_model)},
+        "whole_filing": sent(every),
+        "routed": {"routing": routing, **sent(chosen), "tables": len(table_rows),
+                   "items_without_passages": sorted(model_arm.ROUTED_ITEMS - {p.section for p in chosen})},
     }
     checked = validate.validate(read, "10-K", date.fromisoformat(entry["filing_date"]) if entry.get("filing_date") else None)
     return {"links": links, "passages": passages, "economics": economics, "inline_xbrl": xbrl is not None,
+            "model_extraction": {"model": model, "prompt_version": model_arm.PROMPT_VERSION, "routing": routing,
+                                 "answered": answered, AWAITING: awaiting, "dropped_quotes": dropped},
             "xbrl_members": {"label_linkbase": bool(entry.get("label_linkbase")), **dict(sorted(members.items()))},
             "validation": {"validator": checked.validator, "status": checked.status,
                            "findings": dict(Counter(finding.code for finding in checked.findings)), "notes": list(read.notes)}}
 
 
 def coverage(filings: dict[str, Any]) -> dict[str, Any]:
-    """Item 9's diagnostics over the rule links. A counterparty that is another registrant of the corpus is matched by name,
+    """Item 9's diagnostics over the links. A counterparty that is another registrant of the corpus is matched by name,
     which gives the links seen from both ends; tradability waits for the CRSP link (item 1)."""
     from .score_relations import same_firm
     issuers = {f["links"][0]["business"]: f["links"][0]["issuer"] for f in filings.values() if f["links"]}
@@ -152,55 +153,60 @@ def coverage(filings: dict[str, Any]) -> dict[str, Any]:
             "links_between_corpus_businesses": sorted(f"{a} -{role}-> {b}" for a, b, role in inside)}
 
 
-def economics(filings: dict[str, Any], output_per_request: int = 300, output_per_passage: int = llm_arm.OUTPUT_GUESS) -> dict[str, Any]:
-    """Item 10: rules time, and LLM tokens and cost per filing for three designs, for every model priced in llm/model.py. Each request is
-    costed on its own, since a model with a long-prompt rate bills by the length of each request."""
+def economics(filings: dict[str, Any], output_per_request: int = model_arm.OUTPUT_PER_REQUEST) -> dict[str, Any]:
+    """Item 10: model tokens and cost per filing for the passages routed by section and for the whole filing, for every model
+    priced in llm/model.py. Each request is costed on its own, since a model with a long-prompt rate bills by the length of
+    each request."""
     from ..llm.model import PROFILES, Tokens, cost_usd, priced_models
     models = priced_models()
-    fixed = llm_arm.fixed_tokens()
     n = len(filings)
-    totals = {design: {"input": 0, "output": 0, **{m: 0.0 for m in models}} for design in ("whole_filing", "keyword_filtered", "hybrid")}
+    designs = ("whole_filing", "routed")
+    totals = {design: {"input": 0, "output": 0, "requests": 0, **{m: 0.0 for m in models}} for design in designs}
     for filing in filings.values():
-        whole, kept, mixed = (filing["economics"][d] for d in ("whole_filing", "keyword_filtered", "hybrid"))
-        batched = -(-mixed["passages"] // hybrid.BATCH_SIZE)
-        designs = {"whole_filing": (whole["requests"], whole["passage_tokens"], output_per_request, fixed),
-                   "keyword_filtered": (kept["passages"], kept["passage_tokens"], output_per_passage, fixed),
-                   "hybrid": (batched, mixed["passage_tokens"], output_per_passage * mixed["passages"] // max(batched, 1),
-                              hybrid.fixed_tokens())}
-        for design, (requests, passage_tokens, output, overhead) in designs.items():
+        for design in designs:
+            figures = filing["economics"][design]
+            requests = figures["requests"]
             if not requests:
                 continue
-            each = Tokens(input=passage_tokens // requests + overhead, output=output)
+            # Each request as sent: the fixed prompt, and every passage with its issuer, section and heading lines.
+            each = Tokens(input=figures["input_tokens"] // requests, output=output_per_request)
             totals[design]["input"] += each.input * requests
-            totals[design]["output"] += output * requests
+            totals[design]["output"] += output_per_request * requests
+            totals[design]["requests"] += requests
             for m in models:
                 totals[design][m] += (cost_usd(PROFILES[m], each) or 0.0) * requests
-    links = sum(len(f["links"]) for f in filings.values())
-    out: dict[str, Any] = {"filings": n, "rules_seconds_per_filing": round(sum(f["economics"]["rule_seconds"] for f in filings.values()) / n, 3),
-                           "parse_and_rules_seconds_per_filing": round(sum(f["economics"]["total_seconds"] for f in filings.values()) / n, 2),
-                           "rule_candidates_per_filing": round(links / n, 1)}
-    out["hybrid_routed_passages_per_filing"] = round(sum(f["economics"]["hybrid"]["passages"] for f in filings.values()) / n, 1)
+    extraction = [f.get("model_extraction", {}) for f in filings.values()]
+    out: dict[str, Any] = {"filings": n,
+                           "seconds_per_filing": round(sum(f["economics"]["total_seconds"] for f in filings.values()) / n, 2),
+                           "links_per_filing": round(sum(len(f["links"]) for f in filings.values()) / n, 1),
+                           "routed_passages_per_filing": round(sum(f["economics"]["routed"]["passages"] for f in filings.values()) / n, 1),
+                           "filings_read_whole": sum(f["economics"]["routed"]["routing"] == model_arm.WHOLE_FILING for f in filings.values()),
+                           "filings_missing_a_routed_item": sum(bool(f["economics"]["routed"]["items_without_passages"]) for f in filings.values()),
+                           "passages_answered": sum(e.get("answered", 0) for e in extraction),
+                           "passages_awaiting_extraction": sum(e.get(AWAITING, 0) for e in extraction)}
     for design, t in totals.items():
-        out[design] = {"input_tokens_per_filing": t["input"] // n, "output_tokens_per_filing": t["output"] // n,
+        out[design] = {"requests_per_filing": round(t["requests"] / n, 1), "input_tokens_per_filing": t["input"] // n,
+                       "output_tokens_per_filing": t["output"] // n,
                        **{f"usd_per_filing_{m}": round(t[m] / n, 4) for m in models},
                        **{f"usd_per_4000_filings_{m}": round(t[m] / n * 4000) for m in models}}
     return out
 
 
-def _identity() -> dict[str, str]:
-    """What a filing's result depends on beside its bytes: the rules that extract, the index and passage ruleset its
-    `narrative_id`s are ids of, and the shape of the result."""
-    return {"rules_sha256": rules_sha256(), "index": INDEX, "passages": RULESET, "result": RESULT_SHAPE}
+def _identity(root: Path) -> dict[str, str | None]:
+    """What a filing's result depends on beside its bytes: the model and prompt whose cached answers it reads, the index
+    and passage ruleset its `narrative_id`s are ids of, and the shape of the result."""
+    return {"model": model_arm.extracting_model(root), "prompt_version": model_arm.PROMPT_VERSION, "index": INDEX,
+            "passages": RULESET, "result": RESULT_SHAPE}
 
 
-def _resume(partial: Path) -> dict[str, Any]:
-    """Filings finished by an earlier run, from its partial file. Results from other rules, or with passage ids of another
-    index, are refused, never mixed in."""
+def _resume(partial: Path, identity: dict[str, str | None]) -> dict[str, Any]:
+    """Filings finished by an earlier run, from its partial file. Results read from another model's answers, or with
+    passage ids of another index, are refused, never mixed in."""
     if not partial.exists():
         return {}
     header, *lines = partial.read_text(encoding="utf-8").splitlines()
-    if json.loads(header) != _identity():
-        raise SystemExit(f"{partial} was written by other rules or on another index; delete it to start again")
+    if json.loads(header) != identity:
+        raise SystemExit(f"{partial} was written from another model's answers or on another index; delete it to start again")
     done = {}
     for line in lines:
         try:
@@ -234,15 +240,16 @@ def run(root: Path, manifest_name: str, links_name: str, process: Any = filing_l
     partial = root / f"{links_name}.partial.jsonl"
     # Each filing records what extracted it, for the graph loader, and the index its passage ids are of. Resumed filings
     # were made by the same: `_resume` refuses a partial file written by others.
-    extraction = {"extractor": "rules", **_identity()}
-    filings = _resume(partial)
+    identity = _identity(root)
+    extraction = {"extractor": "model_arm", **identity}
+    filings = _resume(partial, identity)
     for result in filings.values():
         result.setdefault("extraction", dict(extraction))
     timed_out: list[str] = []
     if filings:
         print(f"Resuming: {len(filings)} filing(s) already done in {partial}", flush=True)
     else:
-        partial.write_text(json.dumps(_identity()) + "\n", encoding="utf-8")
+        partial.write_text(json.dumps(identity) + "\n", encoding="utf-8")
     with partial.open("a", encoding="utf-8") as saved:
         for slot, entry in sorted(manifest["slots"].items()):
             if entry.get("status") != "ok" or slot in filings:
@@ -266,7 +273,8 @@ def run(root: Path, manifest_name: str, links_name: str, process: Any = filing_l
             saved.write(json.dumps({"slot": slot, "result": result}) + "\n")
             saved.flush()
             counts = Counter(l["source"] for l in result["links"])
-            print(f"{slot:24} text={counts['text']:3} table={counts['table']:2} xbrl={counts['xbrl']:2} ex21={counts['ex21']:3} "
+            awaiting = result.get("model_extraction", {}).get(AWAITING, 0)
+            print(f"{slot:24} llm={counts['llm']:3} xbrl={counts['xbrl']:2} ex21={counts['ex21']:3} awaiting={awaiting:4} "
                   f"source_check_failed={sum(not l['source_check'] for l in result['links'])} "
                   f"{result['economics']['total_seconds']:5.1f}s", flush=True)
     if timed_out:
