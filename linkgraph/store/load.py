@@ -4,8 +4,9 @@
 
 One document per 10-K slot, one relationship per (source, target, type) and one assertion per extracted link, so a link
 repeated across filings or within one filing adds evidence, not edges. Until entity resolution exists, a corpus business is
-`business:<key>` and any other counterparty is `name:<normalised words>`. Offline: it reads the two JSON files and whatever
-submission histories `resolve_semis --fetch` has saved. With `--verdicts`, each link's semantic check outcome from a
+`business:<key>` and any other counterparty is `name:<normalised words>` (`reference.names`). Offline: it reads the two JSON
+files, the pinned ISO 20275 legal forms (`reference.legal_forms`) and whatever submission histories `resolve_semis --fetch`
+has saved. With `--verdicts`, each link's semantic check outcome from a
 verify_corpus run is stored beside its assertion, so rebuilding the graph never loses them."""
 
 from __future__ import annotations
@@ -23,7 +24,8 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 from ..annotation.relations_sheet import business, rules_sha256
-from ..annotation.score_relations import same_firm, words
+from ..reference import legal_forms
+from ..reference.names import legal_form, same_firm, words
 from .master import STATE_SUFFIX, STILL_FILING_WITHIN, SUBMISSIONS, registrant_names
 from ..extract import verify
 from .temporal import CheckOutcome, Extraction, Provenance, Store, _iso, available_from_acceptance
@@ -109,21 +111,19 @@ def issuer_names(slots: Mapping[str, Mapping[str, Any]], acceptance: Mapping[str
     return out
 
 
-# Legal forms by family. Filings write a US firm's Inc. as Corporation and back freely, so only a US form against a foreign one
-# says the mention names another legal entity: "Broadcom Ltd" in February 2016 is not Broadcom Corp.
+# Read only by checks/entity.py, whose entity_v1 rules were written against them; form_family reads the ISO 20275 list.
 US_FORMS = {"inc", "incorporated", "corp", "corporation"}
 FOREIGN_FORMS = {"ltd", "limited", "pte", "plc", "nv", "ag", "gmbh", "sa", "bv"}
 
 
 def form_family(name: str) -> str | None:
-    """"us" or "foreign" from the first legal form in the name, or None when it has neither. The first, so a run-together
-    list ("Lam Research Corporation Applied Materials Inc And ASML Holding NV") takes the form of the firm it starts with."""
-    for word in re.sub(r"[^a-z0-9 ]", " ", STATE_SUFFIX.sub("", name).lower()).split():
-        if word in US_FORMS:
-            return "us"
-        if word in FOREIGN_FORMS:
-            return "foreign"
-    return None
+    """"us" or "foreign" from the legal form the name ends in, by the countries that use it (`legal_forms.family`), or None
+    when it ends in none or in one used both in the US and elsewhere. Filings write a US firm's Inc. as Corporation and back
+    freely, so only a US form against a foreign one says the mention names another legal entity: "Broadcom Ltd" in February
+    2016 is not Broadcom Corp. A run-together list ("Lam Research Corporation Applied Materials Inc And ASML Holding NV")
+    takes the form of the firm it ends with."""
+    form = legal_form(STATE_SUFFIX.sub("", name))
+    return legal_forms.family(form) if form else None
 
 
 class Resolver:

@@ -50,8 +50,8 @@ from pathlib import Path
 from typing import Iterable, Mapping, Sequence
 
 from ..annotation import resolve_semis
-from ..annotation.score_relations import words
 from ..core.errors import LinkgraphError
+from ..reference.names import words
 from ..store.master import STILL_FILING_WITHIN, Master
 from ..store.master import load as load_master
 from ..store.temporal import Store

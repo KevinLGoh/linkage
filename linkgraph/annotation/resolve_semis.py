@@ -7,8 +7,8 @@ registrant, or abstain.
 
 Candidates are registrants with a ticker today (company_tickers.json), the corpus's own registrants, and past registrants
 whose saved submission history shows an annual report, each under every name SEC lists for it, current and former
-(cik-lookup-data.txt). SEC names are compared without their state of incorporation
-("QUALCOMM INC/DE"). A mention resolves only when exactly one candidate went by its name on the filing date, from the
+(cik-lookup-data.txt). Names are compared by `reference.names.words`, and SEC names also without their state of
+incorporation ("QUALCOMM INC/DE"). A mention resolves only when exactly one candidate went by its name on the filing date, from the
 registrant's submission history, or when `ALIASES` names one registrant for it on that date; otherwise it abstains. Holdout
 businesses' mentions are left out of the sheet."""
 
@@ -27,7 +27,7 @@ from typing import Any, Callable, Iterable, Mapping
 from ..sources.sec import transport
 from ..store.master import STATE_SUFFIX, STILL_FILING_WITHIN, registrant_names
 from .fetch_semis import ALL_MANIFEST_NAME, MANIFEST_NAME
-from .score_relations import LEGAL, words
+from ..reference.names import without_legal_form, words
 
 ROOT = Path(__file__).resolve().parent
 NAMES = ROOT / "sec_names"
@@ -98,16 +98,15 @@ ALIASES = (
 
 
 def _matchable(key: tuple[str, ...]) -> tuple[str, ...]:
-    """A `words` key without "Incorporated" or a dotted legal form ("N.V."), which `words` keeps but SEC names write as INC or
-    NV, so "Diodes Incorporated" meets "DIODES INC /DEL/" and "NXP Semiconductors NV" meets "NXP SEMICONDUCTORS N.V."."""
-    key = tuple(w for w in key if w != "incorporated")
-    dotted_form = len(key) > 2 and all(len(w) == 1 for w in key[-2:]) and "".join(key[-2:]) in LEGAL
-    return key[:-2] if dotted_form else key
+    """A key of name words, however it was made (a stored `name:` node id, or the scorers' frozen `words`), without the
+    legal forms at its end, so "Diodes Incorporated" meets "DIODES INC /DEL/" and "NXP Semiconductors NV" meets
+    "NXP SEMICONDUCTORS N.V."."""
+    return without_legal_form(key)
 
 
 def registrant_words(name: str) -> tuple[str, ...]:
     """The key a mention or an SEC name is matched under."""
-    return _matchable(words(STATE_SUFFIX.sub("", name)))
+    return words(STATE_SUFFIX.sub("", name))
 
 
 def _alias_index(aliases: Iterable[Alias]) -> dict[tuple[str, ...], list[Alias]]:
@@ -303,10 +302,13 @@ def score(with_past: bool = False) -> int:
           f"abstentions {sum(not r['cik'] for r in judged)}/{len(judged)}")
     if not (NAMES / "cik-lookup-data.txt").exists():
         return 0
-    found = {words(r["mention"]): {"variants": Counter({r["mention"]: int(r["mentions"] or 1)}),
-                                   "roles": set(r["roles"].split("/")), "first_filing": r["first_filing"]} for r in judged}
     past = past_registrants(_pool()) if with_past else set()
-    again = {r["mention"]: r for r in resolve(found, _candidate_names(past), past, _listed())}
+    names, listed = _candidate_names(past), _listed()
+    # One row at a time: rows judged apart can share a key now ("Qualcomm" and "Qualcomm Incorporated"), each on its own date.
+    again = {r["mention"]: resolve({words(r["mention"]): {"variants": Counter({r["mention"]: int(r["mentions"] or 1)}),
+                                                          "roles": set(r["roles"].split("/")),
+                                                          "first_filing": r["first_filing"]}}, names, past, listed)[0]
+             for r in judged}
     groups = rescored(judged, {mention: r["cik"] for mention, r in again.items()})
     count = Counter({group: len(members) for group, members in groups.items()})
     right, wrong, pending = count["right"], count["wrong"], count["to judge"]

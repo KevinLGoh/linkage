@@ -219,6 +219,20 @@ class ScoreTest(Fixture):
         self.assertIn("with past registrants: 1 right, 1 wrong, 1 to judge", outputs[1])
         self.assertIn("against should_abstain: 'Google'", outputs[1])
 
+    def test_rows_judged_apart_that_now_share_a_key_are_each_scored(self):
+        self.sec([("QUALCOMM INC/DE", "0000804328")], listed=["0000804328"])
+        sheet = self.root / "resolution_dev.csv"
+        with sheet.open("w", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=resolve_semis.COLUMNS)
+            writer.writeheader()
+            for name in ("Qualcomm", "Qualcomm Incorporated"):
+                writer.writerow({"mention": name, "mentions": 1, "roles": "customer", "first_filing": "2014-06-01",
+                                 "cik": "", "verdict": "should_resolve"})
+        out = io.StringIO()
+        with mock.patch.object(resolve_semis, "SHEET", sheet), contextlib.redirect_stdout(out):
+            self.assertEqual(resolve_semis.score(), 0)
+        self.assertIn("0 right, 0 wrong, 2 to judge", out.getvalue())
+
 
 class RescoredTest(unittest.TestCase):
     def test_verdicts_hold_only_while_the_cik_does(self):
