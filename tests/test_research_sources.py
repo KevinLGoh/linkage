@@ -159,12 +159,25 @@ class French(unittest.TestCase):
     def test_the_factor_and_industry_files_give_market_and_value_weighted_industry_returns(self):
         folder = Path(tempfile.mkdtemp())
         returns = read_french(written(folder, "factors.csv", FACTORS),
-                              written(folder, "industries.csv", INDUSTRY_PORTFOLIOS.replace("\n", "\r\n")))
+                              written(folder, "industries.csv", INDUSTRY_PORTFOLIOS.replace("\n", "\r\n")), pinned=False)
         self.assertEqual(returns.dates, (date(2020, 1, 2), date(2020, 1, 3), date(2020, 1, 6)))
         self.assertEqual(returns.industries, ("Agric", "Chips", "Softw"))
         self.assertTrue(np.allclose(returns.market, [0.00866, -0.00664, 0.00366]))
         self.assertTrue(np.allclose(returns.industry, [[0.005, 0.012, np.nan], [-0.003, np.nan, 0.004],
                                                        [0.001, 0.008, 0.002]], equal_nan=True))
+
+    def test_an_unpinned_or_changed_file_is_refused(self):
+        from linkgraph.sources import pinned
+        folder = Path(tempfile.mkdtemp())
+        factors, industries = written(folder, "factors.csv", FACTORS), written(folder, "industries.csv", INDUSTRY_PORTFOLIOS)
+        with self.assertRaisesRegex(LinkgraphError, "not pinned"):
+            read_french(factors, industries)
+        pinned.record(folder, "factors.csv", factors.read_bytes(), "https://example.test/f")
+        pinned.record(folder, "industries.csv", industries.read_bytes(), "https://example.test/i")
+        self.assertEqual(read_french(factors, industries).industries, ("Agric", "Chips", "Softw"))
+        factors.write_text(FACTORS + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(LinkgraphError, "changed after it was fetched"):
+            read_french(factors, industries)
 
     def test_every_block_is_parsed_with_its_title(self):
         blocks = parse_french_daily(INDUSTRY_PORTFOLIOS)
@@ -177,13 +190,14 @@ class French(unittest.TestCase):
         factors = written(folder, "factors.csv", FACTORS)
         no_weighted = written(folder, "ew.csv", INDUSTRY_PORTFOLIOS.replace("Value Weighted", "Other"))
         with self.assertRaisesRegex(LinkgraphError, "value-weighted"):
-            read_french(factors, no_weighted)
+            read_french(factors, no_weighted, pinned=False)
         with self.assertRaisesRegex(LinkgraphError, "daily"):
             parse_french_daily(FACTORS.replace("20200103", "202001"))
         with self.assertRaisesRegex(LinkgraphError, "columns"):
             parse_french_daily(FACTORS.replace("0.00,    0.006", "0.00"))
         with self.assertRaisesRegex(LinkgraphError, "Mkt-RF"):
-            read_french(written(folder, "bad.csv", FACTORS.replace("Mkt-RF", "Market")), written(folder, "ind.csv", INDUSTRY_PORTFOLIOS))
+            read_french(written(folder, "bad.csv", FACTORS.replace("Mkt-RF", "Market")), written(folder, "ind.csv", INDUSTRY_PORTFOLIOS),
+                        pinned=False)
 
 
 @unittest.skipIf(np is None, "needs numpy")

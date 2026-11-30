@@ -24,8 +24,20 @@ class SelectEntriesTest(unittest.TestCase):
         self.assertEqual(self.anchors(businesses=relations_sheet.fresh_businesses()), [self.fresh[0]])
 
     def test_the_fresh_set_shares_no_business_with_the_first_two(self):
-        core = {relations_sheet.business(a.key) for a in relations_sheet.ANCHORS}
+        from linkgraph.annotation.fetch_semis import ANCHORS
+        core = {relations_sheet.business(a.key) for a in ANCHORS}
         self.assertFalse(relations_sheet.fresh_businesses() & core)
+
+
+class HeldOutPinTest(unittest.TestCase):
+    def test_the_pinned_holdout_is_the_seeded_draw_from_its_recorded_list(self):
+        pin = relations_sheet._held_out()
+        self.assertEqual(relations_sheet.draw_holdout_businesses(pin["drawn_from"], pin["seed"]), set(pin["holdout"]))
+        self.assertEqual(relations_sheet.holdout_businesses(), set(pin["holdout"]))
+
+    def test_the_pinned_fresh_set_is_the_prototype_businesses_it_was_drawn_from(self):
+        from linkgraph.annotation.fetch_semis import PROTOTYPE_ANCHORS
+        self.assertEqual(relations_sheet.fresh_businesses(), {relations_sheet.business(a.key) for a in PROTOTYPE_ANCHORS})
 
     def test_a_filing_not_pinned_is_never_drawn(self):
         data = manifest("lam")

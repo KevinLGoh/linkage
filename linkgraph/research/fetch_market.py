@@ -3,8 +3,8 @@
     python -m linkgraph.research.fetch_market french --out DIR        # daily factors and 49 industry portfolios
 
 Each run writes its files into DIR and adds them to DIR/manifest.json with the address, the time and the SHA-256, so a
-later run of the research can say exactly which download it read. A file is replaced only by a new download of the same
-name, and the manifest then holds the new hash.
+later run of the research can say exactly which download it read (`sources.pinned`). A revised download is refused unless
+--repin is given, and the reader refuses a file whose bytes no longer match the manifest.
 
 Neither file is a price source. The French files give the market and industry returns the target is measured against,
 and a risk-free rate.
@@ -13,41 +13,20 @@ and a risk-free rate.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import io
-import json
-import os
 import sys
 import zipfile
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
 
 from ..core.errors import LinkgraphError
-from ..sources import public
+from ..sources import pinned, public
 
 FRENCH = "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/"
 FRENCH_FILES = {"french_factors_daily.csv": "F-F_Research_Data_Factors_daily_CSV.zip",
                 "french_49_industries_daily.csv": "49_Industry_Portfolios_daily_CSV.zip"}
 MAX_UNZIPPED_BYTES = 500_000_000
-MANIFEST = "manifest.json"
-
-
-def _record(out: Path, name: str, raw: bytes, url: str) -> dict[str, Any]:
-    """Write one file and its line of the manifest, the file first and whole, so a failed write leaves the old pair."""
-    out.mkdir(parents=True, exist_ok=True)
-    partial = out / f".{name}.partial"
-    partial.write_bytes(raw)
-    os.replace(partial, out / name)
-    entry = {"url": url, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
-             "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-    path = out / MANIFEST
-    manifest = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    manifest[name] = entry
-    partial = out / f".{MANIFEST}.partial"
-    partial.write_text(json.dumps(manifest, indent=1, sort_keys=True), encoding="utf-8")
-    os.replace(partial, path)
-    return entry
+MANIFEST = pinned.MANIFEST
 
 
 def unzip_one(raw: bytes, source: str) -> bytes:
@@ -69,9 +48,10 @@ def unzip_one(raw: bytes, source: str) -> bytes:
     return archive.read(members[0])
 
 
-def fetch_french(out: Path) -> dict[str, Any]:
-    """The daily factors and the 49 industry portfolios, as `research.sources.read_french` reads them."""
-    return {name: _record(out, name, unzip_one(public.fetch(FRENCH + packed), packed), FRENCH + packed)
+def fetch_french(out: Path, *, repin: bool = False) -> dict[str, Any]:
+    """The daily factors and the 49 industry portfolios, as `research.sources.read_french` reads them. A file already
+    pinned with other bytes is refused unless `repin` is set: the library revises its history with each data vintage."""
+    return {name: pinned.record(out, name, unzip_one(public.fetch(FRENCH + packed), packed), FRENCH + packed, repin=repin)
             for name, packed in FRENCH_FILES.items()}
 
 
@@ -79,9 +59,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Fetch the free supporting data the research reads, pinned by hash.")
     parser.add_argument("source", choices=("french",))
     parser.add_argument("--out", required=True, type=Path, help="the directory the files and manifest.json go in")
+    parser.add_argument("--repin", action="store_true", help="take a revised file in place of the pinned one")
     args = parser.parse_args(argv)
     try:
-        written = fetch_french(args.out)
+        written = fetch_french(args.out, repin=args.repin)
     except LinkgraphError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

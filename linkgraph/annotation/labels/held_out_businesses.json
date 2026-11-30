@@ -1,0 +1,6 @@
+{
+ "drawn_from": ["amd", "amkor", "applied_materials", "broadcom", "broadcom_corp", "cirrus", "cypress", "ichor", "intel", "kla", "lam", "linear", "marvell", "maxim", "microchip", "micron", "nvidia", "qorvo", "qualcomm", "skyworks", "texas_instruments", "ultra_clean", "xilinx"],
+ "seed": 20261127,
+ "holdout": ["amkor", "intel", "kla", "qorvo", "qualcomm"],
+ "fresh": ["altera", "analog_devices", "atmel", "axcelis", "cavium", "diodes", "entegris", "fairchild", "formfactor", "idt", "lattice", "macom", "maxlinear", "microsemi", "mks", "monolithic_power", "onsemi", "onto", "photronics", "rambus", "sandisk", "semtech", "silicon_labs", "synaptics", "teradyne", "western_digital", "wolfspeed"]
+}

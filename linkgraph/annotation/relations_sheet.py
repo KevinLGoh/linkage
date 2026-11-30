@@ -25,12 +25,13 @@ from .. import pipeline
 from ..extract import rules
 from ..extract.tables import customer_tables
 from .check_truth import squeeze
-from .fetch_semis import ALL_MANIFEST_NAME, ANCHORS, MANIFEST_NAME, PROTOTYPE_ANCHORS
+from .fetch_semis import ALL_MANIFEST_NAME, MANIFEST_NAME
 from .measure_semis import CUSTOMER, PERCENT, REVENUE, _named
 
 HOLDOUT_SEED = 20261127
 SAMPLE_SEED = 20261128
 HOLDOUT_BUSINESSES = 5
+HELD_OUT = Path("labels") / "held_out_businesses.json"
 SHEET = Path("labels") / "relations_dev.csv"
 POOLS = Path("labels") / "relations_dev_pools.json"
 # Drawn after the first five frames, from passages where only the extractor in extract/rules.py finds a candidate.
@@ -70,8 +71,18 @@ def business(anchor: str) -> str:
     return BUSINESS.get(anchor, anchor)
 
 
+def _held_out() -> dict[str, Any]:
+    return json.loads((Path(__file__).resolve().parent / HELD_OUT).read_text(encoding="utf-8"))
+
+
+def draw_holdout_businesses(businesses: Iterable[str], seed: int = HOLDOUT_SEED) -> set[str]:
+    return set(random.Random(seed).sample(sorted(set(businesses)), HOLDOUT_BUSINESSES))
+
+
 def holdout_businesses() -> set[str]:
-    return set(random.Random(HOLDOUT_SEED).sample(sorted({business(a.key) for a in ANCHORS}), HOLDOUT_BUSINESSES))
+    """The five businesses drawn for the holdout on 27 November 2026, as pinned in HELD_OUT. The pin, not a fresh draw, so
+    a change to the anchor list or the business groups can never move a business across the split of the labelled sheets."""
+    return set(_held_out()["holdout"])
 
 
 def _flat(text: str) -> str:
@@ -234,7 +245,8 @@ def _write_pools(root: Path, pools: dict[str, list[dict[str, Any]]]) -> dict[str
 
 
 def fresh_businesses() -> set[str]:
-    return {business(anchor.key) for anchor in PROTOTYPE_ANCHORS}
+    """The prototype businesses that made the fresh holdout, as pinned in HELD_OUT."""
+    return set(_held_out()["fresh"])
 
 
 def draw_holdout(root: Path, sheet: Path = HOLDOUT_SHEET, manifest_name: str = MANIFEST_NAME, businesses: set[str] | None = None,

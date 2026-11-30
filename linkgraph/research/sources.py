@@ -42,6 +42,7 @@ from pathlib import Path
 import numpy as np
 
 from ..core.errors import LinkgraphError
+from ..sources import pinned as pinned_files
 from .contracts import INDUSTRY_UNKNOWN, Panel
 
 FRENCH_MISSING = (-99.99, -999.0)
@@ -122,21 +123,25 @@ def parse_french_daily(text: str) -> tuple[FrenchBlock, ...]:
     return tuple(blocks)
 
 
-def read_french(factors: Path, industries: Path) -> BenchmarkReturns:
+def read_french(factors: Path, industries: Path, *, pinned: bool = True) -> BenchmarkReturns:
     """Market and industry returns from the French daily factors file and an industry portfolios file.
 
     The market return is Mkt-RF plus RF. The industries come from the value-weighted table, chosen by its title. Both
     are converted from percent to decimals and aligned on the union of their dates, missing where a file has no row.
+    Unless `pinned` is turned off, as for made-up files in tests, each file must match the manifest it was fetched with.
 
     Raises:
-        LinkgraphError: a file lacks the expected table or columns.
+        LinkgraphError: a file is not pinned or no longer matches its pin, or lacks the expected table or columns.
     """
-    factor_blocks = parse_french_daily(factors.read_text(encoding="utf-8", errors="replace"))
+    def text(path: Path) -> str:
+        raw = pinned_files.read(path) if pinned else path.read_bytes()
+        return raw.decode("utf-8", errors="replace")
+    factor_blocks = parse_french_daily(text(factors))
     found = [block for block in factor_blocks if {"Mkt-RF", "RF"} <= set(block.columns)]
     if not found:
         raise LinkgraphError(f"french: {factors.name} has no table with Mkt-RF and RF")
     market_block = found[0]
-    weighted = [block for block in parse_french_daily(industries.read_text(encoding="utf-8", errors="replace"))
+    weighted = [block for block in parse_french_daily(text(industries))
                 if "value weighted" in block.title.lower()]
     if not weighted:
         raise LinkgraphError(f"french: {industries.name} has no value-weighted table")
