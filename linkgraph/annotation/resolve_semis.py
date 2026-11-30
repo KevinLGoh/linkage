@@ -4,13 +4,27 @@ registrant, or abstain.
     python3 -m linkgraph.annotation.resolve_semis --fetch     # needs SEC_USER_AGENT: SEC's name lists, then registrants' histories
     python3 -m linkgraph.annotation.resolve_semis             # offline: writes labels/resolution_dev.csv to be judged
     python3 -m linkgraph.annotation.resolve_semis --score     # the judged sheet, then its rows resolved again by this code
+    python3 -m linkgraph.annotation.resolve_judge ...         # asks the judgement the last layer reads (see there)
 
 Candidates are registrants with a ticker today (company_tickers.json), the corpus's own registrants, and past registrants
 whose saved submission history shows an annual report, each under every name SEC lists for it, current and former
 (cik-lookup-data.txt). Names are compared by `reference.names.words`, and SEC names also without their state of
-incorporation ("QUALCOMM INC/DE"). A mention resolves only when exactly one candidate went by its name on the filing date, from the
-registrant's submission history, or when `ALIASES` names one registrant for it on that date; otherwise it abstains. Holdout
-businesses' mentions are left out of the sheet."""
+incorporation ("QUALCOMM INC/DE"). A name holds only on its own dates, from the registrant's submission history. A mention
+resolves to one registrant, the `basis` column saying how, or abstains:
+
+- "unique name": exactly one candidate went by the mention's name on the filing date.
+- Where none did, "defined short form": a filing that makes the mention defines it, as in `Taiwan Semiconductor
+  Manufacturing Company Limited ("TSMC")` (`short_forms`), and every long form it is given resolves, by name or by prefix,
+  to the same one registrant on the date.
+- Else, where no candidate ever went by the mention's name, "unique prefix": the mention's words are the first words of a
+  name in use on the date of exactly one candidate ("Cisco", "CISCO SYSTEMS, INC."), and that candidate's saved history
+  shows it. A name with words after a legal form ("MURATA MANUFACTURING CO., LTD./ADR") names
+  something other than the firm and is never matched by its first words.
+- Else "judgement": a model chose one of the candidates that share the mention's first word, from the mention's passages
+  and the candidates' dated names (`QUESTION`, asked by `resolve_judge`). Only saved answers are read: a mention not yet
+  asked abstains as "awaiting judgement", one judged to be none of them as "judged none".
+
+Holdout businesses' mentions are left out of the sheet."""
 
 from __future__ import annotations
 
@@ -24,8 +38,12 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
+from ..llm import judge
+from ..parsing.tree import decode
 from ..sources.sec import transport
+from ..store.fragments import document_text
 from ..store.master import STATE_SUFFIX, STILL_FILING_WITHIN, registrant_names
+from . import short_forms
 from .fetch_semis import ALL_MANIFEST_NAME, MANIFEST_NAME
 from ..reference.names import without_legal_form, words
 
@@ -42,8 +60,8 @@ ANNUAL_REPORTS = {"10-K", "10-K405", "10-KT", "20-F", "40-F"}
 
 @dataclass(frozen=True)
 class Alias:
-    """A name that matches no SEC name of its registrant, valid on ISO dates from `valid_from` to `valid_to` inclusive (None is
-    open), so a business that changed CIK maps each date to the registrant of that date."""
+    """A caller's name for a registrant that matches none of its SEC names, valid on ISO dates from `valid_from` to
+    `valid_to` inclusive (None is open), so a business that changed CIK maps each date to the registrant of that date."""
     name: str
     cik: str
     registrant: str
@@ -54,47 +72,28 @@ class Alias:
         return (self.valid_from is None or self.valid_from <= on) and (self.valid_to is None or on <= self.valid_to)
 
 
-# Each alias was a should_resolve row of labels/resolution_dev.csv (owner's verdicts, 27 November 2026) with no SEC name of
-# its registrant to match. Its CIK is the one the sheet judged right for the firm's fuller name ("sheet:"), else the one
-# company_tickers.json lists for its ticker ("ticker:"). No alias comes from the mentions of the holdout or fresh-holdout
-# firms. Filer-local short forms ("Applied", "Lam", "ON", "Arrow") are left out.
-ALIASES = (
-    # sheet: "Taiwan Semiconductor Manufacturing Company Limited"
-    Alias("TSMC", "0001046179", "TAIWAN SEMICONDUCTOR MANUFACTURING CO LTD"),
-    # sheet: "United Microelectronics Corporation"
-    Alias("UMC", "0001033767", "UNITED MICROELECTRONICS CORP"),
-    # sheet: "GlobalFoundries", right in 2014, before the registrant's first filing
-    Alias("GF", "0001709048", "GLOBALFOUNDRIES Inc."),
-    # ticker: ASML
-    Alias("ASML", "0000937966", "ASML HOLDING NV"),
-    # sheet: "Cisco Systems"
-    Alias("Cisco", "0000858877", "CISCO SYSTEMS, INC."),
-    # sheet: "HP", right in 2014, when EDGAR named the registrant HEWLETT PACKARD CO
-    Alias("HP", "0000047217", "HP INC"),
-    # sheet: "Marvell Technology Group". The saved histories date the handover: Marvell Technology, Inc. filed its 8-K12B
-    # as successor on 2021-04-20.
-    Alias("Marvell", "0001058057", "MARVELL TECHNOLOGY GROUP LTD", valid_to="2021-04-19"),
-    Alias("Marvell", "0001835632", "Marvell Technology, Inc.", valid_from="2021-04-20"),
-    # ticker: STM
-    Alias("ST Microelectronics", "0000932787", "STMicroelectronics N.V."),
-    # Avnet's components distribution group; sheet: "Avnet"
-    Alias("Avnet Electronics", "0000008858", "AVNET INC"),
-    # sheet: "Silicon Motion Technology Corporation"
-    Alias("Silicon Motion", "0001329394", "Silicon Motion Technology CORP"),
-    # sheet: "SK hynix Inc", right in 2019, before the registrant's first filing
-    Alias("Hynix", "0002120882", "SK hynix Inc."),
-    # Tower Semiconductor's trade name from 2010 to 2020; ticker: TSEM
-    Alias("TowerJazz", "0000928876", "TOWER SEMICONDUCTOR LTD"),
-    # ticker: STX; cik-lookup-data.txt also lists SEAGATE TECHNOLOGY PLC under this CIK
-    Alias("Seagate", "0001137789", "Seagate Technology Holdings plc"),
-    # ticker: ERIC
-    Alias("Ericsson", "0000717826", "ERICSSON LM TELEPHONE CO"),
-    # ticker: AMZN
-    Alias("Amazon", "0001018724", "AMAZON COM INC"),
-    # ticker: HON. Before AlliedSignal acquired it and took its name on 1999-12-01 (public record, no history saved),
-    # Honeywell was HONEYWELL INC, CIK 48305.
-    Alias("Honeywell", "0000773840", "HONEYWELL INTERNATIONAL INC", valid_from="1999-12-01"),
-)
+# The hand-kept table is gone; its short forms now resolve through the layers above. Kept empty for the callers that pass
+# their own aliases (research/securities.py).
+ALIASES: tuple[Alias, ...] = ()
+MODEL_FILE = "model"
+NONE = "none"
+QUESTION = judge.Question("resolve_mention", """You read how a company's SEC filing names another company, and a list of
+SEC registrants. Say which registrant, if any, the filing means by that name on the filing date.
+
+You are given the name as the filing writes it, the filing date, the passages that use it, and each candidate registrant's
+CIK with the names it has filed under and the dates of each where known. Choose a candidate only when the name, read in its
+passages, refers to that registrant itself on that date: the same company under a short form, a trade name or a spelling
+of its own. A subsidiary, division or business unit counts as its registrant only when the passage names it as part of
+that registrant. The company counts even if it registered with the SEC only after the filing date. Where the company's
+business passed from one registrant to another, as when a new parent took it over, choose the one whose dated names show
+it was that company on the filing date. A different company sharing a word of the name is not it. When no candidate fits,
+or more than one could, answer "none".""", {
+    "name": "choose_registrant",
+    "description": "Record which candidate registrant the filing means.",
+    "input_schema": {"type": "object", "properties": {
+        "cik": {"type": "string", "description": "the CIK of the registrant meant, exactly as listed, or \"none\""},
+        "reason": {"type": "string", "description": "one sentence on what in the passages and names decided it"}},
+        "required": ["cik", "reason"]}})
 
 
 def _matchable(key: tuple[str, ...]) -> tuple[str, ...]:
@@ -107,6 +106,34 @@ def _matchable(key: tuple[str, ...]) -> tuple[str, ...]:
 def registrant_words(name: str) -> tuple[str, ...]:
     """The key a mention or an SEC name is matched under."""
     return words(STATE_SUFFIX.sub("", name))
+
+
+def _firm_name(key: tuple[str, ...]) -> bool:
+    """No legal form ends inside the key: words after one name a facility or a trust, not the firm ("murata manufacturing
+    co ltd adr")."""
+    return all(without_legal_form(key[:i]) == key[:i] for i in range(1, len(key)))
+
+
+_indexed: list[Any] = [None, None]
+
+
+def _name_index(names: Mapping[tuple[str, ...], set[str]]) -> dict[str, dict[Any, set[tuple[str, ...]]]]:
+    """The candidate names by each run of their first words ("prefix", firm names only), by each word ("word") and by CIK
+    ("cik"), built once per `names`."""
+    if _indexed[0] is not names:
+        prefix: dict[Any, set[tuple[str, ...]]] = defaultdict(set)
+        by_word: dict[Any, set[tuple[str, ...]]] = defaultdict(set)
+        by_cik: dict[Any, set[tuple[str, ...]]] = defaultdict(set)
+        for key, ciks in names.items():
+            if _firm_name(key):
+                for i in range(1, len(key)):
+                    prefix[key[:i]].add(key)
+            for word in key:
+                by_word[(word,)].add(key)
+            for cik in ciks:
+                by_cik[cik].add(key)
+        _indexed[:] = [names, {"prefix": dict(prefix), "word": dict(by_word), "cik": dict(by_cik)}]
+    return _indexed[1]
 
 
 def _alias_index(aliases: Iterable[Alias]) -> dict[tuple[str, ...], list[Alias]]:
@@ -184,11 +211,52 @@ def mentions() -> dict[tuple[str, ...], dict[str, Any]]:
             key = words(link["counterparty"])
             if not key:
                 continue
-            entry = out.setdefault(key, {"variants": Counter(), "roles": set(), "first_filing": link["filing_date"]})
+            entry = out.setdefault(key, {"variants": Counter(), "roles": set(), "first_filing": link["filing_date"],
+                                         "filings": {}, "quotes": defaultdict(set)})
             entry["variants"][link["counterparty"]] += 1
             entry["roles"].add(link["role"])
             entry["first_filing"] = min(entry["first_filing"], link["filing_date"])
+            entry["filings"][link["slot"]] = link["filing_date"]
+            if link.get("quote"):
+                entry["quotes"][link["slot"]].add(link["quote"])
     return out
+
+
+def filing_definitions() -> Callable[[str], dict[tuple[str, ...], set[str]]]:
+    """A reader of the short forms each pinned filing's primary document defines, by slot, reading each document once. A
+    filing not saved here defines none."""
+    slots: dict[str, Any] = {}
+    for name in (ALL_MANIFEST_NAME, MANIFEST_NAME):
+        if (ROOT / name).exists():
+            slots.update(json.loads((ROOT / name).read_text(encoding="utf-8"))["slots"])
+    read: dict[str, dict[tuple[str, ...], set[str]]] = {}
+
+    def defined(slot: str) -> dict[tuple[str, ...], set[str]]:
+        if slot not in read:
+            documents = (slots.get(slot) or {}).get("documents") or []
+            path = ROOT / documents[0]["path"] if documents else None
+            read[slot] = short_forms.defined(document_text(decode(path.read_bytes())[0])) if path and path.exists() else {}
+        return read[slot]
+    return defined
+
+
+def judged_answers(question: judge.Question = QUESTION) -> dict[str, dict[str, Any]]:
+    """Every saved answer to this wording of `question`, by input, from the model `resolve_judge` last named in the
+    question's folder. Nothing is asked here."""
+    where = judgement_folder(question)
+    if not (where / MODEL_FILE).exists():
+        return {}
+    model = (where / MODEL_FILE).read_text(encoding="utf-8").strip()
+    answers = {}
+    for path in sorted(where.glob("*.json")):
+        entry = json.loads(path.read_text(encoding="utf-8"))
+        if entry.get("version") == question.version and entry.get("model") == model:
+            answers[entry["input"]] = entry["answer"]
+    return answers
+
+
+def judgement_folder(question: judge.Question = QUESTION) -> Path:
+    return ROOT / "llm_cache" / question.family
 
 
 def _submissions(cik: str) -> dict[str, Any] | None:
@@ -214,11 +282,103 @@ def name_in_use(cik: str, key: tuple[str, ...], on: str, past: bool = False, lis
                for name, since, until, _ in registrant_names(sub.get("name", ""), sub))
 
 
+def _in_use(names: Mapping[tuple[str, ...], set[str]], keys: Iterable[tuple[str, ...]], on: str,
+            past: set[str] | frozenset[str], listed: set[str] | frozenset[str]) -> set[str]:
+    """The candidates that went by one of `keys` on the date, or whose history is not saved."""
+    return {cik for key in keys for cik in names.get(key, ())
+            if name_in_use(cik, key, on, cik in past, cik in listed) is not False}
+
+
+def _by_prefix(names: Mapping[tuple[str, ...], set[str]], match: tuple[str, ...], on: str,
+               past: set[str] | frozenset[str], listed: set[str] | frozenset[str]) -> set[str]:
+    return _in_use(names, _name_index(names)["prefix"].get(match, ()), on, past, listed)
+
+
+def _unique_prefix(names: Mapping[tuple[str, ...], set[str]], match: tuple[str, ...], on: str,
+                   past: set[str] | frozenset[str], listed: set[str] | frozenset[str]) -> str | None:
+    """The one candidate the mention's words begin a name of, on the date. Matching by first words is weaker evidence than
+    a whole name, so its history must be saved and show the name in use; a candidate without one still counts against
+    uniqueness."""
+    found = _by_prefix(names, match, on, past, listed)
+    if len(found) != 1:
+        return None
+    (cik,) = found
+    keys = _name_index(names)["prefix"].get(match, ())
+    return cik if any(cik in names[k] and name_in_use(cik, k, on, cik in past, cik in listed) for k in keys) else None
+
+
+def _by_name_or_prefix(names: Mapping[tuple[str, ...], set[str]], name: str, on: str,
+                       past: set[str] | frozenset[str], listed: set[str] | frozenset[str]) -> set[str]:
+    match = _matchable(words(name))
+    exact = _in_use(names, [match], on, past, listed)
+    prefixed = _unique_prefix(names, match, on, past, listed)
+    return exact or ({prefixed} if prefixed else set())
+
+
+def judgement_candidates(names: Mapping[tuple[str, ...], set[str]], match: tuple[str, ...], on: str,
+                         past: set[str] | frozenset[str] = frozenset(),
+                         listed: set[str] | frozenset[str] = frozenset()) -> set[str]:
+    """The registrants a judgement chooses among: those with a name in use on the date that has the mention's first word
+    among its words, or whose first word begins the mention's letters run together ("TowerJazz", "TOWER SEMICONDUCTOR")."""
+    if not match:
+        return set()
+    index, joined = _name_index(names), "".join(match)
+    keys = set(index["word"].get(match[:1], ()))
+    # One letter begins too many names to say anything ("T" against "TowerJazz").
+    for end in range(2, len(joined) + 1):
+        keys |= {key for key in index["word"].get((joined[:end],), ()) if key[0] == joined[:end]}
+    return _in_use(names, keys, on, past, listed)
+
+
+def _dated_names(cik: str, names: Mapping[tuple[str, ...], set[str]]) -> list[str]:
+    sub = _submissions(cik)
+    if sub is None:
+        return sorted(" ".join(key).upper() + " (dates unknown)" for key in _name_index(names)["cik"].get(cik, ()))
+    return [f"{name} ({since or 'unknown'} to {until or 'now'})" for name, since, until, _ in registrant_names(sub.get("name", ""), sub)]
+
+
+def judgement_input(mention: str, on: str, passages: Iterable[str], candidates: Iterable[str],
+                    names: Mapping[tuple[str, ...], set[str]]) -> str:
+    """The text a judgement is asked and cached under, the same for the asking command and `resolve`: everything in it is
+    sorted, so an unchanged mention always meets its saved answer."""
+    lines = [f"Name in the filing: {mention}", f"Filing date: {on}", "Passages:"]
+    lines += [f"- {passage}" for passage in sorted(set(passages))]
+    lines.append("Candidate registrants:")
+    for cik in sorted(candidates):
+        lines.append(f"- CIK {cik}: " + "; ".join(_dated_names(cik, names)))
+    return "\n".join(lines)
+
+
+def judgement_of(entry: Mapping[str, Any], match: tuple[str, ...], names: Mapping[tuple[str, ...], set[str]],
+                 past: set[str] | frozenset[str] = frozenset(),
+                 listed: set[str] | frozenset[str] = frozenset()) -> tuple[str, set[str]] | None:
+    """The question for a mention, with its candidates, or None where it has none or no passage from its first filing."""
+    on = entry["first_filing"]
+    filings = entry.get("filings") or {}
+    passages = [q for slot, quotes in (entry.get("quotes") or {}).items() if filings.get(slot) == on for q in quotes]
+    candidates = judgement_candidates(names, match, on, past, listed)
+    if not passages or not candidates:
+        return None
+    mention = entry["variants"].most_common(1)[0][0]
+    return judgement_input(mention, on, passages, candidates, names), candidates
+
+
+def _defined_as(entry: Mapping[str, Any], keys: Iterable[tuple[str, ...]],
+                defined_in: Callable[[str], Mapping[tuple[str, ...], set[str]]] | None) -> set[str]:
+    """The long forms the filings that make the mention give it."""
+    if defined_in is None:
+        return set()
+    return {full for slot in sorted(entry.get("filings") or {}) for key in keys for full in defined_in(slot).get(key, ())}
+
+
 def resolve(found: dict[tuple[str, ...], dict[str, Any]], names: dict[tuple[str, ...], set[str]],
             past: set[str] | frozenset[str] = frozenset(), listed: set[str] | frozenset[str] = frozenset(),
-            aliases: Iterable[Alias] = ALIASES) -> list[dict[str, Any]]:
+            aliases: Iterable[Alias] = ALIASES, *,
+            defined_in: Callable[[str], Mapping[tuple[str, ...], set[str]]] | None = None,
+            judged: Mapping[str, Mapping[str, Any]] | None = None) -> list[dict[str, Any]]:
     """One sheet row per mention. `past` holds the candidates outside today's tickers and the corpus (`past_registrants`),
-    `listed` those with a ticker today (`_listed`)."""
+    `listed` those with a ticker today (`_listed`). The short-form layer needs `defined_in` (`filing_definitions`) and each
+    mention's `filings`; the judgement layer needs `judged` (`judged_answers`) and each mention's `quotes`."""
     by_alias = _alias_index(aliases)
     rows = []
     for key, entry in sorted(found.items(), key=lambda kv: -sum(kv[1]["variants"].values())):
@@ -226,20 +386,47 @@ def resolve(found: dict[tuple[str, ...], dict[str, Any]], names: dict[tuple[str,
         ciks = sorted(names.get(match, ()))
         dated = {c for c in ciks if name_in_use(c, match, on, c in past, c in listed) is not False}
         aliased = {a.cik for a in by_alias.get(match, ()) if a.holds_on(on)}
-        chosen = dated | aliased
-        cik, basis = "", "no candidate"
+        chosen, candidates = dated | aliased, set(ciks) | aliased
+        cik, basis, registrant = "", "no candidate", ""
         if len(chosen) == 1:
             cik = next(iter(chosen))
             basis = "unique name" if cik in dated else "alias"
+            registrant = next((a.registrant for a in by_alias.get(match, ()) if a.cik == cik), "")
         elif chosen:
             basis = "several candidates"
-        elif ciks:
-            basis = "name not in use on the filing date"
-        sub = _submissions(cik) if cik else None
-        registrant = (sub or {}).get("name") or next((a.registrant for a in by_alias.get(match, ()) if a.cik == cik), "")
+        else:
+            long_forms = _defined_as(entry, {key, match}, defined_in)
+            meant = [_by_name_or_prefix(names, full, on, past, listed) for full in sorted(long_forms)]
+            prefixed = _by_prefix(names, match, on, past, listed)
+            question = judgement_of(entry, match, names, past, listed) if judged is not None else None
+            if long_forms and all(len(m) == 1 for m in meant) and len(set().union(*meant)) == 1:
+                (cik,), basis, candidates = meant[0], "defined short form", candidates | meant[0]
+            # A name some candidate went by on other dates means that firm, never one whose later name it begins
+            # ("Motorola" in 2019 is not MOTOROLA SOLUTIONS).
+            elif not ciks and (unique := _unique_prefix(names, match, on, past, listed)) is not None:
+                cik, basis, candidates = unique, "unique prefix", candidates | prefixed
+            elif question is not None:
+                text, offered = question
+                answer = (judged or {}).get(text)
+                choice = str(answer.get("cik", "")).strip() if isinstance(answer, Mapping) else ""
+                candidates |= offered
+                if choice in offered:
+                    cik, basis = choice, "judgement"
+                elif choice == NONE:
+                    basis = "judged none"
+                else:
+                    basis = "awaiting judgement"
+            elif prefixed and not ciks:
+                basis = "several candidates" if len(prefixed) > 1 else "prefix without a dated name"
+                candidates |= prefixed
+            elif ciks:
+                basis = "name not in use on the filing date"
+        if cik:
+            registrant = ((_submissions(cik) or {}).get("name") or registrant
+                          or min((" ".join(k).upper() for k in _name_index(names)["cik"].get(cik, ())), default=""))
         rows.append({"mention": entry["variants"].most_common(1)[0][0], "mentions": sum(entry["variants"].values()),
                      "roles": "/".join(sorted(entry["roles"])), "first_filing": entry["first_filing"], "cik": cik,
-                     "registrant": registrant, "basis": basis, "candidates": len(set(ciks) | aliased), "verdict": "",
+                     "registrant": registrant, "basis": basis, "candidates": len(candidates), "verdict": "",
                      "notes": ""})
     return rows
 
@@ -252,6 +439,8 @@ def fetch() -> int:
     names = _candidate_names()
     keys = {_matchable(key) for key in mentions()}
     matched = {next(iter(ciks)) for key, ciks in names.items() if key in keys and len(ciks) == 1}
+    # A match by first words needs the candidate's dates (`_unique_prefix`).
+    prefixed = {cik for key in keys for name in _name_index(names)["prefix"].get(key, ()) for cik in names[name]} - matched
     # The corpus registrants' own histories date the names the graph loader matches them under (store/load.py).
     corpus = {entry["cik"] for name in (MANIFEST_NAME, ALL_MANIFEST_NAME) if (ROOT / name).exists()
               for entry in json.loads((ROOT / name).read_text(encoding="utf-8"))["slots"].values()}
@@ -259,11 +448,12 @@ def fetch() -> int:
     # and when they went by it.
     pool = _pool()
     outside = set().union(*_sec_names(lambda cik, key: key in keys and cik not in pool).values())
-    wanted = sorted(matched | corpus | outside)
+    wanted = sorted(matched | prefixed | corpus | outside)
     for cik in wanted:
         (NAMES / "submissions" / f"CIK{cik}.json").write_bytes(transport.http_get(SUBMISSIONS_URL.format(cik=cik)))
-    print(f"saved the submission histories of {len(matched)} matched, {len(corpus - matched)} other corpus and "
-          f"{len(outside - matched - corpus)} outside registrant(s) with a mentioned name")
+    print(f"saved the submission histories of {len(matched)} matched, {len(prefixed)} matched by first words, "
+          f"{len(corpus - matched - prefixed)} other corpus and {len(outside - matched - prefixed - corpus)} outside "
+          f"registrant(s) with a mentioned name")
     return 0
 
 
@@ -286,9 +476,21 @@ def rescored(rows: Iterable[Mapping[str, str]], resolved: Mapping[str, str]) -> 
     return dict(out)
 
 
+def sheet_entry(row: Mapping[str, str], context: Mapping[tuple[str, ...], Mapping[str, Any]]) -> tuple[tuple[str, ...], dict[str, Any]]:
+    """A sheet row as the mention `resolve` reads, on the row's own date, with the filings and passages of its key in
+    `context` (`mentions`), which a row does not carry."""
+    key = words(row["mention"])
+    return key, {**context.get(key, {}), "variants": Counter({row["mention"]: int(row["mentions"] or 1)}),
+                 "roles": set(row["roles"].split("/")), "first_filing": row["first_filing"]}
+
+
+def read_sheet(sheet: Path) -> list[dict[str, str]]:
+    with sheet.open(encoding="utf-8-sig", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
 def score(with_past: bool = False) -> int:
-    with SHEET.open(encoding="utf-8-sig", newline="") as handle:
-        rows = list(csv.DictReader(handle))
+    rows = read_sheet(SHEET)
     judged = [r for r in rows if r["verdict"].strip()]
     bad = [r["mention"] for r in judged if r["verdict"].strip() not in VERDICTS]
     if bad:
@@ -304,11 +506,11 @@ def score(with_past: bool = False) -> int:
         return 0
     past = past_registrants(_pool()) if with_past else set()
     names, listed = _candidate_names(past), _listed()
+    # The filings and passages of each mention, for the short-form and judgement layers; a sheet row carries neither.
+    context = mentions() if (ROOT / "semis_links.json").exists() else {}
+    layers = {"defined_in": filing_definitions(), "judged": judged_answers()}
     # One row at a time: rows judged apart can share a key now ("Qualcomm" and "Qualcomm Incorporated"), each on its own date.
-    again = {r["mention"]: resolve({words(r["mention"]): {"variants": Counter({r["mention"]: int(r["mentions"] or 1)}),
-                                                          "roles": set(r["roles"].split("/")),
-                                                          "first_filing": r["first_filing"]}}, names, past, listed)[0]
-             for r in judged}
+    again = {r["mention"]: resolve(dict([sheet_entry(r, context)]), names, past, listed, **layers)[0] for r in judged}
     groups = rescored(judged, {mention: r["cik"] for mention, r in again.items()})
     count = Counter({group: len(members) for group, members in groups.items()})
     right, wrong, pending = count["right"], count["wrong"], count["to judge"]
@@ -322,7 +524,8 @@ def score(with_past: bool = False) -> int:
               f"{new['registrant']} [{new['basis']}]")
     for row in groups.get("wrong", []):
         if row["verdict"] == "should_abstain":
-            print(f"  against should_abstain: {row['mention']!r} ({row['first_filing']}) -> {again[row['mention']]['cik']}")
+            print(f"  against should_abstain: {row['mention']!r} ({row['first_filing']}) -> {again[row['mention']]['cik']} "
+                  f"[{again[row['mention']]['basis']}]")
     for row in groups.get("missed", []):
         if row["verdict"] == "right":
             print(f"  no longer resolved: {row['mention']!r} ({row['first_filing']}), was {row['cik']} "
@@ -347,7 +550,8 @@ def main(argv: list[str] | None = None) -> int:
     if SHEET.exists():
         raise SystemExit(f"{SHEET} exists and may hold verdicts; move it away to write it again")
     past = past_registrants(_pool()) if args.past_registrants else set()
-    rows = resolve(mentions(), _candidate_names(past), past, _listed())
+    rows = resolve(mentions(), _candidate_names(past), past, _listed(), defined_in=filing_definitions(),
+                   judged=judged_answers())
     with SHEET.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=COLUMNS)
         writer.writeheader()

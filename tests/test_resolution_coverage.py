@@ -170,11 +170,17 @@ class AliasTest(Fixture):
     def setUp(self):
         super().setUp()
         self.sec([])
+        self.aliases = (resolve_semis.Alias("Marvel", "0000000011", "OLD MARVEL LTD", valid_to="2021-04-19"),
+                        resolve_semis.Alias("Marvel", "0000000012", "Marvel, Inc.", valid_from="2021-04-20"))
 
-    def test_an_alias_resolves_to_the_registrant_of_its_date(self):
-        rows = self.resolved({("tsmc",): mention("TSMC", "2014-05-16"), ("marvell",): mention("Marvell", "2017-12-21")})
-        self.assertEqual(rows, {"TSMC": ("0001046179", "alias"), "Marvell": ("0001058057", "alias")})
-        self.assertEqual(self.resolved({("marvell",): mention("Marvell", "2022-03-01")}), {"Marvell": ("0001835632", "alias")})
+    def test_no_alias_is_kept_by_hand(self):
+        self.assertEqual(resolve_semis.ALIASES, ())
+
+    def test_a_callers_alias_resolves_to_the_registrant_of_its_date(self):
+        names = resolve_semis._candidate_names()
+        for on, cik in (("2017-12-21", "0000000011"), ("2022-03-01", "0000000012")):
+            rows = resolve_semis.resolve({("marvel",): mention("Marvel", on)}, names, aliases=self.aliases)
+            self.assertEqual([(r["cik"], r["basis"]) for r in rows], [(cik, "alias")])
 
     def test_an_alias_against_another_candidate_abstains(self):
         self.sec([("CISCO HOLDINGS INC", "0000000777")], listed=["0000000777"])
@@ -183,15 +189,105 @@ class AliasTest(Fixture):
                                      resolve_semis._candidate_names(), aliases=aliases)
         self.assertEqual([(r["cik"], r["basis"]) for r in rows], [("", "several candidates")])
 
-    def test_the_alias_table_names_one_registrant_per_date(self):
-        by_key: dict[tuple[str, ...], list] = {}
-        for alias in resolve_semis.ALIASES:
-            self.assertRegex(alias.cik, r"^\d{10}$")
-            by_key.setdefault(resolve_semis.registrant_words(alias.name), []).append(alias)
-        for key, aliases in by_key.items():
-            self.assertTrue(key)
-            spans = sorted((a.valid_from or "", a.valid_to or "9999") for a in aliases)
-            self.assertTrue(all(end < start for (_, end), (start, _) in zip(spans, spans[1:])), key)
+
+CISCO, CISCO_HOLDINGS = "0000858877", "0000000777"
+
+
+class UniquePrefixTest(Fixture):
+    def test_the_one_registrant_whose_dated_name_the_mention_begins(self):
+        self.sec([("CISCO SYSTEMS, INC.", CISCO)], listed=[CISCO])
+        self.save(CISCO, history("CISCO SYSTEMS, INC.", filings=[("10-K", "2014-09-01")]))
+        self.assertEqual(self.resolved({("cisco",): mention("Cisco", "2014-11-25")}), {"Cisco": (CISCO, "unique prefix")})
+
+    def test_a_prefix_without_a_saved_history_abstains(self):
+        self.sec([("CISCO SYSTEMS, INC.", CISCO)], listed=[CISCO])
+        self.assertEqual(self.resolved({("cisco",): mention("Cisco", "2014-11-25")}),
+                         {"Cisco": ("", "prefix without a dated name")})
+
+    def test_two_registrants_the_mention_begins_abstain(self):
+        self.sec([("CISCO SYSTEMS, INC.", CISCO), ("CISCO HOLDINGS INC", CISCO_HOLDINGS)], listed=[CISCO, CISCO_HOLDINGS])
+        self.save(CISCO, history("CISCO SYSTEMS, INC.", filings=[("10-K", "2014-09-01")]))
+        # A candidate whose history is not saved still counts against uniqueness.
+        self.assertEqual(self.resolved({("cisco",): mention("Cisco", "2014-11-25")}), {"Cisco": ("", "several candidates")})
+
+    def test_a_name_the_mention_once_was_blocks_its_successors_name(self):
+        self.sec([("MOTOROLA INC", "0000068505"), ("MOTOROLA SOLUTIONS, INC.", "0000068505")], listed=["0000068505"])
+        former = [{"name": "MOTOROLA INC", "from": "1994-01-01", "to": "2011-01-04"}]
+        self.save("0000068505", history("Motorola Solutions, Inc.", former, [("10-K", "2019-02-15")]))
+        self.assertEqual(self.resolved({("motorola",): mention("Motorola", "2019-11-14")}),
+                         {"Motorola": ("", "name not in use on the filing date")})
+
+    def test_words_after_a_legal_form_are_not_the_firms_name(self):
+        self.sec([("MURATA MANUFACTURING CO., LTD./ADR", "0001450468")], listed=["0001450468"])
+        self.save("0001450468", history("MURATA MANUFACTURING CO., LTD./ADR", filings=[("20-F", "2013-06-01")]))
+        rows = self.resolved({("murata",): mention("Murata", "2014-01-01")})
+        self.assertEqual(rows, {"Murata": ("", "no candidate")})
+
+
+TSMC = "0001046179"
+
+
+class DefinedShortFormTest(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.sec([("TAIWAN SEMICONDUCTOR MANUFACTURING CO LTD", TSMC)], listed=[TSMC])
+        document = self.root / "filings" / "x_2014" / "x10k.htm"
+        document.parent.mkdir(parents=True)
+        document.write_text("<p>We buy wafers from Taiwan Semiconductor Manufacturing Company Limited (TSMC), our main "
+                            "foundry, and from <b>Acme Wafers</b> (the &#8220;Foundry&#8221;).</p>", encoding="utf-8")
+        slots = {"s": {"cik": CORPUS}, "x_2014": {"cik": CORPUS, "documents": [{"path": "filings/x_2014/x10k.htm"}]}}
+        (self.root / resolve_semis.MANIFEST_NAME).write_text(json.dumps({"slots": slots}))
+
+    def rows(self, filings: dict) -> list[tuple[str, str]]:
+        entry = {**mention("TSMC", "2014-05-16"), "filings": filings}
+        rows = resolve_semis.resolve({("tsmc",): entry}, resolve_semis._candidate_names(),
+                                     defined_in=resolve_semis.filing_definitions())
+        return [(r["cik"], r["basis"]) for r in rows]
+
+    def test_a_short_form_resolves_through_the_name_its_filing_defines(self):
+        self.assertEqual(self.rows({"x_2014": "2014-05-16"}), [(TSMC, "defined short form")])
+
+    def test_another_filings_definition_does_not_count(self):
+        self.assertEqual(self.rows({"y_2014": "2014-05-16"}), [("", "no candidate")])
+
+
+class JudgementFixture(Fixture):
+    """A mention whose filing names no registrant by name, with two registrants sharing its first word."""
+
+    def setUp(self):
+        super().setUp()
+        self.sec([("TOWER SEMICONDUCTOR LTD", "0000928876"), ("TOWER INTERNATIONAL INC", "0000000555")],
+                 listed=["0000928876", "0000000555"])
+        quote = 'We buy wafers from TowerJazz Texas, Inc. ("TowerJazz"), a subsidiary of Tower Semiconductor Ltd.'
+        self.entry = {**mention("TowerJazz", "2019-08-21"), "filings": {"m_2019": "2019-08-21"},
+                      "quotes": {"m_2019": {quote}}}
+        self.names = resolve_semis._candidate_names()
+
+    def row(self, judged) -> tuple[str, str]:
+        (row,) = resolve_semis.resolve({("towerjazz",): self.entry}, self.names, judged=judged)
+        return row["cik"], row["basis"]
+
+    def question(self) -> str:
+        text, offered = resolve_semis.judgement_of(self.entry, ("towerjazz",), self.names)
+        self.assertEqual(offered, {"0000928876", "0000000555"})
+        return text
+
+
+class JudgementTest(JudgementFixture):
+    def test_an_unasked_mention_awaits_judgement(self):
+        self.assertEqual(self.row({}), ("", "awaiting judgement"))
+        self.assertEqual(self.row(None), ("", "no candidate"))
+
+    def test_the_saved_answer_decides(self):
+        self.assertEqual(self.row({self.question(): {"cik": "0000928876"}}), ("0000928876", "judgement"))
+        self.assertEqual(self.row({self.question(): {"cik": "none"}}), ("", "judged none"))
+
+    def test_an_answer_naming_a_registrant_not_offered_is_no_answer(self):
+        self.assertEqual(self.row({self.question(): {"cik": "0000000001"}}), ("", "awaiting judgement"))
+
+    def test_the_question_is_the_same_whatever_the_order(self):
+        reordered = {**self.entry, "quotes": {"m_2019": set(reversed(sorted(self.entry["quotes"]["m_2019"])))}}
+        self.assertEqual(resolve_semis.judgement_of(reordered, ("towerjazz",), self.names)[0], self.question())
 
 
 class ScoreTest(Fixture):
