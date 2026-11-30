@@ -54,8 +54,9 @@ FRAME_SIZES = {"rule_named": 40, "rule_unnamed": 25, "hard": 30, "random": 40, "
 PER_FILING = 2                   # rows a frame may take from one filing, so no single filing dominates
 MAX_TEXT = 3000
 RANDOM_SECTIONS = {"item_1", "item_1a", "item_7", "item_8"}
-# Registrants of one business, kept on the same side of the holdout split.
-BUSINESS = {"avago": "broadcom", "broadcom_ltd": "broadcom", "marvell_group": "marvell"}
+# Registrants of one business, kept on the same side of the holdout split, as successions.py derives them from SEC's records.
+# Read from its output, not through the module, so the extraction arms' code tags do not follow its imports.
+BUSINESS = json.loads((Path(__file__).resolve().parent / "successions.json").read_text(encoding="utf-8"))["business"]
 HARD = (
     re.compile(r"\bterminat|\bno longer\b|\bceased\b|\bpreviously\b|\bformerly\b|\bexpired?\b", re.IGNORECASE),
     re.compile(r"\bpropos|definitive agreement|letter of intent|memorandum of understanding|pending (?:acquisition|merger)",
