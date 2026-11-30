@@ -5,7 +5,7 @@ import sqlite3
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from linkgraph.store import Store, available_from_acceptance, next_session_open
+from linkgraph.store import Store, available_from_acceptance
 from linkgraph.store.temporal import _VISIBLE, EASTERN, CheckOutcome, Extraction, Provenance, has_table
 
 
@@ -290,13 +290,6 @@ class AvailabilityTest(unittest.TestCase):
     def test_acceptance_time_is_utc_plus_latency(self):
         available = available_from_acceptance("2024-02-21T21:36:57.000Z")
         self.assertEqual(available.astimezone(EASTERN).strftime("%Y-%m-%d %H:%M"), "2024-02-21 17:06")
-
-    def test_after_the_open_waits_for_the_next_session(self):
-        friday_evening = datetime(2024, 2, 23, 17, 6, tzinfo=EASTERN)
-        self.assertEqual(next_session_open(friday_evening), datetime(2024, 2, 26, 9, 30, tzinfo=EASTERN))
-        before_open = datetime(2024, 2, 21, 8, 0, tzinfo=EASTERN)
-        self.assertEqual(next_session_open(before_open), datetime(2024, 2, 21, 9, 30, tzinfo=EASTERN))
-        self.assertGreater(next_session_open(before_open + timedelta(hours=2)), before_open + timedelta(hours=2))
 
 
 if __name__ == "__main__":

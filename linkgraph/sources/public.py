@@ -1,27 +1,26 @@
-"""Fetch from the few public data hosts the research uses besides SEC: the Kenneth French Data Library, FRED and OpenFIGI.
+"""Fetch from the one public data host the research uses besides SEC: the Kenneth French Data Library.
 
 Kept apart from `sources/sec`, which fetches sec.gov and nothing else and owns SEC's rate budget. A URL on any other host
-is refused, and a redirect off these hosts is not followed. The client names itself as this project and sends nothing
-about its user. Nothing is cached here: a caller saves what it fetched, with its hash, so a run can be repeated from disk.
+is refused, and a redirect off it is not followed. The client names itself as this project and sends nothing about its
+user. Nothing is cached here: a caller saves what it fetched, with its hash, so a run can be repeated from disk.
 """
 
 from __future__ import annotations
 
-import json
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Mapping
+from typing import Any
 
 from ..core.errors import LinkgraphError, SecurityError
 
-HOSTS = frozenset({"mba.tuck.dartmouth.edu", "fred.stlouisfed.org", "api.openfigi.com"})
+HOSTS = frozenset({"mba.tuck.dartmouth.edu"})
 USER_AGENT = "linkgraph-research"
 MAX_BYTES = 200_000_000
 TIMEOUT_SECONDS = 60
-MINIMUM_INTERVAL_SECONDS = 0.5      # between any two requests of this process, whichever host
+MINIMUM_INTERVAL_SECONDS = 0.5      # between any two requests of this process
 _lock = threading.Lock()
 _last = 0.0
 
@@ -52,9 +51,9 @@ def _open(request: urllib.request.Request) -> bytes:
     return raw
 
 
-def fetch(url: str, *, body: Any = None, headers: Mapping[str, str] | None = None, retries: int = 3) -> bytes:
-    """The bytes at `url`. With `body`, a POST of it as JSON. A refusal for too many requests, or a server error, is tried
-    again after a pause, up to `retries` times.
+def fetch(url: str, *, retries: int = 3) -> bytes:
+    """The bytes at `url`. A refusal for too many requests, or a server error, is tried again after a pause, up to
+    `retries` times.
 
     Raises:
         SecurityError: the URL is not on one of HOSTS.
@@ -62,10 +61,8 @@ def fetch(url: str, *, body: Any = None, headers: Mapping[str, str] | None = Non
     """
     global _last
     assert_public_url(url)
-    data = None if body is None else json.dumps(body).encode("utf-8")
-    # FRED leaves a request with no Accept header unanswered; this is the header curl sends.
-    sent = {"User-Agent": USER_AGENT, "Accept": "*/*", **({"Content-Type": "application/json"} if data is not None else {}),
-            **(headers or {})}
+    # Some hosts leave a request with no Accept header unanswered; this is the header curl sends.
+    sent = {"User-Agent": USER_AGENT, "Accept": "*/*"}
     for attempt in range(retries + 1):
         with _lock:
             wait = _last + MINIMUM_INTERVAL_SECONDS - time.monotonic()
@@ -73,7 +70,7 @@ def fetch(url: str, *, body: Any = None, headers: Mapping[str, str] | None = Non
                 time.sleep(wait)
             _last = time.monotonic()
         try:
-            return _open(urllib.request.Request(url, data=data, headers=sent))
+            return _open(urllib.request.Request(url, headers=sent))
         except urllib.error.HTTPError as exc:
             if exc.code not in (429, 500, 502, 503, 504) or attempt == retries:
                 raise LinkgraphError(f"{url} answered {exc.code} {exc.reason}") from exc

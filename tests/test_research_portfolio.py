@@ -20,7 +20,6 @@ if np is not None:
                                               performance, spread_estimate)
     from linkgraph.research.sources import corwin_schultz
     from linkgraph.research.synthetic import synthetic_market
-    from linkgraph.validation.ledger import _leg
 
 
 def weekdays(first: date, last: date) -> tuple:
@@ -220,8 +219,6 @@ class EntryDay(unittest.TestCase):
             self.assertAlmostEqual(base.gross[0], own)
             costs = 2 * (0.01 + 0.0005) + (1 + own) * (0.01 + 0.0005) + (0.01 + 0.0005) + 0.005 * period.days / 252
             self.assertAlmostEqual(base.net[0], own - costs)
-            leg, dropped = _leg(panel, {"A": 1.0}, holding_return(panel, period))
-            self.assertEqual((leg.tolist(), dropped), ([1.0, 0.0], []))      # the ledger keeps it too
 
 
 if __name__ == "__main__":

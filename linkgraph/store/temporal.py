@@ -12,13 +12,12 @@ from __future__ import annotations
 import json
 import sqlite3
 from dataclasses import dataclass, field
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from itertools import groupby
 from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
 EASTERN = ZoneInfo("America/New_York")
-MARKET_OPEN = time(9, 30)
 # Annual filers confirm a link about once a year, so a link unconfirmed for longer than this is reported as stale.
 STALE_AFTER = timedelta(days=456)
 # Assumed delay from EDGAR acceptance to our being able to act on a filing.
@@ -99,16 +98,6 @@ def available_from_acceptance(acceptance_utc: str, latency: timedelta = PIPELINE
     all 69 filing dates of the semiconductor corpus under SEC's 5:30 p.m. ET rule, and read as Eastern time only 14."""
     accepted = datetime.fromisoformat(acceptance_utc.replace("Z", "+00:00"))
     return accepted + latency
-
-
-def next_session_open(available_at: datetime) -> datetime:
-    """The first market open strictly after the information is available: a conservative entry time. Weekends are skipped;
-    exchange holidays are not, and wait for a trading calendar from the market data."""
-    local = available_at.astimezone(EASTERN)
-    day = local.date() if local.time() < MARKET_OPEN else local.date() + timedelta(days=1)
-    while day.weekday() >= 5:
-        day += timedelta(days=1)
-    return datetime.combine(day, MARKET_OPEN, EASTERN)
 
 
 @dataclass(frozen=True)

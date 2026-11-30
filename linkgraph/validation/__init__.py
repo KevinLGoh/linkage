@@ -1,10 +1,9 @@
-"""Phase 3 (PLAN.md, Phased plan): select the best non-GNN model, freeze the pipeline, run the one final test on the
-reserved Phase 3 period, and paper trade prospectively.
+"""Phase 3 (PLAN.md, Phased plan): select the best non-GNN model, freeze the pipeline and run the one final test on the
+reserved Phase 3 period. There is no paper trading: PLAN.md's third amendment removed it, since nothing is traded.
 
 `selection.py` writes the selection rule down as a record with a digest and picks a model by it from the variant log.
 `manifest.py` pins everything a result depends on and refuses to go on when anything has changed. `final.py` runs the
-selected variant once on `spec.PHASE_3_TEST`. `ledger.py` keeps the append-only, hash-chained paper-trading record and
-compares it with the backtest by criteria set before it starts.
+selected variant once on `spec.PHASE_3_TEST`.
 
 Graph learning is left out. RESEARCH.md allows the bounded GraphSAGE experiment only if Gate 2 gives a signal that costs
 remove, and it is not built, so the candidates are the non-GNN baselines the research code runs. B4 is left out too: its

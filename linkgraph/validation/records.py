@@ -1,4 +1,4 @@
-"""Canonical JSON, digests and write-once files, shared by the selection criteria, the manifest and the ledger."""
+"""Canonical JSON, digests and write-once files, shared by the selection criteria and the manifest."""
 
 from __future__ import annotations
 

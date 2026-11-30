@@ -12,8 +12,8 @@ Choices where RESEARCH.md is silent:
   group sits wholly in or out of a leg. With fewer than two firms, or a leg left empty, the period holds nothing.
 - The legs are cut and weighted on what is known at the formation close: the signal, the universe and the market
   capitalisation. A security that does not open on the entry day cannot be bought there, so it is left out and its
-  leg reweighted over the securities that were bought, as the paper-trading ledger does; a leg none of whose
-  securities opens is empty and the other is held alone. Nothing after the entry open changes what is held.
+  leg reweighted over the securities that were bought; a leg none of whose securities opens is empty and the other is
+  held alone. Nothing after the entry open changes what is held.
 - A held security with no entry-day close, halted or delisted during the day, keeps its position. Its return is
   `features.stock_return`'s: the entry day earns nothing and later returns compound as usual.
 - Without quoted spreads, a security's spread at a trade is the mean of the Corwin-Schultz two-day estimates over

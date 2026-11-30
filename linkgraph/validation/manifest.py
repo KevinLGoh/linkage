@@ -1,5 +1,5 @@
 """The freeze manifest: everything a Phase 3 result depends on, pinned, and a verifier that refuses to go on when any of it
-has changed (PLAN.md, Evidence-grounded LLM extraction: paper trading starts only once the whole extraction and
+has changed (PLAN.md, Evidence-grounded LLM extraction: the final test runs only once the whole extraction and
 prediction pipeline is frozen).
 
 A manifest pins:
