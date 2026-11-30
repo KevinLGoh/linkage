@@ -33,9 +33,12 @@ from .check_truth import document_text, squeeze
 from ..store.temporal import EASTERN, available_from_acceptance
 from .fetch_semis import MANIFEST_NAME
 from .measure_semis import named_member, xbrl_customers
-from .relations_sheet import business, frame_of, fresh_businesses, holdout_businesses, rules_sha256
+from .relations_sheet import ROW_SEPARATOR, _flat, business, frame_of, fresh_businesses, holdout_businesses, rules_sha256
 
 LINKS_NAME = "semis_links.json"
+# Each filing's result holds the text of every passage a text or table link cites, so the semantic check reads exactly what
+# was extracted from. A parser change moves passage ids, so the text cannot be found again later by id.
+RESULT_SHAPE = "cited_passages_v1"
 # One request reads about this many passage tokens when a whole filing is sent in pieces.
 CHUNK_TOKENS = 8000
 
@@ -44,6 +47,24 @@ def member_name(member: str) -> str:
     """'crus:LuxsharePrecisionMember' to 'Luxshare Precision'; 'amat:SamsungElectronicsCo.Ltd.Member' to 'Samsung Electronics Co. Ltd.'"""
     local = member.split(":")[-1].removesuffix("Member")
     return re.sub(r"(?<=[a-z.])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", local).strip()
+
+
+def passage_key(source: str, narrative_id: str) -> str:
+    """A table block can carry text links on its raw text and table links on its rows, so the method is part of the key."""
+    return f"{source}:{narrative_id}"
+
+
+def cited_passages(found: list[tuple[Any, Any, str]], tables: list[Any]) -> dict[str, dict[str, str]]:
+    """The passages the text and table links cite, as the labelled sheets show them to a reader: a text passage flattened,
+    a table as the sentence that introduces it and then its rows."""
+    table_text = {t.passage.narrative_id: ROW_SEPARATOR.join([rules.table_intro(t.context) or "", *t.rows]) for t in tables}
+    out: dict[str, dict[str, str]] = {}
+    for passage, _, source in found:
+        key = passage_key(source, passage.narrative_id)
+        if key not in out:
+            text = table_text[passage.narrative_id] if source == "table" else _flat(passage.text)
+            out[key] = {"section": passage.section_key or "", "heading": " > ".join(passage.heading_path), "text": text}
+    return out
 
 
 def filing_links(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
@@ -74,6 +95,7 @@ def filing_links(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
               "issuer_cik": entry["cik"], "filing_date": entry["filing_date"], "available_at": available}
     links = [{**common, **vars(c), "narrative_id": p.narrative_id, "source": source, "source_check": ok}
              for (p, c, source), ok in zip(found, verified)]
+    passages = cited_passages(found, tables)
     xbrl = xbrl_customers(raw, primary["name"])
     for member, bases in ((xbrl or {}).get("customer_members", {})).items():
         if named_member(member):
@@ -100,7 +122,7 @@ def filing_links(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
         "hybrid": {"passages": len(to_model), "passage_tokens": sum(llm_arm.estimate_tokens(p.text) for p in to_model)},
     }
     checked = validate.validate(read, "10-K", date.fromisoformat(entry["filing_date"]) if entry.get("filing_date") else None)
-    return {"links": links, "economics": economics, "inline_xbrl": xbrl is not None,
+    return {"links": links, "passages": passages, "economics": economics, "inline_xbrl": xbrl is not None,
             "validation": {"validator": checked.validator, "status": checked.status,
                            "findings": dict(Counter(finding.code for finding in checked.findings)), "notes": list(read.notes)}}
 
@@ -134,10 +156,10 @@ def coverage(filings: dict[str, Any]) -> dict[str, Any]:
 
 
 def economics(filings: dict[str, Any], output_per_request: int = 300, output_per_passage: int = llm_arm.OUTPUT_GUESS) -> dict[str, Any]:
-    """Item 10: rules time, and LLM tokens and cost per filing for two designs, at the prices in llm/model.py. Each request is
+    """Item 10: rules time, and LLM tokens and cost per filing for three designs, for every model priced in llm/model.py. Each request is
     costed on its own, since a model with a long-prompt rate bills by the length of each request."""
-    from ..llm.model import PROFILES, Tokens, cost_usd
-    models = ("claude-haiku-5-5", "claude-sonnet-5-5")
+    from ..llm.model import PROFILES, Tokens, cost_usd, priced_models
+    models = priced_models()
     fixed = llm_arm.fixed_tokens()
     n = len(filings)
     totals = {design: {"input": 0, "output": 0, **{m: 0.0 for m in models}} for design in ("whole_filing", "keyword_filtered", "hybrid")}
@@ -169,9 +191,9 @@ def economics(filings: dict[str, Any], output_per_request: int = 300, output_per
 
 
 def _identity() -> dict[str, str]:
-    """What a filing's result depends on beside its bytes: the rules that extract, and the index and passage ruleset its
-    `narrative_id`s are ids of."""
-    return {"rules_sha256": rules_sha256(), "index": INDEX, "passages": RULESET}
+    """What a filing's result depends on beside its bytes: the rules that extract, the index and passage ruleset its
+    `narrative_id`s are ids of, and the shape of the result."""
+    return {"rules_sha256": rules_sha256(), "index": INDEX, "passages": RULESET, "result": RESULT_SHAPE}
 
 
 def _resume(partial: Path) -> dict[str, Any]:

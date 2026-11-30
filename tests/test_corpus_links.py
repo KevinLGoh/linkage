@@ -93,7 +93,8 @@ class ResumeTest(unittest.TestCase):
         saved = json.loads((self.root / "l.json").read_text())
         self.assertEqual({slot: entry["extraction"] for slot, entry in saved.items()},
                          {slot: {"extractor": "rules", "rules_sha256": rules_sha256(), "index": "source_index_v2",
-                                 "passages": "passages_v1"} for slot in ("a_2014", "b_2014", "c_2014")})
+                                 "passages": "passages_v1", "result": "cited_passages_v1"}
+                          for slot in ("a_2014", "b_2014", "c_2014")})
 
     def test_results_of_other_rules_are_not_mixed_in(self):
         self.partial.write_text(json.dumps({**corpus_links._identity(), "rules_sha256": "0" * 64}) + "\n", encoding="utf-8")
