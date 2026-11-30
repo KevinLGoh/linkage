@@ -24,20 +24,36 @@ class TagTest(unittest.TestCase):
         self.assertEqual(self.tags(), self.tags())
         self.assertEqual(self.tags(), arm_tags.current())
 
-    def test_a_change_to_the_hybrids_routing_alone_retags_only_the_hybrid(self):
+    def test_a_change_to_the_hybrids_routing_retags_only_the_arms_that_import_it(self):
         before = self.tags()
         with (self.root / "extract/hybrid.py").open("a") as handle:
             handle.write("\n# a routing change\n")
         after = self.tags()
-        self.assertNotEqual(before["hybrid"], after["hybrid"])
-        self.assertEqual({k: v for k, v in before.items() if k != "hybrid"}, {k: v for k, v in after.items() if k != "hybrid"})
+        using = {arm for arm, names in arm_tags.SOURCES.items() if "extract/hybrid.py" in names}
+        self.assertEqual({arm for arm in before if before[arm] != after[arm]}, using)
+        self.assertNotIn("llm", using)
 
-    def test_a_rules_change_retags_the_arms_that_use_the_rules(self):
+    def test_a_rules_change_retags_the_arms_that_import_the_rules(self):
         before = self.tags()
         with (self.root / "extract/rules.py").open("a") as handle:
             handle.write("\n# a rule fix\n")
         after = self.tags()
-        self.assertEqual({arm for arm in before if before[arm] != after[arm]}, {"hybrid", "verify_rules"})
+        using = {arm for arm, names in arm_tags.SOURCES.items() if "extract/rules.py" in names}
+        self.assertEqual({arm for arm in before if before[arm] != after[arm]}, using)
+        self.assertIn("hybrid", using)
+
+    def test_the_sources_follow_imports_beyond_the_entry_module(self):
+        # llm_arm imports Candidate from the rules, which a hand-kept list had missed.
+        self.assertIn("extract/rules.py", arm_tags.SOURCES["llm"])
+        self.assertIn("annotation/check_truth.py", arm_tags.SOURCES["llm"])
+        self.assertIn("annotation/verify_corpus.py", arm_tags.SOURCES["verify_corpus"])
+        self.assertNotIn("annotation/verify_corpus.py", arm_tags.SOURCES["verify"])
+
+    def test_a_file_the_arm_never_imports_does_not_retag_it(self):
+        before = self.tags()
+        stray = self.root / "annotation" / "stray.py"
+        stray.write_text("X = 1\n")
+        self.assertEqual(self.tags(), before)
 
     def test_tags_are_found_in_names(self):
         tag = arm_tags.tag("llm")

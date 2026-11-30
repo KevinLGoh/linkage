@@ -32,10 +32,21 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator
 
+from . import arm_tags
+
 REPO = Path(__file__).resolve().parents[2]
 # The worker imports this module by name: run with -m, `__name__` is "__main__" and names nothing importable.
 WORKER_MODULE = "linkgraph.extract.pattern_speed"
-MODULES = ("linkgraph.extract.rules", "linkgraph.extract.hybrid", "linkgraph.extract.subsidiaries")
+# The corpus pass and the check on its links: every module they import holds patterns that run on filing text.
+CORPUS_ENTRIES = ("annotation/corpus_links.py", "annotation/verify_corpus.py")
+
+
+def corpus_modules() -> tuple[str, ...]:
+    """The dotted names of every package module the corpus pass imports, found from the imports, not listed by hand."""
+    return tuple("linkgraph." + name.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
+                 for name in arm_tags.closure(CORPUS_ENTRIES) if name != "__init__.py")
+
+
 SHORT = 250
 SCALE = 8
 GROWTH_LIMIT = 30.0       # linear growth is about SCALE; quadratic about SCALE ** 2
@@ -52,7 +63,7 @@ WORDS = ("AB ", "Abc ", "abc ", "A-B&C ", "Inc. ", "1, ", "12.5% ", "(a) ", "Abc
 @dataclass(frozen=True)
 class Pattern:
     where: str
-    source: str
+    source: str | bytes         # bytes for a pattern over raw document bytes, as SEC's delivery script is matched
     flags: int
 
 
@@ -96,10 +107,10 @@ def _literals(path: Path, module: str) -> Iterator[Pattern]:
             yield Pattern(f"{module}:{node.lineno}", node.args[0].value, flags)
 
 
-def patterns(modules: tuple[str, ...] = MODULES) -> list[Pattern]:
-    """Every distinct pattern of the modules, in a fixed order."""
+def patterns(modules: tuple[str, ...] | None = None) -> list[Pattern]:
+    """Every distinct pattern of the modules, by default `corpus_modules()`, in a fixed order."""
     found: dict[tuple[str, int], Pattern] = {}
-    for module in modules:
+    for module in corpus_modules() if modules is None else modules:
         loaded = importlib.import_module(module)
         for name, value in sorted(vars(loaded).items()):
             if not name.startswith("__"):
@@ -116,10 +127,13 @@ def text(unit: str, length: int) -> str:
     return (unit * (length // len(unit) + 1))[:length] + "!"
 
 
-def seconds(compiled: re.Pattern[str], unit: str, length: int, repeats: int = 3) -> float:
+def seconds(compiled: re.Pattern[Any], unit: str, length: int, repeats: int = 3) -> float:
     """Time to scan the adversarial text from every position, as finditer and sub do. The fastest of a few runs, so a pause
-    of the machine is not read as slowness."""
-    sample, best = text(unit, length), float("inf")
+    of the machine is not read as slowness. A bytes pattern scans the same text as UTF-8."""
+    sample: str | bytes = text(unit, length)
+    if isinstance(compiled.pattern, bytes):
+        sample = sample.encode("utf-8")
+    best = float("inf")
     for _ in range(repeats):
         started = time.perf_counter()
         for _ in compiled.finditer(sample):
@@ -131,7 +145,8 @@ def seconds(compiled: re.Pattern[str], unit: str, length: int, repeats: int = 3)
 def _worker(specs: list[dict[str, Any]], start: int) -> None:
     trials = [(unit, SHORT) for unit in RUNS + WORDS] + [(unit, SHORT * SCALE) for unit in WORDS]
     for index in range(start, len(specs)):
-        compiled = re.compile(specs[index]["source"], specs[index]["flags"])
+        source = specs[index]["source"]
+        compiled = re.compile(source.encode("latin-1") if specs[index].get("bytes") else source, specs[index]["flags"])
         timed: dict[str, list[float]] = {}
         for unit, length in trials:
             # Announced first, so a timeout names the text it hung on.
@@ -176,7 +191,8 @@ class _Lines:
 
 def check(found: list[Pattern], timeout: float = TIMEOUT_SECONDS, floor: float = FLOOR_SECONDS) -> list[Slow]:
     """One entry per slow pattern; empty when every pattern is fast."""
-    specs = json.dumps([{"source": p.source, "flags": p.flags} for p in found]) + "\n"
+    specs = json.dumps([{"source": p.source.decode("latin-1"), "flags": p.flags, "bytes": True} if isinstance(p.source, bytes)
+                        else {"source": p.source, "flags": p.flags} for p in found]) + "\n"
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, (str(REPO), os.environ.get("PYTHONPATH"))))}
     problems, start = [], 0
     while start < len(found):

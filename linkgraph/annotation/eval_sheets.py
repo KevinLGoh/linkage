@@ -104,7 +104,8 @@ LABELLED_SHEETS = ("relations_dev.csv", "relations_holdout.csv", "relations_fres
 LABELLED_RESOLUTION = "resolution_dev.csv"
 LINKS = "semis_all_links.json"
 TUNED_REGISTRANTS = frozenset(business(a.key) for a in ANCHORS)
-RESOLVER_SOURCES = ("annotation/resolve_semis.py", "annotation/score_relations.py", "store/master.py")
+# What the resolver reads, found from its imports: a hand list had to be kept in step with them.
+RESOLVER_SOURCES = arm_tags.closure(("annotation/resolve_semis.py", "store/master.py"))
 _TAG = re.compile(r"<[^>]+>")
 
 
