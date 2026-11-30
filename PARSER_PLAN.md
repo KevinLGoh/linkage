@@ -387,7 +387,7 @@ The package name `parsing/` is a proposal.
 | Dense vectors | Stored under the old digest | Rebuilt on first use |
 | `tests/baseline/*.json.gz` | Every digest changes | Kept as the old parser's record until deletion; a new baseline is captured at each cutover |
 | `semis_section_joins*.json` | Refer to old blocks | Historical |
-| Freeze manifest | Pins the import closure of `corpus_links.py` and the ruleset names | Nothing is frozen yet. The cutover must finish before the freeze |
+| Freeze manifest | Pins every Python file of the package by digest, and the ruleset names | Nothing is frozen yet. The cutover must finish before the freeze |
 | `linkgraph/README.md`, `SCHEMA.md`, `ANNOTATION.md`, `.env.example` | Describe the old parser | Rewritten at cutover |
 
 ## 7. Validation: checks and guards

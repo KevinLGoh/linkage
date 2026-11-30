@@ -282,7 +282,7 @@ in Python; a test checks it equals `state()` per relationship on a random fixtur
 
 | Element | Attributes |
 | --- | --- |
-| Node | `label` (latest visible issuer name, else the most common visible spelling), `kind` (issuer or counterparty), `sector` (`semiconductors` for corpus businesses, else `unknown`), `community` |
+| Node | `label` (latest visible issuer name, else the most common visible spelling), `kind` (issuer or counterparty), `sector` (a corpus business's SEC `sicDescription`, from the registrant holding at the cutoff, else `unknown`), `sic` (its SIC code, where known), `community`. SEC gives today's SIC only |
 | Edge | `label` and `relation` (the type; GEXF reserves `type` for directed or undirected), `status`, `evidence_count` (also the weight, floored at 1), `exposure` (latest visible one with a number, else latest), `last_confirmed_at` |
 
 Edges whose state is `unknown` (only negations, perhaps with proposals) or `proposed` are left out. `owns` edges are left out unless
