@@ -1,0 +1,68 @@
+"""The short forms a filing defines for the names it uses: `Taiwan Semiconductor Manufacturing Company Limited ("TSMC")`,
+`GLOBALFOUNDRIES Inc. (GF)`.
+
+A short form is the text in parentheses after a name, quoted or not. It counts as defined only when its letters occur in
+the words before it, in order, the first at the start of a word: the long-form match of Schwartz and Hearst (2003, "A
+simple algorithm for identifying abbreviation definitions in biomedical text"), whose window of words it also keeps. The
+long form runs from that word to the parenthesis. So "(the WSA)" after "Wafer Supply Agreement" is a definition, of
+something no registrant is called, and "(Note 5)" or "(formerly known as TJ Texas, Inc.)" is none.
+"""
+
+from __future__ import annotations
+
+import re
+
+from ..reference.names import words
+
+# Quoted, a short form may be several words ("ST Micro"); unquoted, only one, as an unquoted phrase is usually an aside.
+_DEFINED = re.compile(r"\(\s*(?:the\s+)?(?:[\"“]\s*([^\"“”()]{1,60}?)\s*[\"”]|([A-Za-z0-9][\w&.\-]*))\s*\)")
+_POSSESSIVE = re.compile(r"['’]s$")
+
+
+def _window(short: str) -> int:
+    return min(len(short) + 5, len(short) * 2)
+
+
+def _clause_before(text: str, end: int, count: int) -> str:
+    """At most the last `count` words of `text[:end]`, and none before a parenthesis or semicolon, found from `end`
+    backwards so a long document is never copied."""
+    at, seen = end, 0
+    while at > 0 and seen <= count and text[at - 1] not in "();":
+        at -= 1
+        if text[at].isspace() and at + 1 < end and not text[at + 1].isspace():
+            seen += 1
+    return text[at:end]
+
+
+def long_form(short: str, before: str) -> str | None:
+    """The words at the end of `before` that `short` abbreviates, or None where its letters are not there in order."""
+    letters = [c.lower() for c in short if c.isalnum()]
+    if not letters:
+        return None
+    text = " ".join(before.split()[-_window(short):])
+    at = len(text) - 1
+    for i in range(len(letters) - 1, -1, -1):
+        # The first letter must begin a word; the others may fall anywhere.
+        while at >= 0 and (text[at].lower() != letters[i] or (i == 0 and at > 0 and text[at - 1].isalnum())):
+            at -= 1
+        if at < 0:
+            return None
+        at -= 1
+    start = text.rfind(" ", 0, at + 2) + 1
+    found = _POSSESSIVE.sub("", text[start:].strip(" ,"))
+    return found or None
+
+
+def defined(text: str) -> dict[tuple[str, ...], set[str]]:
+    """Each short form the text defines, keyed as a mention is (`reference.names.words`), to the long forms it is given."""
+    out: dict[tuple[str, ...], set[str]] = {}
+    for match in _DEFINED.finditer(text):
+        short = match.group(1) or match.group(2)
+        # Unquoted, only a capitalised form is a name's: "(GF)", never "(benefit)" or "(1)".
+        if not match.group(1) and not any(c.isupper() for c in short):
+            continue
+        full = long_form(short, _clause_before(text, match.start(), _window(short)))
+        key = words(short)
+        if full and key and words(full) != key:
+            out.setdefault(key, set()).add(full)
+    return out
