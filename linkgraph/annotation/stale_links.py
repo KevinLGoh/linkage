@@ -29,9 +29,9 @@ from datetime import date
 from pathlib import Path
 from typing import Callable
 
+from ..reference.names import same_firm, words
 from ..store.master import STILL_FILING_WITHIN
 from .relations_sheet import business
-from .score_relations import same_firm, words
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_DB = ROOT / "graph" / "semis_all.sqlite"

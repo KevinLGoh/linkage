@@ -26,14 +26,14 @@ from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Mapping
 
 from ..annotation.relations_sheet import business
-from ..annotation.score_relations import same_firm, words
-from ..store.load import FOREIGN_FORMS, US_FORMS, IssuerName, Resolver, entity_words, form_family, issuer_words
+from ..reference.names import legal_form, same_firm, words
+from ..store.load import IssuerName, Resolver, entity_words, form_family, issuer_words
 
 PASS, FAIL, NOT_CHECKED = "pass", "fail", "not_checked"
 OUTCOMES = (PASS, FAIL, NOT_CHECKED)
 # The name stored with each outcome. A change to any rule's behaviour is a new name, so stored outcomes of the old rules
 # stay beside the new ones and are never read as theirs.
-RULESET = "entity_v1"
+RULESET = "entity_v2"
 
 
 @dataclass(frozen=True)
@@ -324,8 +324,6 @@ def resolution_reproduces(claim: Claim, names: NameIndex | None) -> Finding | No
 # Each artefact test names one kind of artefact the schema's Known gaps lists or the all-years graph shows. They are found by
 # form, never by length: GF, ZTE and NXP are firms.
 
-LEGAL_FORMS = (US_FORMS | FOREIGN_FORMS | {"llc", "lp", "llp", "co", "company", "sdn", "bhd", "srl", "sarl", "kk", "ab", "oy",
-                                           "spa", "ltda", "sas", "pty", "oyj", "asa", "as", "se"})
 # Forms that never begin a name. NV, AG, SA, AB and the like also stand for words, as in "NV Computing Mexico" under NVIDIA.
 LEADING_FORMS = {"inc", "incorporated", "corp", "corporation", "ltd", "limited", "llc", "llp", "lp", "plc", "gmbh", "pte",
                  "bhd", "sdn", "co"}
@@ -345,9 +343,13 @@ def has_no_letters(name: str) -> bool:
     return not any(c.isalpha() for c in name)
 
 
+def _ends_in_legal_form(name: str) -> bool:
+    """By the ISO 20275 list (`reference.names.legal_form`), dotted abbreviations read as one word."""
+    return legal_form(" ".join(_form_words(name))) is not None
+
+
 def is_legal_form_only(name: str) -> bool:
-    found = _form_words(name)
-    return bool(found) and all(w in LEGAL_FORMS for w in found)
+    return _ends_in_legal_form(name) and not words(" ".join(_form_words(name)))
 
 
 def starts_with_legal_form(name: str) -> bool:
@@ -432,9 +434,9 @@ LINE_ITEM_WORDS = {"percentage", "percent", "total", "interest", "impairment", "
 
 def is_line_item(name: str) -> bool:
     """A financial statement line read as a customer row: "Gain on divestitures", "Percentage of total revenue". Found by its
-    first word from a short list, so it misses line items that start otherwise. A legal form in the name keeps it a firm."""
+    first word from a short list, so it misses line items that start otherwise. A name ending in a legal form is a firm's."""
     found = _form_words(name)
-    return bool(found) and found[0] in LINE_ITEM_WORDS and not any(w in LEGAL_FORMS for w in found)
+    return bool(found) and found[0] in LINE_ITEM_WORDS and not _ends_in_legal_form(name)
 
 
 DESCRIPTOR_CLAUSE = re.compile(r",\s+an?\s+(?:[\w’'.-]+\s+){0,8}?(?:corporation|company|partnership|limited liability)\b|"

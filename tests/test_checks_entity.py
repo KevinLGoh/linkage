@@ -85,7 +85,7 @@ class ArtefactFormsTest(unittest.TestCase):
     CASES = {
         entity.is_bare_year: (["2019", "(2020)"], ["Fab 2019 Inc"]),
         entity.has_no_letters: (["6", "27.4 %", "-126-"], ["3Com"]),
-        entity.is_legal_form_only: (["Inc.", "Sdn. Bhd.", "S.A.", "AB"], ["Bhd Holdings Corp"]),
+        entity.is_legal_form_only: (["Inc.", "Co., Ltd.", "S.A.", "N.V.", "Pte. Ltd."], ["Bhd Holdings Corp", "Total"]),
         entity.starts_with_legal_form: (["Ltd. (Samsung)", "Inc.'s", "Inc. (and affiliates)"], ["NV Computing Mexico S de R L de CV"]),
         entity.is_descriptor_phrase: (["China-based", "(wholly-owned by Foo Ltd.)"], ["Silicon Labs"]),
         entity.has_unbalanced_parenthesis: (["Asia (primarily in Korea", "France)"], ["He Jian Technology (Suzhou) Co., Ltd."]),

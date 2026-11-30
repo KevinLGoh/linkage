@@ -111,11 +111,6 @@ def issuer_names(slots: Mapping[str, Mapping[str, Any]], acceptance: Mapping[str
     return out
 
 
-# Read only by checks/entity.py, whose entity_v1 rules were written against them; form_family reads the ISO 20275 list.
-US_FORMS = {"inc", "incorporated", "corp", "corporation"}
-FOREIGN_FORMS = {"ltd", "limited", "pte", "plc", "nv", "ag", "gmbh", "sa", "bv"}
-
-
 def form_family(name: str) -> str | None:
     """"us" or "foreign" from the legal form the name ends in, by the countries that use it (`legal_forms.family`), or None
     when it ends in none or in one used both in the US and elsewhere. Filings write a US firm's Inc. as Corporation and back

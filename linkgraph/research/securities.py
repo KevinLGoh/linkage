@@ -19,16 +19,14 @@ join the price source's security ids to these CIKs, by date. Today's ticker is n
   the resolver counts it, so leaving it out removes mappings and never creates one.
 - A registrant is an identity only within its filing life: from its first saved filing to `STILL_FILING_WITHIN` after
   its last annual report, open while it has none. A mention filed outside the life of the registrant it resolves to
-  abstains, since the filing cannot have meant it, and on a date outside that life the node has none. So neither an
-  alias ("GF" in 2014) nor a name today's registrant took later points at a registrant before it existed.
+  abstains, since the filing cannot have meant it, and on a date outside that life the node has none. So a name today's
+  registrant took later never points at a registrant before it existed.
 - Today's tickers enter only through the resolver's candidate pool, where a registrant listed today can make a name
   ambiguous. They never extend a name's dates (`listed` is empty). A registrant neither listed today nor saved is no
   candidate, so a name unique among today's registrants may have been ambiguous at the time.
 - The owner's verdicts (`labels/resolution_dev.csv`) are not used unless asked. The master reads the sheet into its
   counterparty entities, which the map leaves out; its anchor CIK intervals do not depend on it. `drop_judged_wrong`
-  removes only a mapping the owner judged wrong, for that node and CIK on every date. The resolver's `ALIASES`, which
-  its author wrote from the sheet's should_resolve rows, are used as the resolver uses them unless `aliases=()` is
-  passed.
+  removes only a mapping the owner judged wrong, for that node and CIK on every date.
 
 Registrant breadth, which the command measures, counts registrants with a linked neighbour. It is not tradable breadth:
 there is no price data, a registrant may be delisted, foreign or over the counter, and no price or size filter is
@@ -178,25 +176,22 @@ def name_nodes(store: Store) -> dict[str, list[tuple[datetime, str]]]:
     return {node: sorted(seen) for node, seen in out.items()}
 
 
-def resolved_mentions(nodes: Mapping[str, Sequence[tuple[datetime, str]]],
-                      aliases: Iterable[resolve_semis.Alias] = resolve_semis.ALIASES) -> dict[str, list[Mention]]:
+def resolved_mentions(nodes: Mapping[str, Sequence[tuple[datetime, str]]]) -> dict[str, list[Mention]]:
     """Each node's mentions resolved by `resolve_semis.resolve` on their filing dates, with the resolver's candidates and
     past registrants and no listed registrants. Reads the files under `resolve_semis.NAMES`."""
-    aliases = tuple(aliases)
     past = resolve_semis.past_registrants(resolve_semis._pool())
     names = resolve_semis._candidate_names(past)
-    by_alias = {resolve_semis.registrant_words(a.name) for a in aliases}
     by_day: dict[str, list[str]] = defaultdict(list)
     for node, seen in nodes.items():
         key = resolve_semis._matchable(tuple(node.removeprefix("name:").split("-")))
-        if key in names or key in by_alias:
+        if key in names:
             for day in {filed for _, filed in seen}:
                 by_day[day].append(node)
     cik: dict[tuple[str, str], str | None] = {}
     for day, named in sorted(by_day.items()):
         found = {tuple(node.removeprefix("name:").split("-")): {"variants": Counter({node: 1}), "roles": set(),
                                                                  "first_filing": day} for node in named}
-        for row in resolve_semis.resolve(found, names, past, frozenset(), aliases):
+        for row in resolve_semis.resolve(found, names, past, frozenset()):
             cik[row["mention"], day] = row["cik"] or None
     return {node: [Mention(available, filed, cik.get((node, filed))) for available, filed in seen]
             for node, seen in nodes.items()}
@@ -220,11 +215,10 @@ def judged_wrong(sheet: Path = resolve_semis.SHEET) -> frozenset[tuple[str, str]
                          if row["verdict"].strip() == "wrong" and row["cik"].strip())
 
 
-def load(db: Path, *, drop_judged_wrong: bool = False,
-         aliases: Iterable[resolve_semis.Alias] = resolve_semis.ALIASES) -> tuple[Store, RegistrantMap]:
+def load(db: Path, *, drop_judged_wrong: bool = False) -> tuple[Store, RegistrantMap]:
     """The read-only graph at `db` and its registrant map, from the files under `linkgraph/annotation/`."""
     store = open_graph(db)
-    mentions = resolved_mentions(name_nodes(store), aliases)
+    mentions = resolved_mentions(name_nodes(store))
     wrong = judged_wrong() if drop_judged_wrong else ()
     return store, RegistrantMap(business_intervals(load_master()), mentions, filing_lives(), wrong)
 
@@ -284,10 +278,9 @@ def main(argv: list[str] | None = None) -> int:
     business, lives = business_intervals(master), filing_lives()
     corpus = {cik for spans in business.values() for cik, _, _ in spans}
     formations = month_ends()
-    with_aliases = resolved_mentions(nodes)
-    variants = {"default": RegistrantMap(business, with_aliases, lives),
-                "judged wrong removed": RegistrantMap(business, with_aliases, lives, judged_wrong()),
-                "no aliases": RegistrantMap(business, resolved_mentions(nodes, ()), lives)}
+    mentions = resolved_mentions(nodes)
+    variants = {"default": RegistrantMap(business, mentions, lives),
+                "judged wrong removed": RegistrantMap(business, mentions, lives, judged_wrong())}
     breadth = {name: registrant_breadth(store, securities, corpus, formations) for name, securities in variants.items()}
 
     default = variants["default"]
@@ -309,10 +302,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{key}: {value}")
     print(f"left out for an unsaved history: {', '.join(f'{node} ({cik})' for node, cik in unsaved)}")
     print(f"\n{'formation':10} {'links':>5} {'joined':>6} {'corpus':>6} {'names':>5} {'total':>5} "
-          f"{'no wrong':>8} {'no alias':>8}")
-    for row, dropped, plain in zip(*breadth.values()):
+          f"{'no wrong':>8}")
+    for row, dropped in zip(*breadth.values()):
         print(f"{row.formation.isoformat():10} {row.links:5} {row.joined:6} {row.corpus:6} {row.names:5} "
-              f"{row.registrants:5} {dropped.registrants:8} {plain.registrants:8}")
+              f"{row.registrants:5} {dropped.registrants:8}")
     summaries = {name: _summary(rows) for name, rows in breadth.items()}
     for name, summary in summaries.items():
         print(f"{name}: median {summary['median']}, minimum {summary['minimum']}, maximum {summary['maximum']}; "

@@ -130,7 +130,7 @@ class WriteTest(unittest.TestCase):
         intel = store.db.execute("SELECT id FROM assertions WHERE raw_counterparty = 'Intel'").fetchone()[0]
         found = store.check_outcomes(datetime(2020, 1, 1, tzinfo=timezone.utc), assertion_id=intel)
         self.assertEqual([(o.check, o.ruleset, o.outcome) for o in found],
-                         [("entity", "entity_v1", "pass"), ("temporal", "temporal_v1", "fail")])
+                         [("entity", "entity_v2", "pass"), ("temporal", "temporal_v1", "fail")])
         self.assertEqual(store.check_outcomes(datetime(2019, 1, 1, tzinfo=timezone.utc), assertion_id=intel), [])
         store.db.close()
 

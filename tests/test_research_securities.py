@@ -150,10 +150,10 @@ class Graph(unittest.TestCase):
         self.store.assert_(relationship, document, "asserts", "a link", provenance=Provenance(source_status="current"))
         self.store.db.commit()
 
-    def built(self, aliases=()) -> tuple[Store, RegistrantMap]:
+    def built(self) -> tuple[Store, RegistrantMap]:
         store = securities.open_graph(self.db)
         self.addCleanup(store.db.close)
-        mentions = securities.resolved_mentions(securities.name_nodes(store), aliases)
+        mentions = securities.resolved_mentions(securities.name_nodes(store))
         return store, RegistrantMap(BROADCOM, mentions, securities.filing_lives())
 
     def test_the_graph_is_opened_read_only_and_never_created(self):
@@ -217,31 +217,6 @@ class Graph(unittest.TestCase):
         self.assertIsNone(found.security_of("name:solo", day))
         self.assertEqual(found.unsaved(), [("name:solo", "0000000009")])
         self.assertIsNone(found.name_cik("name:twin", day))
-
-    def test_an_alias_waits_for_its_registrants_first_filing_and_follows_its_dates(self):
-        self.sec([])
-        self.save("0000000011", history("OLD MARVEL LTD", [("10-K", "2014-03-01"), ("10-K", "2021-03-16")]))
-        self.save("0000000012", history("Marvel, Inc.", [("8-K12B", "2021-04-20"), ("10-K", "2022-03-10")]))
-        self.save("0000000013", history("GF INC.", [("D", "2017-05-01"), ("20-F", "2022-04-01")]))
-        aliases = (resolve_semis.Alias("Marvel", "0000000011", "OLD MARVEL LTD", valid_to="2021-04-19"),
-                   resolve_semis.Alias("Marvel", "0000000012", "Marvel, Inc.", valid_from="2021-04-20"),
-                   resolve_semis.Alias("GF", "0000000013", "GF INC."))
-        self.link("a_2014", "2014-05-01", "business:broadcom", "name:gf")
-        self.link("a_2018", "2018-05-01", "business:broadcom", "name:gf")
-        self.link("b_2021", "2021-03-01", "business:broadcom", "name:marvel")
-        self.link("b_2022", "2022-03-01", "business:broadcom", "name:marvel")
-        _, found = self.built(aliases)
-        # The alias holds on every date, but the 2014 filing cannot have meant a registrant that first filed in 2017.
-        self.assertIsNone(found.security_of("name:gf", date(2014, 5, 31)))
-        self.assertIsNone(found.security_of("name:gf", date(2018, 5, 31)))
-        self.assertEqual(found.security_of("name:marvel", date(2021, 3, 31)), "cik:0000000011")
-        self.assertIsNone(found.security_of("name:marvel", date(2022, 3, 31)))      # two registrants under one node
-
-        def alone(node, day):
-            mentions = securities.resolved_mentions({node: [(at(day), day)]}, aliases)
-            return RegistrantMap({}, mentions, securities.filing_lives()).security_of(node, date.fromisoformat(day))
-        self.assertEqual((alone("name:gf", "2018-05-01"), alone("name:marvel", "2022-03-01")),
-                         ("cik:0000000013", "cik:0000000012"))
 
     def test_breadth_counts_registrants_joined_by_a_supply_link(self):
         self.sec([("ACME CORP", "0000000007"), ("AVAGO NAME", "0001441634")], listed=["0000000007", "0001441634"])
