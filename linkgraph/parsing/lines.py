@@ -6,6 +6,7 @@ signals and document shape only, never financial meaning."""
 from __future__ import annotations
 
 import re
+import unicodedata
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -55,7 +56,8 @@ _HEADER_MAX = 160
 # the commas and points before the first digit, the digit, then the rest. As "[\d,.]*\d[\d,.]*" it said the same and
 # could be read as many ways as the cell has digits, each tried in turn when a cell of digits ends in something else:
 # 20,000 digits and a letter took six seconds.
-_NUMERIC_CELL = re.compile(r"^[$€£¥(]*\s*[,.]*\d[\d,.]*\s*[)%]*$|^[—–-]+$")
+_FIGURE_AFTER_SIGNS = re.compile(r"\s*[,.]*\d[\d,.]*\s*[)%]*$")
+_DASHES = re.compile(r"^[—–-]+$")
 _ITEM_HEADING = re.compile(r"^(?:part\s+[ivx0-9]+\b|item\s*\d+[ab]?\s*[.:—–-]?\s*[A-Z\[])", re.IGNORECASE)
 _NOTE_HEADING = re.compile(r"^note\s+\d+\s*[—–:.-]", re.IGNORECASE)
 _SPACE = re.compile(r"[\s ]+")
@@ -394,6 +396,12 @@ def _is_note_row(row: list) -> bool:
     return words >= 8 and text[-1] == "."
 
 
+def _is_numeric_cell(text: str) -> bool:
+    """A figure, after any currency signs (Unicode category Sc) and opening brackets, or a run of dashes."""
+    opening = next((i for i, c in enumerate(text) if c != "(" and unicodedata.category(c) != "Sc"), len(text))
+    return bool(_FIGURE_AFTER_SIGNS.match(text, opening) or _DASHES.match(text))
+
+
 def _is_data_table(grid: list[list[list]]) -> bool:
     """Layout tables hold prose in one or two cells per row; data tables hold figures or several real columns."""
     if len(grid) < 2:
@@ -403,6 +411,6 @@ def _is_data_table(grid: list[list[list]]) -> bool:
     cells = sum(len(row) for row in texts)
     if total / cells > 200:
         return False
-    with_figures = sum(1 for row in texts if len(row) >= 2 and any(_NUMERIC_CELL.match(t) for t in row[1:]))
+    with_figures = sum(1 for row in texts if len(row) >= 2 and any(_is_numeric_cell(t) for t in row[1:]))
     wide = sum(1 for row in texts if len(row) >= 3)
     return with_figures >= 2 or wide >= 2

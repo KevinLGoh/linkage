@@ -13,6 +13,7 @@ edgartools gives none of them, and nothing here says that one was looked for.
 
 from __future__ import annotations
 
+import unicodedata
 from dataclasses import dataclass
 from typing import Any, Sequence
 
@@ -21,7 +22,6 @@ from ..parsing.model import SourceIndex, SourceTable
 HEADER = "header"
 # A table is not laid out past this many places: a span is taken at its word, so a few cells can claim millions.
 MAX_GRID_CELLS = 1_000_000
-_PREFIX_SYMBOLS = ("$", "€", "£", "¥", "(")
 
 
 @dataclass(frozen=True)
@@ -64,9 +64,18 @@ def grid(table: SourceTable) -> list[list[dict[str, Any]]]:
     return [[occupied.get((r, c), blank) for c in range(width)] for r in range(height)]
 
 
+def _is_currency(character: str) -> bool:
+    return unicodedata.category(character) == "Sc"
+
+
+def _is_prefix_symbol(text: str) -> bool:
+    """One currency sign or an opening bracket, set before the value it belongs to."""
+    return text == "(" or (len(text) == 1 and _is_currency(text))
+
+
 def _is_symbol(text: str) -> bool:
     """A mark that belongs with the number beside it, not a value of its own."""
-    return bool(text) and all(c in "$€£¥%)(" or c.isspace() for c in text)
+    return bool(text) and all(c in "%)(" or c.isspace() or _is_currency(c) for c in text)
 
 
 def _split_on_conflict(group: list[int], body: list[list[dict[str, Any]]]) -> list[list[int]]:
@@ -81,7 +90,7 @@ def _split_on_conflict(group: list[int], body: list[list[dict[str, Any]]]) -> li
     for c in group:
         if current and any(content(row, c) and any(content(row, d) for d in current) for row in body):
             leading = []
-            while current and all(not row[current[-1]]["text"] or row[current[-1]]["text"].strip() in ("$", "€", "£", "¥", "(") for row in body):
+            while current and all(not row[current[-1]]["text"] or _is_prefix_symbol(row[current[-1]]["text"].strip()) for row in body):
                 leading.insert(0, current.pop())
             parts.append(current)
             current = leading
@@ -123,7 +132,7 @@ def logical_rows(labels: Sequence[str], body: list[list[dict[str, Any]]]) -> tup
         for i in range(len(out) - 1):
             # A currency symbol left at the end of one cell belongs to the value in the next, as with "741 $" then "163".
             ending = out[i].rsplit(" ", 1)
-            if len(ending) == 2 and ending[1] in _PREFIX_SYMBOLS and out[i + 1]:
+            if len(ending) == 2 and _is_prefix_symbol(ending[1]) and out[i + 1]:
                 out[i], out[i + 1] = ending[0], f"{ending[1]} {out[i + 1]}"
         if any(out):
             out_rows.append(out)
@@ -143,7 +152,7 @@ def _labels(header: list[list[dict[str, Any]]], body: list[list[dict[str, Any]]]
                 over.append(row[c]["text"])
         labels.append(" ".join(over))
     for c in range(width - 2, -1, -1):
-        if not labels[c] and all(not row[c]["text"] or row[c]["text"].strip() in _PREFIX_SYMBOLS for row in body):
+        if not labels[c] and all(not row[c]["text"] or _is_prefix_symbol(row[c]["text"].strip()) for row in body):
             labels[c] = labels[c + 1]
     return labels
 

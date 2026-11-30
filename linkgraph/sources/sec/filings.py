@@ -6,6 +6,7 @@ index reader exactly as patching `core.http_get_json` did (patch-seam amendment,
 
 from __future__ import annotations
 
+import logging
 import re
 from html.parser import HTMLParser
 from typing import Any, Iterator, Sequence
@@ -14,6 +15,7 @@ from ...core.errors import LinkgraphError
 from . import transport as _transport
 
 TICKER_URL = "https://www.sec.gov/files/company_tickers.json"
+log = logging.getLogger("linkgraph.sources.sec")
 
 
 # ---------------------------------------------------------------- identity
@@ -46,7 +48,8 @@ def resolve_entity(ticker: str | None = None, cik: str | None = None) -> dict[st
                 "ticker": (sub.get("tickers") or [""])[0],
                 "company_name": sub.get("name", ""),
             }
-        except LinkgraphError:
+        except LinkgraphError as error:
+            log.warning("CIK %s: SEC's submissions file could not be read, so its ticker and name are left blank: %s", c, error)
             return {"cik": c, "ticker": "", "company_name": ""}
     raise LinkgraphError("Provide either a ticker or a CIK.")
 
@@ -93,13 +96,22 @@ def _pages(c: str, accession: Any = None) -> Iterator[tuple[int, dict[str, list[
     order that is likeliest to find it."""
     sub = _transport.http_get_json(f"https://data.sec.gov/submissions/CIK{c}.json")
     older = sub["filings"].get("files", [])
+    warned: set[str] = set()
 
     def columns(chunk: dict[str, Any]) -> tuple[int, dict[str, list[Any]]]:
         n = len(chunk.get("accessionNumber", []))
         read = {}
         for name, default in _COLUMNS.items():
             values = chunk.get(name)
-            read[name] = values if isinstance(values, list) and len(values) == n else [default] * n
+            if isinstance(values, list) and len(values) == n:
+                read[name] = values
+                continue
+            read[name] = [default] * n
+            # A field SEC renamed or dropped would otherwise read as blank in every row, with nothing said.
+            if n and name not in warned:
+                warned.add(name)
+                log.warning("CIK %s: SEC's filing list has no %s for each of its %d filings, so it reads as %r",
+                            c, name, n, default)
         return n, read
 
     yield columns(sub["filings"]["recent"])

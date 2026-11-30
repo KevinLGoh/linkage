@@ -26,6 +26,11 @@ class Columns(unittest.TestCase):
         self.assertEqual(shown.rows, (("Customer", "2025", "2024"), ("Acme Ltd.", "$ 12.1", "$ 11.0"), ("Bolt Inc.", "10.4", "9.9")))
         self.assertEqual((shown.header_lines, shown.column_labels, shown.headers_from), ((), ("", "", ""), "none"))
 
+    def test_any_currency_sign_goes_with_its_value(self):
+        rows = row("Customer", "", "2025") + row("Acme Ltd.", "₩", "12.1") + row("Bolt Inc.", "₹", "10.4")
+        shown = table_view.view(table_of(rows).tables[0])
+        self.assertEqual(shown.rows, (("Customer", "2025"), ("Acme Ltd.", "₩ 12.1"), ("Bolt Inc.", "₹ 10.4")))
+
     def test_a_cell_spanning_rows_is_on_each_row_it_spans(self):
         rows = row('<td rowspan="2">Acme Ltd.</td>', "Direct", "12%") + row("Indirect", "3%") + row("Bolt Inc.", "Direct", "10%")
         shown = table_view.view(table_of(rows).tables[0])
