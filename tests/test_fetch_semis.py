@@ -95,12 +95,20 @@ class PrototypeSetTest(unittest.TestCase):
     def test_disjoint_from_the_core_set_and_about_fifty_businesses(self):
         core, prototype = {a.key for a in ANCHORS}, {a.key for a in PROTOTYPE_ANCHORS}
         self.assertFalse(core & prototype)
-        self.assertFalse({a.identifier for a in ANCHORS} & {a.identifier for a in PROTOTYPE_ANCHORS})
+        self.assertFalse({a.cik for a in ANCHORS} & {a.cik for a in PROTOTYPE_ANCHORS})
         grouped = {"avago", "broadcom_ltd", "marvell_group"}
         self.assertTrue(45 <= len((core - grouped) | prototype) <= 55)
         for anchor in PROTOTYPE_ANCHORS:
-            self.assertTrue(anchor.identifier.isdigit() or anchor.identifier.isupper(), anchor)
             self.assertTrue(anchor.expected_name)
+
+    def test_every_anchor_is_keyed_by_the_cik_the_all_years_manifest_pins(self):
+        slots = json.loads((Path(fetch_semis.__file__).parent / ALL_MANIFEST_NAME).read_text(encoding="utf-8"))["slots"]
+        pinned = {}
+        for entry in slots.values():
+            pinned.setdefault(entry["anchor"], set()).add(entry["cik"])
+        self.assertEqual({a.key: {a.cik} for a in ANCHORS + PROTOTYPE_ANCHORS}, pinned)
+        for anchor in ANCHORS + PROTOTYPE_ANCHORS:
+            self.assertRegex(anchor.cik, r"^\d{10}$")
 
     def test_the_sampled_manifest_refuses_the_prototype_set(self):
         with tempfile.TemporaryDirectory() as root, contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
@@ -113,10 +121,24 @@ class SampledModeTest(unittest.TestCase):
         with mock.patch.object(fetch_semis, "_entity", return_value={"cik": "0000000001", "company_name": "X"}), \
                 mock.patch.object(fetch_semis, "_ten_ks", return_value=filings), \
                 mock.patch.object(fetch_semis, "_exhibit_21", return_value=[]):
-            entries = fetch_semis._entries(Anchor("x", "designer", "X", "X"))
+            entries = fetch_semis._entries(Anchor("x", "designer", "0000000001", "X"))
         self.assertEqual([e["slot"] for e in entries], ["x_2014", "x_2019", "x_2024"])
         self.assertEqual(set(entries[0]), {"slot", "anchor", "role", "split", "identifier", "cik", "company", "accession", "form",
                                            "filing_date", "report_date", "acceptance_datetime", "is_inline_xbrl", "documents"})
+        self.assertEqual(entries[0]["identifier"], "0000000001")
+
+    def test_the_identifier_is_edgars_ticker_for_the_cik_when_it_lists_one(self):
+        entity = {"cik": "0000000001", "company_name": "X CORP", "ticker": "XX"}
+        with mock.patch.object(fetch_semis, "_entity", return_value=entity), \
+                mock.patch.object(fetch_semis, "_ten_ks", return_value=[filing("2014-02-01", "b")]), \
+                mock.patch.object(fetch_semis, "_exhibit_21", return_value=[]):
+            entries = fetch_semis._entries(Anchor("x", "designer", "0000000001", "X"))
+        self.assertEqual(entries[0]["identifier"], "XX")
+
+    def test_a_name_that_does_not_match_the_cik_fetches_nothing(self):
+        with mock.patch.object(fetch_semis, "_entity", return_value={"cik": "0000000001", "company_name": "OTHER"}), \
+                self.assertRaises(fetch_semis.LinkgraphError):
+            fetch_semis._entries(Anchor("x", "designer", "0000000001", "X CORP"))
 
 
 class CorpusLinksOptionsTest(unittest.TestCase):
@@ -138,7 +160,7 @@ def write_document(root, slot, name, raw):
 class AllYearsFetchTest(unittest.TestCase):
     """EDGAR is stood in for: _entity, _ten_ks and the index page. Documents not on disk are 'fetched' from a dict."""
 
-    ANCHOR = Anchor("avago", "predecessor", "1441634", "Avago")
+    ANCHOR = Anchor("avago", "predecessor", "0001441634", "Avago")
 
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())

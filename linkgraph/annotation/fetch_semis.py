@@ -54,88 +54,96 @@ def all_years(today: date | None = None) -> tuple[int, int]:
 class Anchor:
     key: str
     role: str
-    identifier: str             # today's ticker, or a CIK as digits for a firm that no longer files
-    expected_name: str          # checked against EDGAR's name, so a wrong CIK or reused ticker is caught
+    cik: str                    # 10 digits, as semis_all_manifest.json pins it
+    expected_name: str          # checked against EDGAR's name, so a mistyped CIK is caught
 
 
+# Both sets are frozen records of the chosen registrants, keyed by the CIK each was fetched under, so a ticker that moves
+# to another registrant cannot change them. Growing the universe is universe.py's job, not an edit here.
 ANCHORS = (
-    Anchor("nvidia", "designer", "NVDA", "NVIDIA"),
-    Anchor("amd", "designer", "AMD", "ADVANCED MICRO DEVICES"),
-    Anchor("qualcomm", "designer", "QCOM", "QUALCOMM"),
-    Anchor("broadcom", "designer", "AVGO", "Broadcom"),
-    Anchor("marvell", "designer", "MRVL", "Marvell"),
-    Anchor("cirrus", "designer", "CRUS", "CIRRUS LOGIC"),
-    Anchor("skyworks", "designer", "SWKS", "SKYWORKS"),
-    # By CIK: QRVO is no longer in SEC's ticker file.
-    Anchor("qorvo", "designer", "1604778", "Qorvo"),
-    Anchor("intel", "manufacturer", "INTC", "INTEL"),
-    Anchor("micron", "manufacturer", "MU", "MICRON"),
-    Anchor("texas_instruments", "manufacturer", "TXN", "TEXAS INSTRUMENTS"),
-    Anchor("microchip", "manufacturer", "MCHP", "MICROCHIP"),
-    Anchor("applied_materials", "equipment", "AMAT", "APPLIED MATERIALS"),
-    Anchor("lam", "equipment", "LRCX", "LAM RESEARCH"),
-    Anchor("kla", "equipment", "KLAC", "KLA"),
-    Anchor("ichor", "equipment", "ICHR", "Ichor"),
-    Anchor("ultra_clean", "equipment", "UCTT", "Ultra Clean"),
-    Anchor("amkor", "assembly_test", "AMKR", "AMKOR"),
-    Anchor("xilinx", "acquired", "743988", "XILINX"),
-    Anchor("maxim", "acquired", "743316", "MAXIM"),
-    Anchor("cypress", "acquired", "791915", "CYPRESS"),
-    Anchor("linear", "acquired", "791907", "LINEAR TECHNOLOGY"),
-    Anchor("broadcom_corp", "acquired", "1054374", "BROADCOM CORP"),
+    Anchor("nvidia", "designer", "0001045810", "NVIDIA"),
+    Anchor("amd", "designer", "0000002488", "ADVANCED MICRO DEVICES"),
+    Anchor("qualcomm", "designer", "0000804328", "QUALCOMM"),
+    Anchor("broadcom", "designer", "0001730168", "Broadcom"),
+    Anchor("marvell", "designer", "0001835632", "Marvell"),
+    Anchor("cirrus", "designer", "0000772406", "CIRRUS LOGIC"),
+    Anchor("skyworks", "designer", "0000004127", "SKYWORKS"),
+    Anchor("qorvo", "designer", "0001604778", "Qorvo"),
+    Anchor("intel", "manufacturer", "0000050863", "INTEL"),
+    Anchor("micron", "manufacturer", "0000723125", "MICRON"),
+    Anchor("texas_instruments", "manufacturer", "0000097476", "TEXAS INSTRUMENTS"),
+    Anchor("microchip", "manufacturer", "0000827054", "MICROCHIP"),
+    Anchor("applied_materials", "equipment", "0000006951", "APPLIED MATERIALS"),
+    Anchor("lam", "equipment", "0000707549", "LAM RESEARCH"),
+    Anchor("kla", "equipment", "0000319201", "KLA"),
+    Anchor("ichor", "equipment", "0001652535", "Ichor"),
+    Anchor("ultra_clean", "equipment", "0001275014", "Ultra Clean"),
+    Anchor("amkor", "assembly_test", "0001047127", "AMKOR"),
+    Anchor("xilinx", "acquired", "0000743988", "XILINX"),
+    Anchor("maxim", "acquired", "0000743316", "MAXIM"),
+    Anchor("cypress", "acquired", "0000791915", "CYPRESS"),
+    Anchor("linear", "acquired", "0000791907", "LINEAR TECHNOLOGY"),
+    Anchor("broadcom_corp", "acquired", "0001054374", "BROADCOM CORP"),
     # Earlier registrants of today's Broadcom and Marvell, whose 10-Ks start only in 2018 and 2022. Each reorganisation
     # gave the business a new CIK, so its history before then is filed under these.
-    Anchor("avago", "predecessor", "1441634", "Avago"),
+    Anchor("avago", "predecessor", "0001441634", "Avago"),
     # EDGAR gives today's name, Broadcom Pte. Ltd., not the Broadcom Limited that filed these 10-Ks.
-    Anchor("broadcom_ltd", "predecessor", "1649338", "Broadcom Pte"),
-    Anchor("marvell_group", "predecessor", "1058057", "MARVELL TECHNOLOGY GROUP"),
+    Anchor("broadcom_ltd", "predecessor", "0001649338", "Broadcom Pte"),
+    Anchor("marvell_group", "predecessor", "0001058057", "MARVELL TECHNOLOGY GROUP"),
 )
 
 # The 50-company prototype (PLAN.md, Data and universe): with ANCHORS, about 50 businesses. Kept apart from ANCHORS, whose
-# business list fixes the relations holdout. None of these identifiers has been checked against EDGAR yet: the CIKs of
-# acquired firms are from memory, and a ticker may now belong to a newer registrant with a short history. Run
-# `--survey --set prototype` and read name_matches and first_year before fetching. Chosen for firms that tend to name
-# customers or suppliers.
+# business list fixed the relations holdout (now pinned in labels/held_out_businesses.json). Chosen for firms that tend to
+# name customers or suppliers.
 PROTOTYPE_ANCHORS = (
-    Anchor("lattice", "designer", "LSCC", "LATTICE SEMICONDUCTOR"),
-    Anchor("silicon_labs", "designer", "SLAB", "SILICON LABORATORIES"),
-    Anchor("synaptics", "designer", "SYNA", "SYNAPTICS"),
-    Anchor("rambus", "designer", "RMBS", "RAMBUS"),
-    Anchor("maxlinear", "designer", "MXL", "MAXLINEAR"),
-    Anchor("semtech", "designer", "SMTC", "SEMTECH"),
-    Anchor("monolithic_power", "designer", "MPWR", "MONOLITHIC POWER"),
-    Anchor("macom", "designer", "MTSI", "MACOM"),
-    Anchor("analog_devices", "manufacturer", "ADI", "ANALOG DEVICES"),
-    Anchor("onsemi", "manufacturer", "ON", "ON SEMICONDUCTOR"),
-    Anchor("diodes", "manufacturer", "DIOD", "DIODES"),
-    # By CIK: Cree renamed itself Wolfspeed in 2021 and was restructured in 2025.
-    Anchor("wolfspeed", "manufacturer", "895419", "Wolfspeed"),
-    Anchor("entegris", "materials", "ENTG", "ENTEGRIS"),
-    Anchor("photronics", "materials", "PLAB", "PHOTRONICS"),
-    Anchor("teradyne", "equipment", "TER", "TERADYNE"),
-    Anchor("mks", "equipment", "MKSI", "MKS"),
-    Anchor("onto", "equipment", "ONTO", "Onto Innovation"),
-    Anchor("formfactor", "equipment", "FORM", "FORMFACTOR"),
-    Anchor("axcelis", "equipment", "ACLS", "AXCELIS"),
-    Anchor("western_digital", "memory_storage", "WDC", "WESTERN DIGITAL"),
-    # By CIK: SNDK now belongs to the Sandisk spun out of Western Digital in 2025, a different registrant.
-    Anchor("sandisk", "acquired", "1000180", "SANDISK"),
-    Anchor("altera", "acquired", "768251", "ALTERA"),
-    Anchor("atmel", "acquired", "872448", "ATMEL"),
-    Anchor("fairchild", "acquired", "1036960", "FAIRCHILD SEMICONDUCTOR"),
-    Anchor("microsemi", "acquired", "310568", "MICROSEMI"),
+    Anchor("lattice", "designer", "0000855658", "LATTICE SEMICONDUCTOR"),
+    Anchor("silicon_labs", "designer", "0001038074", "SILICON LABORATORIES"),
+    Anchor("synaptics", "designer", "0000817720", "SYNAPTICS"),
+    Anchor("rambus", "designer", "0000917273", "RAMBUS"),
+    Anchor("maxlinear", "designer", "0001288469", "MAXLINEAR"),
+    Anchor("semtech", "designer", "0000088941", "SEMTECH"),
+    Anchor("monolithic_power", "designer", "0001280452", "MONOLITHIC POWER"),
+    Anchor("macom", "designer", "0001493594", "MACOM"),
+    Anchor("analog_devices", "manufacturer", "0000006281", "ANALOG DEVICES"),
+    Anchor("onsemi", "manufacturer", "0001097864", "ON SEMICONDUCTOR"),
+    Anchor("diodes", "manufacturer", "0000029002", "DIODES"),
+    # Cree renamed itself Wolfspeed in 2021 and was restructured in 2025.
+    Anchor("wolfspeed", "manufacturer", "0000895419", "Wolfspeed"),
+    Anchor("entegris", "materials", "0001101302", "ENTEGRIS"),
+    Anchor("photronics", "materials", "0000810136", "PHOTRONICS"),
+    Anchor("teradyne", "equipment", "0000097210", "TERADYNE"),
+    Anchor("mks", "equipment", "0001049502", "MKS"),
+    Anchor("onto", "equipment", "0000704532", "Onto Innovation"),
+    Anchor("formfactor", "equipment", "0001039399", "FORMFACTOR"),
+    Anchor("axcelis", "equipment", "0001113232", "AXCELIS"),
+    Anchor("western_digital", "memory_storage", "0000106040", "WESTERN DIGITAL"),
+    # Not the Sandisk spun out of Western Digital in 2025, a different registrant that now has the ticker SNDK.
+    Anchor("sandisk", "acquired", "0001000180", "SANDISK"),
+    Anchor("altera", "acquired", "0000768251", "ALTERA"),
+    Anchor("atmel", "acquired", "0000872448", "ATMEL"),
+    Anchor("fairchild", "acquired", "0001036960", "FAIRCHILD SEMICONDUCTOR"),
+    Anchor("microsemi", "acquired", "0000310568", "MICROSEMI"),
     # EDGAR gives today's name: Renesas bought Integrated Device Technology in 2019 and renamed the registrant.
-    Anchor("idt", "acquired", "703361", "Renesas Electronics America"),
-    Anchor("cavium", "acquired", "1175609", "CAVIUM"),
+    Anchor("idt", "acquired", "0000703361", "Renesas Electronics America"),
+    Anchor("cavium", "acquired", "0001175609", "CAVIUM"),
 )
 ANCHOR_SETS = {"core": ANCHORS, "prototype": PROTOTYPE_ANCHORS}
 SURVEY_NAMES = {"core": SURVEY_NAME, "prototype": PROTOTYPE_SURVEY_NAME}
 
 
 def _entity(anchor: Anchor) -> dict[str, str]:
-    if anchor.identifier.isdigit():
-        return index.resolve_entity(cik=anchor.identifier)
-    return index.resolve_entity(ticker=anchor.identifier)
+    return index.resolve_entity(cik=anchor.cik)
+
+
+def _check_name(anchor: Anchor, entity: dict[str, str]) -> None:
+    if anchor.expected_name.lower() not in entity["company_name"].lower():
+        raise LinkgraphError(f"EDGAR name {entity['company_name']!r} does not contain {anchor.expected_name!r}")
+
+
+def _identifier(anchor: Anchor, entity: dict[str, str]) -> str:
+    """What manifests and surveys keep under `identifier`, which store/master.py reads as today's ticker when it is not
+    digits: the ticker EDGAR lists for the CIK today, else the CIK."""
+    return entity.get("ticker") or anchor.cik
 
 
 def _ten_ks(cik: str, transition: bool = False) -> list[dict[str, Any]]:
@@ -150,7 +158,7 @@ def survey_anchor(anchor: Anchor) -> dict[str, Any]:
     other = {f["form"] for f in index.list_filings(entity["cik"], forms=["20-F", "40-F"], limit=0)}
     years = sorted({int(f["filing_date"][:4]) for f in ten_ks})
     return {
-        "key": anchor.key, "role": anchor.role, "identifier": anchor.identifier, "cik": entity["cik"],
+        "key": anchor.key, "role": anchor.role, "identifier": _identifier(anchor, entity), "cik": entity["cik"],
         "edgar_name": entity["company_name"],
         "name_matches": anchor.expected_name.lower() in entity["company_name"].lower(),
         "ten_k_count": len(ten_ks), "first_year": years[0] if years else None, "last_year": years[-1] if years else None,
@@ -166,7 +174,7 @@ def survey(root: Path, anchors: tuple[Anchor, ...] = ANCHORS, name: str = SURVEY
             row = survey_anchor(anchor)
         except LinkgraphError as exc:
             failed += 1
-            row = {"key": anchor.key, "role": anchor.role, "identifier": anchor.identifier, "error": str(exc)}
+            row = {"key": anchor.key, "role": anchor.role, "identifier": anchor.cik, "error": str(exc)}
             print(f"FAILED  {anchor.key:18} {exc}", flush=True)
         else:
             flag = "" if row["name_matches"] else "  NAME MISMATCH"
@@ -232,7 +240,7 @@ def _entry(anchor: Anchor, entity: dict[str, str], filing: dict[str, Any], slot:
     documents = [{"name": filing["primary_document"], "type": filing["form"]}, *_exhibit_21(entity["cik"], filing["accession"])]
     return {
         "slot": slot, "anchor": anchor.key, "role": anchor.role, "split": SPLIT,
-        "identifier": anchor.identifier, "cik": entity["cik"], "company": entity["company_name"],
+        "identifier": _identifier(anchor, entity), "cik": entity["cik"], "company": entity["company_name"],
         "accession": filing["accession"], "form": filing["form"], "filing_date": filing["filing_date"],
         "report_date": filing["report_date"], "acceptance_datetime": filing.get("acceptance_datetime"),
         "is_inline_xbrl": filing["is_inline_xbrl"], "documents": documents,
@@ -241,6 +249,7 @@ def _entry(anchor: Anchor, entity: dict[str, str], filing: dict[str, Any], slot:
 
 def _entries(anchor: Anchor) -> list[dict[str, Any]]:
     entity = _entity(anchor)
+    _check_name(anchor, entity)
     return [_entry(anchor, entity, filing, f"{anchor.key}_{filing['filing_date'][:4]}")
             for filing in choose_filings(_ten_ks(entity["cik"]))]
 
@@ -312,8 +321,7 @@ def fetch_all_years(root: Path, anchors: tuple[Anchor, ...] = ANCHORS) -> int:
     for anchor in anchors:
         try:
             entity = _entity(anchor)
-            if anchor.expected_name.lower() not in entity["company_name"].lower():
-                raise LinkgraphError(f"EDGAR name {entity['company_name']!r} does not contain {anchor.expected_name!r}")
+            _check_name(anchor, entity)
             filings = select_all_years(_ten_ks(entity["cik"], transition=True))
         except LinkgraphError as exc:
             failed += 1
@@ -387,12 +395,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--all-years", action="store_true",
                         help=f"every 10-K filed from {STUDY_START} to this year, in {ALL_MANIFEST_NAME}; with --verify, check that manifest")
     parser.add_argument("--set", choices=sorted(ANCHOR_SETS), default="core",
-                        help="anchor set for --survey and --all-years; prototype is unverified until surveyed")
+                        help="anchor set for --survey and --all-years")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent)
     args = parser.parse_args(argv)
     if args.survey:
-        if args.set == "prototype":
-            print("The prototype anchors are unverified: check name_matches and first_year before fetching.\n", flush=True)
         return survey(args.root, ANCHOR_SETS[args.set], SURVEY_NAMES[args.set])
     if args.verify:
         return verify(args.root, ALL_MANIFEST_NAME if args.all_years else MANIFEST_NAME)
