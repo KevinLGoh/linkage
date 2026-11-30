@@ -34,7 +34,7 @@ from . import fragments
 from .communities import detect
 from .export import PROSE_TYPES, Edge, chosen_semantic, edges, labels, parse_cutoff
 from .load import ANNOTATION, DEFAULT_DB
-from .temporal import Semantic, Store
+from .temporal import STALE_AFTER, Semantic, Store
 
 PAGE = Path(__file__).with_name("viewer")
 DEFAULT_MANIFESTS = (ANNOTATION / "semis_manifest.json", ANNOTATION / "semis_all_manifest.json")
@@ -223,7 +223,7 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
     return {"types": sorted(t for t in types if include_owns or t != "owns"),
             "prose_types": list(PROSE_TYPES), "community_types": list(COMMUNITY_TYPES), "include_owns": include_owns,
             "snapshots": snapshots, "claims": {str(k): v for k, v in sorted(claims.items())}, "documents": docs,
-            "failures": failures, "semantic": list(semantic) if semantic else None}
+            "failures": failures, "semantic": list(semantic) if semantic else None, "stale_after_days": STALE_AFTER.days}
 
 
 def _chunks(items: list[int], size: int) -> Iterable[list[int]]:

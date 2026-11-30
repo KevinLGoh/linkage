@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from linkgraph.store import Store
-from linkgraph.store.temporal import Provenance
+from linkgraph.store.temporal import STALE_AFTER, Provenance
 from linkgraph.store.view import _carry_colours, default_cutoffs, filings, main, page, payload
 
 INGESTED = datetime(2026, 11, 27, tzinfo=timezone.utc)
@@ -183,6 +183,12 @@ class PageTest(Built):
         data = re.search(r'<script id="graph-data" type="application/json">(.*?)</script>', html, re.S).group(1)
         self.assertNotIn("<", data)
         self.assertIn("</script><script>alert(1)</script><!-- x", [c["quote"] for c in json.loads(data)["claims"].values()])
+
+    def test_the_stale_window_comes_from_the_store(self):
+        self.assertEqual(self.build()["stale_after_days"], STALE_AFTER.days)
+        script = (Path(__file__).resolve().parent.parent / "linkgraph" / "store" / "viewer" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("DATA.stale_after_days", script)
+        self.assertNotIn(str(STALE_AFTER.days), script)
 
     def test_every_marker_is_filled(self):
         html = page(self.build(), "t")

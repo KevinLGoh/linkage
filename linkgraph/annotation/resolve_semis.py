@@ -17,7 +17,6 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import re
 import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -26,7 +25,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
 from ..sources.sec import transport
-from ..store.master import STILL_FILING_WITHIN, registrant_names
+from ..store.master import STATE_SUFFIX, STILL_FILING_WITHIN, registrant_names
 from .fetch_semis import ALL_MANIFEST_NAME, MANIFEST_NAME
 from .score_relations import LEGAL, words
 
@@ -38,9 +37,6 @@ SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik}.json"
 SHEET = ROOT / "labels" / "resolution_dev.csv"
 COLUMNS = ("mention", "mentions", "roles", "first_filing", "cik", "registrant", "basis", "candidates", "verdict", "notes")
 VERDICTS = {"right", "wrong", "should_abstain", "should_resolve"}
-# EDGAR conformed names end in a state of incorporation: "QUALCOMM INC/DE", "LINEAR TECHNOLOGY CORP /CA/". "/ADR" stays: it
-# marks a depositary's filer for an ADR facility, which is not the issuer.
-STATE_SUFFIX = re.compile(r"\s*/(?!ADR/?\s*$)[A-Z]{2,3}/?\s*$")
 ANNUAL_REPORTS = {"10-K", "10-K405", "10-KT", "20-F", "40-F"}
 
 

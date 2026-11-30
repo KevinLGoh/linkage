@@ -51,8 +51,8 @@
   }
 
   const CAVEATS = {
-    stale: "Not confirmed by a filing in the 456 days before this cutoff, so it may have lapsed unreported.",
-    ended: "Ended by a termination claim. Most ended links in this graph come from misread revenue-share sentences, so read the quote before trusting it.",
+    stale: `Not confirmed by a filing in the ${DATA.stale_after_days} days before this cutoff, so it may have lapsed unreported.`,
+    ended: "Ended by a termination claim; read its quote before trusting it.",
     conflicted: "A negation and a present-tense confirmation are both visible at this cutoff.",
   };
 

@@ -12,10 +12,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from linkgraph.store import Store
-from linkgraph.store.export import GEXF_NS, communities, edges, export, parse_cutoff
+from linkgraph.store.export import GEXF_NS, communities, edges, export, industries, parse_cutoff
 from linkgraph.annotation.relations_sheet import rules_sha256
 from linkgraph.store.load import IssuerName, Resolver, load
 from linkgraph.store.load import main as load_main
+from linkgraph.store.master import build as build_master
 
 INGESTED = datetime(2026, 11, 27, tzinfo=timezone.utc)
 ISSUERS = {"nvidia": "NVIDIA CORP", "amkor": "AMKOR TECHNOLOGY, INC.", "qualcomm": "QUALCOMM INC/DE", "amd": "ADVANCED MICRO DEVICES INC",
@@ -235,11 +236,22 @@ class ExportTest(Loaded):
         self.build(link("nvidia_2019", "Dell", exposure="12% revenue"), link("nvidia_2019", "Mellanox", "subsidiary"),
                    link("amkor_2019", "Qualcomm Incorporated"), link("amkor_2019", "Apple"))
 
-    def write(self, include_owns: bool) -> ET.Element:
+    def write(self, include_owns: bool, industry: dict | None = None) -> ET.Element:
         with tempfile.TemporaryDirectory() as folder:
             out = Path(folder) / "graph.gexf"
-            export(self.store, parse_cutoff("2020-01-01"), out, include_owns)
+            export(self.store, parse_cutoff("2020-01-01"), out, include_owns, industry=industry)
             return ET.parse(out).getroot()
+
+    def test_sector_is_the_registrants_sic_description_and_unknown_without_one(self):
+        root = self.write(False, {"business:nvidia": ("3674", "Semiconductors & Related Devices")})
+        ns = {"g": GEXF_NS}
+        attributes = {n.get("id"): {v.get("for"): v.get("value") for v in n.iterfind("g:attvalues/g:attvalue", ns)}
+                      for n in root.iterfind(".//g:node", ns)}
+        self.assertEqual((attributes["business:nvidia"]["sector"], attributes["business:nvidia"]["sic"]),
+                         ("Semiconductors & Related Devices", "3674"))
+        self.assertEqual(attributes["business:amkor"]["sector"], "unknown")
+        self.assertNotIn("sic", attributes["business:amkor"])
+        self.assertEqual(attributes["name:dell"]["sector"], "unknown")
 
     def test_gexf_parses_and_leaves_out_owns_by_default(self):
         root = self.write(include_owns=False)
@@ -271,6 +283,42 @@ class ExportTest(Loaded):
         self.assertNotEqual(first["business:amkor"], first["business:nvidia"])
         self.assertEqual(first["business:amkor"], 0)
 
+
+
+class IndustryTest(unittest.TestCase):
+    """Avago gives way to Broadcom Ltd. in December 2016 and to Broadcom Inc. in December 2018."""
+
+    AVAGO, BROADCOM_LTD, BROADCOM = "0001441634", "0001649338", "0001730168"
+
+    def setUp(self):
+        def entry(anchor: str, cik: str, filed: str) -> dict:
+            return {"anchor": anchor, "cik": cik, "company": anchor, "accession": f"{cik}-{filed}", "filing_date": filed}
+
+        filings = [entry("avago", self.AVAGO, "2009-12-18"), entry("avago", self.AVAGO, "2015-12-17"),
+                   entry("broadcom_ltd", self.BROADCOM_LTD, "2016-12-22"), entry("broadcom_ltd", self.BROADCOM_LTD, "2017-12-21"),
+                   entry("broadcom", self.BROADCOM, "2018-12-21"), entry("broadcom", self.BROADCOM, "2025-12-18"),
+                   entry("amkor", "0001047127", "2025-02-20")]
+        self.master = build_master([{"slots": {str(i): e for i, e in enumerate(filings)}}],
+                                   business_of=lambda key: "broadcom" if key in ("avago", "broadcom_ltd") else key)
+        self.histories = {self.AVAGO: {"sic": "3674", "sicDescription": "Semiconductors & Related Devices"},
+                          self.BROADCOM_LTD: {"sic": "3670", "sicDescription": "Electronic Components & Accessories"},
+                          self.BROADCOM: {"sic": "3674", "sicDescription": "Semiconductors & Related Devices"}}
+
+    def test_the_registrant_holding_at_the_cutoff_gives_the_code(self):
+        found = industries(self.master, self.histories, parse_cutoff("2017-06-01"))
+        self.assertEqual(found["business:broadcom"], ("3670", "Electronic Components & Accessories"))
+
+    def test_a_registrant_without_a_saved_sic_passes_to_the_latest_before_it(self):
+        found = industries(self.master, {**self.histories, self.BROADCOM_LTD: {"name": "Broadcom Ltd"}},
+                           parse_cutoff("2017-06-01"))
+        self.assertEqual(found["business:broadcom"][0], "3674")
+
+    def test_before_any_registrant_starts_the_first_gives_the_code(self):
+        found = industries(self.master, self.histories, parse_cutoff("2005-01-01"))
+        self.assertEqual(found["business:broadcom"], ("3674", "Semiconductors & Related Devices"))
+
+    def test_a_business_without_a_saved_history_is_absent(self):
+        self.assertNotIn("business:amkor", industries(self.master, self.histories, parse_cutoff("2025-06-01")))
 
 
 class ProseRoleTest(Loaded):

@@ -7,7 +7,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from linkgraph.store.master import build, load
+from linkgraph.annotation import resolve_semis
+from linkgraph.store import load as store_load
+from linkgraph.store import master as store_master
+from linkgraph.store import temporal
+from linkgraph.store.master import build, load, submission_histories
 
 GROUPS = {"avago": "broadcom", "broadcom_ltd": "broadcom"}
 
@@ -170,6 +174,12 @@ class LoadTest(unittest.TestCase):
         master = load(self.root, business_of=business)
         self.assertEqual((master.entities, master.aliases), ([], []))
 
+    def test_submission_histories_by_ten_digit_cik(self):
+        self.assertEqual(submission_histories(self.root), {})
+        (self.root / "sec_names" / "submissions").mkdir(parents=True)
+        (self.root / "sec_names" / "submissions" / "CIK0001649338.json").write_text(json.dumps({"sic": "3674"}))
+        self.assertEqual(submission_histories(self.root), {BROADCOM_LTD: {"sic": "3674"}})
+
     def test_reads_every_input_on_disk(self):
         (self.root / "semis_manifest.json").write_text(json.dumps(CHAIN))
         (self.root / "sec_names" / "submissions").mkdir(parents=True)
@@ -183,6 +193,17 @@ class LoadTest(unittest.TestCase):
         self.assertEqual(master.entity_for_cik(BROADCOM_LTD, "2017-01-01"), "broadcom")
         self.assertIn("Broadcom Ltd", {a.name for a in master.aliases_on("2017-01-01", "broadcom")})
         self.assertIn("cik0000320193", {e.entity_id for e in master.entities})
+
+
+class SharedConstantsTest(unittest.TestCase):
+    def test_the_still_filing_window_is_the_stale_window(self):
+        self.assertIs(store_master.STILL_FILING_WITHIN, temporal.STALE_AFTER)
+
+    def test_one_state_suffix_pattern_serves_the_store_and_the_resolver(self):
+        self.assertIs(store_load.STATE_SUFFIX, store_master.STATE_SUFFIX)
+        self.assertIs(resolve_semis.STATE_SUFFIX, store_master.STATE_SUFFIX)
+        self.assertEqual(store_master.STATE_SUFFIX.sub("", "LINEAR TECHNOLOGY CORP /CA/"), "LINEAR TECHNOLOGY CORP")
+        self.assertEqual(store_master.STATE_SUFFIX.sub("", "TAIWAN SEMICONDUCTOR /ADR/"), "TAIWAN SEMICONDUCTOR /ADR/")
 
 
 if __name__ == "__main__":

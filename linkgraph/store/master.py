@@ -18,21 +18,25 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
 import sys
 from collections import Counter
 from dataclasses import asdict, dataclass, field
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
+
+from .temporal import STALE_AFTER
 
 ANNOTATION = Path(__file__).resolve().parent.parent / "annotation"
 MANIFEST_NAMES = ("semis_manifest.json", "semis_all_manifest.json")
 SURVEY_NAMES = ("semis_survey.json", "semis_prototype_survey.json")
 SUBMISSIONS = Path("sec_names") / "submissions"
 RESOLUTIONS = Path("labels") / "resolution_dev.csv"
-# An annual filer's next 10-K is due within about 15 months, so a registrant whose last 10-K is this close to the newest one
-# seen is taken to be still filing.
-STILL_FILING_WITHIN = timedelta(days=456)
+STILL_FILING_WITHIN = STALE_AFTER
+# EDGAR conformed names end in a state of incorporation: "QUALCOMM INC/DE", "LINEAR TECHNOLOGY CORP /CA/". "/ADR" stays: it
+# marks a depositary's filer for an ADR facility, which is not the issuer.
+STATE_SUFFIX = re.compile(r"\s*/(?!ADR/?\s*$)[A-Z]{2,3}/?\s*$")
 SECURITY_NOTE = "placeholder: today's ticker only; CRSP-style security and listing history is deferred"
 
 
@@ -228,6 +232,14 @@ def _fold_resolutions(master: Master, rows: Iterable[Mapping[str, str]], submiss
             master.aliases.append(Alias(known[cik], mention, None, None, source, seen))
 
 
+def submission_histories(root: Path = ANNOTATION) -> dict[str, dict[str, Any]]:
+    """The saved EDGAR submission histories under an annotation directory, by 10-digit CIK; none when none are saved."""
+    folder = root / SUBMISSIONS
+    if not folder.is_dir():
+        return {}
+    return {path.stem.removeprefix("CIK"): json.loads(path.read_text(encoding="utf-8")) for path in sorted(folder.glob("CIK*.json"))}
+
+
 def load(root: Path = ANNOTATION, business_of: Callable[[str], str] | None = None) -> Master:
     """The master from the files under an annotation directory. Every input but a manifest may be absent."""
     def read(name: str) -> Any:
@@ -239,10 +251,7 @@ def load(root: Path = ANNOTATION, business_of: Callable[[str], str] | None = Non
         from ..annotation.relations_sheet import business as business_of
     manifests = [m for m in map(read, MANIFEST_NAMES) if m]
     surveys = [s for s in map(read, SURVEY_NAMES) if s]
-    submissions = {}
-    if (root / SUBMISSIONS).is_dir():
-        for path in sorted((root / SUBMISSIONS).glob("CIK*.json")):
-            submissions[path.stem.removeprefix("CIK")] = json.loads(path.read_text(encoding="utf-8"))
+    submissions = submission_histories(root)
     resolutions: list[dict[str, str]] = []
     if (root / RESOLUTIONS).is_file():
         with (root / RESOLUTIONS).open(newline="", encoding="utf-8") as handle:

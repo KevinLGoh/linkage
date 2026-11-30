@@ -20,9 +20,12 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import Any, Mapping
 
+from . import master as company_master
 from .communities import detect
-from .load import DEFAULT_DB, STATE_SUFFIX
+from .load import DEFAULT_DB
+from .master import STATE_SUFFIX, Master
 from .temporal import Semantic, Store, semantic_runs
 
 GEXF_NS = "http://gexf.net/1.3"
@@ -95,6 +98,28 @@ def labels(store: Store, cutoff: datetime, nodes: set[str]) -> dict[str, str]:
     return out
 
 
+def industries(master: Master, submissions: Mapping[str, Mapping[str, Any]], cutoff: datetime) -> dict[str, tuple[str, str]]:
+    """Each corpus business node's SIC code and description, from the saved submission history of one of its registrants:
+    the one whose CIK held at the cutoff, else the latest to start before it, else the first; past one with no saved SIC, the
+    next in that order. A business with none is absent. EDGAR's history holds only today's SIC, so a reassigned code shows
+    its present value at every cutoff."""
+    on = cutoff.astimezone(timezone.utc).date().isoformat()
+    out = {}
+    for entity in master.entities:
+        if entity.kind != "anchor":
+            continue
+        spans = [i for i in master.identifiers if i.scheme == "cik" and i.entity_id == entity.entity_id]
+        started = sorted((i for i in spans if (i.valid_from or "") <= on), key=lambda i: i.valid_from or "", reverse=True)
+        holding = [i for i in started if i.valid_to is None or on <= i.valid_to]
+        later = sorted((i for i in spans if i not in started), key=lambda i: i.valid_from or "")
+        for span in (*holding, *started, *later):
+            history = submissions.get(span.value) or {}
+            if str(history.get("sic") or "").strip():
+                out[f"business:{entity.entity_id}"] = (str(history["sic"]).strip(), history.get("sicDescription") or "")
+                break
+    return out
+
+
 def communities(nodes: set[str], links: list[Edge], method: str = "auto") -> tuple[dict[str, int], str]:
     """Communities of the undirected graph and the method that found them (`communities.detect`), each edge weighted like
     the GEXF weight: its evidence count, floored at 1 so an edge known only from a termination still counts. Numbered from 0
@@ -103,14 +128,16 @@ def communities(nodes: set[str], links: list[Edge], method: str = "auto") -> tup
 
 
 def gexf(links: list[Edge], names: dict[str, str], community: dict[str, int], cutoff: datetime,
-         method: str = "") -> ET.ElementTree:
+         method: str = "", industry: Mapping[str, tuple[str, str]] | None = None) -> ET.ElementTree:
+    """`industry` maps a node to its SIC code and description (`industries`); a node outside it has sector `unknown`."""
+    industry = industry or {}
     root = ET.Element("gexf", {"xmlns": GEXF_NS, "version": "1.3"})
     meta = ET.SubElement(root, "meta")
     ET.SubElement(meta, "creator").text = "linkgraph.store.export"
     ET.SubElement(meta, "description").text = (f"Company links knowable at {cutoff.isoformat()}"
                                                + (f"; communities by {method}" if method else ""))
     graph = ET.SubElement(root, "graph", {"mode": "static", "defaultedgetype": "directed"})
-    for cls, fields in (("node", (("kind", "string"), ("sector", "string"), ("community", "integer"))),
+    for cls, fields in (("node", (("kind", "string"), ("sector", "string"), ("sic", "string"), ("community", "integer"))),
                         ("edge", (("relation", "string"), ("status", "string"), ("evidence_count", "integer"),
                                   ("exposure", "string"), ("last_confirmed_at", "string")))):
         declared = ET.SubElement(graph, "attributes", {"class": cls})
@@ -125,10 +152,10 @@ def gexf(links: list[Edge], names: dict[str, str], community: dict[str, int], cu
 
     nodes = ET.SubElement(graph, "nodes")
     for node in sorted(names):
-        issuer = node.startswith("business:")
+        sic, description = industry.get(node, (None, None))
         element = ET.SubElement(nodes, "node", {"id": node, "label": names[node]})
-        values(element, {"kind": "issuer" if issuer else "counterparty", "sector": "semiconductors" if issuer else "unknown",
-                         "community": community[node]})
+        values(element, {"kind": "issuer" if node.startswith("business:") else "counterparty",
+                         "sector": description or "unknown", "sic": sic, "community": community[node]})
     edges_element = ET.SubElement(graph, "edges")
     for index, link in enumerate(sorted(links, key=lambda e: (e.source, e.target, e.type))):
         # GEXF's own `type` attribute means directed or undirected, so the relationship type goes in `relation`. A
@@ -142,12 +169,13 @@ def gexf(links: list[Edge], names: dict[str, str], community: dict[str, int], cu
 
 
 def export(store: Store, cutoff: datetime, out: Path, include_owns: bool = False, include_prose: bool = False,
-           method: str = "auto", semantic: Semantic | None = None) -> tuple[list[Edge], dict[str, str], dict[str, int], str]:
+           method: str = "auto", semantic: Semantic | None = None, industry: Mapping[str, tuple[str, str]] | None = None
+           ) -> tuple[list[Edge], dict[str, str], dict[str, int], str]:
     links = edges(store, cutoff, include_owns, include_prose, semantic)
     nodes = {n for link in links for n in (link.source, link.target)}
     names = labels(store, cutoff, nodes)
     community, found_by = communities(nodes, links, method)
-    gexf(links, names, community, cutoff, found_by).write(out, encoding="utf-8", xml_declaration=True)
+    gexf(links, names, community, cutoff, found_by, industry).write(out, encoding="utf-8", xml_declaration=True)
     return links, names, community, found_by
 
 
@@ -187,8 +215,9 @@ def main(argv: list[str] | None = None) -> int:
     out = args.out or args.db.parent / f"semis_{args.cutoff[:10]}{suffix}.gexf"
     store = Store(str(args.db))
     semantic = chosen_semantic(store, args.semantic) if args.semantic is not None else None
+    industry = industries(company_master.load(), company_master.submission_histories(), cutoff)
     links, names, community, found_by = export(store, cutoff, out, args.include_owns, args.include_prose_roles,
-                                               args.communities, semantic)
+                                               args.communities, semantic, industry)
     print(f"cutoff {cutoff.isoformat()}: {len(names)} nodes, {len(links)} edges")
     print("edges: " + ", ".join(f"{k} {v}" for k, v in sorted(Counter((e.type, e.status) for e in links).items())))
     sizes = Counter(community.values())

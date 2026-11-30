@@ -24,7 +24,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from ..annotation.relations_sheet import business, rules_sha256
 from ..annotation.score_relations import same_firm, words
-from .master import STILL_FILING_WITHIN, SUBMISSIONS, registrant_names
+from .master import STATE_SUFFIX, STILL_FILING_WITHIN, SUBMISSIONS, registrant_names
 from ..extract import verify
 from .temporal import CheckOutcome, Extraction, Provenance, Store, _iso, available_from_acceptance
 
@@ -36,9 +36,8 @@ DEFAULT_MANIFEST = ANNOTATION / "semis_manifest.json"
 # A proposal is stored but never reads as active: see `state()`.
 KIND = {"current": "asserts", "past": "asserts", "unclear": "asserts", "terminated": "terminates", "negated": "negates",
         "proposed": "proposes"}
-# EDGAR conformed names end in a state of incorporation ("QUALCOMM INC/DE", "LINEAR TECHNOLOGY CORP /CA/"). An ADR
-# suffix names the depositary facility's filer, not the foreign issuer, so that whole name is ineligible for issuer matching.
-STATE_SUFFIX = re.compile(r"\s*/(?!ADR/?\s*$)[A-Z]{2,3}/?\s*$")
+# `STATE_SUFFIX` keeps "/ADR": that suffix names the depositary facility's filer, not the foreign issuer, so that whole
+# name is ineligible for issuer matching.
 ADR_SUFFIX = re.compile(r"\s*/ADR/?\s*$")
 FOOTNOTE = re.compile(r"\(\s*\d*\s*\)")
 

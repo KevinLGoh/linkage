@@ -18,7 +18,9 @@ from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
 EASTERN = ZoneInfo("America/New_York")
-# Annual filers confirm a link about once a year, so a link unconfirmed for longer than this is reported as stale.
+# An annual filer's next 10-K is due within about 15 months of its last: a year, plus the longest filing deadline (90 days
+# after the fiscal year-end), plus slack. A link unconfirmed for longer than this is reported as stale, and a registrant
+# whose last 10-K is this close to the newest one seen is taken to be still filing (`master.STILL_FILING_WITHIN`).
 STALE_AFTER = timedelta(days=456)
 # Assumed delay from EDGAR acceptance to our being able to act on a filing.
 PIPELINE_LATENCY = timedelta(minutes=30)
