@@ -334,3 +334,478 @@ Section H lists frozen records and anchors. Section I lists the stable semantics
 
 ---
 
+## C. Corpus scope, dates and windows
+
+### C1. `ALL_YEARS = (2009, 2025)` and `TARGET_YEARS = (2014, 2019, 2024)`: `fetch_semis.py:41-44`
+
+- **What it feeds.** Which 10-Ks are fetched.
+- **Why it needs upkeep.** A 10-K filed in 2026 is never fetched until someone edits the tuple.
+- **Replacement.**
+  - The end year is the current year, read at run time. The manifest pins what was fetched, so a rerun stays reproducible.
+  - The start year, 2009, is a research decision (PLAN.md) and is an **anchor**.
+  - `TARGET_YEARS` is the sampled corpus's frozen design and is an **anchor**.
+- **What changes.** Nothing recorded. New filings join the next fetch.
+
+### C2. `CUTOFFS`: `annotation/runbook.py:47`
+
+- **What it is.** 2015-01-01, 2020-01-01 and 2025-01-01.
+- **What it feeds.** The GEXF views.
+- **Replacement.** 1 January every five years from the first filing year, plus the newest acceptance date in the manifest.
+- **What changes.** Nothing, while 2015, 2020 and 2025 stay in the derived set.
+
+### C3. `LATE_START = 2016`: `runbook.py:72`
+
+- **Class.** Coupled: it is `ALL_YEARS[0] + 7`, written by hand.
+- **Fix.** Derive it. No number changes.
+
+### C4. The 456-day windows
+
+- **Where.** `store/master.STILL_FILING_WITHIN` and `store/temporal.STALE_AFTER`. `resolve_semis`, `stale_links` and `research/securities` use the first.
+- **Class.** Stable. It is about 15 months, from the annual-report cadence: a 10-K is due within 90 days of a fiscal year-end, so a year plus the longest deadline plus slack. It is the same quantity written twice.
+- **Fix.** One constant, with its derivation in one docstring.
+- **What changes.** Nothing.
+
+### C5. `MARKET_OPEN` and `next_session_open`: `store/temporal.py:21`
+
+- **What it feeds.** Its one caller is `validation/ledger.py:333`, the Gate 3 paper-trading ledger. Nothing in `linkgraph/` imports that ledger; only its tests do.
+- **Why it would need upkeep.** It skips weekends but not exchange holidays, and the ledger's own docstring says so.
+- **Replacement: R.** The third amendment removed firm-level trading, so the ledger and this function go with it (section G2).
+- **If either is kept, D.** The trading days are the dates in the French library's daily return files, which `research/` already downloads. A day with a return is a session, so no holiday list is needed.
+- **What changes.** Nothing recorded.
+
+### C6. `PIPELINE_LATENCY = 30 minutes`: `store/temporal.py`
+
+- **Class.** An assumption recorded in FEASIBILITY §8 ("assumed latency"), so an **anchor**. Each document records whether its time was observed.
+- **Action.** Nothing.
+
+---
+
+## D. Models, prompts and costs
+
+### D1. `PROMPT_VERSION` strings
+
+- **Where.** `relations_v1` (`llm_arm.py:28`), `relations_batch_v1` (`hybrid.py:32`) and `verify_v2` (`verify.py:35`).
+- **What it feeds.** Every cache key and run-file name.
+- **Why it needs upkeep.** It is bumped by hand. An edit to `SYSTEM` or `TOOL` without a bump reuses cached answers to a different prompt.
+- **Replacement.** The prompt's digest: `sha256(SYSTEM, TOOL)`, its first 12 hex digits.
+- **What changes.** It re-keys every cache and run name once, so the cached answers are paid for again on the next run. That is up to the runbook's ten times `--budget`. No recorded number moves.
+
+### D2. `arm_tags.SOURCES`: `extract/arm_tags.py:15-24`
+
+- **What it is.** A hand-kept list of the files each arm's output depends on.
+- **Why it needs upkeep.** It already misses one: `llm_arm.py` imports `extract/rules.py` (`Candidate`), and `rules.py` is not in `_MODEL`. Since the branch, `measure_semis.py` also imports `pipeline` and `structured.facts`, and they are not listed.
+- **Replacement.** The import closure of each arm's module inside `linkgraph/`, computed with `ast` at tag time.
+- **What changes.** **Every existing run gets a new tag**, so `compare_arms.md` marks all model rows "(older code)". Do it once, at a moment chosen for it.
+
+### D3. Prices in `PROFILES`: `llm/model.py:180-196`
+
+- **What it is.** Input, cache-read, cache-write and output prices, long-prompt bands and multipliers for five models. They were read from the providers' pages on 14, 15 and 27 November 2026 and are "not yet checked against a bill".
+- **What it feeds.**
+  - Budget enforcement in every model run (`cost_usd` before each request).
+  - The dry runs, which since the uncommitted change cost every model in `PROFILES` (`priced_models()`).
+  - The §10 economics.
+- **Why it needs upkeep.** Prices change and models retire.
+- **How models are reached.** `llm_arm.client_for` has only the OpenAI-compatible adapter, so every model call goes through OpenRouter, OpenAI or a local server. The three Claude profiles are used only as `--price-as` stand-ins and in dry runs: a gpt-6-luna run through a router is budgeted at a Claude profile's prices.
+- **No first-party machine-readable price source was found.**
+  - Anthropic's Models API returns the window, the output limit and capabilities, but no prices. It would also need an Anthropic key, which this pipeline does not otherwise use.
+  - OpenAI's model list returns no prices. This is from recall and was not checked here.
+  - OpenRouter's model list publishes per-model prices. It is a router's list, not the first party's, but it is the route the pipeline actually uses. Its field names are from recall and were not checked here.
+- **Upkeep-free design.** Stop needing prices before the run.
+  1. **Set budgets in tokens.** `--max-input-tokens` and `--max-output-tokens`. The pre-flight check needs only token counts, which the code already estimates.
+  2. **Record dollars after the run, from what the provider reports.** `Tokens.cost` already holds OpenRouter's charge for each request, and `cost_usd` already prefers it.
+  3. **Optionally, D:** OpenRouter's model list, digest-pinned, to show an estimated dollar figure beside the token budget. Label it "router's list price".
+- **What changes.** §10's dollar figures ($37 and $740, $29 and $590, $9 and $180 per 4,000 filings) become a dated record. Their token columns stay valid.
+
+### D4. Windows and output limits in `PROFILES`
+
+- **Replacement, D.**
+  - **OpenRouter, the route in use:** its model list gives each model's window and output limit. The field names are from recall and were not checked here.
+  - **Anthropic:** the Models API's `max_input_tokens` and `max_tokens`, if an Anthropic key is ever added.
+  - **OpenAI direct:** as far as I know its model list has no window, so the window stays configured through `LINKGRAPH_LLM_CONTEXT_TOKENS`, as for local servers. **None found** for a first-party OpenAI window.
+- **Cost.** About half a day, with one new host in the allowlist.
+- **What changes.** No number.
+
+### D5. Per-model quirks: `llm/model.py:150-167`
+
+- `tools_without_reasoning` (gpt-6-luna) and `refusal_fallback` (Haiku 5.5) are quirks found by trial. Each new model may need its own.
+  - **Replacement.** Detect from the provider's refusal and retry, as `OPTIONAL` and `UNSUPPORTED` already do for unsupported parameters.
+- `analyses` records an evaluation the model passed. It is an **anchor**: a new model earns it by running the evaluation. That is work, not upkeep of a value.
+
+### D6. Provider error regexes: `llm/providers/openai_compatible.py:157-185`
+
+- **What it is.** `TOO_LONG` is a phrase bank: "context length", "maximum context", "too many tokens", "prompt is too long", ... `BLOCKED`, `UNSUPPORTED` and `RESET` copy OpenRouter's and LiteLLM's wording.
+- **Why it needs upkeep.** Each server words these differently, and wording changes between versions.
+- **Replacement.**
+  - **S.** Structured error codes where the provider gives them: OpenAI's `error.code == "context_length_exceeded"`, OpenRouter's `error.code` and `metadata`.
+  - **Avoid the error.** Count tokens before sending: Anthropic's `count_tokens`, or the window from D4.
+  - **None found** for a local server that returns only prose. Keep the phrase list as a fallback; if it misses, the request is reported as `rejected` instead of `context_full`.
+
+### D7. `DIALECTS` base URLs, `LOCAL` and `HOSTED`
+
+- **Class.** Each provider's documented endpoint, overridable by environment variable. Stable enough. A moved URL fails loudly.
+- **Action.** None.
+
+### D8. Request sizing
+
+- **What it is.**
+  - `CHARS_PER_TOKEN = 4`, `OUTPUT_GUESS = 150` and `OUTPUT_PER_CLAIM = 60` are dry-run estimates.
+  - `BATCH_SIZE` (10 and 15), `MAX_CLAIMS = 40` and `BATCH_MAX_OUTPUT = 8000` are batching choices.
+  - `MIN_WINDOW`, `UNPROFILED_OUTPUT` and `MIN_OUTPUT` are floors.
+- **Class.** Anchors behind recorded runs. Batch composition is part of the cached request.
+- **Optional.** The token-counting endpoint, instead of characters ÷ 4, for the estimates. It changes the dry-run figures only.
+
+---
+
+## E. The parser: `parsing/`, `pipeline.py`, `validate.py`, `validation/`
+
+**How parser ids work.**
+
+- `block_id` hashes `INDEX` and each block's content and offsets (`parsing/model.py`).
+- `passage_id` hashes `RULESET` and its block ids (`parsing/passages.py`).
+- `README.md` ("Fixed identifiers") forbids changing ids silently. So **any rule change below re-keys block and passage ids** and needs a new `INDEX` or `RULESET` name.
+- The verify cache is keyed by passage **text**, not id, so cached verdicts survive a re-key.
+
+The scored sheets hold the old parser's stored text. So **no `compare_arms.md` cell moves with a parser change**, except the EX-21 rows, which `score_relations` recomputes live through `pipeline.read_document`.
+
+### E1. Block kinds: `parsing/kinds.py:98-132` and the heading vetoes in `parsing/lines.py:47-52`
+
+- **What it is.**
+  - Tuned lengths: 150, 300, 80, and a title-case ratio of 0.6.
+  - English-only vetoes: `_DATE_LINE` ("Month d, yyyy"), `_GLOSSARY_LINE`, and `_NUMBERED_NOTE` / `_NOTE_LEAD` (the word "note").
+- **What it feeds.** `annotation/corpus_links.py:75` drops every `heading` passage before extraction. So a bold sentence under 300 characters that names a customer is never read by the rules or the model. Search and the sheets apply the same filter.
+- **Class.** Upkeep (tuned).
+- **No structural replacement.** Filings rarely use `<h1>`–`<h6>`. edgartools' own block typing was measured worse: headings 0.481, list items 0.0 (`PARSER_PLAN.md:267`).
+- **Upkeep-free option, R.** Remove the `kind != "heading"` filter in `corpus_links`, and keep kinds only for `heading_path`. One line, no re-key. It adds links from heading text, so it changes the Phase 1 link counts.
+- **The judgement option.** A J judgement per block is possible but large, about a million blocks.
+
+### E2. Markers and bullets: `parsing/lines.py:42-45`
+
+- **What it is.** `BULLETS` holds 9 glyphs. Symbol-font and Wingdings bullets ("Ø", "§", "➢", "o") are missing. `_MARKER_ONLY`, `_BULLET_LINE` and `_FOOTNOTE_LINE` set `list_item` and `footnote`, and join a marker to its text.
+- **What it feeds.** `extract/subsidiaries.py` reads only `heading`, `text` and `paragraph` lines. So a bulleted or "(1) Foo Ltd." subsidiary is dropped. EX-21 lines are about two thirds of all links.
+- **Replacement.** S: a single character of Unicode category P* or S* is a marker, read from `unicodedata`, with no list. Separately, let `subsidiaries()` read `list_item` and `footnote` lines too.
+- **What changes.** It re-keys the affected blocks. It moves the EX-21 rows of `compare_arms.md` and the subsidiary count.
+
+### E3. Data table or layout table: `parsing/lines.py:58` and `:382-408`
+
+- **What it is.** `_NUMERIC_CELL` knows only `$€£¥`. `_is_data_table` and `_is_note_row` are thresholds: 200 characters, 2 rows, 3 cells, 4 and 8 words.
+- **What it feeds.** A data table goes only to `customer_tables`. A layout table goes to the text arms. So it decides which extractor sees a customer list.
+- **Replacement.**
+  - S: Unicode category `Sc` for currency.
+  - S: for Inline XBRL filings, a table holding `ix:nonFraction` is data.
+  - **None found** for pre-2019 filings. edgartools does not say which tables are layout (`PARSER_PLAN.md:178`).
+- **What changes.** It re-keys the affected tables.
+
+### E4. Page furniture: `parsing/kinds.py:15-29` and `lines.py:46`
+
+- **What it is.** A header of at most 160 characters, a shape repeated 4 or more times within 3 items of a page break, "(continued)" twice, and English "page N".
+- **Class.** The counting is document-relative and the page-break signal is CSS, which is good. The numbers and the English words are tuned.
+- **None found.** There is no upkeep-free replacement for the numbers. **F.**
+- **What changes.** Furniture blocks are left out of passages and citations. `PARSER_PLAN.md` records that "6 blocks stop being page furniture" with no link change.
+
+### E5. `_OPEN_HEADING`: `parsing/passages.py:19`
+
+- **What it is.** An English stop-word list that joins a heading ending in "of", "and", "the" and so on to the next one.
+- **What it feeds.** `passage_id`.
+- **Replacement.** S: join consecutive headings with the same style tuple and no break between them.
+- **What changes.** It re-keys only the passages whose grouping changes. No recorded number moves.
+
+### E6. Version names in ids
+
+- **What they are.** `INDEX = "source_index_v2"`, `INDEX_V1`, `RULESET = "passages_v1"`, `TEXT_INDEX`, `VALIDATOR = "document_checks_v1"`, `RECOVERY` and `corpus_links.RESULT_SHAPE`.
+- **Class.** Upkeep: they are bumped by hand.
+- **Replacement.** The digest of the rule source, as `rules_sha256` and `arm_tags` already do.
+- **The trade-off.** With a digest, every edit to a rule file re-keys every id, comments included. The hand-bumped name exists so that an edit that changes no output keeps its ids. A middle way needs no upkeep: compute the name from the digest of the **output** on the pinned corpus, so a re-key happens exactly when output changes. It costs one corpus pass per change, which the validation stage already runs.
+
+### E7. Library pins: `parsing/tree.py:17-19` and `validate.py:37`
+
+- **What they are.** `PINNED_LXML` and `PINNED_LIBXML2` are typed beside `requirements-structured.txt` (`lxml==6.2.0`). `EDGARTOOLS_DEPTH = 256` assumes edgartools 6.4.0's internals.
+- **Class.** Anchor, and coupled.
+- **Replacement.** Read the pin from the requirements file, and build `PARSER` from `etree.LXML_VERSION`. Trivial, with no re-key.
+
+### E8. `validation/manifest.py`: `PIPELINE_ENTRIES` and `DECLARED`
+
+- **What they are.** Hand lists of the files and version names the validation pins. The new `annotation/verify_corpus.py` is outside them.
+- **Replacement.** Pin every `.py` file under `linkgraph/`. Trivial.
+
+### E9. The v1 rules still present
+
+- **What they are.** `_ITEM_HEADING`, `_NOTE_HEADING` and the 200-character item limit. They run only under `as_v1()`, to map stored v1 ids.
+- **Class.** Anchor, until the stored ids are mapped. Then **R** (`PARSER_PLAN.md:106`).
+
+### E10. Low-impact thresholds
+
+- **What they are.**
+  - `validate.py:31-36`.
+  - `loading.py:117-119`: `EXPECTED_SECTIONS` is Form 10-K's item list, which is stable.
+  - `recover.py:24-27`, which is recorded as not calibrated.
+  - `parsing/invariants.MINIMUM_STREAM_SHARE = 0.999`.
+- **What they feed.** Notes, statuses or proposals only. None reaches the graph.
+- **Action.** F.
+
+---
+
+## F. The structured branch, the checks, the question layer and the sources
+
+### F1. edgartools and its pin: `structured/edgartools.py:22, 73`
+
+- **What it is.** Any edgartools other than 6.4.0 is refused. Several things hold only for 6.4.0:
+  - Three private attributes are patched or read: `_CRUMB_LINE_RE`, `_section_extractor` and `_documents_by_sequence`.
+  - The literals `_FRIENDLY` section names (`section_join.py:32`) and `"toc"` (`section_join.py:149`, `validate.py:177`).
+- **Class.** Anchor. It fails loudly, never silently. An upgrade means rerunning the joins, which were measured under this pin: sections 14,485 of 14,678 (98.7%) on the same block, and tables 99.2% / 99.8% (`PARSER_PLAN.md:254, 261`).
+- **The other pins.** `PINNED_DEPENDENCIES` (httpx2, lxml, pandas, pyarrow, rich) are recorded but not enforced. The dense, communities and research requirements files are optional anchors that go stale silently.
+- **Member labels.** edgartools can read them: `edgar.xbrl` `parse_labels_content` fills `element_catalog[...].labels`, and `FactQuery._get_member_label` returns the label less "[Member]". linkgraph calls neither. Its reader, `edgar.documents.inline_xbrl_set`, reads only the HTML. See B6.
+
+### F2. `checks/entity.py` word banks: Upkeep, QA only
+
+- **What it is.**
+  - `LEGAL_FORMS`, `LEADING_FORMS` and `FIRM_FORMS` (lines 327-331, 457).
+  - `PLACEHOLDER`.
+  - `PLACES`, which calls itself "a hand list, so not complete".
+  - `SEGMENT`, `LINE_ITEM_WORDS`, `DESCRIPTOR_CLAUSE`, `COLUMN_HEADER` / `CUT_HEADER`, `SENTENCE` / `VERB` and `PAGE_FURNITURE`.
+  - The "-based / headquartered" words.
+- **What it feeds.** Stored `entity_v1` check outcomes. Only `semantic` outcomes hide an assertion (`store/temporal.py:251-255`), so these never change the graph, and no document reports their counts.
+- **Replacement.**
+  - **J.** One "is this a named firm?" call per distinct counterparty name, cached by digest. A few thousand to tens of thousands of names, on a small model.
+  - **D.** The ELF list for the legal forms (B1), and US-GAAP standard labels for `LINE_ITEM_WORDS`.
+- **What stays.** `US_STATES` and `UNITED_STATES` are a closed set, though they lack the territories.
+
+### F3. `checks/temporal.py:36-50` cue regexes: Upkeep, QA only
+
+- **What it is.** `END`, `HYPOTHETICAL_BEFORE`, `NOT_AN_END_AFTER`, `PAST`, `NEGATED_OTHERS` and `PROPOSAL`. They build on `rules.TERMINATED` and `PROPOSED`.
+- **Replacement, J.** `verify_v2` already judges status and corrects it (`wrong_status` with `corrected_status`). So the semantic check covers this check's purpose, and the regexes can be **R**. The cost is the verify run the runbook already makes.
+
+### F4. Form item lists: `structured/schema.py:13-47` and `section_join.item_of`
+
+- **What it is.** The 10-K, 10-Q and 8-K items, including Item 1C (2023), 9C (2022) and 8-K 1.05 (2023), and `DECIMAL_8K_FROM = 2004-08-23`.
+- **Class.** Stable. They change only when the SEC amends a form, and **none found**: SEC publishes no machine-readable item list.
+- **One cheap fix.** `item_of`'s `\d{1,2}[a-c]?` turns a future "Item 1D" into `not_an_item`. Widen it to `[a-z]`.
+
+### F5. Currency symbols: `structured/table_view.py:24, 69, 84`
+
+- **What it is.** A typed set of symbols, repeated twice.
+- **What it feeds.** Table rows read by `extract/tables.py` and `subsidiaries.py`, so it reaches the graph.
+- **Replacement.** S: `unicodedata.category(c) == "Sc"`. Minutes of work.
+
+### F6. The question layer: `questions/routing.py:16-35` and `questions/quotes.py:21`
+
+- **What it is.** `LINE_ITEMS`, `MEASURE_CUES`, `NARRATIVE_CUES`, and a `FUNCTION_WORDS` stop list.
+- **What it feeds.** The question layer only. Nothing outside `questions/` imports it.
+- **Replacement.**
+  - The stop list becomes inverse document frequency within the filing, from the BM25 index already built.
+  - Routing becomes **J**, cached by the question's digest.
+
+### F7. SEC delivery script: `sources/sec/delivery.py:13-14`
+
+- **What it is.** `_APPENDED` and `_ONLY_CLOSING` match the `<script src="/...">` element that SEC's servers add to each document, so `content_sha256` hashes the document without it.
+- **What it feeds.** The identity of every document. It reaches `fact_id`, the corpus pins and every digest-keyed cache.
+- **Class.** Upkeep. It copies what SEC's servers send today, and no publisher defines it. If SEC changes the element, nothing is stripped, the pins stop matching and fetches fail their pin checks. The failure is loud, and no content is lost.
+- **Replacement (not verified).** Take identity from a copy without the script: EDGAR's full submission `{accession}.txt` (SGML), which includes every document. It costs one larger fetch per filing.
+
+### F8. SEC endpoints, fields and rate: `sources/sec/filings.py`, `sources/sec/transport.py`
+
+- **What it is.**
+  - SEC's documented URLs and the submissions JSON's field names (`_COLUMNS`).
+  - `SEC_MAX_RPS = 10` (SEC's published ceiling), with a default of 5 that the environment can change.
+  - The User-Agent, which comes from `SEC_USER_AGENT`.
+- **Class.** Stable, but **none found** for the rate: SEC publishes it only as prose on its fair-access page.
+- **Two silent blanks.**
+  - A renamed field in `_COLUMNS` reads as `""` or `0`.
+  - `resolve_entity(cik=...)` swallows a lookup error.
+  - Fix: warn on a missing column, and stop swallowing the error. Small.
+
+### F9. Research hosts: `sources/public.py:20-24`
+
+- **What it is.** The `HOSTS` allowlist, `USER_AGENT = "linkgraph-research"` and a 0.5-second interval, used by `research/fetch_market`.
+- **Class.** Stable. The OpenFIGI host goes with G2.
+
+### F10. Search: `search/`
+
+- **What it is.** The dense model pin, and the BM25 settings tuned in U5.
+- **Class.** Anchors (H5). They are used by search, `questions/` and the benchmarks, not the graph.
+
+---
+
+## G. The research layer and the store's views
+
+### G1. Firm-to-industry map: `research/sources.py:21-24, 173-184, 238-253`
+
+- **What it is.** The industry of each security comes from an owner-supplied CSV (`security,industry,valid_from,valid_to`), labelled with French names such as `Chips`. Nothing in `research/` reads a SIC code.
+- **What it feeds.** Every feature and baseline of the third-amendment test:
+  - `Panel.industry`;
+  - `features.target`;
+  - `lookback_returns(adjust="industry")`;
+  - `baselines.sector_momentum`;
+  - `relations.industry_edges` and `shuffled_edges`.
+- **Class.** Upkeep. A hand-typed mapping, the exact kind the owner's rule forbids. It is not written yet, so nothing depends on it.
+- **Replacement, D + S.**
+  - Each registrant's `sic` from its saved SEC submissions; for example, `CIK0000002488.json` holds `"sic": "3674"`.
+  - The French library's own 49-industry SIC definition file, added to `fetch_market.FRENCH_FILES` beside the two return files and pinned. Confirm its exact name on the library's page when fetching.
+  - Each firm's industry is then the one whose SIC ranges hold its code. SEC submissions give only today's SIC, so a firm that changed industry is assigned its current one. **None found** for a dated SIC history from SEC.
+  - SIC 3674 maps to one French industry, so 43 of the 53 registrants share one industry. PLAN.md already records that this leaves few industries to predict. The mapping removes the hand typing; it does not add industries.
+- **Cost.** About 100 lines and one fetch.
+- **What changes.** No number yet.
+
+### G2. Dead specification under the third amendment: R
+
+These are not upkeep but stale code. Delete them rather than maintain them:
+
+- `research/spec.py`: `MINIMUM_PRICE`, `SIZE_PERCENTILE`, `QUANTILES`, `COMMISSION_BPS`, `BORROW_*`, `GO_NET_SHARPE`.
+- All of `research/portfolio.py`, including `TRADING_DAYS_PER_YEAR = 252`.
+- `CsvBarsSource`'s price paths and `corwin_schultz`.
+- In `features`: `MINIMUM_PRICE`, `universe` and the Amihud constants.
+- `POWER_FIRMS` and `POWER_MINIMUM_FIRMS = 100` (`securities.py:61`, `evaluate.py:46`). Both cite "RESEARCH.md, Power", which now counts months, not firms.
+- `fetch_market`'s FRED `DTB3` and OpenFIGI fetchers: nothing reads their output.
+- `validation/ledger.py` and `next_session_open` (C5).
+
+### G3. Study periods, typed twice and already apart
+
+- **Where.**
+  - `research/spec.py:26-28`: `TRAIN` 2014–2020, `PHASE_2_TEST` 2021–2023, `PHASE_3_TEST` 2024–2025.
+  - `research/securities.py:62`: `FIRST_YEAR, LAST_YEAR = 2014, 2025`.
+  - `RESEARCH.md` gives a 2010–2025 sample with training 2010–2020, and says the code's guard is stale.
+- **Class.** The split boundaries are pre-registered research choices: an **anchor** once signed off, and no data source can supply them. The duplication is the upkeep.
+- **Replacement.**
+  - Keep one frozen record, and have the other code and `RESEARCH.md` read it.
+  - Derive the data window from the data: the first filing's `available_at`, and the last date in the pinned French file.
+- **What changes.** `PLAN.md`'s "55" registrants counted over 2014–2025 can move, as it also depends on `ALIASES` (B3) and the 456-day filing life (C4).
+
+### G4. Digest pins recorded but not enforced: `research/fetch_market._record`
+
+- **What it is.** The fetcher writes each file's SHA-256 to `manifest.json`. `read_french` never checks it.
+- **Why it matters.** The French library revises history with each CRSP vintage, and a re-fetch silently replaces the file. Every D replacement in this audit depends on the pin being checked.
+- **Fix.** The reader takes the manifest and refuses a mismatch. About 15 lines. This is the reference-data fetcher of "How to read this", which already exists here in part.
+
+### G5. Single-build facts written into the store's outputs
+
+- **What they are.**
+  - `store/export.py:130` writes `"sector": "semiconductors"` for every issuer. That is wrong for the corpus registrants outside the semiconductor SIC codes (RESEARCH.md counts them). **D:** `sic` and `sicDescription` from saved submissions.
+  - `store/viewer/app.js:54-55` hard-codes "456 days", and a claim that most ended links "come from misread revenue-share sentences". Pass `STALE_AFTER` in the payload. Compute the claim or drop it.
+  - The default file names `semis_*` and the manifest names in `view.py:40` and `master.py:29-30`. Low priority.
+- **What changes.** No number.
+
+### G6. `store/fragments.py`: text-fragment selectors
+
+- **What it is.** The HTML block tag list, the tag-stripping regexes and Chromium's text-fragment limits (`MAX_EXACT = 300`, word windows of 3 and 10, fallback of 6).
+- **Class.** Borderline. `resolve()` re-checks every selector against the filing, so a drift in browser behaviour costs coverage, not correctness.
+- **Replacement.** The standard library's `html.parser` for the stripping. The limits stay.
+- **What changes.** `SCHEMA.md`'s passage-link table (6,599 / 3,561 / 970 / 98 / 153 / 275).
+
+### G7. `eval_sheets.RESOLVER_SOURCES` and `sheet_reading`'s pins
+
+- **What they are.** `eval_sheets.py:107` is a hand-kept file list behind a hash, like D2. `sheet_reading.py:291` writes `PINNED_VERSION = "6.4.0"`, `INDEX` and `RULESET` into freezes.
+- **Replacement.** The import closure (D2). The pins are anchors.
+
+---
+
+## H. Frozen records and reproducibility anchors
+
+These values need no upkeep while what they depend on stays fixed. They are listed because **some depend on values that this audit proposes to generate**.
+
+### H1. The holdout draws must be pinned before B4 or B5 change
+
+- **The two draws.**
+  - `relations_sheet.holdout_businesses()` is `random.Random(20261127).sample(sorted(business(ANCHORS)), 5)`. It is **recomputed on every call**, from `corpus_links` (the `holdout` flag), `resolve_semis` and the sheet draws.
+  - `fresh_businesses()` is "every prototype anchor".
+- **The risk.** If `ANCHORS` or `BUSINESS` becomes generated (B4, B5), the same seed draws different businesses without any error. The holdout and fresh-holdout sheets would then no longer match the flags in the links.
+- **Fix.** Write the drawn sets once, as a pinned file. Today's draw is amkor, intel, kla, qorvo and qualcomm. Do this **before** any change to B4 or B5. No number changes.
+
+### H2. Seeds, frame sizes and sampling rules
+
+- **Where.** `relations_sheet.py:33-57`: `HOLDOUT_SEED`, `SAMPLE_SEED`, `HOLDOUT_SAMPLE_SEED`, `FRESH_SAMPLE_SEED`, `FRAME_SIZES`, `HOLDOUT_FRAME_SIZES`, `PER_FILING`, `MAX_TEXT`, `RANDOM_SECTIONS` and `HARD`. Also `repeated_lines.py`'s `MINIMUM`, `LONGEST` and `SEED`.
+- **What they are.** They define the drawn sheets and the stratum pools behind every weighted cell of `compare_arms.md`. The pools are written once, and the drawing commands refuse to overwrite a sheet.
+- **Action.** Keep them as they are.
+
+### H3. Label tooling
+
+- **What it is.** `score_relations`, `check_relations`, `check_truth`, `compare_arms`' file lists (`SHEETS`, `SAVED_RULES`, `FROZEN`, `FROZEN_TAGS`, `POST_HOC`), and `resolve_semis.score`. These are the instruments that produced the recorded numbers.
+- **Action.**
+  - Freeze them, with `score_relations.LEGAL` kept as a frozen copy (B1).
+  - `compare_arms`' "rules, live" row rescores the live rules on every run (see "How to read this"). Either label it as such or drop it.
+
+### H4. The Phase 0 parser benchmark instruments
+
+- **What they are.** `benchmarks/parsing` scoring constants, the U1-era package versions and the Python patch level.
+- **Status.** Recorded, not pinned in a requirements file. A rerun does not reproduce U1.
+- **Fix.** A pinned requirements file for the benchmark.
+
+### H5. Models and corpus pins
+
+- **What they are.**
+  - The dense-retrieval model: `BAAI/bge-base-en-v1.5` at a fixed revision, with `DIMENSIONS`, `MAX_TOKENS` and the query prefix.
+  - The search tokenizer settings tuned in U5.
+  - `requirements-*.txt`.
+  - `LEIDEN_SEED`.
+  - `corpus_links.CHUNK_TOKENS = 8000`.
+- **Class.** Anchors. Updating them is optional, and failure is loud.
+- **Coupling.** `DIMENSIONS` and `MAX_TOKENS` are coupled to `MODEL`. Read them from the model's config, so that changing the model cannot mismatch them.
+
+---
+
+## I. Stable domain semantics: these stay
+
+| Value | Where | Why it stays |
+| --- | --- | --- |
+| Edge directions: `supplies_to` from supplier to customer, `owns` from parent to subsidiary, `competes_with` and `partners_with` from the stating issuer | `store/load.edge` | The graph's meaning. `SCHEMA.md` documents it. |
+| Assertion kinds `asserts`, `terminates`, `corrects`, `negates`, `proposes`, and the status-to-kind map `KIND` | `store/temporal.KINDS`, `store/load.KIND` | Bitemporal update rules, FEASIBILITY §8. |
+| Roles (customer, supplier, subsidiary, parent, competitor, partner) and statuses (current, past, terminated, proposed, negated, unclear) | `annotation/check_relations.ROLES`, `STATUSES` | The relation ontology. It is also the enum in the model tools' JSON schema, so the prompts and the labels share it. |
+| Verdicts (`supported`, `wrong_counterparty`, `wrong_role`, `wrong_status`, `not_stated`) and `failed`/`not_checked` | `extract/verify.VERDICTS`, `store/load.semantic_outcome` | The semantic check's contract. |
+| The application's stop reasons and their map from provider finish reasons (`FINISH`), the effort levels (`EFFORT`) | `llm/model.py:43`, `openai_compatible.py:148-150` | Internal vocabulary. The provider side of the map is each API's documented enum. |
+| Form 10-K, 10-Q and 8-K item lists, Reg S-K exhibit numbers (EX-21, EX-101, EX-104), annual-report form types (`10-K`, `10-K405`, `10-KT`, `20-F`, `40-F`) | `loading.py`, `fetch_semis.py`, `resolve_semis.ANNUAL_REPORTS` | Closed sets fixed by SEC forms. Rulemaking amends them rarely, and loudly. |
+| HTML and CSS tag sets, `ix:header`, the EDGAR SGML envelope, XBRL 2.1, ISO 4217 and UTR namespaces, CIK and accession formats | `parsing/tree.py`, `structured/`, `core/refs.py` | Fixed by published standards. |
+| Month names, the 456-day cadence (C4), the 5:30 p.m. ET filing-date rule, the 9:30 market open | various | Calendar and regulatory facts. |
+| The EDGAR conformed-name state suffix (B7) | `store/load.py`, `resolve_semis.py` | EDGAR's naming convention. Keep one copy. |
+
+---
+
+## J. Where no upkeep-free replacement exists
+
+These are said plainly. Each needs a decision between freezing it, with known decay, and paying for a model judgement that cannot now be scored.
+
+1. **The rules' prose patterns (A1).** No document structure states relationships in prose. Freezing is measured: 64% precision and 69% recall on unseen filings. A model replacement is not measured in the form it would run.
+2. **Block typing and page furniture in the parser (E1, E4).** Filings carry no structural heading signal, and edgartools' typing measured worse. One part is removable: dropping the heading filter in `corpus_links` (E1) is a one-line change with no re-key.
+3. **Data or layout table before Inline XBRL (E3).**
+4. **A first-party price feed (D3).** None was found for Anthropic or OpenAI. The upkeep-free route avoids needing prices before a run: budgets in tokens, and dollars from the provider's own report.
+5. **OpenAI's context window (D4).** It stays configured by environment variable.
+6. **Prose-only provider errors from local servers (D6).**
+7. **The last abbreviations in resolution (B3, layer 4).** Trade names and divisions (TowerJazz, Avnet Electronics) have no publisher-maintained alias source. GLEIF's `otherNames` may hold some; this was not checked. A judgement is the only option, and it is unscored.
+8. **The ELF list's US/foreign split (B2).** This is not yet known. It may not exist in the data.
+
+---
+
+## K. Order of work
+
+The order follows dependencies, so that no step silently changes a recorded number that an earlier step relied on.
+
+1. **Pin before you generate.**
+   - Write the holdout and fresh-holdout business sets to a pinned file (H1).
+   - Enforce the French files' digests (G4).
+   - Build the one reference-data fetcher with a digest manifest (How to read this).
+   - No number moves.
+2. **Mechanical fixes that need no labels and move no number.**
+   - C2, C3 and C4: derived cutoffs, `LATE_START`, one 456-day constant.
+   - B7: one `STATE_SUFFIX`.
+   - E7 and E8: pins read from requirements; pin every file.
+   - F4: the `item_of` regex.
+   - F5 and E3's currency test: Unicode `Sc`.
+   - F8: warn on missing SEC fields.
+   - G5: SEC `sic` in the export, and the payload's 456 days.
+   - C1: the end year from today.
+3. **Removals under the third amendment (G2, C5).** Delete the price, portfolio, FRED, OpenFIGI and ledger code.
+4. **Re-keys, done once and on purpose.** Each is announced as a new version in `README.md`'s fixed-identifier terms.
+   - D1: prompt digests.
+   - D2: the import closure for code tags.
+   - E6: output-digest id names.
+   - After this, `compare_arms.md` shows every row as "(older code)".
+5. **The structured and data replacements that change graph numbers.** Rebuild once after all of them, and record the diff against today's graph in FEASIBILITY:
+   - B6: member labels and namespace URIs.
+   - B1 and B2: ELF list, after checking its US/foreign split.
+   - A4: CLDR places.
+   - E2: Unicode markers, and `list_item` lines in EX-21.
+   - B4: succession chains.
+   - B5 and G1: SIC universe and industries, with the recorded 53 pinned.
+6. **The decisions only the owner can make. Each trades a measured number for an unscored one.**
+   - A1: freeze the rules, or move to model extraction with the check.
+   - A2: route by section.
+   - B3: layered resolution.
+   - E1: drop the heading filter.
+   - D3: token budgets instead of prices.
