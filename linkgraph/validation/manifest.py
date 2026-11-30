@@ -25,6 +25,7 @@ writes a new file and never overwrites one."""
 from __future__ import annotations
 
 import ast
+import importlib
 import json
 import re
 import sqlite3
@@ -120,6 +121,12 @@ def extraction_declarations(root: Path = PACKAGE) -> dict[str, Any]:
     """What the extraction code declares about its prompt and settings, and what nothing records."""
     files = {name: _assignments(root / name, EXTRACTION_NAMES) if (root / name).is_file() else {"missing": True}
              for name in EXTRACTION_FILES}
+    if root.resolve() == PACKAGE.resolve():
+        # A prompt's version is a digest of its prompt and tool, computed at import: record the value it has.
+        for name, found in files.items():
+            if "PROMPT_VERSION" in found:
+                module = importlib.import_module("linkgraph." + name.removesuffix(".py").replace("/", "."))
+                found["PROMPT_VERSION"] = module.PROMPT_VERSION
     return {"files": files, "model": None, "not_recorded": list(NOT_RECORDED)}
 
 

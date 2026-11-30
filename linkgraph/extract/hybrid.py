@@ -25,11 +25,11 @@ from typing import Any
 from ..annotation.check_relations import DEFAULT_SHEET, read_sheet
 from ..annotation.measure_semis import PERCENT
 from ..annotation.score_relations import rules_predictor, same_firm
+from ..llm.judge import prompt_version
 from ..llm.model import (END, PROFILES, TOOL_CALLS, Callbacks, ModelClient, Profile, Tokens, TurnRequest, cost_usd, priced_models,
                          user)
 from . import arm_tags, llm_arm, rules
 
-PROMPT_VERSION = "relations_batch_v1"
 BATCH_SIZE = 15
 BATCH_MAX_OUTPUT = 8000          # many models write at most this much in one reply
 OUTPUT_PER_PASSAGE = llm_arm.OUTPUT_GUESS
@@ -45,6 +45,8 @@ TOOL = json.loads(json.dumps(llm_arm.TOOL))
 _item = TOOL["input_schema"]["properties"]["relationships"]["items"]
 _item["properties"]["passage"] = {"type": "integer"}
 _item["required"] = ["passage", *_item["required"]]
+# The prompt and the tool name the version, so an edit to either can never reuse answers given to the old wording.
+PROMPT_VERSION = prompt_version("relations_batch", SYSTEM, TOOL)
 
 
 # A sentence about supply strong enough that a firm it names, and the rules missed, is worth the model's reading.

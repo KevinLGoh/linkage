@@ -20,12 +20,12 @@ from typing import Any
 
 from ..annotation.check_relations import DEFAULT_SHEET, ROLES, ROOT, STATUSES, read_sheet
 from ..annotation.check_truth import squeeze
+from ..llm.judge import prompt_version
 from ..llm.model import (END, PROFILES, TOOL_CALLS, Callbacks, ModelClient, Profile, Tokens, TurnRequest, cost_usd, priced_models,
                          resolve, user)
 from . import arm_tags
 from .rules import Candidate
 
-PROMPT_VERSION = "relations_v1"
 SYSTEM = """You read one passage from a company's SEC filing and record the business relationships it states between the
 filing company (the issuer) and other companies. Use only the passage. Never use what you know about these companies from
 elsewhere, and never add a company or relationship the passage does not state.
@@ -50,6 +50,8 @@ TOOL = {
                        "status": {"type": "string", "enum": sorted(STATUSES)}, "exposure": {"type": "string"},
                        "quote": {"type": "string"}}}}}},
 }
+# The prompt and the tool name the version, so an edit to either can never reuse answers given to the old wording.
+PROMPT_VERSION = prompt_version("relations", SYSTEM, TOOL)
 MAX_OUTPUT = 1200
 # For the dry run: output tokens per passage, a guess until a run measures it, and characters per token.
 OUTPUT_GUESS = 150

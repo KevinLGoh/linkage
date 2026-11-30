@@ -267,7 +267,9 @@ class RealPackage(unittest.TestCase):
     def test_the_extraction_model_is_not_declared(self):
         found = extraction_declarations()
         self.assertIsNone(found["model"])
-        self.assertEqual(found["files"]["extract/llm_arm.py"]["PROMPT_VERSION"], "relations_v1")
+        from linkgraph.extract import llm_arm
+        self.assertEqual(found["files"]["extract/llm_arm.py"]["PROMPT_VERSION"], llm_arm.PROMPT_VERSION)
+        self.assertRegex(llm_arm.PROMPT_VERSION, r"^relations-[0-9a-f]{12}$")
         self.assertEqual(found["files"]["extract/llm_arm.py"]["MAX_OUTPUT"], 1200)
         self.assertIn("--model", found["not_recorded"][0])
         self.assertIn("graph_extraction", found["not_recorded"][3])

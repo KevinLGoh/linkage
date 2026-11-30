@@ -31,11 +31,11 @@ from pathlib import Path
 from typing import Any
 
 from ..annotation.check_relations import DEFAULT_SHEET, ROLES, STATUSES, read_sheet
+from ..llm.judge import prompt_version
 from ..llm.model import (END, PROFILES, TOOL_CALLS, Callbacks, ModelClient, Profile, Tokens, TurnRequest, cost_usd, priced_models,
                          user)
 from . import arm_tags, llm_arm
 
-PROMPT_VERSION = "verify_v3"
 SUPPORTED, WRONG_ROLE, WRONG_STATUS = "supported", "wrong_role", "wrong_status"
 VERDICTS = (SUPPORTED, "wrong_counterparty", WRONG_ROLE, WRONG_STATUS, "not_stated")
 # The verdicts that carry a correction: the claim field corrected, the reply field that gives it and the values allowed.
@@ -99,6 +99,8 @@ TOOL = {
                                             "description": "only with wrong_status: the status the passage supports"},
                        "reason": {"type": "string"}}}}}},
 }
+# The prompt and the tool name the version, so an edit to either can never reuse answers given to the old wording.
+PROMPT_VERSION = prompt_version("verify", SYSTEM, TOOL)
 BATCH_SIZE = 10                  # passages per request
 MAX_CLAIMS = 40                  # claims per request, so every verdict fits in the reply
 OUTPUT_PER_CLAIM = 60            # for the dry run: a verdict and its one-line reason
