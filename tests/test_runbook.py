@@ -10,16 +10,28 @@ from pathlib import Path
 from unittest import mock
 
 from linkgraph.annotation import runbook
-from linkgraph.annotation.runbook import (COMPARE, CORPUS, EXPORT, FETCH, HYBRID, LLM_ARM, LOAD, PATTERNS, RESOLVE,
-                                          LATE_START, RESOLUTION, RUNS, SURVEY, VERIFY, VERIFY_CORPUS, cutoffs, filing_years,
-                                          survey_problems)
+from linkgraph.annotation.runbook import (COMPARE, CORPUS, EX21_JUDGE, EXPORT, FETCH, HYBRID, LEGAL_FORMS, LLM_ARM, LOAD,
+                                          MODEL_ARM, PATTERNS, PLACES, RESOLVE, RESOLVE_JUDGE, LATE_START, RESOLUTION, RUNS,
+                                          SUCCESSIONS, SURVEY, VERIFY, VERIFY_CORPUS, XBRL_MEMBERS, budget_runs, cutoffs,
+                                          filing_years, partial_warnings, survey_problems)
 
 AGENT = {"SEC_USER_AGENT": "Test Runner test@example.com"}
 MODEL = ["--model", "openrouter:test/model", "--budget", "1", "--price-as", "claude-haiku-5-5"]
+PRICED_MODEL = ["--model", "claude-haiku-5-5", "--budget", "1"]
 ROW = {"key": "lattice", "role": "designer", "identifier": "LSCC", "cik": "0000855658", "edgar_name": "LATTICE SEMICONDUCTOR CORP",
        "name_matches": True, "ten_k_count": 30, "first_year": 1995, "last_year": 2025, "html_ten_ks": 25, "foreign_forms": []}
-ORDER = [FETCH] * 5 + [PATTERNS] + [CORPUS] * 2 + [LOAD] + [EXPORT] * 3 + [RESOLVE] * 2 + [LOAD] + [EXPORT] * 3 + [HYBRID, LLM_ARM, VERIFY] * 3 + [COMPARE]
-ORDER += [VERIFY_CORPUS, LOAD] + [EXPORT] * 3
+GRAPH = [LOAD] + [EXPORT] * 3
+SEC = [FETCH] * 5 + [LEGAL_FORMS, PLACES, XBRL_MEMBERS, PATTERNS] + [CORPUS] * 2 + GRAPH
+RESOLVE_STAGE = [RESOLVE, SUCCESSIONS, RESOLVE] + GRAPH
+ARMS = [HYBRID, LLM_ARM, VERIFY] * 3 + [COMPARE]
+# The production chain under a model priced through --price-as, which successions cannot take.
+CHAIN = [XBRL_MEMBERS, EX21_JUDGE, MODEL_ARM] + [CORPUS] * 3 + [RESOLVE_JUDGE, RESOLVE, VERIFY_CORPUS] + GRAPH
+ORDER = SEC + RESOLVE_STAGE + ARMS + CHAIN
+
+
+def spent(argv):
+    """The model arguments as the runbook passes them on, --budget as the float it parsed."""
+    return [str(float(word)) if previous == "--budget" else word for previous, word in zip(["", *argv], argv)]
 
 
 def flag(args, name):
@@ -55,15 +67,17 @@ class FakeRunner:
             return 0, output
         if module == FETCH and "--survey" in args:
             self.write(SURVEY, json.dumps(list(self.survey)))
+        elif module == FETCH and args == ["--all-years"]:
+            self.write(runbook.ANNOTATION / runbook.ALL_MANIFEST_NAME, json.dumps({"slots": {}}))
         elif module == CORPUS and "--summary" not in args:
-            self.write(runbook.ANNOTATION / flag(args, "--links"))
+            self.write(runbook.ANNOTATION / (flag(args, "--links") if "--links" in args else runbook.LINKS))
         elif module == LOAD:
             self.write(flag(args, "--db"))
         elif module in (EXPORT, COMPARE):
             self.write(flag(args, "--out"))
         elif module == RESOLVE:
             if "--fetch" in args:
-                self.write(runbook.ANNOTATION / "sec_names" / "cik-lookup-data.txt")
+                self.write(runbook.SEC_NAMES)
             else:
                 self.write(RESOLUTION, self.written.get(RESOLVE, "x"))
         elif module in (HYBRID, LLM_ARM):
@@ -100,7 +114,10 @@ class RunbookTest(unittest.TestCase):
         commands = [line[2:].split() for line in out.splitlines() if line.startswith("$ ")]
         self.assertEqual([c[2] for c in commands], ORDER)
         self.assertEqual(commands[0][3:], ["--survey", "--set", "prototype"])
-        self.assertIn("--price-as", commands[ORDER.index(VERIFY_CORPUS)])
+        self.assertEqual(commands[ORDER.index(XBRL_MEMBERS)][3:], ["--fetch"])
+        for paid in (XBRL_MEMBERS, EX21_JUDGE, MODEL_ARM, RESOLVE_JUDGE, VERIFY_CORPUS):
+            self.assertEqual(commands[len(ORDER) - 1 - ORDER[::-1].index(paid)][-6:], spent(MODEL))
+        self.assertIn("up to 15 times --budget", out)
         self.assertFalse(any(self.root.iterdir()))
 
     def test_a_full_run_runs_the_same_commands_and_passes(self):
@@ -266,7 +283,7 @@ class RunbookTest(unittest.TestCase):
         fake = FakeRunner(self.root)
         code, out = self.run_book(["resolve"], fake)
         self.assertEqual(code, 0, out)
-        self.assertEqual(fake.calls, [(RESOLVE, ["--fetch"])])
+        self.assertEqual(fake.calls, [(RESOLVE, ["--fetch"]), (SUCCESSIONS, [])])
         self.assertIn("already holds verdicts or notes", out)
         self.assertIn("graph was not rebuilt", out)
 
@@ -289,7 +306,7 @@ class RunbookTest(unittest.TestCase):
         fake = FakeRunner(self.root, written={RESOLVE: "mention,cik,verdict,notes\nApple,0000320193,,\nFoxconn,0000000007,,\n"})
         code, out = self.run_book(["resolve"], fake)
         self.assertEqual(code, 0, out)
-        self.assertEqual(fake.modules(), [RESOLVE, RESOLVE, LOAD] + [EXPORT] * 3)
+        self.assertEqual(fake.modules(), RESOLVE_STAGE)
         self.assertIn("2 -> 2 mention(s), 1 -> 2 resolved, 1 row(s) changed", out)
         self.assertIn("Foxconn,0000000007", (self.root / RESOLUTION).read_text(encoding="utf-8"))
         self.assertEqual(sorted(p.name for p in (self.root / RESOLUTION).parent.iterdir()), ["resolution_dev.csv"])
@@ -333,15 +350,15 @@ class RunbookTest(unittest.TestCase):
         self.assertEqual(fake.modules(), [HYBRID, LLM_ARM, VERIFY] * 5 + [COMPARE])
         self.assertEqual([Path(args[0]).stem for module, args in fake.calls if module == HYBRID],
                          ["relations_dev", "relations_holdout", "relations_fresh", "relations_eval", "relations_recall"])
-        self.assertIn("up to 16 times --budget", out)
+        self.assertIn("up to 21 times --budget", out)
         self.assertIn("python -m linkgraph.annotation.score_recall", out)
 
         (self.root / runbook.EVAL_SHEETS[1]).unlink()
         fake = FakeRunner(self.root)
         code, out = self.run_book(["models", *MODEL, "--dry-run"], fake)
         commands = [line[2:].split() for line in out.splitlines() if line.startswith("$ ")]
-        self.assertEqual([c[2] for c in commands], [HYBRID, LLM_ARM, VERIFY] * 4 + [COMPARE, VERIFY_CORPUS, LOAD] + [EXPORT] * 3)
-        self.assertIn("up to 13 times --budget", out)
+        self.assertEqual([c[2] for c in commands], [HYBRID, LLM_ARM, VERIFY] * 4 + [COMPARE] + CHAIN)
+        self.assertIn("up to 18 times --budget", out)
         self.assertNotIn("score_recall", out)
 
     def test_partial_model_runs_are_warned_about(self):
@@ -357,6 +374,74 @@ class RunbookTest(unittest.TestCase):
         self.assertIn("warning: verify on relations_dev: Partial: 1 claim(s) failed", out)
         self.assertNotIn("0 failed", out.split("== summary ==")[1])
         self.assertIn("Some model runs were partial", out)
+
+    def test_the_chain_reads_the_corpus_after_its_judgements_and_before_the_check(self):
+        fake = FakeRunner(self.root)
+        code, out = self.run_book(["sec", "resolve", "models", *MODEL], fake)
+        self.assertEqual(code, 0, out)
+        modules = fake.modules()
+        chain = modules[modules.index(COMPARE) + 1:]
+        self.assertEqual(chain, CHAIN)
+        self.assertEqual([args for module, args in fake.calls if module == CORPUS][-3:],
+                         [[], ["--manifest", runbook.ALL_MANIFEST_NAME, "--links", runbook.ALL_LINKS],
+                          ["--links", runbook.ALL_LINKS, "--summary"]])
+        self.assertIn("warning: successions not asked: it cannot price", out)
+        self.assertNotIn("Some model runs were partial", out)
+
+    def test_successions_are_asked_of_a_model_with_its_own_prices_and_a_user_agent(self):
+        fake = FakeRunner(self.root)
+        code, out = self.run_book(["sec", "resolve", "models", *PRICED_MODEL], fake)
+        self.assertEqual(code, 0, out)
+        asked = [args for module, args in fake.calls if module == SUCCESSIONS]
+        self.assertEqual(asked, [[], spent(PRICED_MODEL)])
+        modules = fake.modules()
+        self.assertLess(modules.index(EX21_JUDGE), len(modules) - 1 - modules[::-1].index(SUCCESSIONS))
+        self.assertLess(len(modules) - 1 - modules[::-1].index(SUCCESSIONS), modules.index(MODEL_ARM))
+
+        fake = FakeRunner(self.root)
+        code, out = self.run_book(["models", *PRICED_MODEL], fake, environ={})
+        self.assertEqual(code, 0, out)
+        self.assertNotIn(SUCCESSIONS, fake.modules())
+        self.assertIn("warning: successions not asked: fetching their filings needs SEC_USER_AGENT", out)
+
+    def test_models_without_a_fetched_corpus_runs_the_arms_alone_and_says_so(self):
+        fake = FakeRunner(self.root)
+        code, out = self.run_book(["models", *MODEL], fake)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(fake.modules(), ARMS)
+        self.assertIn("semis_all_manifest.json is missing", out)
+
+    def test_the_resolvers_judgements_wait_for_the_sec_names(self):
+        fake = FakeRunner(self.root)
+        self.assertEqual(self.run_book(["sec"], fake)[0], 0)
+        fake = FakeRunner(self.root)
+        code, out = self.run_book(["models", *MODEL], fake)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn(RESOLVE_JUDGE, fake.modules())
+        self.assertIn(VERIFY_CORPUS, fake.modules())
+        self.assertIn("the resolver's judgements were not asked", out)
+
+    def test_work_left_by_a_chain_run_is_warned_about(self):
+        fake = FakeRunner(self.root, printed={
+            EX21_JUDGE: "jurisdiction: 40 answered, 40 asked now, 12 left for lack of budget, $1.00\n"
+                        "lines: 0 answered, 0 asked now, 0 left for lack of budget, $0.00\n",
+            MODEL_ARM: "3 filing(s), 90 routed passage(s), 90 to ask: 9 request(s), $0.9; 2 passage(s) without a usable "
+                       "reply, 0 left for the budget. Run corpus_links again to read the answers.\n"})
+        self.assertEqual(self.run_book(["sec"], FakeRunner(self.root))[0], 0)
+        code, out = self.run_book(["models", *MODEL], fake)
+        self.assertEqual(code, 0, out)
+        self.assertIn("warning: ex21_judge: 12 left for the budget", out)
+        self.assertIn("warning: model_arm: 2 without a usable answer", out)
+        self.assertNotIn("0 left", out.split("== summary ==")[1])
+        self.assertIn("Some model runs were partial", out)
+
+    def test_partial_warnings_read_each_runs_phrasing(self):
+        self.assertEqual(partial_warnings("7 left for the budget, 3 without a usable answer."),
+                         ["7 left for the budget", "3 without a usable answer"])
+        self.assertEqual(partial_warnings("0 left for lack of budget, 0 passage(s) without a usable reply"), [])
+
+    def test_the_budget_count_is_three_arms_a_sheet_and_the_chain(self):
+        self.assertEqual((budget_runs(3), budget_runs(5)), (15, 21))
 
 
 if __name__ == "__main__":
