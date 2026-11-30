@@ -18,9 +18,10 @@ Blank cells are missing values. Columns, by header name, in any order:
 The first row of a security has no return unless the file gives one. A day a security did not trade has no row, so the
 next row's return spans the gap.
 
-**Industries**: a CSV file with columns `security`, `industry`, `valid_from`, `valid_to`. Dates are inclusive, a blank one
-is open. `industry` is a label from the benchmark's industries, such as the French file's `Chips`. Two industries for one
-security on one day is an error.
+**Industries**: security id to its industry intervals, `(valid_from, valid_to, label)`, as `industries.industry_intervals`
+derives them from SEC SIC codes and the French library's SIC definitions. Dates are inclusive, None is open. Each label
+must be one of the benchmark's industries, such as the French file's `Chips`. Two industries for one security on one day
+is an error.
 
 **Benchmark returns** (`BenchmarkReturns`): daily market and industry returns, as `read_french` gives them.
 
@@ -38,6 +39,7 @@ import math
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from typing import Mapping, Sequence
 
 import numpy as np
 
@@ -169,13 +171,14 @@ def _day(text: str) -> date:
 
 
 class CsvBarsSource:
-    """A MarketSource over a daily-bars CSV file, an industry file and benchmark returns, in the layout of this module.
+    """A MarketSource over a daily-bars CSV file, industry intervals and benchmark returns, in the layout of this module.
 
     The caller states whether the bars hold delisted securities; the reader cannot tell and never guesses."""
 
-    def __init__(self, bars: Path, industries: Path, benchmark: BenchmarkReturns, *, survivorship_free: bool,
-                 source: str, assumed_delisting_return: float | None = None) -> None:
-        self.bars, self.industries, self.benchmark = Path(bars), Path(industries), benchmark
+    def __init__(self, bars: Path, industries: Mapping[str, Sequence[tuple[date | None, date | None, str]]],
+                 benchmark: BenchmarkReturns, *, survivorship_free: bool, source: str,
+                 assumed_delisting_return: float | None = None) -> None:
+        self.bars, self.industries, self.benchmark = Path(bars), industries, benchmark
         self.survivorship_free, self.source = survivorship_free, source
         self.assumed_delisting_return = assumed_delisting_return
 
@@ -202,14 +205,11 @@ class CsvBarsSource:
     def _industry_intervals(self) -> dict[str, list[tuple[date | None, date | None, int]]]:
         column = {label: i for i, label in enumerate(self.benchmark.industries)}
         intervals: dict[str, list[tuple[date | None, date | None, int]]] = {}
-        with self.industries.open(newline="", encoding="utf-8") as handle:
-            for row in csv.DictReader(handle):
-                label = row["industry"].strip()
+        for security, labelled in self.industries.items():
+            for valid_from, valid_to, label in labelled:
                 if label not in column:
                     raise LinkgraphError(f"industries: {label!r} is not an industry of the benchmark returns")
-                intervals.setdefault(row["security"], []).append(
-                    (_day(row["valid_from"]) if row["valid_from"] else None,
-                     _day(row["valid_to"]) if row["valid_to"] else None, column[label]))
+                intervals.setdefault(security, []).append((valid_from, valid_to, column[label]))
         return intervals
 
     def load(self, start: date, end: date) -> Panel:

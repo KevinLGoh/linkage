@@ -27,11 +27,7 @@ CCC,2020-01-03,5.0,5.1,4.9,5.0,10,10,
 CCC,2020-01-06,5.0,5.2,4.9,5.1,12,10,0.02
 """
 
-INDUSTRIES = """security,industry,valid_from,valid_to
-AAA,Chips,,2020-01-03
-AAA,Softw,2020-01-04,
-BBB,Softw,,
-"""
+INDUSTRIES = {"AAA": [(None, date(2020, 1, 3), "Chips"), (date(2020, 1, 4), None, "Softw")], "BBB": [(None, None, "Softw")]}
 
 FACTORS = """This file was created by CMPT_ME_BEME_RETS_DAILY using the 202312 CRSP database.
 The 1-month TBill return is from Ibbotson and Associates Inc.
@@ -78,7 +74,7 @@ def benchmark():
 class Bars(unittest.TestCase):
     def setUp(self):
         self.folder = Path(tempfile.mkdtemp())
-        self.industries = written(self.folder, "industries.csv", INDUSTRIES)
+        self.industries = INDUSTRIES
 
     def source(self, bars=BARS, **options):
         options.setdefault("survivorship_free", False)
@@ -144,10 +140,10 @@ class Bars(unittest.TestCase):
                 self.source(bars).load(date(2020, 1, 1), date(2020, 1, 31))
 
     def test_two_industries_on_one_day_is_an_error(self):
-        written(self.folder, "industries.csv", INDUSTRIES + "BBB,Chips,2020-01-03,2020-01-03\n")
+        self.industries = {**INDUSTRIES, "BBB": [*INDUSTRIES["BBB"], (date(2020, 1, 3), date(2020, 1, 3), "Chips")]}
         with self.assertRaisesRegex(LinkgraphError, "BBB has two industries on 2020-01-03"):
             self.source().load(date(2020, 1, 1), date(2020, 1, 31))
-        written(self.folder, "industries.csv", "security,industry,valid_from,valid_to\nAAA,Steel,,\n")
+        self.industries = {"AAA": [(None, None, "Steel")]}
         with self.assertRaisesRegex(LinkgraphError, "Steel"):
             self.source().load(date(2020, 1, 1), date(2020, 1, 31))
 
