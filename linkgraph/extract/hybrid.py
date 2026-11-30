@@ -25,7 +25,8 @@ from typing import Any
 from ..annotation.check_relations import DEFAULT_SHEET, read_sheet
 from ..annotation.measure_semis import PERCENT
 from ..annotation.score_relations import rules_predictor, same_firm
-from ..llm.model import END, PROFILES, TOOL_CALLS, Callbacks, ModelClient, Profile, Tokens, TurnRequest, cost_usd, user
+from ..llm.model import (END, PROFILES, TOOL_CALLS, Callbacks, ModelClient, Profile, Tokens, TurnRequest, cost_usd, priced_models,
+                         user)
 from . import arm_tags, llm_arm, rules
 
 PROMPT_VERSION = "relations_batch_v1"
@@ -120,12 +121,12 @@ def request_tokens(batch: list[dict[str, str]]) -> Tokens:
     return Tokens(input=fixed_tokens() + llm_arm.estimate_tokens(batch_text(batch)), output=OUTPUT_PER_PASSAGE * len(batch))
 
 
-def dry_run(rows: list[dict[str, str]], models: tuple[str, ...] = ("claude-haiku-5-5", "claude-sonnet-5-5")) -> dict[str, Any]:
+def dry_run(rows: list[dict[str, str]], models: tuple[str, ...] | None = None) -> dict[str, Any]:
     to_model, _ = split(rows)
     requests = [request_tokens(b) for b in batches(to_model)]
     return {"passages": sum(1 for r in rows if r["frame"] != "ex21"), "routed": len(to_model), "requests": len(requests),
             "input_tokens": sum(t.input for t in requests), "output_tokens": sum(t.output for t in requests),
-            "cost_usd": {m: round(sum(cost_usd(PROFILES[m], t) or 0.0 for t in requests), 4) for m in models}}
+            "cost_usd": {m: round(sum(cost_usd(PROFILES[m], t) or 0.0 for t in requests), 4) for m in models or priced_models()}}
 
 
 def run(rows: list[dict[str, str]], client: ModelClient, model: str, price: Profile, budget: float,

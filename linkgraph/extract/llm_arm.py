@@ -20,7 +20,8 @@ from typing import Any
 
 from ..annotation.check_relations import DEFAULT_SHEET, ROLES, ROOT, STATUSES, read_sheet
 from ..annotation.check_truth import squeeze
-from ..llm.model import END, PROFILES, TOOL_CALLS, Callbacks, ModelClient, Profile, Tokens, TurnRequest, cost_usd, resolve, user
+from ..llm.model import (END, PROFILES, TOOL_CALLS, Callbacks, ModelClient, Profile, Tokens, TurnRequest, cost_usd, priced_models,
+                         resolve, user)
 from . import arm_tags
 from .rules import Candidate
 
@@ -77,11 +78,11 @@ def fixed_tokens() -> int:
     return estimate_tokens(SYSTEM) + estimate_tokens(json.dumps(TOOL))
 
 
-def dry_run(rows: list[dict[str, str]], models: tuple[str, ...] = ("claude-haiku-5-5", "claude-sonnet-5-5")) -> dict[str, Any]:
+def dry_run(rows: list[dict[str, str]], models: tuple[str, ...] | None = None) -> dict[str, Any]:
     # One request per passage, each costed alone: a model with a long-prompt rate bills by each request's length.
     requests = [Tokens(input=fixed_tokens() + estimate_tokens(prompt_text(r)), output=OUTPUT_GUESS) for r in rows if r["frame"] != "ex21"]
     return {"passages": len(requests), "input_tokens": sum(t.input for t in requests), "output_tokens": sum(t.output for t in requests),
-            "cost_usd": {m: round(sum(cost_usd(PROFILES[m], t) or 0.0 for t in requests), 4) for m in models}}
+            "cost_usd": {m: round(sum(cost_usd(PROFILES[m], t) or 0.0 for t in requests), 4) for m in models or priced_models()}}
 
 
 def cache_key(model: str, row: dict[str, str]) -> str:

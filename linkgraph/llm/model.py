@@ -199,6 +199,11 @@ PROFILES: dict[str, Profile] = {
 # it, here and through the functions below, so a new model or a changed price is a change to this file alone.
 
 
+def priced_models() -> tuple[str, ...]:
+    """Every model whose prices are known here, so a dry run costs each one this table holds and names none itself."""
+    return tuple(name for name, profile in PROFILES.items() if profile.priced)
+
+
 def flat_rate(model: str) -> Profile | None:
     """The profile of a Claude model billed at one rate whatever the prompt's length, or None for any other model.
 
