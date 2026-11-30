@@ -234,7 +234,12 @@ class TablesAndListsTest(unittest.TestCase):
         self.assertEqual(names, ["Micron Technology", "SK hynix Inc", "Toshiba"])
 
     def test_subsidiary_lines(self):
-        from linkgraph.extract.subsidiaries import _split
+        from linkgraph.extract.subsidiaries import Places
+        from linkgraph.extract.subsidiaries import _split as split
+        known = Places(["Bermuda", "Japan", "Delaware", "U.S.", "Singapore", "Luxembourg", "Switzerland"])
+
+        def _split(line):
+            return split(line, known)
         self.assertEqual(_split("Broadcom Bermuda LP Bermuda"), ("Broadcom Bermuda LP", "Bermuda"))
         self.assertEqual(_split("2. Micron Japan, Ltd.(1) Japan"), ("Micron Japan, Ltd", "Japan"))
         self.assertEqual(_split("UCT Thermal Solutions, Inc. (a Delaware corporation)"), ("UCT Thermal Solutions, Inc", "Delaware"))
