@@ -33,7 +33,8 @@ SHORT_SECTION_CHARACTERS = 500
 # at least this many of the sections placed. Links that all go to one place, as "back to top" links do, are no such page.
 CONTENTS_PAGE_SECTIONS = 3
 BEFORE_A_SECTION = 3        # blocks an anchor may stand before the section it is for
-# edgartools' contents-page reader drops what lies deeper than this many levels, with no error.
+# edgartools' contents-page reader drops what lies deeper than this many levels, with no error. This
+# holds for edgartools.PINNED_VERSION only; a test fails when that pin moves, so that the depth is checked again.
 EDGARTOOLS_DEPTH = 256
 
 

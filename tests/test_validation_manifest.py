@@ -29,7 +29,7 @@ if np is not None:
     from linkgraph.validation.manifest import (create_manifest, extraction_declarations, manifest_problems,
                                                pipeline_sources, read_manifest, verify_manifest)
     from linkgraph.validation.selection import Criteria, save_criteria, select
-    from tests.test_validation_support import ENTRIES, Phase3Folder, market_study, small_tree
+    from tests.test_validation_support import Phase3Folder, market_study, small_tree
 
 
 def file_study(market, path: Path) -> "Study":
@@ -63,8 +63,7 @@ class Synthetic(unittest.TestCase):
         self.assertTrue(record["synthetic"])
         self.assertIn("synthetic", record["statements"][0].lower())
         self.assertFalse(record["spec_frozen"])
-        self.assertEqual(set(record["sources"]), {"__init__.py", "a.py", "sub/__init__.py", "sub/b.py"})
-        self.assertEqual(record["left_out"]["python"], ["unused.py"])
+        self.assertEqual(list(record["sources"]), ["__init__.py", "a.py", "sub/__init__.py", "sub/b.py", "unused.py"])
         self.assertEqual(record["declared"], {"a.py": {"RULESET": "made_up_v1"}, "sub/b.py": {"METHOD": "made_up_method_v1"},
                                               "unused.py": {"SCHEMES": ["unused_v1"]}})
         self.assertEqual(record["selection"]["variant"], self.case.selection.variant)
@@ -90,15 +89,16 @@ class Synthetic(unittest.TestCase):
         pinned.write_bytes(original)
         self.assertEqual(self.problems(), [])
 
-    def test_a_file_the_pipeline_does_not_import_is_not_pinned(self):
-        (self.case.tree / "unused.py").write_text("SCHEMES = ('unused_v1',)\nX = 2\n")
-        self.assertEqual(self.problems(), [])
-        # A declared name is pinned wherever it is declared, run or not.
-        (self.case.tree / "unused.py").write_text("SCHEMES = ('unused_v2',)\n")
-        self.assertEqual(self.problems(), ["the declared differ from the manifest's"])
-        (self.case.tree / "unused.py").write_text("SCHEMES = ('unused_v1',)\n")
-        (self.case.tree / "a.py").write_text("from .sub import b\nfrom . import unused\nRULESET = 'made_up_v1'\n")
-        self.assertEqual(self.problems(), ["source file a.py changed", "source file unused.py is new"])
+    def test_a_file_the_pipeline_does_not_import_is_pinned_too(self):
+        unused = self.case.tree / "unused.py"
+        original = unused.read_bytes()
+        unused.write_text("SCHEMES = ('unused_v1',)\nX = 2\n")
+        self.assertEqual(self.problems(), ["source file unused.py changed"])
+        unused.write_text("SCHEMES = ('unused_v2',)\n")
+        self.assertEqual(self.problems(), ["source file unused.py changed", "the declared differ from the manifest's"])
+        unused.write_bytes(original)
+        (self.case.tree / "sub" / "new.py").write_text("")
+        self.assertEqual(self.problems(), ["source file sub/new.py is new"])
 
     def test_a_changed_graph_database_fails(self):
         graph = sqlite3.connect(self.case.folder / "graph.sqlite")
@@ -229,8 +229,7 @@ class Real(unittest.TestCase):
         self.held.cleanup()
 
     def create(self, study, name="manifest.json"):
-        return create_manifest(self.folder / name, study, self.selection, criteria=self.criteria, root=self.tree,
-                               entries=ENTRIES)
+        return create_manifest(self.folder / name, study, self.selection, criteria=self.criteria, root=self.tree)
 
     def test_refused_while_the_specification_is_not_frozen(self):
         self.assertFalse(spec.FROZEN)
@@ -254,17 +253,16 @@ class Real(unittest.TestCase):
 class RealPackage(unittest.TestCase):
     """Reads the linkgraph package; writes nothing."""
 
-    def test_the_pipeline_closure(self):
-        sources, unresolved = pipeline_sources()
-        self.assertEqual(unresolved, [])
-        for pinned in ("__init__.py", "research/evaluate.py", "store/load.py", "store/temporal.py", "extract/rules.py",
-                       "extract/llm_arm.py", "annotation/corpus_links.py", "annotation/score_relations.py",
-                       "pipeline.py", "parsing/model.py", "parsing/lines.py", "structured/edgartools.py", "structured/tables.py",
-                       "structured/section_join.py", "validation/manifest.py", "llm/providers/openai_compatible.py"):
+    def test_every_python_file_of_the_package_is_pinned_in_order(self):
+        sources = pipeline_sources()
+        package = manifests.PACKAGE
+        on_disk = sorted(path.relative_to(package).as_posix() for path in package.rglob("*.py")
+                         if "__pycache__" not in path.parts)
+        self.assertEqual(list(sources), on_disk)
+        for pinned in ("__init__.py", "annotation/verify_corpus.py", "questions/routing.py", "search/bm25.py",
+                       "annotation/runbook.py", "validation/manifest.py"):
             self.assertIn(pinned, sources)
-        for left in ("questions/routing.py", "search/bm25.py", "annotation/runbook.py"):
-            self.assertNotIn(left, sources)
-        self.assertFalse(any(name.startswith("tests/") for name in sources))
+        self.assertFalse(any(name.startswith("tests/") or not name.endswith(".py") for name in sources))
 
     def test_the_extraction_model_is_not_declared(self):
         found = extraction_declarations()

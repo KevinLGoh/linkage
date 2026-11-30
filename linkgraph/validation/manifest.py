@@ -3,14 +3,9 @@ has changed (PLAN.md, Evidence-grounded LLM extraction: the final test runs only
 prediction pipeline is frozen).
 
 A manifest pins:
-- the SHA-256 of every source file the pipeline runs: the import closure, found by reading each file's imports with
-  `ast`, of PIPELINE_ENTRIES, with the `__init__.py` of every package on the way. So nothing pinned imports anything
-  unpinned. The pipeline runs annotation modules too (corpus extraction, resolution, and the helpers `store/load.py` and
-  the extraction arms import), so they are pinned. Left out is every file the closure does not reach: the tests
-  (outside the package), the annotation scripts nothing imports (sheet checks, arm comparison, runbook), the parsing
-  benchmarks, the question layer, search, the structured branch, the Gephi export, the entity, temporal and
-  graph checks nothing calls yet, and every data file. The pipeline's
-  data inputs (filings, link files) are pinned only through the graph database they built;
+- the SHA-256 of every `.py` file under the package, whether the pipeline runs it or not, so a new module is pinned
+  without being listed anywhere. The tests are outside the package and are not pinned, nor is any data file. The
+  pipeline's data inputs (filings, link files) are pinned only through the graph database they built;
 - the ruleset, mapper, method, prompt and identity scheme names the package declares, read from every file, run or
   not (so a change to the BM25 METHOD fails verification though search is not run), and the code tags of
   `extract/arm_tags.py`;
@@ -36,7 +31,7 @@ import sqlite3
 from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any, Sequence
 
 from ..core.errors import LinkgraphError
 from ..research import spec
@@ -46,15 +41,6 @@ from .records import digest_of, file_sha256, sha256, stamp, utc_now, write_new
 from .selection import MARKER, Selection, load_criteria, log_lines, reads
 
 PACKAGE = Path(__file__).resolve().parent.parent
-PIPELINE_ENTRIES = (
-    "annotation/fetch_semis.py",        # fetches the corpus filings
-    "annotation/corpus_links.py",       # extracts and source-checks the links
-    "annotation/resolve_semis.py",      # resolves counterparties to registrants
-    "store/load.py",                    # loads the links into the point-in-time store
-    "extract/llm_arm.py", "extract/hybrid.py", "extract/verify.py",
-    "research/*.py",
-    "validation/*.py",
-)
 DECLARED = ("RULESET", "INDEX", "PARSER", "MAPPER", "VALIDATOR", "RECOVERY", "METHOD", "SCHEMES", "FACT_SCHEME", "PROMPT_VERSION",
             "PINNED_VERSION", "MODEL")
 EXTRACTION_FILES = ("extract/llm_arm.py", "extract/hybrid.py", "extract/verify.py")
@@ -75,88 +61,12 @@ SYNTHETIC_STATEMENT = "Synthetic study, made up to test the code: this manifest 
 _PIN = re.compile(r"^\s*([A-Za-z0-9_.\-]+)\s*==\s*([^\s#;]+)")
 
 
-def _module(root: Path, parts: Sequence[str]) -> Path | None:
-    base = root.joinpath(*parts)
-    if (base / "__init__.py").is_file():
-        return base / "__init__.py"
-    if parts and base.with_suffix(".py").is_file():
-        return base.with_suffix(".py")
-    return None
-
-
-def _imported(root: Path, file: Path) -> tuple[set[Path], set[str]]:
-    """The package files one file imports, and the imports of the package it could not resolve."""
-    relative = file.relative_to(root)
-    package = relative.parent.parts
-    found, unresolved = set(), set()
-
-    def add(parts: Sequence[str], names: Iterable[str] = ()) -> None:
-        module = _module(root, parts)
-        if module is None:
-            unresolved.add(".".join((root.name, *parts)))
-            return
-        found.add(module)
-        for name in names:
-            child = _module(root, (*parts, name))
-            if child is not None:
-                found.add(child)
-
-    for node in ast.walk(ast.parse(file.read_bytes(), filename=str(file))):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                head, *rest = alias.name.split(".")
-                if head == root.name:
-                    add(rest)
-        elif isinstance(node, ast.ImportFrom):
-            names = [alias.name for alias in node.names]
-            if node.level == 0:
-                head, *rest = (node.module or "").split(".")
-                if head == root.name:
-                    add(rest, names)
-            elif node.level - 1 <= len(package):
-                base = package[:len(package) - (node.level - 1)]
-                add((*base, *(node.module.split(".") if node.module else ())), names)
-    return found, unresolved
-
-
-def pipeline_sources(root: Path = PACKAGE, entries: Sequence[str] = PIPELINE_ENTRIES) -> tuple[dict[str, str], list[str]]:
-    """The SHA-256 of each file in the import closure of the entries, by path under `root`, and any import of the
-    package that names no file.
-
-    Raises:
-        LinkgraphError: an entry names no file.
-    """
+def pipeline_sources(root: Path = PACKAGE) -> dict[str, str]:
+    """The SHA-256 of every Python file under `root`, by path, whether the pipeline runs it or not."""
     root = root.resolve()
-    queue = []
-    for entry in entries:
-        matched = sorted(root.glob(entry))
-        if not matched:
-            raise LinkgraphError(f"manifest: the pipeline entry {entry} names no file under {root}")
-        queue.extend(path.resolve() for path in matched)
-    seen: set[Path] = set()
-    unresolved: set[str] = set()
-    while queue:
-        file = queue.pop()
-        if file in seen:
-            continue
-        seen.add(file)
-        for depth in range(len(file.relative_to(root).parts)):
-            init = root.joinpath(*file.relative_to(root).parts[:depth], "__init__.py")
-            if init.is_file() and init not in seen:
-                queue.append(init)
-        found, missing = _imported(root, file)
-        unresolved |= missing
-        queue.extend(found - seen)
-    return {path.relative_to(root).as_posix(): file_sha256(path) for path in sorted(seen)}, sorted(unresolved)
-
-
-def left_out(root: Path, pinned: Iterable[str]) -> dict[str, Any]:
-    """The Python files under `root` the closure does not reach, and how many other files there are."""
-    root, pinned = root.resolve(), set(pinned)
-    files = [p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
-    python = sorted(p.relative_to(root).as_posix() for p in files if p.suffix == ".py")
-    return {"python": [name for name in python if name not in pinned],
-            "other_files": sum(1 for p in files if p.suffix != ".py")}
+    files = {path.relative_to(root).as_posix(): path for path in root.rglob("*.py")
+             if "__pycache__" not in path.relative_to(root).parts}
+    return {name: file_sha256(files[name]) for name in sorted(files)}
 
 
 def _literal(node: ast.AST) -> Any:
@@ -322,16 +232,14 @@ class Manifest:
         return self.record["log"]["path"]
 
 
-def _parts(*, root: Path, entries: Sequence[str]) -> dict[str, Any]:
-    sources, unresolved = pipeline_sources(root, entries)
-    return {"root": str(root.resolve()), "entries": list(entries), "sources": sources,
-            "unresolved_imports": unresolved, "left_out": left_out(root, sources),
+def _parts(*, root: Path) -> dict[str, Any]:
+    return {"root": str(root.resolve()), "sources": pipeline_sources(root),
             "declared": declared_names(root), "arm_tags": arm_code_tags(root),
             "extraction": extraction_declarations(root), "requirements": requirements(root)}
 
 
 def create_manifest(path: str | Path, study: Study, selection: Selection, *, criteria: str | Path,
-                    root: Path = PACKAGE, entries: Sequence[str] = PIPELINE_ENTRIES) -> Manifest:
+                    root: Path = PACKAGE) -> Manifest:
     """Pin the pipeline, the graph, the log, the criteria and the selection in a new file.
 
     Raises:
@@ -353,7 +261,7 @@ def create_manifest(path: str | Path, study: Study, selection: Selection, *, cri
         raise LinkgraphError(f"manifest: the selected line is not in the log {log}")
     if any(MARKER in line.record or reads(line, spec.PHASE_3_TEST) for line in lines):
         raise LinkgraphError("manifest: the log already reads the Phase 3 test period")
-    parts = _parts(root=root, entries=entries)
+    parts = _parts(root=root)
     if parts["requirements"]["mismatches"]:
         raise LinkgraphError(f"manifest: installed versions differ from their pins: {parts['requirements']['mismatches']}")
     graphs = graph_digests(study)
@@ -431,7 +339,7 @@ def manifest_problems(path: str | Path, *, study: Study | None = None) -> tuple[
     if record["spec_frozen"] != spec.FROZEN:
         problems.append(f"spec.FROZEN is {spec.FROZEN}, not {record['spec_frozen']} as when frozen")
     try:
-        now = _parts(root=Path(record["root"]), entries=record["entries"])
+        now = _parts(root=Path(record["root"]))
     except (LinkgraphError, OSError, SyntaxError) as error:
         return manifest, problems + [f"the pipeline cannot be read again: {error}"]
     pinned, current = record["sources"], now["sources"]
@@ -439,7 +347,7 @@ def manifest_problems(path: str | Path, *, study: Study | None = None) -> tuple[
         if pinned.get(name) != current.get(name):
             state = "is new" if name not in pinned else "is gone" if name not in current else "changed"
             problems.append(f"source file {name} {state}")
-    for key in ("declared", "arm_tags", "extraction", "unresolved_imports"):
+    for key in ("declared", "arm_tags", "extraction"):
         if record[key] != now[key]:
             problems.append(f"the {key.replace('_', ' ')} differ from the manifest's")
     pins, installed = record["requirements"], now["requirements"]

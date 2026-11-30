@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -57,6 +58,12 @@ class Tables(unittest.TestCase):
         table = index.blocks[1]
         self.assertEqual((table.kind, table.text, table.table.rows, table.table.columns), ("table", "", 2, 3))
         self.assertEqual(table.table.text_characters, len("CustomerA12%13%CustomerB11%12%"))
+
+    def test_figures_after_any_currency_sign_make_a_data_table(self):
+        for sign in ("$", "₩", "₹", "(₪"):
+            rows = "".join(f"<tr><td>Customer {name}</td><td>{sign}1,200</td></tr>" for name in "AB")
+            index = build_index(page(f"<p>{PROSE}</p><table>{rows}</table>"), "document.htm")
+            self.assertEqual(index.blocks[1].kind, "table", sign)
 
 
 class Envelope(unittest.TestCase):
@@ -206,6 +213,21 @@ class Refusals(unittest.TestCase):
     def test_another_parser_version_is_refused(self):
         with mock.patch.object(tree, "PINNED_LIBXML2", (0, 0, 0)), self.assertRaisesRegex(LinkgraphError, "pinned"):
             build_index(page(f"<p>{PROSE}</p>"), "document.htm")
+
+    def test_the_lxml_pin_is_the_requirements_files_and_the_parser_name_keeps_its_spelling(self):
+        # PARSER is in every index's digest: a new spelling of the same versions would change every stored id.
+        self.assertEqual(tree.PARSER, f"lxml {tree.pinned_version('lxml')}, libxml2 2.14.6")
+        self.assertEqual(tree.PINNED_LXML[:3], tuple(int(part) for part in tree.pinned_version("lxml").split(".")))
+        self.assertEqual(len(tree.PINNED_LXML), 4)
+
+    def test_a_requirements_file_without_the_pin_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            requirements = Path(folder) / "requirements.txt"
+            requirements.write_text("# lxml==1.0.0 in a comment is no pin\nlxml>=6\nlxml-stubs==1.0.0\n")
+            with self.assertRaisesRegex(LinkgraphError, "pins no version of lxml"):
+                tree.pinned_version("lxml", requirements)
+            with self.assertRaisesRegex(LinkgraphError, "cannot be read"):
+                tree.pinned_version("lxml", Path(folder) / "missing.txt")
 
     def test_deep_markup_is_read_in_a_process_that_loads_nothing_else(self):
         # The old parser raises the interpreter's limit on calls when it is imported; the index must not rely on that.

@@ -4,19 +4,45 @@ lxml gives an element no position in the bytes beyond a line number, and a filin
 position here is a character offset into the text stream: the document's text nodes joined in document order. The stream
 depends on lxml and the bytes alone, so an offset can be checked without the block rules.
 
-lxml and libxml2 are pinned. Another version may repair damaged markup differently, which would move every offset."""
+lxml and libxml2 are pinned. Another version may repair damaged markup differently, which would move every offset. lxml's
+pin is read from `requirements-structured.txt`, so the install and this check name one version."""
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Iterator
 
 from ..core.errors import LinkgraphError
 
-PINNED_LXML = (6, 2, 0, 0)
+REQUIREMENTS = Path(__file__).resolve().parent.parent / "requirements-structured.txt"
+_PIN = re.compile(r"^\s*([A-Za-z0-9_.\-]+)\s*==\s*([0-9][0-9.]*)\s*(?:#.*)?$")
+
+
+def pinned_version(distribution: str, requirements: Path = REQUIREMENTS) -> str:
+    """The version a requirements file pins a distribution to, as written there.
+
+    Raises:
+        LinkgraphError: the file is missing or pins no version of the distribution.
+    """
+    try:
+        lines = requirements.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise LinkgraphError(f"{requirements} cannot be read, so the pinned {distribution} is unknown ({exc})") from exc
+    for line in lines:
+        match = _PIN.match(line)
+        if match and match.group(1).lower() == distribution.lower():
+            return match.group(2)
+    raise LinkgraphError(f"{requirements} pins no version of {distribution}")
+
+
+_LXML = pinned_version("lxml")
+PINNED_LXML = (*map(int, _LXML.split(".")), 0, 0, 0)[:4]        # etree.LXML_VERSION always has four parts
+# The libxml2 that lxml's wheels for the pinned version bundle. No requirements line can pin it, so it is written here.
 PINNED_LIBXML2 = (2, 14, 6)
-PARSER = "lxml 6.2.0, libxml2 2.14.6"
+# Recorded in every index's digest, so it must keep the pin's own spelling: "6.2.0", not LXML_VERSION's "6.2.0.0".
+PARSER = f"lxml {_LXML}, libxml2 {'.'.join(map(str, PINNED_LIBXML2))}"
 # libxml2's HTML parser stops building at about 2,047 levels and drops the rest of the document with no error, so a
 # document is refused well before that. The deepest filing read so far nests 27 deep.
 MAX_DEPTH = 1_500

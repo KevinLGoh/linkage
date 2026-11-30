@@ -18,7 +18,6 @@ if np is not None:
     from linkgraph.research.synthetic import synthetic_market
     from linkgraph.validation.selection import Criteria, save_criteria, select
 
-ENTRIES = ("a.py",)
 CANDIDATES = ({"baseline": "B1"}, {"baseline": "B2"}, {}, {"score": "suppliers"}, {"baseline": "B5"})
 PHASE_2_END = date(2023, 11, 30)        # the last formation whose exit stays inside the Phase 2 test period
 ARRAYS = ("total_return", "open", "close", "high", "low", "volume", "market_cap", "industry", "industry_return",
@@ -70,7 +69,7 @@ class Phase3Folder:
     def freeze(self, study=None, name: str = "manifest.json"):
         from linkgraph.validation.manifest import create_manifest
         return create_manifest(self.folder / name, study or self.study, self.selection, criteria=self.criteria,
-                               root=self.tree, entries=ENTRIES)
+                               root=self.tree)
 
     def close(self):
         self.held.cleanup()

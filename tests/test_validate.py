@@ -5,7 +5,7 @@ from datetime import date
 
 from linkgraph import pipeline, validate
 from linkgraph.parsing import build_index
-from linkgraph.structured import schema
+from linkgraph.structured import edgartools, schema
 from linkgraph.structured.edgartools import SectionHint, SectionHints, TableHint, TableHints
 
 from .test_pipeline import CUSTOMERS, hints_for, raw_filing
@@ -122,6 +122,10 @@ class TablesAndReader(unittest.TestCase):
         table = TableHint(0, (("Customer", "2025", "2024"),), (("Acme Ltd.", "12%", "11%"), ("Bolt Inc.", "10%", "9%")), (), None, "GENERAL")
         read = pipeline.read_document(raw, "ex21.htm", "10-K", hints=(None, TableHints("edgartools", "6.4.0", (table,), ())), sections=False)
         self.assertEqual((validate.validate(read, "10-K").status, codes(validate.validate(read, "10-K"))), (validate.ACCEPTED, []))
+
+    def test_the_depth_edgartools_reads_to_is_checked_again_when_its_pin_moves(self):
+        # The depth was found for this one release. On a new pin, check it again, then move the version here with it.
+        self.assertEqual((edgartools.PINNED_VERSION, validate.EDGARTOOLS_DEPTH), ("6.4.0", 256))
 
 
 class Schema(unittest.TestCase):
