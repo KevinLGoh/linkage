@@ -1,0 +1,74 @@
+{
+ "schema": 1,
+ "derived_from": "the filings.recent of 142 saved SEC submission histories",
+ "window_days": 14,
+ "question": "succession-11ece372dceb",
+ "successions": [
+  {
+   "successor_cik": "0001649338",
+   "successor": "Broadcom Pte. Ltd.",
+   "predecessor_cik": "0001441634",
+   "predecessor": "Avago Technologies LTD",
+   "form": "8-K12B",
+   "accession": "0001193125-16-446865",
+   "filing_date": "2016-02-02",
+   "basis": "recorded before derivation",
+   "deregistration": "15-12B 2016-02-08",
+   "candidates": [
+    "0001441634",
+    "0001054374"
+   ]
+  },
+  {
+   "successor_cik": "0001730168",
+   "successor": "Broadcom Inc.",
+   "predecessor_cik": "0001649338",
+   "predecessor": "Broadcom Pte. Ltd.",
+   "form": "8-K12B",
+   "accession": "0001193125-18-107559",
+   "filing_date": "2018-04-04",
+   "basis": "structure",
+   "deregistration": "15-12B 2018-04-16",
+   "candidates": []
+  },
+  {
+   "successor_cik": "0001835632",
+   "successor": "Marvell Technology, Inc.",
+   "predecessor_cik": "0001058057",
+   "predecessor": "MARVELL TECHNOLOGY GROUP LTD",
+   "form": "8-K12B",
+   "accession": "0001193125-21-122938",
+   "filing_date": "2021-04-20",
+   "basis": "structure",
+   "deregistration": "15-12G 2021-04-21",
+   "candidates": []
+  }
+ ],
+ "ambiguous": [
+  {
+   "successor_cik": "0001649338",
+   "successor": "Broadcom Pte. Ltd.",
+   "form": "8-K12B",
+   "accession": "0001193125-16-446865",
+   "filing_date": "2016-02-02",
+   "primary_document": "d47106d8k12b.htm",
+   "candidates": [
+    {
+     "cik": "0001441634",
+     "registrant": "Avago Technologies LTD",
+     "deregistration": "15-12B 2016-02-08"
+    },
+    {
+     "cik": "0001054374",
+     "registrant": "BROADCOM CORP",
+     "deregistration": "15-12G 2016-02-11"
+    }
+   ]
+  }
+ ],
+ "business": {
+  "avago": "broadcom",
+  "broadcom_ltd": "broadcom",
+  "marvell_group": "marvell"
+ }
+}
