@@ -809,3 +809,54 @@ The order follows dependencies, so that no step silently changes a recorded numb
    - B3: layered resolution.
    - E1: drop the heading filter.
    - D3: token budgets instead of prices.
+
+---
+
+## L. Status, 1 December 2026
+
+The owner asked for steps 1 to 6 of section K. On branch `chore/remove-hand-kept-constants`, cut from
+`feat/semantic-check-corpus-links` (`d584429`), the work is applied and committed, and nothing is pushed. In step 6 the owner
+chose A1/A2, B3 and E1, and kept D3 (typed prices) as it is. The full test suite passes.
+
+**Nothing here has run on real data.** This session had no network, no `SEC_USER_AGENT` and no model key. So every
+publisher file (the ISO 20275 list, CLDR names, the French SIC definitions, label linkbases, succession filings) and every
+judgement is written and tested on fixtures, but not yet fetched or asked. Until those runs happen:
+
+- **Text and table links are 0.** Every routed passage is counted as awaiting extraction.
+- **XBRL customer links are 0** until they are judged.
+- **`corpus_links` and `store.load` stop** with a message naming the fetch command, until the legal-form and place lists are fetched.
+
+Every graph figure in FEASIBILITY.md is therefore a record of the code before this branch. It can be re-measured only after
+the fetches and paid runs, and no figure can be scored again, because labelling has stopped.
+
+| Item | What was done |
+| --- | --- |
+| H1 | The holdout and fresh-holdout businesses are pinned in `labels/held_out_businesses.json`; a test re-derives the seeded draw |
+| G4 + mechanism 1 | `sources/pinned.py` records and reads publisher files by SHA-256 and refuses a revision unless re-pinned. The French reader enforces it |
+| C1–C4, B7, E7, E8, E3/F5, F8, G5 | Done as described. One extra: the freeze manifest now pins every package file |
+| F4 | Not done. Widening `item_of` changes section keys on a 20-F (`tsm-20251231`). This is the owner's call |
+| G2, C5 | Paper-trading ledger, `next_session_open`, FRED and OpenFIGI removed. The research price pipeline (`portfolio.py`, the price constants in `spec.py`, `corwin_schultz`, `POWER_FIRMS`) is still wired into `evaluate.py`. It goes with the Phase 2 rewrite to the industry test, which waits on `RESEARCH.md` |
+| D1 | Prompt versions are digests (`relations-…`, `relations_batch-…`, `verify-…`). Earlier answer caches are not reused |
+| D2, A7, G7 | Code tags, the slow-pattern check (180 patterns, none slow) and the resolver's sources are computed from imports |
+| E6 | The names stay fixed (README, Fixed identifiers). `tests/test_parser_names.py` fails if output changes under them |
+| Mechanism 2 | `llm/judge.py`: fixed-prompt questions cached by digest, with a budget |
+| B1, B2 | `reference/legal_forms.py` and `reference/names.py`. Production keys use the ISO 20275 list, stripping forms only from the end of a name. `form_family` comes from the list's jurisdictions; an ambiguous form gives no decision. The scorers keep the frozen `LEGAL`. The API's field names are unverified until the first fetch |
+| A4, A5, E2 | `reference/places.py` (CLDR) and cached judgements of EX-21 endings and lines (`extract/ex21_judge.py`). Titles come from structure. On the 68 sampled exhibits, with the old typed list standing in for CLDR, no real entity is lost to the new rules; junk rows and column labels are removed. `measure_semis.EXHIBIT_TITLE` stays frozen |
+| B4 | `annotation/successions.py` derives business chains from 8-K12B/12G3 filings paired with Form 15s, with a judgement where several predecessors fit. The 2016 Avago filing is ambiguous in the saved data and is kept as recorded |
+| B5 | Anchors are keyed by their pinned CIKs. `annotation/universe.py` proposes a grown universe (an SIC 3674 seed plus the registrants its links name); it is not wired into the fetch |
+| G1 | `research/industries.py` maps SEC SIC codes to French industries from the library's own definitions. The file name `Siccodes49.zip` is unverified |
+| B6 | Facts are matched by namespace URI (this adds the IFRS major-customer facts), labels come from the label linkbase, and named or anonymous members are decided by cached judgement (`annotation/xbrl_members.py`). `measure_semis.ANONYMOUS_MEMBER` stays only for the Phase 0 record |
+| A1, A2, E1 (owner's choice) | `extract/model_arm.py` reads Items 1, 1A, 7 and 8, headings and table rows included, batched by tokens and cached per passage. `corpus_links` takes text and table links only from its cache. The rules, hybrid and LLM arms stay as frozen instruments. The dry run costs about $50 per 4,000 filings on Haiku 5.5, before the semantic check |
+| B3 (owner's choice) | `ALIASES` is gone. Mentions resolve through the short forms a filing defines (`annotation/short_forms.py`), a unique dated prefix, dated former names, or a cached judgement (`annotation/resolve_judge.py`). On the judged sheet, with a fixture standing in for the ISO list, layers 1–3 give 89 right and 1 wrong of 119 resolvable, against 99 with the old table under the same fixture. 9 of the 17 rows that used the table await the judgement. The prefix gates were fitted after seeing the sheet, so this is agreement, not precision |
+
+**Not done, or the owner's to decide:**
+
+- F4.
+- The research price pipeline (G2).
+- D3, D4, D5 and D6, kept by the owner's choice or outside section K.
+- The FASB deprecation files for renamed concepts (B6).
+- F2, F3, F6, F7, G3 and G6, which are outside section K.
+
+**The order to run.** The reference fetches come first (legal forms, places, French industries), then the XBRL label fetch
+and judgement, the EX-21 judgement, successions, `model_arm` (paid), `corpus_links`, `resolve_judge`, `verify_corpus` and the
+graph build. The runbook's stages give the exact commands.
