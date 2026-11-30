@@ -20,6 +20,7 @@ SOURCES = {
     "hybrid": ("extract/hybrid.py", *_MODEL, *_RULES),
     "verify": ("extract/verify.py", *_MODEL),
     "verify_rules": ("extract/verify.py", *_MODEL, *_RULES),
+    "verify_corpus": ("extract/verify.py", *_MODEL, "annotation/verify_corpus.py"),
 }
 TAG = re.compile(r"code-[0-9a-f]{12}")
 
