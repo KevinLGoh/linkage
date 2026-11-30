@@ -9,16 +9,20 @@ Each command runs its module as a subprocess from the project root, so it behave
 stops at the first command that exits non-zero or leaves an expected file missing, and says what to fix. --dry-run prints
 every command and runs and checks nothing. A stage can be run again: the fetches resume from their manifests,
 corpus_links from its partial file, the model arms from their caches, and the store is rebuilt with --replace. --budget
-caps each model run, so the models stage may spend up to nine times it: three arms on three sheets. Once eval_sheets'
-relations_eval.csv and relations_recall.csv are in labels/, the arms run on them too, so up to fifteen times; the recall
-sheet holds whole filings, some 4,500 rows in its dry run.
+caps each model run, so the models stage may spend up to ten times it: three arms on three sheets, then the semantic check
+on the all-years links (verify_corpus), after which the graph is rebuilt. Once eval_sheets' relations_eval.csv and
+relations_recall.csv are in labels/, the arms run on them too, so up to sixteen times; the recall sheet holds whole
+filings, some 4,500 rows in its dry run.
 
-The all-years graph goes to graph/semis_all.sqlite and graph/semis_all_<cutoff>.gexf, beside the sampled corpus's graph."""
+The all-years graph goes to graph/semis_all.sqlite and graph/semis_all_<cutoff>.gexf, beside the sampled corpus's graph.
+Every build loads each complete verify_corpus run of the links as they are, and with exactly one also writes
+graph/semis_all_<cutoff>_semantic.gexf, without the links that run denies."""
 
 from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import os
 import re
@@ -58,6 +62,7 @@ SCORE_RECALL = "linkgraph.annotation.score_recall"
 HYBRID = "linkgraph.extract.hybrid"
 LLM_ARM = "linkgraph.extract.llm_arm"
 VERIFY = "linkgraph.extract.verify"
+VERIFY_CORPUS = "linkgraph.annotation.verify_corpus"
 LOAD = "linkgraph.store.load"
 EXPORT = "linkgraph.store.export"
 PATTERNS = "linkgraph.extract.pattern_speed"
@@ -260,24 +265,51 @@ class Runbook:
         print(f"{RESOLUTION} written again: {len(old)} -> {len(new)} mention(s), {resolved(old)} -> {resolved(new)} resolved, "
               f"{changed} row(s) changed.")
 
+    def verdicts(self) -> list[Path]:
+        """The complete verify_corpus runs on the links file as it is now, found by name and checked by content, so a
+        rebuilt graph keeps every semantic check that still applies and never one of other links."""
+        links = self.root / ANNOTATION / ALL_LINKS
+        if not links.exists():
+            return []
+        digest = hashlib.sha256(links.read_bytes()).hexdigest()
+        found = []
+        for path in sorted(links.parent.glob(f"{links.stem}.verdicts.*.json")):
+            run = json.loads(path.read_text(encoding="utf-8"))
+            if run.get("links_sha256") == digest and run.get("complete"):
+                found.append(path.relative_to(self.root))
+        return found
+
     def build_graph(self) -> None:
+        verdicts = self.verdicts()
         self.command(LOAD, "--db", DB, "--links", ANNOTATION / ALL_LINKS, "--manifest", ANNOTATION / ALL_MANIFEST_NAME,
-                     "--replace", outputs=(DB,))
+                     "--replace", *(["--verdicts", *verdicts] if verdicts else []), outputs=(DB,))
         for cutoff in CUTOFFS:
             out = GRAPH / f"semis_all_{cutoff}.gexf"
             self.command(EXPORT, "--db", DB, "--cutoff", cutoff, "--out", out, outputs=(out,))
+            # With one run there is one reading to show; with several, which to filter by is the owner's choice.
+            if len(verdicts) == 1:
+                checked = GRAPH / f"semis_all_{cutoff}_semantic.gexf"
+                self.command(EXPORT, "--db", DB, "--cutoff", cutoff, "--out", checked, "--semantic", outputs=(checked,))
+        if len(verdicts) > 1:
+            self.next_steps.append(f"{DB} holds {len(verdicts)} semantic check runs; export one with --semantic MODEL.")
 
     def models(self) -> None:
         spend = ["--model", self.model, "--budget", str(self.budget), *(["--price-as", self.price_as] if self.price_as else [])]
         sheets = [*SHEETS, *(sheet for sheet in EVAL_SHEETS if (self.root / sheet).exists())]
         if len(sheets) > len(SHEETS):
             print(f"(models: {len(sheets)} sheets, {', '.join(s.stem for s in sheets[len(SHEETS):])} included, so up to "
-                  f"{3 * len(sheets)} times --budget)", flush=True)
+                  f"{3 * len(sheets) + 1} times --budget, the semantic check included)", flush=True)
         for sheet in sheets:
             self.model_run(HYBRID, sheet, *spend)
             self.model_run(LLM_ARM, sheet, *spend)
             self.model_run(VERIFY, sheet, "--rules", *spend)
         self.command(COMPARE, "--out", REPORT, outputs=(REPORT,))
+        if (self.root / ANNOTATION / ALL_LINKS).exists() or self.dry_run:
+            output = self.command(VERIFY_CORPUS, "--links", ALL_LINKS, *spend,
+                                  hint=f"if it says the links file saved no passages, extract them again with `python -m "
+                                       f"{CORPUS} --manifest {ALL_MANIFEST_NAME} --links {ALL_LINKS}` and run models again")
+            self.warnings += [f"verify_corpus: {w}" for w in partial_warnings(output)]
+            self.build_graph()
         self.next_steps.append(f"Read {REPORT}: the plain LLM arm is the only unbiased one on the used holdout.")
         if EVAL_SHEETS[1] in sheets:
             self.next_steps.append(f"Once {EVAL_SHEETS[1]} is labelled, its recall by filing: python -m {SCORE_RECALL}")

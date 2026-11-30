@@ -1,29 +1,32 @@
 """Load the semiconductor corpus links (semis_links.json) into the point-in-time store.
 
-    python -m linkgraph.store.load [--db PATH] [--links FILE] [--manifest FILE] [--replace]
+    python -m linkgraph.store.load [--db PATH] [--links FILE] [--manifest FILE] [--replace] [--verdicts FILE ...]
 
 One document per 10-K slot, one relationship per (source, target, type) and one assertion per extracted link, so a link
 repeated across filings or within one filing adds evidence, not edges. Until entity resolution exists, a corpus business is
 `business:<key>` and any other counterparty is `name:<normalised words>`. Offline: it reads the two JSON files and whatever
-submission histories `resolve_semis --fetch` has saved."""
+submission histories `resolve_semis --fetch` has saved. With `--verdicts`, each link's semantic check outcome from a
+verify_corpus run is stored beside its assertion, so rebuilding the graph never loses them."""
 
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, Sequence
 
 from ..annotation.relations_sheet import business, rules_sha256
 from ..annotation.score_relations import same_firm, words
 from .master import STILL_FILING_WITHIN, SUBMISSIONS, registrant_names
-from .temporal import Extraction, Provenance, Store, available_from_acceptance
+from ..extract import verify
+from .temporal import CheckOutcome, Extraction, Provenance, Store, _iso, available_from_acceptance
 
 ANNOTATION = Path(__file__).resolve().parent.parent / "annotation"
 DEFAULT_DB = ANNOTATION / "graph" / "semis.sqlite"
@@ -216,17 +219,64 @@ def extraction_of(entry: Mapping[str, Any], at_load: Extraction) -> Extraction:
                       code_tag=found.get("code_tag"), recorded="extraction", links_sha256=at_load.links_sha256)
 
 
+SEMANTIC_SOURCES = ("text", "table")
+FAILED = "failed"                   # verify.py's mark for a claim without a valid verdict
+
+
+def semantic_outcome(link: Mapping[str, Any], verdict: Mapping[str, str] | None) -> tuple[str, tuple[str, ...]] | None:
+    """The semantic check's outcome and reason codes for one stored link, or None for an Exhibit 21 line, which the check
+    does not cover. Only `supported` passes; a corrected role or status is recorded, not applied. A claim the model gave no valid
+    verdict for, after every rerun asked again, is not_checked.
+
+    Raises:
+        ValueError: a text or table link has no verdict, or one the check could not give."""
+    if link["source"] == "ex21":
+        return None
+    if link["source"] not in SEMANTIC_SOURCES:
+        return "not_checked", ("no_passage",)
+    if verdict is not None and verdict["verdict"] == FAILED:
+        return "not_checked", (f"verdict {FAILED}",)
+    if verdict is None or verdict["verdict"] not in verify.VERDICTS:
+        raise ValueError(f"link has no usable verdict: {verdict}")
+    reasons = (f"verdict {verdict['verdict']}",)
+    if verdict["verdict"] in verify.CORRECTIONS:
+        # A verify_v1 run gave no role with wrong_role, so a correction is recorded only where one was given.
+        field = verify.CORRECTIONS[verdict["verdict"]][1]
+        reasons += (f"{field} {verdict[field]}",) if verdict.get(field) else ()
+    # From verify_v3 each verdict says which way goods or services go; earlier runs did not.
+    if verdict.get("flow"):
+        reasons += (f"flow {verdict['flow']}",)
+    return ("pass" if verdict["verdict"] == verify.SUPPORTED else "fail"), reasons
+
+
+def read_verdicts(path: Path, links_sha256: str) -> dict[str, Any]:
+    """A complete verify_corpus run over exactly these links.
+
+    Raises:
+        SystemExit: the run stopped before asking about every link, or it judged another links file."""
+    raw = path.read_bytes()
+    verdicts = json.loads(raw)
+    if verdicts.get("links_sha256") != links_sha256:
+        raise SystemExit(f"{path} judged another links file ({verdicts.get('links')}); run verify_corpus on these links")
+    if not verdicts.get("complete"):
+        raise SystemExit(f"{path} stopped before asking about every link; run verify_corpus again to finish it")
+    return {**verdicts, "sha256": hashlib.sha256(raw).hexdigest()}
+
+
 def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, str], ingested_at: datetime,
-         submissions: Mapping[str, Mapping[str, Any]] | None = None, *, links_sha256: str | None = None) -> Counter[str]:
+         submissions: Mapping[str, Mapping[str, Any]] | None = None, *, links_sha256: str | None = None,
+         verdicts: Sequence[Mapping[str, Any]] = ()) -> Counter[str]:
     """Write one document per slot and one assertion per loadable link; returns counts of what was written and skipped.
     `slots` has the shape of semis_links.json, `acceptance` maps each slot to EDGAR's acceptanceDateTime (UTC), and
     `submissions` holds saved EDGAR submission histories by 10-digit CIK, for dated former names. Each assertion's ordinal
     is the link's position in its slot's list, counted before any skips. Each document also gets what extracted its links
     (`extraction_of`), with `links_sha256`, the hash of the link file read, and each LLM link the model and prompt version
-    it carries, if any."""
+    it carries, if any. For each of `verdicts`, complete verify_corpus runs as `read_verdicts` returns them, each stored
+    link also gets that run's semantic check outcome (`semantic_outcome`)."""
     resolver = Resolver(issuer_names(slots, acceptance, submissions))
     at_load = extraction_at_load(slots, links_sha256)
     counts: Counter[str] = Counter()
+    outcomes: list[CheckOutcome] = []
     for slot in sorted(slots):
         published = datetime.fromisoformat(acceptance[slot].replace("Z", "+00:00"))
         available = {link["available_at"] for link in slots[slot]["links"]}
@@ -260,10 +310,19 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
                                       exposure=link.get("exposure") or None, ordinal=ordinal,
                                       confidence=link.get("confidence"), provenance=provenance)
             counts[f"assertions {kind}"] += 1
+            for run in verdicts:
+                judged = semantic_outcome(link, run["verdicts"].get(slot, {}).get(str(ordinal)))
+                if judged is not None:
+                    outcomes.append(CheckOutcome(assertion, "semantic", run["code_tag"], judged[0], judged[1],
+                                                 model=run["model"], prompt_version=run["prompt_version"],
+                                                 inputs_sha256=run["sha256"], checked_at=_iso(ingested_at)))
+                    counts[f"semantic {run['model']} {judged[0]}"] += 1
             # The key names are those llm_arm.py writes into each cached answer.
             if link["source"] == "llm" and (link.get("model") or link.get("prompt_version")):
                 store.record_model(assertion, link.get("model") or None, link.get("prompt_version") or None)
                 counts["llm assertions with a model or prompt version"] += 1
+    if outcomes:
+        store.record_check_outcomes(outcomes)
     counts["relationships"] = store.db.execute("SELECT COUNT(*) FROM relationships").fetchone()[0]
     counts["ambiguous names"] = sum(resolver.ambiguous.values())
     counts["names of another legal form"] = sum(resolver.other_form.values())
@@ -278,23 +337,35 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     parser.add_argument("--replace", action="store_true", help="delete an existing database first; it is never appended to")
     parser.add_argument("--ingested-at", type=datetime.fromisoformat, help="ISO time with zone; default: now")
+    parser.add_argument("--verdicts", type=Path, nargs="+", default=[],
+                        help="complete verify_corpus runs on these links, each stored as semantic check outcomes")
     args = parser.parse_args(argv)
-    if args.db.exists():
-        if not args.replace:
-            print(f"{args.db} exists; documents are written once, so pass --replace to rebuild it", file=sys.stderr)
-            return 1
-        args.db.unlink()
-    args.db.parent.mkdir(parents=True, exist_ok=True)
+    if args.db.exists() and not args.replace:
+        print(f"{args.db} exists; documents are written once, so pass --replace to rebuild it", file=sys.stderr)
+        return 1
     raw = args.links.read_bytes()
     slots = json.loads(raw)
     manifest = json.loads(args.manifest.read_text())["slots"]
     acceptance = {slot: manifest[slot]["acceptance_datetime"] for slot in slots}
     submissions = {path.stem.removeprefix("CIK"): json.loads(path.read_text(encoding="utf-8"))
                    for path in sorted((ANNOTATION / SUBMISSIONS).glob("CIK*.json"))}
-    store = Store(str(args.db))
     links_sha256 = hashlib.sha256(raw).hexdigest()
-    counts = load(store, slots, acceptance, args.ingested_at or datetime.now(timezone.utc).replace(microsecond=0), submissions,
-                  links_sha256=links_sha256)
+    verdicts = [read_verdicts(path, links_sha256) for path in args.verdicts]
+    # The new graph is built beside the old one and takes its place only once complete, so a bad input never costs the
+    # graph that was there.
+    args.db.parent.mkdir(parents=True, exist_ok=True)
+    building = args.db.with_name(args.db.name + ".building")
+    building.unlink(missing_ok=True)
+    store = Store(str(building))
+    try:
+        counts = load(store, slots, acceptance, args.ingested_at or datetime.now(timezone.utc).replace(microsecond=0),
+                      submissions, links_sha256=links_sha256, verdicts=verdicts)
+    except BaseException:
+        store.db.close()
+        building.unlink(missing_ok=True)
+        raise
+    store.db.close()
+    os.replace(building, args.db)
     print(f"links read: {sum(len(s['links']) for s in slots.values())}")
     print(f"links file sha256: {links_sha256}")
     for key in sorted(counts):

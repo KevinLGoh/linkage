@@ -10,13 +10,14 @@ from pathlib import Path
 
 from linkgraph.annotation import runbook
 from linkgraph.annotation.runbook import (COMPARE, CORPUS, EXPORT, FETCH, HYBRID, LLM_ARM, LOAD, PATTERNS, RESOLVE,
-                                          RESOLUTION, RUNS, SURVEY, VERIFY, survey_problems)
+                                          RESOLUTION, RUNS, SURVEY, VERIFY, VERIFY_CORPUS, survey_problems)
 
 AGENT = {"SEC_USER_AGENT": "Test Runner test@example.com"}
 MODEL = ["--model", "openrouter:test/model", "--budget", "1", "--price-as", "claude-haiku-5-5"]
 ROW = {"key": "lattice", "role": "designer", "identifier": "LSCC", "cik": "0000855658", "edgar_name": "LATTICE SEMICONDUCTOR CORP",
        "name_matches": True, "ten_k_count": 30, "first_year": 1995, "last_year": 2025, "html_ten_ks": 25, "foreign_forms": []}
 ORDER = [FETCH] * 5 + [PATTERNS] + [CORPUS] * 2 + [LOAD] + [EXPORT] * 3 + [RESOLVE] * 2 + [LOAD] + [EXPORT] * 3 + [HYBRID, LLM_ARM, VERIFY] * 3 + [COMPARE]
+ORDER += [VERIFY_CORPUS, LOAD] + [EXPORT] * 3
 
 
 def flag(args, name):
@@ -93,7 +94,7 @@ class RunbookTest(unittest.TestCase):
         commands = [line[2:].split() for line in out.splitlines() if line.startswith("$ ")]
         self.assertEqual([c[2] for c in commands], ORDER)
         self.assertEqual(commands[0][3:], ["--survey", "--set", "prototype"])
-        self.assertIn("--price-as", commands[-2])
+        self.assertIn("--price-as", commands[ORDER.index(VERIFY_CORPUS)])
         self.assertFalse(any(self.root.iterdir()))
 
     def test_a_full_run_runs_the_same_commands_and_passes(self):
@@ -285,15 +286,15 @@ class RunbookTest(unittest.TestCase):
         self.assertEqual(fake.modules(), [HYBRID, LLM_ARM, VERIFY] * 5 + [COMPARE])
         self.assertEqual([Path(args[0]).stem for module, args in fake.calls if module == HYBRID],
                          ["relations_dev", "relations_holdout", "relations_fresh", "relations_eval", "relations_recall"])
-        self.assertIn("up to 15 times --budget", out)
+        self.assertIn("up to 16 times --budget", out)
         self.assertIn("python -m linkgraph.annotation.score_recall", out)
 
         (self.root / runbook.EVAL_SHEETS[1]).unlink()
         fake = FakeRunner(self.root)
         code, out = self.run_book(["models", *MODEL, "--dry-run"], fake)
         commands = [line[2:].split() for line in out.splitlines() if line.startswith("$ ")]
-        self.assertEqual([c[2] for c in commands], [HYBRID, LLM_ARM, VERIFY] * 4 + [COMPARE])
-        self.assertIn("up to 12 times --budget", out)
+        self.assertEqual([c[2] for c in commands], [HYBRID, LLM_ARM, VERIFY] * 4 + [COMPARE, VERIFY_CORPUS, LOAD] + [EXPORT] * 3)
+        self.assertIn("up to 13 times --budget", out)
         self.assertNotIn("score_recall", out)
 
     def test_partial_model_runs_are_warned_about(self):

@@ -4,7 +4,8 @@ One canonical relationship collects many assertions, each from one document. Doc
 the database refuses to update or delete them, so a correction or termination is a new assertion. Every derived value
 (status, last confirmation, evidence count, exposure) is computed at query time from the assertions whose document was
 available by the cutoff, so a historical query cannot see later evidence. Check outcomes and what extracted each document's
-links sit in tables of their own, also written once; no query of state reads them."""
+links sit in tables of their own, also written once; no query of state reads them unless asked to filter by a stored
+semantic check run (`semantic`)."""
 
 from __future__ import annotations
 
@@ -246,6 +247,36 @@ _VISIBLE = ("SELECT a.relationship_id, a.id, a.kind, a.supersedes, a.valid_from,
             "d.published_at "
             "FROM assertions a JOIN documents d ON d.id = a.document_id WHERE d.available_at <= ? {} "
             "ORDER BY a.relationship_id, d.published_at, a.ordinal, a.id")
+# Semantic reason codes that say the passage does not state the link with this counterparty and role. A wrong status, an
+# unchecked link and an Exhibit 21 line are never hidden.
+DENYING_REASONS = ("verdict wrong_counterparty", "verdict wrong_role", "verdict not_stated")
+_NOT_DENIED = ("AND NOT EXISTS (SELECT 1 FROM check_outcomes c, json_each(c.reasons) j WHERE c.assertion_id = a.id "
+               "AND c.check_name = 'semantic' AND c.model = ? AND c.prompt_version = ? "
+               f"AND j.value IN ({', '.join('?' * len(DENYING_REASONS))}))")
+Semantic = tuple[str, str]     # the model and prompt version of one stored semantic check run
+
+
+def semantic_runs(db: sqlite3.Connection) -> list[Semantic]:
+    """The (model, prompt version) of each semantic check run the graph stores, in order."""
+    if not has_table(db, "check_outcomes"):
+        return []
+    return [tuple(row) for row in db.execute("SELECT DISTINCT model, prompt_version FROM check_outcomes "
+                                             "WHERE check_name = 'semantic' ORDER BY 1, 2")]
+
+
+def _visible(db: sqlite3.Connection, cutoff: datetime, semantic: Semantic | None, relationship_id: int | None = None):
+    """The assertions visible at the cutoff; with `semantic`, less those that run's verdict denies.
+
+    Raises:
+        ValueError: `semantic` names a run the graph does not store, so a typo never shows every link as checked."""
+    clause, parameters = "", [_iso(cutoff)]
+    if relationship_id is not None:
+        clause, parameters = "AND a.relationship_id = ?", [*parameters, relationship_id]
+    if semantic is not None:
+        if semantic not in semantic_runs(db):
+            raise ValueError(f"the graph stores no semantic check run of model {semantic[0]} and prompt {semantic[1]}")
+        clause, parameters = f"{clause} {_NOT_DENIED}", [*parameters, *semantic, *DENYING_REASONS]
+    return db.execute(_VISIBLE.format(clause), parameters)
 
 
 def _derive(relationship_id: int, cutoff: datetime, visible: list[sqlite3.Row]) -> State:
@@ -343,13 +374,15 @@ class Store:
     def extraction_identity(self) -> dict[str, Any] | None:
         return extraction_identity(self.db)
 
-    def state(self, relationship_id: int, cutoff: datetime) -> State:
-        visible = self.db.execute(_VISIBLE.format("AND a.relationship_id = ?"), (_iso(cutoff), relationship_id)).fetchall()
+    def state(self, relationship_id: int, cutoff: datetime, semantic: Semantic | None = None) -> State:
+        """With `semantic`, the state from only the assertions that semantic check run does not deny."""
+        visible = _visible(self.db, cutoff, semantic, relationship_id).fetchall()
         return _derive(relationship_id, cutoff, visible)
 
-    def snapshot(self, cutoff: datetime) -> list[State]:
+    def snapshot(self, cutoff: datetime, semantic: Semantic | None = None) -> list[State]:
         """Every relationship as it was knowable at the cutoff, leaving out those with nothing visible yet. One query; the
-        same as `state()` for each relationship."""
-        rows = self.db.execute(_VISIBLE.format(""), (_iso(cutoff),))
+        same as `state()` for each relationship. With `semantic`, a relationship every assertion of which that run denies
+        has nothing visible."""
+        rows = _visible(self.db, cutoff, semantic)
         states = (_derive(id, cutoff, list(group)) for id, group in groupby(rows, key=lambda row: row["relationship_id"]))
         return [s for s in states if s.status != "unknown" or s.claims]

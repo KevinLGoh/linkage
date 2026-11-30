@@ -3,6 +3,7 @@ slider, and for every link the quoted evidence visible at the chosen cutoff.
 
     python -m linkgraph.store.view [--db PATH] [--out FILE.html] [--cutoffs YYYY-MM-DD ...] [--include-owns]
                                    [--communities auto|leiden|louvain] [--manifest FILE.json ...] [--jobs N]
+                                   [--semantic [MODEL]]
 
 Without `--cutoffs`, the cutoffs are 1 January of every year from the year the first filing became available to the year
 after the last. The first sees nothing and the last sees every filing, so a year range from the first to the last spans
@@ -13,7 +14,8 @@ switch, and `owns` edges only with `--include-owns`. Communities are found, as i
 supplier edges alone, at each cutoff; their colours carry over from the cutoff before by greatest overlap, so a colour
 follows a community through time without using later data. Each claim links to its own document on sec.gov with a text
 fragment that opens the filing at its quote (`fragments.py`), checked against the saved copy named in the manifests; the
-filings are read in `--jobs` processes. The page's data and behaviour load nothing from the network;
+filings are read in `--jobs` processes. `--semantic` leaves out the assertions the stored semantic check denies, as in
+the Gephi export. The page's data and behaviour load nothing from the network;
 its display headings use Saira from Google Fonts when available and otherwise fall back to the system sans serif."""
 
 from __future__ import annotations
@@ -30,9 +32,9 @@ from typing import Any, Iterable
 
 from . import fragments
 from .communities import detect
-from .export import PROSE_TYPES, Edge, edges, labels, parse_cutoff
+from .export import PROSE_TYPES, Edge, chosen_semantic, edges, labels, parse_cutoff
 from .load import ANNOTATION, DEFAULT_DB
-from .temporal import Store
+from .temporal import Semantic, Store
 
 PAGE = Path(__file__).with_name("viewer")
 DEFAULT_MANIFESTS = (ANNOTATION / "semis_manifest.json", ANNOTATION / "semis_all_manifest.json")
@@ -168,8 +170,8 @@ def _carry_colours(community: dict[str, int], previous: dict[str, int], next_col
 
 
 def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, method: str = "auto",
-            documents: dict[str, dict[str, Any]] | None = None, jobs: int = 1) -> dict[str, Any]:
-    """Everything the page shows. Snapshots hold, per cutoff, the nodes and edges visible then; every quote, document and
+            documents: dict[str, dict[str, Any]] | None = None, jobs: int = 1, semantic: Semantic | None = None) -> dict[str, Any]:
+    """Everything the page shows; with `semantic`, from only the assertions that semantic check run does not deny. Snapshots hold, per cutoff, the nodes and edges visible then; every quote, document and
     claim is stored once and named by id, and only those some snapshot cites are included. `failures` names each filing
     whose quotes could not be placed."""
     types = {row[0] for row in store.db.execute("SELECT DISTINCT type FROM relationships")}
@@ -177,8 +179,8 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
     previous: dict[str, int] = {}
     next_colour = 0
     for cutoff in sorted(cutoffs):
-        states = {state.relationship_id: state for state in store.snapshot(cutoff)}
-        links: list[Edge] = edges(store, cutoff, include_owns, include_prose=True)
+        states = {state.relationship_id: state for state in store.snapshot(cutoff, semantic)}
+        links: list[Edge] = edges(store, cutoff, include_owns, include_prose=True, semantic=semantic)
         nodes = sorted({n for link in links for n in (link.source, link.target)})
         names = labels(store, cutoff, set(nodes))
         supply = [link for link in links if link.type in COMMUNITY_TYPES]
@@ -221,7 +223,7 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
     return {"types": sorted(t for t in types if include_owns or t != "owns"),
             "prose_types": list(PROSE_TYPES), "community_types": list(COMMUNITY_TYPES), "include_owns": include_owns,
             "snapshots": snapshots, "claims": {str(k): v for k, v in sorted(claims.items())}, "documents": docs,
-            "failures": failures}
+            "failures": failures, "semantic": list(semantic) if semantic else None}
 
 
 def _chunks(items: list[int], size: int) -> Iterable[list[int]]:
@@ -246,8 +248,9 @@ def page(data: dict[str, Any], title: str) -> str:
 
 
 def write(store: Store, cutoffs: list[datetime], out: Path, include_owns: bool = False, method: str = "auto",
-          documents: dict[str, dict[str, Any]] | None = None, title: str = "Company links", jobs: int = 1) -> dict[str, Any]:
-    data = payload(store, cutoffs, include_owns, method, documents, jobs)
+          documents: dict[str, dict[str, Any]] | None = None, title: str = "Company links", jobs: int = 1,
+          semantic: Semantic | None = None) -> dict[str, Any]:
+    data = payload(store, cutoffs, include_owns, method, documents, jobs, semantic)
     data["title"] = title
     data["generated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     out.write_text(page(data, title), encoding="utf-8")
@@ -266,6 +269,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="fetch manifests that name each filing's accession and address (default: the semiconductor ones)")
     parser.add_argument("--jobs", type=int, default=DEFAULT_JOBS,
                         help="processes that read the filings to place each quote (default: %(default)s)")
+    parser.add_argument("--semantic", nargs="?", const="", metavar="MODEL",
+                        help="hide links the stored semantic check denies; name its MODEL or MODEL@PROMPT if the graph stores several runs")
     args = parser.parse_args(argv)
     if args.jobs < 1:
         parser.error("--jobs must be at least 1")
@@ -273,13 +278,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{args.db} not found; build it with python -m linkgraph.store.load", file=sys.stderr)
         return 1
     store = Store(str(args.db))
+    semantic = chosen_semantic(store, args.semantic) if args.semantic is not None else None
     cutoffs = [parse_cutoff(text) for text in args.cutoffs] if args.cutoffs else default_cutoffs(store)
     if not cutoffs:
         print(f"{args.db} holds no documents", file=sys.stderr)
         return 1
-    out = args.out or args.db.with_name(f"{args.db.stem}_view.html")
+    out = args.out or args.db.with_name(f"{args.db.stem}{'_semantic' if semantic else ''}_view.html")
     data = write(store, cutoffs, out, args.include_owns, args.communities, filings(args.manifest),
-                 f"Company links · {args.db.stem}", args.jobs)
+                 f"Company links · {args.db.stem}", args.jobs, semantic)
     for snapshot in data["snapshots"]:
         print(f"{snapshot['cutoff'][:10]}: {len(snapshot['nodes'])} nodes, {len(snapshot['edges'])} edges, "
               f"communities by {snapshot['communities_by']}")

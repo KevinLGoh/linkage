@@ -34,8 +34,9 @@ Times are ISO 8601 text in UTC, to the second. Indexes: `assertions(relationship
 
 The last three tables are not in `SCHEMA`, so a graph built before them lacks them and needs no rebuild. A writer
 creates them when it first writes (`CHECK_TABLES` and `EXTRACTION_TABLES`, `CREATE ... IF NOT EXISTS`); opening a graph
-creates nothing. Every reader takes an absent table as nothing stored, never as an error. No query of state, snapshot,
-export or `research/contracts.py` reads them, so storing an outcome hides no link.
+creates nothing. Every reader takes an absent table as nothing stored, never as an error. By default no query of state,
+snapshot, export or `research/contracts.py` reads them, so storing an outcome hides no link. Only `snapshot(cutoff,
+semantic=...)`, which `export --semantic` and `view --semantic` call, reads one: see Check outcomes.
 
 Provenance is a set of nullable columns on `assertions`, not a child table. It is one-to-one with the assertion, so the
 assertion's write-once triggers cover it, and no claim can exist with half its provenance written. `state()` reads only
@@ -162,9 +163,25 @@ outcomes in `check_outcomes`, one row per assertion and check.
   adds rows beside the old ones and replaces none.
 - **Point in time through the assertion.** `read_check_outcomes(db, cutoff, assertion_id=... | relationship_id=...)` returns
   an outcome only when its assertion's document was available by the cutoff. `checked_at` is not filtered on.
-- **Stored, not gating.** Nothing reads the table to drop, hide or weigh a link.
-- **No semantic outcome is stored.** Check 2 is a model's verdict, made by `extract/verify.py` on sheet rows, not on stored
-  assertions. The table can hold one, with its model and prompt version, when one is supplied.
+- **Stored, gating only on request.** By default nothing reads the table to drop, hide or weigh a link. `snapshot(cutoff,
+  semantic=(model, prompt_version))` leaves out, before deriving any state, each assertion whose semantic outcome of that
+  run gives `verdict wrong_counterparty`, `verdict wrong_role` or `verdict not_stated` (`DENYING_REASONS`), so statuses
+  and evidence counts agree with the edges shown. An unchecked assertion, one judged wrong only in its status, and an
+  Exhibit 21 line stay. A run the graph does not store is an error. `research/contracts.py` never filters.
+- **Semantic outcomes come with the load.** `annotation/verify_corpus.py` runs `extract/verify.py` on every text and table
+  link of a links file, reading the passage text `corpus_links` saved beside the links (`passages`, keyed
+  `<method>:<narrative_id>`), and writes `<links stem>.verdicts.<model>.<prompt version>.json`. `load.py --verdicts` stores each run under
+  its code tag as the ruleset, with its model and prompt version: `supported` passes; `wrong_status` and `wrong_role`
+  fail with `corrected_status <status>` or `corrected_role <role>` recorded but not applied (a `verify_v1` run gave no
+  role); the other verdicts fail. From `verify_v2` a role rejected without another allowed role named is no verdict, so
+  a distributor the model calls "not a customer" stays visible as `not_checked` rather than hidden. From `verify_v3`
+  each verdict also gives the flow, which way the passage has goods or services go (`flow <flow>` in the reasons), and a
+  verdict that leaves a customer or supplier role against its own flow, or swaps the two with no flow stated, is no
+  verdict either; an XBRL link is `not_checked`
+  (`no_passage`); a claim the model gave no valid verdict for is `not_checked` (`verdict failed`); an Exhibit 21 line gets
+  none. The loader refuses a run its budget stopped and a run of other links, so rebuilding with `--replace` keeps the
+  outcomes, and the runbook passes every complete run of the current links. The loader builds the new graph beside the old
+  one and replaces it only when the build succeeds.
 
 On a copy of `semis_all.sqlite` (33,814 assertions), `--write` stored 67,628 outcomes, equal to the read-only report:
 
@@ -377,7 +394,11 @@ seconds in one process; the time with more was not measured, since this sandbox 
 - Exposure is free text, not parsed into the plan's five exposure classes.
 - `available_at` is reconstructed for every document; `availability_observed` is never true.
 - A database built before `ordinal` and the provenance columns must be rebuilt with `--replace`.
-- No semantic outcome (check 2) is stored. `extract/verify.py` judges sheet rows, not stored assertions.
+- Semantic outcomes (check 2) need a links file that saved its passages; one written before `cited_passages_v1` has none
+  and must be extracted again. The verifier's precision was measured once, as `verify_v1` on the fresh holdout's named
+  customers and suppliers under one model; with labelling stopped, it is not measured on the corpus or another model.
+  `verify_v2` can be scored on the sheets already labelled, but those labels have been read before, so it gets no
+  unbiased score.
 - Entity outcomes are stored per assertion's availability, but not computed point in time: the dated names they read are
   rebuilt from every document in the graph and from submission histories saved today, so a name's end date and a
   registrant's place of incorporation can come from later filings.

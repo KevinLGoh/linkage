@@ -1,12 +1,15 @@
 """Export the graph as knowable at a cutoff to GEXF 1.3, for Gephi.
 
     python -m linkgraph.store.export [--db PATH] --cutoff YYYY-MM-DD [--out FILE.gexf] [--include-owns] [--include-prose-roles]
-                                     [--communities auto|leiden|louvain]
+                                     [--communities auto|leiden|louvain] [--semantic [MODEL]]
 
 Edges are the store's `snapshot(cutoff)`, so a later filing cannot change an earlier view. A relationship with only
 negating evidence, or only proposals, is left out. `owns` edges are left out unless asked for: the 2,500 Exhibit 21
 subsidiaries swamp the customer and supplier links. Communities come from Leiden when igraph and leidenalg are installed,
-else from deterministic Louvain (communities.py); the method is printed and written into the file's description."""
+else from deterministic Louvain (communities.py); the method is printed and written into the file's description. With
+`--semantic`, an assertion the stored semantic check denies (wrong counterparty, wrong role, not stated) is left out
+before any state is derived, so statuses and evidence counts agree with the edges shown; unchecked assertions, those
+judged wrong only in status and Exhibit 21 lines stay."""
 
 from __future__ import annotations
 
@@ -20,7 +23,7 @@ from pathlib import Path
 
 from .communities import detect
 from .load import DEFAULT_DB, STATE_SUFFIX
-from .temporal import Store
+from .temporal import Semantic, Store, semantic_runs
 
 GEXF_NS = "http://gexf.net/1.3"
 
@@ -49,10 +52,12 @@ def parse_cutoff(text: str) -> datetime:
 PROSE_TYPES = ("competes_with", "partners_with")
 
 
-def edges(store: Store, cutoff: datetime, include_owns: bool = False, include_prose: bool = False) -> list[Edge]:
+def edges(store: Store, cutoff: datetime, include_owns: bool = False, include_prose: bool = False,
+          semantic: Semantic | None = None) -> list[Edge]:
+    """The links shown at the cutoff; with `semantic`, from only the assertions that semantic check run does not deny."""
     ends = {row["id"]: row for row in store.db.execute("SELECT id, source, target, type FROM relationships")}
     out = []
-    for state in store.snapshot(cutoff):
+    for state in store.snapshot(cutoff, semantic):
         row = ends[state.relationship_id]
         if state.status in ("unknown", "proposed") or (row["type"] == "owns" and not include_owns) \
                 or (row["type"] in PROSE_TYPES and not include_prose):
@@ -137,13 +142,28 @@ def gexf(links: list[Edge], names: dict[str, str], community: dict[str, int], cu
 
 
 def export(store: Store, cutoff: datetime, out: Path, include_owns: bool = False, include_prose: bool = False,
-           method: str = "auto") -> tuple[list[Edge], dict[str, str], dict[str, int], str]:
-    links = edges(store, cutoff, include_owns, include_prose)
+           method: str = "auto", semantic: Semantic | None = None) -> tuple[list[Edge], dict[str, str], dict[str, int], str]:
+    links = edges(store, cutoff, include_owns, include_prose, semantic)
     nodes = {n for link in links for n in (link.source, link.target)}
     names = labels(store, cutoff, nodes)
     community, found_by = communities(nodes, links, method)
     gexf(links, names, community, cutoff, found_by).write(out, encoding="utf-8", xml_declaration=True)
     return links, names, community, found_by
+
+
+def chosen_semantic(store: Store, wanted: str | None) -> Semantic:
+    """The stored semantic check run to filter by: the only one, or the only one matching `wanted`, a model or
+    `model@prompt_version`.
+
+    Raises:
+        SystemExit: no run, or more than one, matches."""
+    model, _, prompt = (wanted or "").partition("@")
+    runs = [run for run in semantic_runs(store.db) if model in ("", run[0]) and prompt in ("", run[1])]
+    if len(runs) != 1:
+        stored = ", ".join(f"{m}@{p}" for m, p in semantic_runs(store.db)) or "none"
+        raise SystemExit(f"--semantic needs exactly one stored run{' matching ' + wanted if wanted else ''}; the graph stores: "
+                         f"{stored}. Name one as MODEL@PROMPT, or load the graph with load.py --verdicts")
+    return runs[0]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -155,15 +175,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--include-prose-roles", action="store_true", help="also export competitor and partner edges")
     parser.add_argument("--communities", choices=("auto", "leiden", "louvain"), default="auto",
                         help="auto: Leiden when igraph and leidenalg are installed, else Louvain (default: %(default)s)")
+    parser.add_argument("--semantic", nargs="?", const="", metavar="MODEL",
+                        help="hide links the stored semantic check denies; name its MODEL or MODEL@PROMPT if the graph stores several runs")
     args = parser.parse_args(argv)
     if not args.db.exists():
         print(f"{args.db} not found; build it with python -m linkgraph.store.load", file=sys.stderr)
         return 1
     cutoff = parse_cutoff(args.cutoff)
-    suffix = ("_owns" if args.include_owns else "") + ("_prose" if args.include_prose_roles else "")
+    suffix = ("_owns" if args.include_owns else "") + ("_prose" if args.include_prose_roles else "") \
+        + ("_semantic" if args.semantic is not None else "")
     out = args.out or args.db.parent / f"semis_{args.cutoff[:10]}{suffix}.gexf"
-    links, names, community, found_by = export(Store(str(args.db)), cutoff, out, args.include_owns, args.include_prose_roles,
-                                               args.communities)
+    store = Store(str(args.db))
+    semantic = chosen_semantic(store, args.semantic) if args.semantic is not None else None
+    links, names, community, found_by = export(store, cutoff, out, args.include_owns, args.include_prose_roles,
+                                               args.communities, semantic)
     print(f"cutoff {cutoff.isoformat()}: {len(names)} nodes, {len(links)} edges")
     print("edges: " + ", ".join(f"{k} {v}" for k, v in sorted(Counter((e.type, e.status) for e in links).items())))
     sizes = Counter(community.values())

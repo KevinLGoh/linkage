@@ -1,0 +1,190 @@
+"""The semantic check over a whole links file, offline: the verifier's rows from saved passages, verdicts stored at load,
+and the snapshot, export and runbook that read them."""
+
+import hashlib
+import io
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+from linkgraph.annotation import corpus_links, runbook, verify_corpus
+from linkgraph.store import Store
+from linkgraph.store.export import chosen_semantic, edges
+from linkgraph.store.load import load, read_verdicts, semantic_outcome
+from linkgraph.store.load import main as load_main
+from linkgraph.store.temporal import semantic_runs
+from tests.test_store_load import INGESTED, link
+
+CUTOFF = datetime(2025, 1, 1, tzinfo=timezone.utc)
+RUN = ("test-model", "verify_v1")
+
+
+def passage(text: str) -> dict:
+    return {"section": "item_7", "heading": "Customers", "text": text}
+
+
+def slots() -> dict:
+    """One NVIDIA filing: two text links on one passage, a table link on the same block, an XBRL link and a subsidiary."""
+    links = [link("nvidia_2024", "Dell"), link("nvidia_2024", "Milpitas"),
+             link("nvidia_2024", "Dell", source="table", quote="Dell 22%"),
+             link("nvidia_2024", "Apple", source="xbrl", narrative_id=""),
+             link("nvidia_2024", "NVIDIA GmbH", "subsidiary")]
+    return {"nvidia_2024": {"links": links, "passages": {"text:n1": passage("Dell accounted for 22%. We own buildings in Milpitas."),
+                                                         "table:n1": passage("Customers: || Dell 22%")}}}
+
+
+def verdict(name: str, corrected: str = "") -> dict:
+    return {"verdict": name, "corrected_status": corrected, "reason": "r"}
+
+
+def run_file(slots_: dict, by_ordinal: dict, complete: bool = True) -> dict:
+    raw = json.dumps(slots_).encode()
+    return {"prompt_version": RUN[1], "model": RUN[0], "code_tag": "code-000000000000", "links": "l.json",
+            "links_sha256": hashlib.sha256(raw).hexdigest(), "complete": complete,
+            "verdicts": {"nvidia_2024": {str(k): v for k, v in by_ordinal.items()}}}
+
+
+class WorkTest(unittest.TestCase):
+    def test_one_row_per_cited_passage_and_method_with_claims_in_link_order(self):
+        rows, claims, owners = verify_corpus.work(slots())
+        self.assertEqual([r["row_id"] for r in rows], ["nvidia_2024|text:n1", "nvidia_2024|table:n1"])
+        self.assertEqual([c["counterparty"] for c in claims["nvidia_2024|text:n1"]], ["Dell", "Milpitas"])
+        self.assertEqual(owners["nvidia_2024|text:n1"], [("nvidia_2024", 0), ("nvidia_2024", 1)])
+        self.assertEqual(owners["nvidia_2024|table:n1"], [("nvidia_2024", 2)])
+        self.assertEqual(rows[1]["text"], "Customers: || Dell 22%")
+
+    def test_a_links_file_without_passages_is_refused(self):
+        old = slots()
+        del old["nvidia_2024"]["passages"]
+        with self.assertRaises(SystemExit):
+            verify_corpus.work(old)
+
+    def test_verdicts_go_back_to_their_links(self):
+        _, _, owners = verify_corpus.work(slots())
+        audit = {"nvidia_2024|text:n1": [verdict("supported"), {**verdict("wrong_role"), "corrected_role": "supplier"}],
+                 "nvidia_2024|table:n1": [verdict("wrong_status", "past")]}
+        by_link = verify_corpus.verdicts_by_link(audit, owners)
+        self.assertEqual(by_link["nvidia_2024"]["1"]["corrected_role"], "supplier")
+        self.assertEqual(by_link["nvidia_2024"]["2"]["corrected_status"], "past")
+        self.assertEqual({k: v["verdict"] for k, v in by_link["nvidia_2024"].items()},
+                         {"0": "supported", "1": "wrong_role", "2": "wrong_status"})
+
+
+class CitedPassagesTest(unittest.TestCase):
+    def test_a_table_is_its_intro_and_rows_and_text_is_flattened(self):
+        block = SimpleNamespace(narrative_id="n1", text="Dell  accounted\nfor 22%.", section_key="item_7", heading_path=("A", "B"))
+        table = SimpleNamespace(passage=block, context="Sales to the following customers were:", rows=("Dell 22%",))
+        found = [(block, None, "text"), (block, None, "table"), (block, None, "text")]
+        out = corpus_links.cited_passages(found, [table])
+        self.assertEqual(set(out), {"text:n1", "table:n1"})
+        self.assertEqual(out["text:n1"]["text"], "Dell accounted for 22%.")
+        self.assertTrue(out["table:n1"]["text"].endswith(" || Dell 22%"))
+        self.assertEqual(out["text:n1"]["heading"], "A > B")
+
+
+class StoredTest(unittest.TestCase):
+    def build(self, by_ordinal: dict) -> Store:
+        data = slots()
+        run = {**run_file(data, by_ordinal), "sha256": "f" * 64}
+        store = Store()
+        load(store, data, {"nvidia_2024": "2024-02-20T21:00:00.000Z"}, INGESTED, verdicts=[run])
+        return store
+
+    def outcomes(self, store: Store) -> dict:
+        return {row[0]: (row[1], json.loads(row[2])) for row in store.db.execute(
+            "SELECT a.raw_counterparty || ':' || a.method, c.outcome, c.reasons FROM check_outcomes c "
+            "JOIN assertions a ON a.id = c.assertion_id")}
+
+    def test_outcomes_by_verdict_and_none_for_exhibit_21(self):
+        store = self.build({0: verdict("supported"), 1: verdict("wrong_counterparty"), 2: verdict("wrong_status", "past")})
+        self.assertEqual(self.outcomes(store), {
+            "Dell:text": ("pass", ["verdict supported"]), "Milpitas:text": ("fail", ["verdict wrong_counterparty"]),
+            "Dell:table": ("fail", ["verdict wrong_status", "corrected_status past"]), "Apple:xbrl": ("not_checked", ["no_passage"])})
+
+    def test_a_claim_the_model_never_answered_is_not_checked_and_stays_visible(self):
+        store = self.build({0: verdict("failed"), 1: verdict("wrong_counterparty"), 2: verdict("supported")})
+        self.assertEqual(self.outcomes(store)["Dell:text"], ("not_checked", ["verdict failed"]))
+        self.assertEqual({e.target for e in edges(store, CUTOFF, semantic=RUN) if e.type == "supplies_to"},
+                         {"name:dell", "name:apple"})
+
+    def test_a_corrected_role_is_recorded_and_a_v1_wrong_role_needs_none(self):
+        store = self.build({0: {"verdict": "wrong_role", "corrected_role": "supplier", "corrected_status": "",
+                                "flow": "counterparty_to_issuer", "reason": "r"},
+                            1: verdict("wrong_role"), 2: verdict("supported")})
+        outcomes = self.outcomes(store)
+        self.assertEqual(outcomes["Dell:text"], ("fail", ["verdict wrong_role", "corrected_role supplier",
+                                                          "flow counterparty_to_issuer"]))
+        self.assertEqual(outcomes["Milpitas:text"], ("fail", ["verdict wrong_role"]))
+
+    def test_a_text_link_without_a_verdict_stops_the_load(self):
+        with self.assertRaises(ValueError):
+            self.build({0: verdict("supported"), 2: verdict("supported")})
+        self.assertIsNone(semantic_outcome({"source": "ex21"}, None))
+
+    def test_the_filter_hides_only_denied_links_and_recounts_evidence(self):
+        store = self.build({0: verdict("supported"), 1: verdict("wrong_counterparty"), 2: verdict("not_stated")})
+        targets = lambda links: {e.target: e.evidence_count for e in links if e.type == "supplies_to"}
+        self.assertEqual(targets(edges(store, CUTOFF)), {"name:dell": 2, "name:milpitas": 1, "name:apple": 1})
+        self.assertEqual(targets(edges(store, CUTOFF, semantic=RUN)), {"name:dell": 1, "name:apple": 1})
+        self.assertEqual(semantic_runs(store.db), [RUN])
+        self.assertEqual(chosen_semantic(store, None), RUN)
+        self.assertEqual(chosen_semantic(store, "test-model@verify_v1"), RUN)
+        with self.assertRaises(SystemExit):
+            chosen_semantic(store, "test-model@verify_v2")
+        with self.assertRaises(ValueError):
+            store.snapshot(CUTOFF, ("other-model", "verify_v1"))
+        with self.assertRaises(SystemExit):
+            chosen_semantic(Store(), None)
+
+
+class ReadVerdictsTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.links = self.root / "l.json"
+        self.links.write_text(json.dumps(slots()))
+        self.digest = hashlib.sha256(self.links.read_bytes()).hexdigest()
+
+    def write(self, run: dict, name: str = "l.verdicts.test-model.json") -> Path:
+        path = self.root / name
+        path.write_text(json.dumps(run))
+        return path
+
+    def test_a_partial_run_or_one_of_other_links_is_refused(self):
+        with self.assertRaises(SystemExit):
+            read_verdicts(self.write(run_file(slots(), {}, complete=False)), self.digest)
+        with self.assertRaises(SystemExit):
+            read_verdicts(self.write({**run_file(slots(), {}), "links_sha256": "0" * 64}), self.digest)
+        self.assertEqual(read_verdicts(self.write(run_file(slots(), {})), self.digest)["model"], RUN[0])
+
+    def test_a_refused_verdicts_file_leaves_the_existing_graph_in_place(self):
+        manifest, db = self.root / "m.json", self.root / "g.sqlite"
+        manifest.write_text(json.dumps({"slots": {"nvidia_2024": {"acceptance_datetime": "2024-02-20T21:00:00.000Z"}}}))
+        db.write_bytes(b"the graph that was there")
+        bad = self.write(run_file(slots(), {}, complete=False))
+        with self.assertRaises(SystemExit), redirect_stdout(io.StringIO()):
+            load_main(["--db", str(db), "--links", str(self.links), "--manifest", str(manifest), "--replace", "--verdicts", str(bad)])
+        self.assertEqual(db.read_bytes(), b"the graph that was there")
+        self.assertFalse(db.with_name("g.sqlite.building").exists())
+
+    def test_the_runbook_loads_only_complete_runs_of_the_current_links(self):
+        book = runbook.Runbook(root=self.root)
+        annotation = self.root / runbook.ANNOTATION
+        annotation.mkdir(parents=True)
+        links = annotation / runbook.ALL_LINKS
+        links.write_text(json.dumps(slots()))
+        stem = Path(runbook.ALL_LINKS).stem
+        current = run_file(slots(), {})
+        (annotation / f"{stem}.verdicts.a.json").write_text(json.dumps(current))
+        (annotation / f"{stem}.verdicts.b.json").write_text(json.dumps({**current, "complete": False}))
+        (annotation / f"{stem}.verdicts.c.json").write_text(json.dumps({**current, "links_sha256": "0" * 64}))
+        self.assertEqual(book.verdicts(), [runbook.ANNOTATION / f"{stem}.verdicts.a.json"])
+
+
+if __name__ == "__main__":
+    unittest.main()
