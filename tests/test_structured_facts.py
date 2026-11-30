@@ -8,7 +8,10 @@ from linkgraph.core.evidence_ids import fact_id
 from linkgraph.sources.sec.delivery import content_sha256
 from linkgraph.structured import edgartools, facts
 
-RAW = b"<html><body><p>Revenue from one customer was 46% of the total.</p></body></html>"
+# The namespace declarations of Qorvo's 10-K for fiscal 2025 (rfmd-20250329.htm), which tags rfmd:AppleMember.
+RAW = (b'<html xmlns="http://www.w3.org/1999/xhtml" xmlns:ix="http://www.xbrl.org/2013/inlineXBRL" '
+       b'xmlns:us-gaap="http://fasb.org/us-gaap/2025" xmlns:srt="http://fasb.org/srt/2025" xmlns:rfmd="http://www.rfmd.com/20250329">'
+       b"<body><p>Revenue from one customer was 46% of the total.</p></body></html>")
 DIMENSIONS = {"us-gaap:ConcentrationRiskByBenchmarkAxis": "us-gaap:SalesRevenueNetMember", "srt:MajorCustomersAxis": "rfmd:AppleMember"}
 
 
@@ -42,6 +45,33 @@ class Facts(unittest.TestCase):
                      fact("us-gaap:Revenues", "5", dimensions=DIMENSIONS)):
             self.assertEqual(facts.customer_members(RAW, "a10k.htm"),
                              {"customer_members": {"rfmd:AppleMember": ["AccountsReceivable", "SalesRevenueNet"]}})
+
+    def test_names_are_matched_by_namespace_whatever_prefix_the_filer_binds(self):
+        raw = (b'<html xmlns:gaap="http://fasb.org/us-gaap/2019" xmlns:fasbsrt="http://fasb.org/srt/2018" '
+               b'xmlns:srt="http://www.example.com/20190330"><body></body></html>')
+        rebound = {"gaap:ConcentrationRiskByBenchmarkAxis": "gaap:SalesRevenueNetMember", "fasbsrt:MajorCustomersAxis": "x:AppleMember"}
+        extension = {"srt:MajorCustomersAxis": "x:SamsungMember"}
+        with reading(fact("gaap:ConcentrationRiskPercentage1", "0.46", dimensions=rebound),
+                     fact("gaap:ConcentrationRiskPercentage1", "0.2", dimensions=extension)):
+            self.assertEqual(facts.customer_members(raw, "a10k.htm"), {"customer_members": {"x:AppleMember": ["SalesRevenueNet"]}})
+
+    def test_an_undeclared_prefix_matches_nothing(self):
+        with reading(fact("us-gaap:ConcentrationRiskPercentage1", "0.46", dimensions=DIMENSIONS)):
+            self.assertEqual(facts.customer_members(b"<html><body></body></html>", "a10k.htm"), {"customer_members": {}})
+
+    def test_an_ifrs_filer_s_share_of_revenue_is_read_with_revenue_as_its_benchmark(self):
+        # The shape of TSMC's 2025 20-F: a share of revenue on the IFRS major-customers axis, with no benchmark axis.
+        raw = (b'<html xmlns:ifrs-full="https://xbrl.ifrs.org/taxonomy/2025-03-27/ifrs-full" xmlns:tsm="http://www.tsmc.com/20251231">'
+               b"<body></body></html>")
+        customer = {"ifrs-full:MajorCustomersAxis": "tsm:CustomerAMember"}
+        with reading(fact("ifrs-full:PercentageOfEntitysRevenue", "0.22", dimensions=customer),
+                     fact("ifrs-full:Revenue", "800000000", dimensions=customer)):
+            self.assertEqual(facts.customer_members(raw, "a10k.htm"), {"customer_members": {"tsm:CustomerAMember": ["Revenue"]}})
+
+    def test_a_taxonomy_family_is_its_host_and_first_path_segment(self):
+        self.assertEqual({facts.family("http://fasb.org/us-gaap/2019"), facts.family("http://fasb.org/us-gaap/2024")}, {facts.US_GAAP})
+        self.assertEqual(facts.family("https://xbrl.ifrs.org/taxonomy/2019-03-27/ifrs-full"), facts.IFRS)
+        self.assertEqual(facts.namespaces('<a xmlns:x="u1"><b xmlns:x="u2" xmlns:y=\'u3\'/></a>'), {"y": "u3"})
 
     def test_a_document_with_no_facts_has_no_customers_to_report(self):
         with reading():

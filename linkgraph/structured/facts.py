@@ -7,11 +7,13 @@ whose facts are in a separate instance document has none here.
 
 from __future__ import annotations
 
+import re
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any, Mapping
+from urllib.parse import urlsplit
 
 from ..core.errors import LinkgraphError
 from ..core.evidence_ids import fact_id
@@ -21,9 +23,14 @@ from ..sources.sec.delivery import content_sha256, without_delivery_script
 from . import edgartools
 
 CACHE_SIZE = 4
-CONCENTRATION = "ConcentrationRiskPercentage1"
-CUSTOMER_AXIS = "srt:MajorCustomersAxis"
-BENCHMARK_AXIS = "us-gaap:ConcentrationRiskByBenchmarkAxis"
+# A taxonomy family is the host and first path segment of its namespace URI, which every release keeps: the FASB's
+# http://fasb.org/us-gaap/2024 and the IFRS Foundation's https://xbrl.ifrs.org/taxonomy/2025-03-27/ifrs-full.
+US_GAAP, SRT, IFRS = ("fasb.org", "us-gaap"), ("fasb.org", "srt"), ("xbrl.ifrs.org", "taxonomy")
+# Each concept that gives a customer's share, with the benchmark it is a share of when no benchmark axis says so.
+CONCENTRATION = {(US_GAAP, "ConcentrationRiskPercentage1"): None, (IFRS, "PercentageOfEntitysRevenue"): "Revenue"}
+CUSTOMER_AXES = {(SRT, "MajorCustomersAxis"), (IFRS, "MajorCustomersAxis")}
+BENCHMARK_AXIS = (US_GAAP, "ConcentrationRiskByBenchmarkAxis")
+NAMESPACE_DECLARATION = re.compile(r"""xmlns:([A-Za-z_][\w.-]*)\s*=\s*["']([^"']*)["']""")
 _cache: "OrderedDict[tuple[str, str], FilingFacts]" = OrderedDict()
 _lock = threading.Lock()
 
@@ -63,18 +70,47 @@ def rows(raw: bytes, name: str) -> list[dict[str, Any]]:
     return out
 
 
+def namespaces(text: str) -> dict[str, str]:
+    """Each prefix the document declares, with its namespace URI. A prefix declared with two URIs is left out, since which
+    one a name is in would depend on where it stands."""
+    declared: dict[str, set[str]] = {}
+    for prefix, uri in NAMESPACE_DECLARATION.findall(text):
+        declared.setdefault(prefix, set()).add(uri)
+    return {prefix: uris.pop() for prefix, uris in declared.items() if len(uris) == 1}
+
+
+def family(uri: str) -> tuple[str, str]:
+    """The taxonomy a namespace URI is a release of: its host and first path segment, whatever the year or scheme."""
+    parts = urlsplit(uri)
+    return parts.netloc.lower(), parts.path.strip("/").split("/")[0]
+
+
+def expanded(qname: str, declared: Mapping[str, str]) -> tuple[tuple[str, str], str] | None:
+    """A prefixed name as its taxonomy family and local name, or None when its prefix is not declared."""
+    prefix, _, local = qname.rpartition(":")
+    return (family(declared[prefix]), local) if prefix in declared else None
+
+
 def customer_members(raw: bytes, name: str) -> dict[str, Any] | None:
-    """The customers a document tags with a share of revenue or receivables: each member of the major-customers axis,
-    with the benchmarks its shares are of. None for a document with no Inline XBRL facts."""
+    """The customers a document tags with a share of revenue or receivables: each member of a major-customers axis,
+    with the benchmarks its shares are of. None for a document with no Inline XBRL facts.
+
+    Concepts and axes are matched by namespace and local name, so a filer's choice of prefix does not matter."""
     found = rows(raw, name)
     if not found:
         return None
+    declared = namespaces(decode(without_delivery_script(raw)[0])[0])
     members: dict[str, set[str]] = {}
     for row in found:
-        if (row["concept"] or "").split(":")[-1] != CONCENTRATION or CUSTOMER_AXIS not in row["dimensions"]:
+        concept = expanded(row["concept"] or "", declared)
+        if concept not in CONCENTRATION:
             continue
-        benchmark = row["dimensions"].get(BENCHMARK_AXIS, "").split(":")[-1].removesuffix("Member")
-        members.setdefault(row["dimensions"][CUSTOMER_AXIS], set()).add(benchmark or "unstated")
+        axes = {expanded(axis, declared): member for axis, member in row["dimensions"].items()}
+        member = next((axes[axis] for axis in CUSTOMER_AXES if axis in axes), None)
+        if member is None:
+            continue
+        benchmark = axes.get(BENCHMARK_AXIS, "").split(":")[-1].removesuffix("Member")
+        members.setdefault(member, set()).add(benchmark or CONCENTRATION[concept] or "unstated")
     return {"customer_members": {member: sorted(benchmarks) for member, benchmarks in sorted(members.items())}}
 
 
