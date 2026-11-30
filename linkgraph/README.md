@@ -76,7 +76,8 @@ The model for search by meaning is installed with
 ## Fixed identifiers
 
 The index name (`source_index_v2`), the passage ruleset (`passages_v1`), the join mappers, the fact identity scheme
-(`fact_v1`), role tokens and `narrative_id` must not change, because they feed digests and stored identifiers. A
+(`fact_v1`), role tokens and `narrative_id` must not change, because they feed digests and stored identifiers. The entity check's ruleset moved from `entity_v1` to `entity_v2` on 1 December 2026, when its legal forms came from
+the ISO 20275 list; its stored outcomes under `entity_v1` stay as they were. A
 `narrative_id` is now a passage id of `passages_v1` on `source_index_v2`. Every graph and sheet made before
 28 November 2026 holds ids of `narrative_v3`. The `passage_map_*.json` files map those to passages of `source_index_v1`,
 and `benchmarks/parsing/passage_map.py` maps v1's to the current ones (`../PARSER_PLAN.md`).
