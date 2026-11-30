@@ -7,10 +7,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from linkgraph.annotation import runbook
 from linkgraph.annotation.runbook import (COMPARE, CORPUS, EXPORT, FETCH, HYBRID, LLM_ARM, LOAD, PATTERNS, RESOLVE,
-                                          RESOLUTION, RUNS, SURVEY, VERIFY, VERIFY_CORPUS, survey_problems)
+                                          LATE_START, RESOLUTION, RUNS, SURVEY, VERIFY, VERIFY_CORPUS, cutoffs, filing_years,
+                                          survey_problems)
 
 AGENT = {"SEC_USER_AGENT": "Test Runner test@example.com"}
 MODEL = ["--model", "openrouter:test/model", "--budget", "1", "--price-as", "claude-haiku-5-5"]
@@ -79,6 +81,10 @@ class RunbookTest(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
+        # No manifest is written here, so the views fall back to the study window; pin it so ORDER holds in any year.
+        patch = mock.patch.object(runbook, "all_years", return_value=(2009, 2025))
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def run_book(self, argv, runner, environ=AGENT):
         out = io.StringIO()
@@ -183,6 +189,47 @@ class RunbookTest(unittest.TestCase):
         self.assertEqual(survey_problems({**ROW, "first_year": 2021}), ["short history: first 10-K in 2021"])
         self.assertEqual(survey_problems({**ROW, "first_year": None, "html_ten_ks": 0}),
                          ["no HTML 10-K", "short history: first 10-K in None"])
+
+    def test_a_registrant_is_late_seven_years_into_the_study(self):
+        self.assertEqual(LATE_START, 2016)
+        self.assertEqual(survey_problems({**ROW, "first_year": 2016}), [])
+        self.assertEqual(survey_problems({**ROW, "first_year": 2017}), ["short history: first 10-K in 2017"])
+
+    def test_cutoffs_every_five_years_after_five_years_of_filings(self):
+        self.assertEqual(cutoffs(2009, 2025), ["2015-01-01", "2020-01-01", "2025-01-01"])
+        self.assertEqual(cutoffs(2009, 2024), ["2015-01-01", "2020-01-01", "2025-01-01"])
+        self.assertEqual(cutoffs(2009, 2023), ["2015-01-01", "2020-01-01"])
+        self.assertEqual(cutoffs(2009, 2029), ["2015-01-01", "2020-01-01", "2025-01-01", "2030-01-01"])
+        self.assertEqual(cutoffs(2010, 2025), ["2015-01-01", "2020-01-01", "2025-01-01"])
+        self.assertEqual(cutoffs(2011, 2014), [])
+
+    def test_filing_years_come_from_the_fetched_filings_of_the_manifest(self):
+        manifest = self.root / "manifest.json"
+        self.assertEqual(filing_years(manifest), (2009, 2025))
+        manifest.write_text(json.dumps({"slots": {}}))
+        self.assertEqual(filing_years(manifest), (2009, 2025))
+        manifest.write_text(json.dumps({"slots": {
+            "a_2011": {"status": "ok", "filing_date": "2011-02-01"}, "a_2027": {"status": "ok", "filing_date": "2027-03-01"},
+            "a_2008": {"status": "failed", "filing_date": "2008-03-01"}}}))
+        self.assertEqual(filing_years(manifest), (2011, 2027))
+
+    def test_the_recorded_all_years_views_keep_their_names(self):
+        manifest = Path(runbook.__file__).with_name(runbook.ALL_MANIFEST_NAME)
+        if not manifest.exists():
+            self.skipTest(f"{manifest} is not fetched")
+        self.assertEqual(cutoffs(*filing_years(manifest))[:3], ["2015-01-01", "2020-01-01", "2025-01-01"])
+
+    def test_the_views_follow_the_manifest_the_run_fetched(self):
+        manifest = self.root / runbook.ANNOTATION / runbook.ALL_MANIFEST_NAME
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(json.dumps({"slots": {"a_2009": {"status": "ok", "filing_date": "2009-02-01"},
+                                                  "a_2030": {"status": "ok", "filing_date": "2030-02-01"}}}))
+        (manifest.parent / runbook.ALL_LINKS).write_text("{}")
+        fake = FakeRunner(self.root)
+        code, out = self.run_book(["resolve"], fake)
+        self.assertEqual(code, 0, out)
+        self.assertEqual([flag(args, "--cutoff") for module, args in fake.calls if module == EXPORT],
+                         ["2015-01-01", "2020-01-01", "2025-01-01", "2030-01-01"])
 
     def test_models_refuses_to_start_without_a_model_and_budget(self):
         for argv in (["models"], ["models", "--model", "m"], ["models", "--budget", "1"], ["all", "--budget", "1"],

@@ -35,7 +35,7 @@ from pathlib import Path
 
 from ..core.env import PROJECT_ROOT
 from ..llm.model import PROFILES, ModelConfigError, resolve
-from .fetch_semis import ALL_MANIFEST_NAME, PROTOTYPE_SURVEY_NAME
+from .fetch_semis import ALL_MANIFEST_NAME, PROTOTYPE_SURVEY_NAME, STUDY_START, all_years
 
 ANNOTATION = Path("linkgraph/annotation")
 LABELS = ANNOTATION / "labels"
@@ -44,7 +44,7 @@ GRAPH = ANNOTATION / "graph"
 SURVEY = ANNOTATION / PROTOTYPE_SURVEY_NAME
 ALL_LINKS = "semis_all_links.json"
 DB = GRAPH / "semis_all.sqlite"
-CUTOFFS = ("2015-01-01", "2020-01-01", "2025-01-01")
+CUTOFF_STEP = 5
 RESOLUTION = LABELS / "resolution_dev.csv"
 # The fresh holdout runs before it is labelled: the arms read each row's text, never its labels, so their predictions
 # stay unbiased and are scored once the labels are in.
@@ -67,9 +67,9 @@ LOAD = "linkgraph.store.load"
 EXPORT = "linkgraph.store.export"
 PATTERNS = "linkgraph.extract.pattern_speed"
 
-# The study period starts in 2009, so a registrant whose first 10-K came after 2016 is either young or a newer registrant
+# A registrant whose first 10-K came more than seven years into the study period is either young or a newer registrant
 # that took over the ticker; either way the owner looks before fetching it.
-LATE_START = 2016
+LATE_START = STUDY_START + 7
 PREDICTIONS = re.compile(r"[Pp]redictions: (.+)$", re.MULTILINE)       # "Verified predictions:" from verify
 STOPPED = re.compile(r"^Stopped before .*$", re.MULTILINE)
 FAILED = re.compile(r"\b(\d+) failed\b")
@@ -112,6 +112,22 @@ def survey_problems(row: dict) -> list[str]:
     if row.get("first_year") is None or row["first_year"] > LATE_START:
         problems.append(f"short history: first 10-K in {row.get('first_year')}")
     return problems
+
+
+def cutoffs(first_year: int, last_year: int) -> list[str]:
+    """1 January of each year divisible by CUTOFF_STEP that has at least CUTOFF_STEP filing years before it and is no later
+    than the year after the last filing: 2015, 2020 and 2025 for filings of 2009-2025."""
+    return [f"{year}-01-01" for year in range(first_year + CUTOFF_STEP, last_year + 2) if year % CUTOFF_STEP == 0]
+
+
+def filing_years(manifest: Path) -> tuple[int, int]:
+    """The first and last filing years of the manifest's fetched filings, or all_years() before any are fetched (a dry
+    run, or a stage run before sec)."""
+    if not manifest.exists():
+        return all_years()
+    slots = json.loads(manifest.read_text(encoding="utf-8")).get("slots", {}).values()
+    years = [int(entry["filing_date"][:4]) for entry in slots if entry.get("status") == "ok" and entry.get("filing_date")]
+    return (min(years), max(years)) if years else all_years()
 
 
 def partial_warnings(output: str) -> list[str]:
@@ -283,7 +299,7 @@ class Runbook:
         verdicts = self.verdicts()
         self.command(LOAD, "--db", DB, "--links", ANNOTATION / ALL_LINKS, "--manifest", ANNOTATION / ALL_MANIFEST_NAME,
                      "--replace", *(["--verdicts", *verdicts] if verdicts else []), outputs=(DB,))
-        for cutoff in CUTOFFS:
+        for cutoff in cutoffs(*filing_years(self.root / ANNOTATION / ALL_MANIFEST_NAME)):
             out = GRAPH / f"semis_all_{cutoff}.gexf"
             self.command(EXPORT, "--db", DB, "--cutoff", cutoff, "--out", out, outputs=(out,))
             # With one run there is one reading to show; with several, which to filter by is the owner's choice.

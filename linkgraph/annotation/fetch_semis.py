@@ -3,7 +3,7 @@
     python3 -m linkgraph.annotation.fetch_semis --survey     # each anchor's 10-K history; writes semis_survey.json
     python3 -m linkgraph.annotation.fetch_semis              # fetch or resume; pins in semis_manifest.json
     python3 -m linkgraph.annotation.fetch_semis --verify     # re-hash local bytes, no network
-    python3 -m linkgraph.annotation.fetch_semis --all-years [--set prototype]   # every 10-K of 2009-2025; semis_all_manifest.json
+    python3 -m linkgraph.annotation.fetch_semis --all-years [--set prototype]   # every 10-K from 2009 to this year; semis_all_manifest.json
     python3 -m linkgraph.annotation.fetch_semis --verify --all-years
     python3 -m linkgraph.annotation.fetch_semis --survey --set prototype       # writes semis_prototype_survey.json
 
@@ -22,6 +22,7 @@ import re
 import sys
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -40,8 +41,13 @@ TEXT_NAME = re.compile(r".*\.txt", re.IGNORECASE)
 # a firm that stopped filing also takes its last 10-K, so exits are in the corpus.
 TARGET_YEARS = (2014, 2019, 2024)
 YEAR_SLACK = 1
-# The all-years mode: every original 10-K and 10-KT filed in these calendar years, inclusive.
-ALL_YEARS = (2009, 2025)
+STUDY_START = 2009
+
+
+def all_years(today: date | None = None) -> tuple[int, int]:
+    """The calendar years, inclusive, whose original 10-Ks and 10-KTs the all-years mode fetches: the study start to the
+    current year, so a new filing joins the next fetch. The manifest pins what a run fetched."""
+    return STUDY_START, (today or date.today()).year
 
 
 @dataclass(frozen=True)
@@ -192,8 +198,9 @@ def choose_filings(ten_ks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(chosen.values(), key=lambda f: f["filing_date"])
 
 
-def select_all_years(ten_ks: list[dict[str, Any]], years: tuple[int, int] = ALL_YEARS) -> list[dict[str, Any]]:
-    """Every original 10-K with an HTML primary document filed in the years, oldest first."""
+def select_all_years(ten_ks: list[dict[str, Any]], years: tuple[int, int] | None = None) -> list[dict[str, Any]]:
+    """Every original 10-K with an HTML primary document filed in the years (by default all_years()), oldest first."""
+    years = years or all_years()
     return sorted((f for f in ten_ks if not f.get("is_amendment") and HTML_NAME.fullmatch(f["primary_document"])
                    and years[0] <= int(f["filing_date"][:4]) <= years[1]),
                   key=lambda f: (f["filing_date"], f["accession"]))
@@ -297,7 +304,7 @@ def fetch(root: Path) -> int:
 
 
 def fetch_all_years(root: Path, anchors: tuple[Anchor, ...] = ANCHORS) -> int:
-    """Every 10-K and 10-KT of ALL_YEARS for each anchor, pinned in ALL_MANIFEST_NAME. Each run lists the anchor's filings again, so a
+    """Every 10-K and 10-KT of all_years() for each anchor, pinned in ALL_MANIFEST_NAME. Each run lists the anchor's filings again, so a
     filing that failed, or one filed since, is picked up; a filing pinned in either manifest keeps its slot and its pins."""
     sampled = {e["accession"]: e for e in _load_manifest(root)["slots"].values() if e.get("status") == "ok"}
     manifest = _load_manifest(root, ALL_MANIFEST_NAME)
@@ -378,7 +385,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--survey", action="store_true", help="list each anchor's 10-K history; fetches no documents")
     mode.add_argument("--verify", action="store_true", help="re-hash local bytes against the manifest; no network")
     parser.add_argument("--all-years", action="store_true",
-                        help=f"every 10-K filed {ALL_YEARS[0]}-{ALL_YEARS[1]}, in {ALL_MANIFEST_NAME}; with --verify, check that manifest")
+                        help=f"every 10-K filed from {STUDY_START} to this year, in {ALL_MANIFEST_NAME}; with --verify, check that manifest")
     parser.add_argument("--set", choices=sorted(ANCHOR_SETS), default="core",
                         help="anchor set for --survey and --all-years; prototype is unverified until surveyed")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent)

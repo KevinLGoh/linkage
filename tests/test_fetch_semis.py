@@ -6,12 +6,13 @@ import json
 import shutil
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
 from linkgraph.annotation import fetch_corpus, fetch_semis
 from linkgraph.annotation.fetch_semis import (ALL_MANIFEST_NAME, ANCHORS, MANIFEST_NAME, PROTOTYPE_ANCHORS, Anchor,
-                                              assign_slots, select_all_years)
+                                              all_years, assign_slots, select_all_years)
 
 
 def filing(date, accession=None, document="x10k.htm", amendment=False):
@@ -24,8 +25,18 @@ class SelectionTest(unittest.TestCase):
     def test_original_html_ten_ks_of_the_window_oldest_first(self):
         chosen = select_all_years([filing("2026-02-01"), filing("2024-02-01"), filing("2008-12-30"), filing("2009-01-05"),
                                    filing("2025-12-31"), filing("2015-03-01", document="x10k.txt"),
-                                   filing("2016-03-01", amendment=True), filing("2017-03-01", document="X10K.HTML")])
+                                   filing("2016-03-01", amendment=True), filing("2017-03-01", document="X10K.HTML")],
+                                  years=(2009, 2025))
         self.assertEqual([f["filing_date"] for f in chosen], ["2009-01-05", "2017-03-01", "2024-02-01", "2025-12-31"])
+
+    def test_the_window_runs_from_the_study_start_to_the_current_year(self):
+        self.assertEqual(all_years(date(2026, 1, 2)), (2009, 2026))
+        self.assertEqual(all_years(date(2031, 12, 31)), (2009, 2031))
+        self.assertEqual(all_years()[1], date.today().year)
+
+    def test_by_default_a_filing_of_the_current_year_is_selected(self):
+        this_year = f"{date.today().year}-01-02"
+        self.assertEqual([f["filing_date"] for f in select_all_years([filing("2008-12-30"), filing(this_year)])], [this_year])
 
 
 class LockTest(unittest.TestCase):
