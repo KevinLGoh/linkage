@@ -32,7 +32,8 @@ from ..parsing.passages import RULESET
 from .check_truth import document_text, squeeze
 from ..store.temporal import EASTERN, available_from_acceptance
 from .fetch_semis import MANIFEST_NAME
-from .measure_semis import named_member, xbrl_customers
+from .measure_semis import xbrl_customers
+from . import xbrl_members
 from .relations_sheet import ROW_SEPARATOR, _flat, business, frame_of, fresh_businesses, holdout_businesses, rules_sha256
 
 LINKS_NAME = "semis_links.json"
@@ -41,12 +42,6 @@ LINKS_NAME = "semis_links.json"
 RESULT_SHAPE = "cited_passages_v1"
 # One request reads about this many passage tokens when a whole filing is sent in pieces.
 CHUNK_TOKENS = 8000
-
-
-def member_name(member: str) -> str:
-    """'crus:LuxsharePrecisionMember' to 'Luxshare Precision'; 'amat:SamsungElectronicsCo.Ltd.Member' to 'Samsung Electronics Co. Ltd.'"""
-    local = member.split(":")[-1].removesuffix("Member")
-    return re.sub(r"(?<=[a-z.])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", local).strip()
 
 
 def passage_key(source: str, narrative_id: str) -> str:
@@ -97,10 +92,11 @@ def filing_links(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
              for (p, c, source), ok in zip(found, verified)]
     passages = cited_passages(found, tables)
     xbrl = xbrl_customers(raw, primary["name"])
-    for member, bases in ((xbrl or {}).get("customer_members", {})).items():
-        if named_member(member):
-            links.append({**common, "counterparty": member_name(member), "role": "customer", "status": "current",
-                          "exposure": "% " + "/".join(bases), "quote": member, "narrative_id": "", "source": "xbrl", "source_check": True})
+    # A member links only once a model has judged its name (xbrl_members --judge); until then it is counted as awaiting.
+    customers, members = xbrl_members.customer_links(root, entry, (xbrl or {}).get("customer_members", {}))
+    for name, member, bases in customers:
+        links.append({**common, "counterparty": name, "role": "customer", "status": "current",
+                      "exposure": "% " + "/".join(bases), "quote": member, "narrative_id": "", "source": "xbrl", "source_check": True})
     for exhibit in entry["documents"][1:]:
         ex_raw = (root / exhibit["path"]).read_bytes()
         ex_text = document_text(ex_raw)
@@ -123,6 +119,7 @@ def filing_links(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
     }
     checked = validate.validate(read, "10-K", date.fromisoformat(entry["filing_date"]) if entry.get("filing_date") else None)
     return {"links": links, "passages": passages, "economics": economics, "inline_xbrl": xbrl is not None,
+            "xbrl_members": {"label_linkbase": bool(entry.get("label_linkbase")), **dict(sorted(members.items()))},
             "validation": {"validator": checked.validator, "status": checked.status,
                            "findings": dict(Counter(finding.code for finding in checked.findings)), "notes": list(read.notes)}}
 

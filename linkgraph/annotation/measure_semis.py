@@ -39,6 +39,7 @@ NOT_A_NAME = {
     "december", "oem", "oems", "odm", "odms", "segment", "product", "products", "it", "they", "which", "none", "top", "largest",
     "ten", "five", "direct", "end", "major", "significant", "certain", "inventory", "accounts", "receivable", "receivables",
 }
+# Kept only to reproduce the Phase 0 coverage record (FEASIBILITY §4's "9 of 25"); graph links judge members in xbrl_members.
 ANONYMOUS_MEMBER = re.compile(r"(?:Major|Top|Largest|Second|Undisclosed|Total|One|Two|Three|Four|Five|Ten)*"
                               r"(?:Customers?|Compan(?:y|ies))", re.IGNORECASE)
 EXHIBIT_TITLE = re.compile(r"(?:ex-?\s?\d|exhibit\b|(?:list of )?(?:significant )?subsidiaries\b|name\b|jurisdiction\b|"
