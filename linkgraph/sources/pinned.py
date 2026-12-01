@@ -54,6 +54,11 @@ def record(folder: Path, name: str, raw: bytes, url: str, *, repin: bool = False
     return entry
 
 
+def entry(folder: Path, name: str) -> dict[str, Any] | None:
+    """The manifest entry of a pinned file, or None when it has none."""
+    return _manifest(folder).get(name)
+
+
 def read(path: Path) -> bytes:
     """The bytes of a pinned file.
 

@@ -271,6 +271,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--db", type=Path, required=True, help="a built graph, opened read-only")
     parser.add_argument("--out", type=Path, help="write every count as JSON here; nothing is written without it")
+    parser.add_argument("--ciks-out", type=Path, help="write every registrant a node maps to on some formation, one a line, "
+                        "as lse_prices and shares read them")
     args = parser.parse_args(argv)
     store = open_graph(args.db)
     nodes = name_nodes(store)
@@ -310,6 +312,10 @@ def main(argv: list[str] | None = None) -> int:
     for name, summary in summaries.items():
         print(f"{name}: median {summary['median']}, minimum {summary['minimum']}, maximum {summary['maximum']}; "
               f"{summary['months_under_power']} of {summary['months']} months under {POWER_FIRMS}")
+    if args.ciks_out:
+        held = sorted({security_id(cik) for cik in corpus}
+                      | {cik for node in nodes for day in formations if (cik := default.security_of(node, day))})
+        args.ciks_out.write_text("".join(cik + "\n" for cik in held), encoding="utf-8")
     if args.out:
         args.out.write_text(json.dumps({"resolution": resolution, "unsaved": unsaved, "summary": summaries,
                                         "months": {name: [{**asdict(row), "formation": row.formation.isoformat(),
