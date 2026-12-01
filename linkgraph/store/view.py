@@ -18,7 +18,10 @@ links. Each claim links to its own document on sec.gov with a text
 fragment that opens the filing at its quote (`fragments.py`), checked against the saved copy named in the manifests; the
 filings are read in `--jobs` processes. `--semantic` leaves out the assertions the stored semantic check denies, as in
 the Gephi export. The page's data and behaviour load nothing from the network;
-its display headings use Saira from Google Fonts when available and otherwise fall back to the system sans serif."""
+its display headings use Saira from Google Fonts when available and otherwise fall back to the system sans serif.
+
+The page itself is a React app in `frontend/`, built once to a single HTML file with `npm install && npm run build`
+there; this module fills that file's title and data and needs no Node to do so."""
 
 from __future__ import annotations
 
@@ -39,7 +42,8 @@ from .export import PROSE_TYPES, Edge, chosen_semantic, edges, industries, label
 from .load import ANNOTATION, DEFAULT_DB
 from .temporal import STALE_AFTER, Semantic, Store
 
-PAGE = Path(__file__).resolve().parents[2] / "frontend"
+FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
+BUILT = FRONTEND / "dist" / "index.html"
 DEFAULT_MANIFESTS = (ANNOTATION / "semis_manifest.json", ANNOTATION / "semis_all_manifest.json")
 COMMUNITY_TYPES = SUPPLY_TYPES
 # Reading each filing's HTML is the slow part; it is CPU-bound, so it runs in processes.
@@ -264,30 +268,40 @@ def _chunks(items: list[int], size: int) -> Iterable[list[int]]:
         yield items[start:start + size]
 
 
-def page(data: dict[str, Any], title: str) -> str:
-    """The template with its styles, script and data inlined. Every `<` in the data is written as `\\u003c`, so no quote
-    from a filing can close or comment out the script element that holds it."""
-    template = (PAGE / "index.html").read_text(encoding="utf-8")
+def unbuilt(template: Path) -> str:
+    return f"{template} not found; build the viewer with `npm install && npm run build` in {FRONTEND}"
+
+
+def page(data: dict[str, Any], title: str, template: Path = BUILT) -> str:
+    """The built viewer with its title and data filled in. Every `<` in the data is written as `\\u003c`, so no quote
+    from a filing can close or comment out the script element that holds it.
+
+    Raises:
+        FileNotFoundError: the viewer has not been built.
+        ValueError: the template does not hold each marker exactly once.
+    """
+    if not template.exists():
+        raise FileNotFoundError(unbuilt(template))
+    html = template.read_text(encoding="utf-8")
     encoded = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    parts = {"/*STYLES*/": (PAGE / "styles.css").read_text(encoding="utf-8"),
-             "/*GRAPH*/": (PAGE / "graph.js").read_text(encoding="utf-8"),
-             "/*SCRIPT*/": (PAGE / "app.js").read_text(encoding="utf-8"),
-             "/*DATA*/": encoded, "<!--TITLE-->": title.replace("&", "&amp;").replace("<", "&lt;")}
+    # The data goes in first: with every `<` escaped it cannot hold the title marker, while a title could hold `/*DATA*/`.
+    parts = {"/*DATA*/": encoded, "<!--TITLE-->": title.replace("&", "&amp;").replace("<", "&lt;")}
+    for marker in parts:
+        if html.count(marker) != 1:
+            raise ValueError(f"{template} holds {marker} {html.count(marker)} times, not once")
     for marker, text in parts.items():
-        if marker not in template:
-            raise ValueError(f"viewer template lacks {marker}")
-        template = template.replace(marker, text, 1)
-    return template
+        html = html.replace(marker, text, 1)
+    return html
 
 
 def write(store: Store, cutoffs: list[datetime], out: Path, include_owns: bool = False, method: str = "auto",
           documents: dict[str, dict[str, Any]] | None = None, title: str = "Company links", jobs: int = 1,
           semantic: Semantic | None = None, industry: Callable[[datetime], Mapping[str, tuple[str, str]]] | None = None,
-          peel: bool = True) -> dict[str, Any]:
+          peel: bool = True, template: Path = BUILT) -> dict[str, Any]:
     data = payload(store, cutoffs, include_owns, method, documents, jobs, semantic, industry, peel)
     data["title"] = title
     data["generated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    out.write_text(page(data, title), encoding="utf-8")
+    out.write_text(page(data, title, template), encoding="utf-8")
     return data
 
 
@@ -313,6 +327,9 @@ def main(argv: list[str] | None = None) -> int:
     if not args.db.exists():
         print(f"{args.db} not found; build it with python -m linkgraph.store.load", file=sys.stderr)
         return 1
+    if not BUILT.exists():
+        print(unbuilt(BUILT), file=sys.stderr)
+        return 1
     store = Store(str(args.db))
     semantic = chosen_semantic(store, args.semantic) if args.semantic is not None else None
     cutoffs = [parse_cutoff(text) for text in args.cutoffs] if args.cutoffs else default_cutoffs(store)
@@ -323,7 +340,7 @@ def main(argv: list[str] | None = None) -> int:
     master, submissions = company_master.load(), company_master.submission_histories()
     data = write(store, cutoffs, out, args.include_owns, args.communities, filings(args.manifest),
                  f"Company links · {args.db.stem}", args.jobs, semantic, lambda at: industries(master, submissions, at),
-                 not args.whole_graph)
+                 not args.whole_graph, BUILT)
     for snapshot in data["snapshots"]:
         print(f"{snapshot['cutoff'][:10]}: {len(snapshot['nodes'])} nodes, {len(snapshot['edges'])} edges, "
               f"communities by {snapshot['communities_by']}")

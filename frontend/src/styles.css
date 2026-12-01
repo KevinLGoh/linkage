@@ -21,7 +21,7 @@
 }
 
 * { box-sizing: border-box; }
-html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 body { background: var(--canvas); color: var(--ink); }
 button, input, select { font: inherit; }
 button, select { cursor: pointer; }
@@ -130,7 +130,7 @@ kbd { color: var(--dim); border: 1px solid var(--line); border-radius: 4px; padd
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* Two range inputs share one track. Only their thumbs take the pointer, so either handle can be dragged; a press on the
-   bare track moves the nearer handle (app.js). Thumbs are 16px, so a value's centre runs from 8px to the width less 8px. */
+   bare track moves the nearer handle (Timeline.tsx). Thumbs are 16px, so a value's centre runs from 8px to the width less 8px. */
 .slider { --thumb: 16px; position: relative; height: 24px; margin: 4px 0 2px; cursor: pointer; }
 .slider::before { content: ""; position: absolute; left: calc(var(--thumb) / 2); right: calc(var(--thumb) / 2); top: 11px; height: 2px; border-radius: 2px; background: rgba(255,255,255,.12); }
 .slider-fill { position: absolute; top: 11px; height: 2px; border-radius: 2px; background: var(--accent); }

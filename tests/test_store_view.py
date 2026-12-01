@@ -9,11 +9,16 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 from linkgraph.store import Store
 from linkgraph.store.temporal import STALE_AFTER, Provenance
-from linkgraph.store.view import _carry_colours, _lineage, default_cutoffs, filings, main, page, payload
+from linkgraph.store.view import BUILT, _carry_colours, _lineage, default_cutoffs, filings, main, page, payload
 
+FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
+# The built viewer's shape, so these tests run without Node or a build.
+TEMPLATE = Path(__file__).resolve().parent / "fixtures" / "viewer_page.html"
+MARKERS = ("/*DATA*/", "<!--TITLE-->")
 INGESTED = datetime(2026, 11, 27, tzinfo=timezone.utc)
 
 
@@ -220,7 +225,7 @@ class PageTest(Built):
     def test_filing_text_cannot_close_the_data_script(self):
         hostile = self.store.relationship("name:evil", "business:nvidia", "supplies_to")
         self.claim(hostile, "nvidia_2014", "</script><script>alert(1)</script><!-- x", "supplier", "Evil")
-        html = page(self.build(), "Company links <test>")
+        html = page(self.build(), "Company links <test>", TEMPLATE)
         self.assertNotIn("alert(1)</script>", html)
         self.assertIn("<title>Company links &lt;test></title>", html)
         data = re.search(r'<script id="graph-data" type="application/json">(.*?)</script>', html, re.S).group(1)
@@ -229,14 +234,35 @@ class PageTest(Built):
 
     def test_the_stale_window_comes_from_the_store(self):
         self.assertEqual(self.build()["stale_after_days"], STALE_AFTER.days)
-        script = (Path(__file__).resolve().parent.parent / "frontend" / "app.js").read_text(encoding="utf-8")
-        self.assertIn("DATA.stale_after_days", script)
-        self.assertNotIn(str(STALE_AFTER.days), script)
+        sources = {path: path.read_text(encoding="utf-8") for path in (FRONTEND / "src").rglob("*") if path.is_file()}
+        self.assertTrue(any("stale_after_days" in text for text in sources.values()))
+        self.assertEqual([path for path, text in sources.items() if str(STALE_AFTER.days) in text], [])
 
     def test_every_marker_is_filled(self):
-        html = page(self.build(), "t")
-        for marker in ("/*STYLES*/", "/*GRAPH*/", "/*SCRIPT*/", "/*DATA*/", "<!--TITLE-->"):
+        html = page(self.build(), "t", TEMPLATE)
+        for marker in MARKERS:
             self.assertNotIn(marker, html)
+
+    def test_a_marker_missing_or_repeated_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for text in (TEMPLATE.read_text().replace("<!--TITLE-->", ""), TEMPLATE.read_text() + "/*DATA*/"):
+                broken = Path(folder) / "page.html"
+                broken.write_text(text)
+                with self.assertRaises(ValueError):
+                    page(self.build(), "t", broken)
+
+    def test_an_unbuilt_viewer_says_how_to_build_it(self):
+        with self.assertRaises(FileNotFoundError) as raised:
+            page(self.build(), "t", FRONTEND / "dist" / "missing.html")
+        self.assertIn("npm install && npm run build", str(raised.exception))
+
+    @unittest.skipUnless(BUILT.exists(), "the viewer is not built; run npm run build in frontend/")
+    def test_the_built_viewer_holds_each_marker_once(self):
+        html = BUILT.read_text(encoding="utf-8")
+        for marker in MARKERS:
+            self.assertEqual(html.count(marker), 1, marker)
+        self.assertIn('<script id="graph-data" type="application/json">/*DATA*/</script>', html)
+        self.assertIn("<title><!--TITLE--></title>", html)
 
 
 class CommandTest(Built):
@@ -262,7 +288,7 @@ class CommandTest(Built):
             on_disk = sqlite3.connect(db)
             self.store.db.backup(on_disk)
             on_disk.close()
-            with redirect_stdout(io.StringIO()) as printed:
+            with redirect_stdout(io.StringIO()) as printed, mock.patch("linkgraph.store.view.BUILT", TEMPLATE):
                 self.assertEqual(main(["--db", str(db), "--communities", "louvain", "--manifest"]), 0)
             out = Path(folder) / "graph_view.html"
             self.assertTrue(out.exists())

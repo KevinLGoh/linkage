@@ -6,77 +6,11 @@
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#0f0f11">
   <title><!--TITLE--></title>
-  <style>/*STYLES*/</style>
 </head>
 <body>
-  <main class="app-shell">
-    <section class="graph-shell" aria-label="Company link network">
-      <header class="topbar">
-        <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-          <span><b>Company links</b><small id="brand-sub">Point-in-time network</small></span></div>
-        <div class="controls">
-          <label class="search-control">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.35-4.35m2.35-5.65a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z"/></svg>
-            <input id="search" type="search" placeholder="Find a company…" autocomplete="off" aria-label="Find a company">
-            <span id="search-count" class="search-count"></span><kbd id="search-key">/</kbd>
-          </label>
-          <label class="select-control"><span>Status</span>
-            <select id="status" aria-label="Filter by status">
-              <option value="">All statuses</option>
-              <option value="active">Active only</option>
-              <option value="active stale">Active and stale</option>
-              <option value="ended conflicted">Ended or conflicted</option>
-            </select></label>
-        </div>
-        <div class="type-toggles" id="types" role="group" aria-label="Relationship types"></div>
-      </header>
-      <canvas id="graph" class="graph-canvas" aria-label="Company link network. Hover a company or link to read it; click to pin."></canvas>
-      <div class="graph-toolbar" aria-label="Graph controls">
-        <button type="button" id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
-        <button type="button" id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
-        <button type="button" id="fit" title="Fit graph" aria-label="Fit graph"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg></button>
-      </div>
-      <div class="legend" id="legend" aria-hidden="true"></div>
-      <div class="timeline">
-        <button type="button" id="play" class="play" aria-label="Play the filings a year at a time" title="Play the filings a year at a time"><span></span></button>
-        <div class="timeline-track">
-          <div class="timeline-head"><label class="eyebrow" id="cutoff-eyebrow" for="years-from">Filed in</label>
-            <span class="years" id="years" role="group" aria-label="Filing years" aria-describedby="years-help years-error"
-              title="Type four-digit years, then press Enter">
-              <input id="years-from" class="year" type="text" inputmode="numeric" maxlength="4" autocomplete="off" spellcheck="false" aria-label="First filing year">
-              <span class="dash" id="years-dash" aria-hidden="true">–</span>
-              <input id="years-to" class="year" type="text" inputmode="numeric" maxlength="4" autocomplete="off" spellcheck="false" aria-label="Last filing year">
-            </span>
-            <span id="cutoff-counts" class="cutoff-counts"></span>
-            <div class="mode" role="group" aria-label="Choose by">
-              <button type="button" id="mode-single" aria-pressed="false">Single year</button>
-              <button type="button" id="mode-range" aria-pressed="true">Year range</button>
-            </div>
-            <span id="years-error" class="years-error" role="alert" hidden></span>
-            <span id="years-help" class="visually-hidden">Type four-digit years, then press Enter.</span></div>
-          <div class="slider" id="slider">
-            <div class="slider-fill" id="slider-fill"></div>
-            <input id="cutoff-from" type="range" min="0" max="0" step="1" value="0" aria-label="First filing year">
-            <input id="cutoff" type="range" min="0" max="0" step="1" value="0" aria-label="Last filing year">
-          </div>
-          <div class="ticks" id="ticks" aria-hidden="true"></div>
-        </div>
-      </div>
-      <div class="empty-state" id="empty" hidden><h2>Nothing to show.</h2><p id="empty-text"></p></div>
-    </section>
-    <aside class="inspector" id="inspector" aria-live="polite">
-      <div class="inspector-top"><div><span class="eyebrow" id="eyebrow">Graph guide</span><span class="status-dot" id="pin-state" hidden></span></div>
-        <button class="icon-button" type="button" id="unpin" title="Clear pinned item" aria-label="Clear pinned item" hidden>×</button></div>
-      <div id="panel" class="panel"></div>
-      <footer class="stats" id="stats"></footer>
-    </aside>
-  </main>
+  <div id="root"></div>
   <noscript>This view needs JavaScript to draw the network.</noscript>
   <script id="graph-data" type="application/json">/*DATA*/</script>
-  <script>"use strict";
-(() => {
-/*GRAPH*/
-/*SCRIPT*/
-})();</script>
+  <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>
