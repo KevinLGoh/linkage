@@ -40,7 +40,7 @@ from . import master as company_master
 from .communities import PRESENT_STATUSES, SUPPLY_TYPES, describe, present_supply_pairs, supply_communities
 from .export import PROSE_TYPES, Edge, chosen_semantic, edges, industries, labels, parse_cutoff
 from .load import ANNOTATION, DEFAULT_DB
-from .temporal import STALE_AFTER, Semantic, Store
+from .temporal import STALE_AFTER, Semantic, Store, read_unnamed
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 BUILT = FRONTEND / "dist" / "index.html"
@@ -249,6 +249,10 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
             used_documents.add(row["document_id"])
     known = documents or {}
     failures = place_claims(claims, known, jobs)
+    # The record of unnamed customers and suppliers: the page lists, under each filer, those filed by the cutoff it shows.
+    unnamed = [{key: value for key, value in vars(found).items() if value is not None and key not in ("model", "prompt_version")}
+               for found in read_unnamed(store.db, semantic)]
+    used_documents.update(found["document_id"] for found in unnamed)
     docs = {}
     for row in store.db.execute("SELECT id, published_at, available_at FROM documents ORDER BY id"):
         if row["id"] in used_documents:
@@ -260,7 +264,7 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
     return {"types": sorted(t for t in types if include_owns or t != "owns"),
             "prose_types": list(PROSE_TYPES), "community_types": list(COMMUNITY_TYPES), "include_owns": include_owns,
             "snapshots": snapshots, "claims": {str(k): v for k, v in sorted(claims.items())}, "documents": docs,
-            "failures": failures, "semantic": list(semantic) if semantic else None, "stale_after_days": STALE_AFTER.days}
+            "failures": failures, "semantic": list(semantic) if semantic else None, "unnamed": unnamed, "stale_after_days": STALE_AFTER.days}
 
 
 def _chunks(items: list[int], size: int) -> Iterable[list[int]]:

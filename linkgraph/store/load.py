@@ -21,14 +21,17 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
+from ..annotation import short_forms
 from ..annotation.relations_sheet import business, rules_sha256
+from ..parsing.tree import decode
 from ..reference import legal_forms
 from ..reference.names import legal_form, same_firm, words
 from .master import STATE_SUFFIX, STILL_FILING_WITHIN, SUBMISSIONS, registrant_names
-from ..extract import verify
-from .temporal import CheckOutcome, Extraction, Provenance, Store, _iso, available_from_acceptance
+from ..extract import llm_arm, verify
+from .fragments import document_text
+from .temporal import CheckOutcome, Extraction, Provenance, Store, Unnamed, _iso, available_from_acceptance
 
 ANNOTATION = Path(__file__).resolve().parent.parent / "annotation"
 DEFAULT_DB = ANNOTATION / "graph" / "semis.sqlite"
@@ -172,7 +175,8 @@ class Resolver:
 
 
 def edge(link: dict[str, Any], issuer_node: str, counterparty_node: str) -> tuple[str, str, str]:
-    """(source, target, type): supplies_to runs from supplier to customer, owns from parent to subsidiary.
+    """(source, target, type): supplies_to runs from supplier to customer, owns from parent to subsidiary, whichever of the
+    two the filing's issuer is.
 
     competes_with and partners_with are symmetric in meaning but stored directed, from the filing's issuer (the firm that
     states the rivalry or partnership) to the counterparty it names. So A's filing naming B and B's filing naming A give
@@ -183,6 +187,8 @@ def edge(link: dict[str, Any], issuer_node: str, counterparty_node: str) -> tupl
         return counterparty_node, issuer_node, "supplies_to"
     if link["role"] == "subsidiary":
         return issuer_node, counterparty_node, "owns"
+    if link["role"] == "parent":
+        return counterparty_node, issuer_node, "owns"
     if link["role"] == "competitor":
         return issuer_node, counterparty_node, "competes_with"
     if link["role"] == "partner":
@@ -217,10 +223,19 @@ SEMANTIC_SOURCES = ("llm", "text", "table")
 FAILED = "failed"                   # verify.py's mark for a claim without a valid verdict
 
 
+def reported_unnamed(link: Mapping[str, Any], verdict: Mapping[str, str] | None) -> bool:
+    """Whether a link is one firm the filing reports without naming, worth keeping as a record of its filer: the check
+    calls its counterparty an unnamed company, finds the link stated, and the filing gives a figure for it ("one customer
+    accounted for 13% of revenue"). A passing mention such as "our suppliers" carries no figure and is not kept."""
+    return bool(verdict) and verdict.get("kind") == verify.UNNAMED_COMPANY \
+        and verdict["verdict"] in (verify.SUPPORTED, verify.WRONG_STATUS) and any(c.isdigit() for c in link.get("exposure") or "")
+
+
 def semantic_outcome(link: Mapping[str, Any], verdict: Mapping[str, str] | None) -> tuple[str, tuple[str, ...]] | None:
     """The semantic check's outcome and reason codes for one stored link, or None for an Exhibit 21 line, which the check
     does not cover. Only `supported` passes; a corrected role or status is recorded, not applied. A claim the model gave no valid
-    verdict for, after every rerun asked again, is not_checked.
+    verdict for, after every rerun asked again, is not_checked. A counterparty the check calls anything but a named company
+    fails, whatever its verdict.
 
     Raises:
         ValueError: a text or table link has no verdict, or one the check could not give."""
@@ -240,7 +255,11 @@ def semantic_outcome(link: Mapping[str, Any], verdict: Mapping[str, str] | None)
     # From verify_v3 each verdict says which way goods or services go; earlier runs did not.
     if verdict.get("flow"):
         reasons += (f"flow {verdict['flow']}",)
-    return ("pass" if verdict["verdict"] == verify.SUPPORTED else "fail"), reasons
+    # From verify_v4 each verdict says whether the counterparty is a named company; only one that is can pass.
+    if verdict.get("kind"):
+        reasons += (f"kind {verdict['kind']}",)
+    named = verdict.get("kind", verify.COMPANY) == verify.COMPANY
+    return ("pass" if verdict["verdict"] == verify.SUPPORTED and named else "fail"), reasons
 
 
 def read_verdicts(path: Path, links_sha256: str) -> dict[str, Any]:
@@ -259,18 +278,25 @@ def read_verdicts(path: Path, links_sha256: str) -> dict[str, Any]:
 
 def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, str], ingested_at: datetime,
          submissions: Mapping[str, Mapping[str, Any]] | None = None, *, links_sha256: str | None = None,
-         verdicts: Sequence[Mapping[str, Any]] = ()) -> Counter[str]:
+         verdicts: Sequence[Mapping[str, Any]] = (),
+         definitions: Callable[[str], dict[tuple[str, ...], set[str]]] | None = None) -> Counter[str]:
     """Write one document per slot and one assertion per loadable link; returns counts of what was written and skipped.
     `slots` has the shape of semis_links.json, `acceptance` maps each slot to EDGAR's acceptanceDateTime (UTC), and
     `submissions` holds saved EDGAR submission histories by 10-digit CIK, for dated former names. Each assertion's ordinal
     is the link's position in its slot's list, counted before any skips. Each document also gets what extracted its links
     (`extraction_of`), with `links_sha256`, the hash of the link file read, and each LLM link the model and prompt version
     it carries, if any. For each of `verdicts`, complete verify_corpus runs as `read_verdicts` returns them, each stored
-    link also gets that run's semantic check outcome (`semantic_outcome`)."""
+    link also gets that run's semantic check outcome (`semantic_outcome`). With `definitions`, which gives the short forms
+    each slot's filing defines, a counterparty the filing names by a short form, or cuts short inside a long form it
+    defines, is named by that long form (`short_forms.expanded`), so "GF" and "GLOBALFOUNDRIES Inc." are one node. A short
+    form its own filing does not define takes the long form every earlier filing gives it, where those filed by then
+    all name one firm (`defined_before`). The name as written stays in the assertion."""
     resolver = Resolver(issuer_names(slots, acceptance, submissions))
+    earlier = defined_before(slots, acceptance, definitions) if definitions is not None else None
     at_load = extraction_at_load(slots, links_sha256)
     counts: Counter[str] = Counter()
     outcomes: list[CheckOutcome] = []
+    unnamed: list[Unnamed] = []
     for slot in sorted(slots):
         published = datetime.fromisoformat(acceptance[slot].replace("Z", "+00:00"))
         available = {link["available_at"] for link in slots[slot]["links"]}
@@ -282,13 +308,32 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
         store.record_extraction(slot, extraction, ingested_at)
         counts["documents"] += 1
         counts[f"extraction recorded at {extraction.recorded}"] += 1
+        for found in slots[slot].get("unnamed", []):
+            unnamed.append(Unnamed(slot, f"business:{business(found['anchor'])}", found["role"], found["label"], found["source"],
+                                   found["quote"], found.get("exposure") or None))
         for ordinal, link in enumerate(slots[slot]["links"]):
             kind = KIND.get(link["status"])
             if kind is None:
                 counts[f"skipped {link['status']}"] += 1
                 continue
             parent = business(link["anchor"])
-            counterparty = resolver.node(link["counterparty"], link["role"], parent, acceptance[slot])
+            # The extraction prompt's own word for a counterparty the passage does not name. It never makes a node, which
+            # would join every filer's unnamed customers into one; it is recorded only where a check run finds one firm
+            # the filing reports a figure for (`reported_unnamed`).
+            if link["counterparty"].strip().lower() == llm_arm.UNNAMED:
+                for run in verdicts:
+                    if reported_unnamed(link, run["verdicts"].get(slot, {}).get(str(ordinal))):
+                        unnamed.append(Unnamed(slot, f"business:{parent}", link["role"], link["quote"], link["source"],
+                                               link["quote"], link.get("exposure") or None, run["model"], run["prompt_version"]))
+                counts["skipped as named by no one"] += 1
+                continue
+            named = short_forms.before_aside(link["counterparty"])
+            if definitions is not None and earlier is not None and link["role"] != "subsidiary":
+                named = short_forms.expanded(named, definitions(slot))
+                if named == short_forms.before_aside(link["counterparty"]):
+                    named = short_forms.expanded(named, earlier(words(named), acceptance[slot]))
+                counts["named by a long form the filing defines"] += named != short_forms.before_aside(link["counterparty"])
+            counterparty = resolver.node(named, link["role"], parent, acceptance[slot])
             if counterparty is None:
                 counts["skipped unnamed"] += 1
                 continue
@@ -311,17 +356,52 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
                                                  model=run["model"], prompt_version=run["prompt_version"],
                                                  inputs_sha256=run["sha256"], checked_at=_iso(ingested_at)))
                     counts[f"semantic {run['model']} {judged[0]}"] += 1
+                if reported_unnamed(link, run["verdicts"].get(slot, {}).get(str(ordinal))):
+                    unnamed.append(Unnamed(slot, f"business:{parent}", link["role"], link["counterparty"], link["source"],
+                                           link["quote"], link.get("exposure") or None, run["model"], run["prompt_version"]))
             # The key names are those llm_arm.py writes into each cached answer.
             if link["source"] == "llm" and (link.get("model") or link.get("prompt_version")):
                 store.record_model(assertion, link.get("model") or None, link.get("prompt_version") or None)
                 counts["llm assertions with a model or prompt version"] += 1
     if outcomes:
         store.record_check_outcomes(outcomes)
+    if unnamed:
+        counts["unnamed counterparties recorded"] = store.record_unnamed(unnamed)
     counts["relationships"] = store.db.execute("SELECT COUNT(*) FROM relationships").fetchone()[0]
     counts["ambiguous names"] = sum(resolver.ambiguous.values())
     counts["names of another legal form"] = sum(resolver.other_form.values())
     store.db.commit()
     return counts
+
+
+def defined_before(slots: Mapping[str, Any], acceptance: Mapping[str, str],
+                   definitions: Callable[[str], dict[tuple[str, ...], set[str]]]
+                   ) -> Callable[[tuple[str, ...], str], dict[tuple[str, ...], set[str]]]:
+    """For a short form and a filing's acceptance time, the long forms the filings accepted by then give it, so a mention
+    never takes a meaning from a later filing. `short_forms.expanded` uses them only when they all name one firm."""
+    given: dict[tuple[str, ...], list[tuple[str, str]]] = defaultdict(list)
+    for slot in slots:
+        for key, fulls in definitions(slot).items():
+            given[key] += [(acceptance[slot], full) for full in fulls]
+
+    def before(key: tuple[str, ...], on: str) -> dict[tuple[str, ...], set[str]]:
+        fulls = {full for at, full in given.get(key, ()) if at <= on}
+        return {key: fulls} if fulls else {}
+    return before
+
+
+def filing_definitions(manifest: Mapping[str, Mapping[str, Any]], folder: Path) -> Callable[[str], dict[tuple[str, ...], set[str]]]:
+    """A reader of the short forms each slot's primary document defines, reading each saved filing once and only when asked.
+    A filing that is not saved defines none."""
+    read: dict[str, dict[tuple[str, ...], set[str]]] = {}
+
+    def defined(slot: str) -> dict[tuple[str, ...], set[str]]:
+        if slot not in read:
+            documents = (manifest.get(slot) or {}).get("documents") or []
+            path = folder / documents[0]["path"] if documents and documents[0].get("path") else None
+            read[slot] = short_forms.defined(document_text(decode(path.read_bytes())[0])) if path and path.exists() else {}
+        return read[slot]
+    return defined
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -353,7 +433,8 @@ def main(argv: list[str] | None = None) -> int:
     store = Store(str(building))
     try:
         counts = load(store, slots, acceptance, args.ingested_at or datetime.now(timezone.utc).replace(microsecond=0),
-                      submissions, links_sha256=links_sha256, verdicts=verdicts)
+                      submissions, links_sha256=links_sha256, verdicts=verdicts,
+                      definitions=filing_definitions(manifest, args.manifest.parent))
     except BaseException:
         store.db.close()
         building.unlink(missing_ok=True)

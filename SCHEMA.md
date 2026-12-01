@@ -29,10 +29,11 @@ do not. Three tables outside the plan hold check outcomes and extraction identit
 | `check_outcomes` | One check's outcome for one assertion under one ruleset; see Check outcomes |
 | `document_extractions` | What extracted one document's links; see Extraction identity |
 | `assertion_models` | The model and prompt version one LLM link carried; see Extraction identity |
+| `unnamed_counterparties` | A customer or supplier a filing reports without naming it: the filer, role, label, method, quote and exposure. Never a node; see Unnamed counterparties |
 
 Times are ISO 8601 text in UTC, to the second. Indexes: `assertions(relationship_id)` and `documents(available_at)`.
 
-The last three tables are not in `SCHEMA`, so a graph built before them lacks them and needs no rebuild. A writer
+The last four tables are not in `SCHEMA`, so a graph built before them lacks them and needs no rebuild. A writer
 creates them when it first writes (`CHECK_TABLES` and `EXTRACTION_TABLES`, `CREATE ... IF NOT EXISTS`); opening a graph
 creates nothing. Every reader takes an absent table as nothing stored, never as an error. By default no query of state,
 snapshot, export or `research/contracts.py` reads them, so storing an outcome hides no link. Only `snapshot(cutoff,
@@ -104,6 +105,13 @@ A counterparty becomes a corpus business by name, on the date of the filing that
 - A subsidiary maps to a business only when its full name, legal form included, equals one of that business's names, on
   any date, and never to its own parent. So `NVIDIA Ltd` under NVIDIA stays a subsidiary node, while `Xilinx, Inc` under AMD becomes
   `business:xilinx`.
+- A counterparty its own filing names by a short form it defines, such as `GLOBALFOUNDRIES Inc. ("GF")`, is named by the
+  long form, and so is a name cut short inside a long form the filing defines ("Ajax Foresight Global Manufacturing Sdn"
+  inside "… Sdn. Bhd."). A short form its own filing does not define takes the long form the filings accepted by then
+  give it, only where they all name one firm, so no mention takes a meaning from a later filing. A short form that
+  already begins its long form ("GlobalFoundries" for "GLOBALFOUNDRIES Singapore Pte. Ltd.") stays as written.
+  Definitions are found by `annotation/short_forms.py`, a fixed rule for text in parentheses after a name, and read from
+  the saved filings at load (`filing_definitions`); the name as written stays in the assertion.
 - A counterparty with no words left (`Inc.`, `(12)`, empty) is skipped and counted. So is a customer or supplier that
   resolves to the issuer itself. Tests: `DirectionTest` in `tests/test_store_load.py`.
 
@@ -165,9 +173,10 @@ outcomes in `check_outcomes`, one row per assertion and check.
   an outcome only when its assertion's document was available by the cutoff. `checked_at` is not filtered on.
 - **Stored, gating only on request.** By default nothing reads the table to drop, hide or weigh a link. `snapshot(cutoff,
   semantic=(model, prompt_version))` leaves out, before deriving any state, each assertion whose semantic outcome of that
-  run gives `verdict wrong_counterparty`, `verdict wrong_role` or `verdict not_stated` (`DENYING_REASONS`), so statuses
-  and evidence counts agree with the edges shown. An unchecked assertion, one judged wrong only in its status, and an
-  Exhibit 21 line stay. A run the graph does not store is an error. `research/contracts.py` never filters.
+  run gives `verdict wrong_counterparty`, `verdict wrong_role` or `verdict not_stated`, or from `verify_v4` on a
+  counterparty of `kind not_a_company` or `kind unnamed_company`, or that was asked and never given a valid verdict
+  (`verdict failed`) (`DENYING_REASONS`), so statuses and evidence counts agree with the edges shown. An assertion the
+  check does not cover (an XBRL link, `no_passage`), one judged wrong only in its status, and an Exhibit 21 line stay. A run the graph does not store is an error. `research/contracts.py` never filters.
 - **Semantic outcomes come with the load.** `annotation/verify_corpus.py` runs `extract/verify.py` on every text and table
   link of a links file, reading the passage text `corpus_links` saved beside the links (`passages`, keyed
   `<method>:<narrative_id>`), and writes `<links stem>.verdicts.<model>.<prompt version>.json`. `load.py --verdicts` stores each run under
@@ -435,3 +444,21 @@ seconds in one process; the time with more was not measured, since this sandbox 
 - `semis.sqlite` and `semis_all.sqlite` were built before extraction identity was stored, so they store none, and the
   manifest says so. Loaded again with `--replace`, they would get identity recorded at load.
 - No entity, security or market data tables, so nothing yet maps a node to a tradable security.
+
+## Unnamed counterparties
+
+A filing often reports a customer or supplier without naming it: an XBRL member such as `DistributorAMember`, or a
+sentence such as "one distributor accounted for 12% of revenue". Nothing says which firm it is, so it makes no node and
+no edge, but `unnamed_counterparties` keeps it as a record of its filer, which the viewer lists last in the filer's
+panel, filed by the cutoff shown and, in a year range, not before its start. Rows come from two places:
+
+- an XBRL customer member judged `unnamed_company` (`annotation/xbrl_members.py`); a member judged a group, a total or
+  no company is neither linked nor kept;
+- a text or table link, its counterparty written `unnamed` by the extraction or named only by a label, that the semantic
+  check (`verify_v4` on) finds stated, judges of kind `unnamed_company`, and for which the filing gives a figure in the
+  link's exposure (`reported_unnamed`). A passing mention such as "our suppliers" gives none and is not kept. These rows
+  carry the run's model and prompt version and are read only with that run (`read_unnamed(db, semantic)`).
+
+A link the extraction writes `unnamed` never makes a node.
+
+The table is written once, like the check outcomes, and created when first written.

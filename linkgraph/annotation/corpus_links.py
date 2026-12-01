@@ -27,6 +27,7 @@ from ..checks.source import MAX_CITATIONS
 from .. import pipeline, validate
 from ..extract import llm_arm, model_arm
 from ..extract.subsidiaries import subsidiaries
+from ..parsing import superscripts
 from ..parsing.model import INDEX
 from ..parsing.passages import RULESET
 from .check_truth import document_text, squeeze
@@ -56,6 +57,18 @@ def cited_passages(found: list[tuple[model_arm.Passage, Any]]) -> dict[str, dict
 
 def tokens(passages: list[model_arm.Passage]) -> int:
     return sum(llm_arm.estimate_tokens(p.text) for p in passages)
+
+
+def unmark(links: list[dict[str, Any]], raw: bytes) -> None:
+    """Drop from each counterparty a superscript mark the filing sets after its name, as a footnote mark in "Arris1",
+    keeping the name as written in `counterparty_as_written`. The quote stays as written, for the source check."""
+    if not links:
+        return
+    marks = superscripts.marked_words(raw)
+    for link in links:
+        clean = superscripts.unmarked(link["counterparty"], marks)
+        if clean != link["counterparty"]:
+            link["counterparty_as_written"], link["counterparty"] = link["counterparty"], clean
 
 
 def filing_links(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
@@ -93,10 +106,13 @@ def filing_links(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
     links = [{**common, **vars(c), "narrative_id": p.narrative_id, "source": model_arm.SOURCE, "read_as": p.read_as,
               "model": model, "prompt_version": model_arm.PROMPT_VERSION, "source_check": ok}
              for (p, c), ok in zip(found, verified)]
+    unmark(links, raw)
     passages = cited_passages(found)
     xbrl = xbrl_customers(raw, primary["name"])
     # A member links only once a model has judged its name (xbrl_members --judge); until then it is counted as awaiting.
     customers, members = xbrl_members.customer_links(root, entry, (xbrl or {}).get("customer_members", {}))
+    unnamed = [{**common, "label": name, "role": "customer", "exposure": "% " + "/".join(bases), "quote": member, "source": "xbrl"}
+               for name, member, bases in xbrl_members.anonymous_members(root, entry, (xbrl or {}).get("customer_members", {}))]
     for name, member, bases in customers:
         links.append({**common, "counterparty": name, "role": "customer", "status": "current",
                       "exposure": "% " + "/".join(bases), "quote": member, "narrative_id": "", "source": "xbrl", "source_check": True})
@@ -117,7 +133,7 @@ def filing_links(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
                    "items_without_passages": sorted(model_arm.ROUTED_ITEMS - {p.section for p in chosen})},
     }
     checked = validate.validate(read, "10-K", date.fromisoformat(entry["filing_date"]) if entry.get("filing_date") else None)
-    return {"links": links, "passages": passages, "economics": economics, "inline_xbrl": xbrl is not None,
+    return {"links": links, "unnamed": unnamed, "passages": passages, "economics": economics, "inline_xbrl": xbrl is not None,
             "model_extraction": {"model": model, "prompt_version": model_arm.PROMPT_VERSION, "routing": routing,
                                  "answered": answered, AWAITING: awaiting, "dropped_quotes": dropped},
             "xbrl_members": {"label_linkbase": bool(entry.get("label_linkbase")), **dict(sorted(members.items()))},

@@ -102,11 +102,12 @@ class StoredTest(unittest.TestCase):
             "Dell:text": ("pass", ["verdict supported"]), "Milpitas:text": ("fail", ["verdict wrong_counterparty"]),
             "Dell:table": ("fail", ["verdict wrong_status", "corrected_status past"]), "Apple:xbrl": ("not_checked", ["no_passage"])})
 
-    def test_a_claim_the_model_never_answered_is_not_checked_and_stays_visible(self):
+    def test_a_claim_the_model_never_answered_is_not_checked_and_hidden(self):
         store = self.build({0: verdict("failed"), 1: verdict("wrong_counterparty"), 2: verdict("supported")})
         self.assertEqual(self.outcomes(store)["Dell:text"], ("not_checked", ["verdict failed"]))
-        self.assertEqual({e.target for e in edges(store, CUTOFF, semantic=RUN) if e.type == "supplies_to"},
-                         {"name:dell", "name:apple"})
+        # Dell's table claim passed, so Dell stays, on that claim alone; the XBRL link to Apple is never checked and stays.
+        self.assertEqual({e.target: e.evidence_count for e in edges(store, CUTOFF, semantic=RUN) if e.type == "supplies_to"},
+                         {"name:dell": 1, "name:apple": 1})
 
     def test_a_corrected_role_is_recorded_and_a_v1_wrong_role_needs_none(self):
         store = self.build({0: {"verdict": "wrong_role", "corrected_role": "supplier", "corrected_status": "",
@@ -121,6 +122,16 @@ class StoredTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.build({0: verdict("supported"), 2: verdict("supported")})
         self.assertIsNone(semantic_outcome({"source": "ex21"}, None))
+
+    def test_a_counterparty_that_is_not_a_named_company_fails_and_is_hidden(self):
+        store = self.build({0: {**verdict("supported"), "kind": "company"}, 1: {**verdict("supported"), "kind": "not_a_company"},
+                            2: {**verdict("supported"), "kind": "unnamed_company"}})
+        outcomes = self.outcomes(store)
+        self.assertEqual(outcomes["Dell:text"], ("pass", ["verdict supported", "kind company"]))
+        self.assertEqual(outcomes["Milpitas:text"], ("fail", ["verdict supported", "kind not_a_company"]))
+        self.assertEqual(outcomes["Dell:table"], ("fail", ["verdict supported", "kind unnamed_company"]))
+        self.assertEqual({e.target: e.evidence_count for e in edges(store, CUTOFF, semantic=RUN) if e.type == "supplies_to"},
+                         {"name:dell": 1, "name:apple": 1})
 
     def test_the_filter_hides_only_denied_links_and_recounts_evidence(self):
         store = self.build({0: verdict("supported"), 1: verdict("wrong_counterparty"), 2: verdict("not_stated")})

@@ -70,13 +70,14 @@ def work(slots: Mapping[str, Mapping[str, Any]]) -> Work:
 
 def verdicts_by_link(audit: Mapping[str, list[dict[str, str]]],
                      owners: Mapping[str, list[tuple[str, int]]]) -> dict[str, dict[str, dict[str, str]]]:
-    """Each checked link's verdict, its corrections, flow and reason, by slot and then ordinal (a string, as JSON keys are)."""
+    """Each checked link's verdict, its corrections, flow, kind and reason, by slot and then ordinal (a string, as JSON keys
+    are)."""
     out: dict[str, dict[str, dict[str, str]]] = {}
     for row_id, judged in audit.items():
         for (slot, ordinal), claim in zip(owners[row_id], judged):
             out.setdefault(slot, {})[str(ordinal)] = verify.outcome(claim["verdict"], next(
                 (claim[field] for name, (_, field, _) in verify.CORRECTIONS.items() if claim["verdict"] == name), ""),
-                claim["reason"], claim.get("flow", ""))
+                claim["reason"], claim.get("flow", ""), claim.get("kind", ""))
     return out
 
 
