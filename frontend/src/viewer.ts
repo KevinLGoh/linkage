@@ -31,6 +31,7 @@ export class Viewer {
   private readonly nodeCache = new Map<string, SceneNode>();
   private readonly listeners = new Set<() => void>();
   private engine: GraphEngine | null = null;
+  private bottomInset = 120;
 
   constructor(data: Payload) {
     this.data = data;
@@ -60,6 +61,7 @@ export class Viewer {
 
   attach(engine: GraphEngine) {
     this.engine = engine;
+    engine.setBottomInset(this.bottomInset, false);
     engine.setScene(this.scene, this.placed);
     engine.settle();
   }
@@ -68,8 +70,12 @@ export class Viewer {
     if (this.engine === engine) this.engine = null;
   }
 
-  zoomBy(factor: number) { this.engine?.zoomBy(factor); }
+  zoomBy(factor: number) { this.engine?.zoomBy(factor, undefined, undefined, true); }
   fit() { this.engine?.fit(true); }
+  setTimelineCollapsed(collapsed: boolean) {
+    this.bottomInset = collapsed ? 76 : 120;
+    this.engine?.setBottomInset(this.bottomInset);
+  }
 
   // ---- reading the view ---------------------------------------------------------------------------------------------
 
