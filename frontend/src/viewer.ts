@@ -31,7 +31,7 @@ export class Viewer {
   private readonly nodeCache = new Map<string, SceneNode>();
   private readonly listeners = new Set<() => void>();
   private engine: GraphEngine | null = null;
-  private bottomInset = 120;
+  private insets = { top: 150, bottom: 120 };
 
   constructor(data: Payload) {
     this.data = data;
@@ -61,7 +61,7 @@ export class Viewer {
 
   attach(engine: GraphEngine) {
     this.engine = engine;
-    engine.setBottomInset(this.bottomInset, false);
+    engine.setInsets(this.insets.top, this.insets.bottom, false);
     engine.setScene(this.scene, this.placed);
     engine.settle();
   }
@@ -72,9 +72,11 @@ export class Viewer {
 
   zoomBy(factor: number) { this.engine?.zoomBy(factor, undefined, undefined, true); }
   fit() { this.engine?.fit(true); }
-  setTimelineCollapsed(collapsed: boolean) {
-    this.bottomInset = collapsed ? 76 : 120;
-    this.engine?.setBottomInset(this.bottomInset);
+  /** How much of the canvas the header and the timeline cover; a change refits the graph into what is left. */
+  setInsets(top: number, bottom: number) {
+    if (top === this.insets.top && bottom === this.insets.bottom) return;
+    this.insets = { top, bottom };
+    this.engine?.setInsets(top, bottom);
   }
 
   // ---- reading the view ---------------------------------------------------------------------------------------------
@@ -217,13 +219,14 @@ export class Viewer {
       .sort((a, b) => Number(b.kind === "issuer") - Number(a.kind === "issuer") || b.degree - a.degree);
   }
 
-  /** Pins the first company the search finds and moves the camera to it. */
+  /** Pins the first company the search finds and moves the camera to it. Returns whether there was one. */
   pinFound() {
     const [first] = this.found();
-    if (!first) return;
+    if (!first) return false;
     this.ui.pinned = { kind: "node", data: first };
     this.engine?.centreOn(first);
     this.emit();
+    return true;
   }
 
   setHover(item: Item | null) {
@@ -237,10 +240,10 @@ export class Viewer {
     this.emit();
   }
 
-  /** Pins an item from the inspector, which ends any preview the pointer was giving. */
+  /** Pins an item from the inspector, which ends any preview the pointer was giving and brings the item into view. */
   pin(item: Item | null) {
     this.ui.pinned = item;
-    if (item) this.ui.hover = null;
+    if (item) { this.ui.hover = null; this.engine?.reveal(item); }
     this.emit();
   }
 

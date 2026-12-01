@@ -1,9 +1,10 @@
-import { useState, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { STATUS_STROKE, TYPE_LABEL, TYPE_STROKE } from "../data";
 import { useViewer, type Viewer } from "../viewer";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Select } from "./ui/select";
+import { useCloseOnOutside } from "./ui/useCloseOnOutside";
 
 export function Topbar({ viewer, search }: { viewer: Viewer; search: RefObject<HTMLInputElement | null> }) {
   const { ui, data } = useViewer(viewer);
@@ -13,7 +14,12 @@ export function Topbar({ viewer, search }: { viewer: Viewer; search: RefObject<H
     viewer.setQuery(query);
     setCount(query.trim() ? `${viewer.found().length}` : "");
   };
-  const filterCount = Number(ui.statuses !== null) + Number(ui.types.size !== data.types.length);
+  const filters = useRef<HTMLDetailsElement>(null);
+  useCloseOnOutside(filters);
+  // Counts changes from how the page opens, so the badge never suggests a filter nobody set.
+  const defaultTypes = new Set(data.community_types);
+  const typesChanged = ui.types.size !== defaultTypes.size || [...ui.types].some((type) => !defaultTypes.has(type));
+  const filterCount = Number(ui.statuses !== null) + Number(typesChanged);
   const status = ui.statuses ? [...ui.statuses].join(" ") : "";
   return (
     <header className="topbar">
@@ -25,12 +31,14 @@ export function Topbar({ viewer, search }: { viewer: Viewer; search: RefObject<H
           <Input id="search" ref={search} type="search" placeholder="Find a company…" autoComplete="off" aria-label="Find a company"
             value={ui.query} onChange={(event) => onQuery(event.currentTarget.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter") viewer.pinFound();
-              if (event.key === "Escape") { onQuery(""); event.currentTarget.blur(); }
+              // A pinned company shows its own neighbours, so the search stops dimming them once Enter has picked it.
+              if (event.key === "Enter" && viewer.pinFound()) { onQuery(""); event.currentTarget.blur(); }
+              // Escape here only clears the search; the page-wide Escape, which unpins, must not see it.
+              if (event.key === "Escape") { event.stopPropagation(); onQuery(""); event.currentTarget.blur(); }
             }} />
           <span id="search-count" className="search-count">{count}</span><kbd id="search-key" hidden={Boolean(ui.query)}>/</kbd>
         </label>
-        <details className="filter-menu">
+        <details className="filter-menu" ref={filters}>
           <summary><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M6 10h8M8 15h4" /></svg>
             Filters{filterCount > 0 && <span>{filterCount}</span>}</summary>
           <div className="filter-popover">

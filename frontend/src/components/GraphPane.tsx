@@ -4,11 +4,25 @@ import { NO_COMMUNITY, STATUS_STROKE, swatchColour, TYPE_LABEL, TYPE_STROKE } fr
 import { useViewer, type Viewer } from "../viewer";
 import { groupTitle } from "./Inspector";
 import { Button } from "./ui/button";
+import { useCloseOnOutside } from "./ui/useCloseOnOutside";
 
 /** The canvas, with an engine that lives as long as it is mounted. */
 export function GraphCanvas({ viewer }: { viewer: Viewer }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
+    // The header and the timeline float over the canvas, so the graph is fitted into the band between them, measured
+    // rather than assumed since both wrap and the timeline collapses.
+    const shell = canvas.current!.parentElement!;
+    const measure = () => {
+      const box = shell.getBoundingClientRect();
+      const topbar = shell.querySelector(".topbar"), timeline = shell.querySelector(".timeline");
+      const top = topbar ? Math.max(150, Math.round(topbar.getBoundingClientRect().bottom - box.top + 16)) : 150;
+      const bottom = timeline ? Math.round(box.bottom - timeline.getBoundingClientRect().top + 16) : 120;
+      viewer.setInsets(top, bottom);
+    };
+    measure();
+    const insets = new ResizeObserver(measure);
+    for (const element of [shell, shell.querySelector(".topbar"), shell.querySelector(".timeline")]) if (element) insets.observe(element);
     let hoverTimer = 0;
     const engine = new GraphEngine(canvas.current!, viewer.ui, {
       hover: (item) => {
@@ -19,7 +33,7 @@ export function GraphCanvas({ viewer }: { viewer: Viewer }) {
       pick: (item) => viewer.togglePin(item),
     });
     viewer.attach(engine);
-    return () => { window.clearTimeout(hoverTimer); viewer.detach(engine); engine.destroy(); };
+    return () => { insets.disconnect(); window.clearTimeout(hoverTimer); viewer.detach(engine); engine.destroy(); };
   }, [viewer]);
   return <canvas id="graph" ref={canvas} className="graph-canvas"
     aria-label="Company link network. Hover a company or link to read it; click to pin." />;
@@ -39,14 +53,7 @@ export function Toolbar({ viewer }: { viewer: Viewer }) {
 export function Legend({ viewer }: { viewer: Viewer }) {
   const { scene } = useViewer(viewer);
   const legend = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    const closeOutside = (event: globalThis.PointerEvent) => {
-      const details = legend.current;
-      if (details?.open && event.target instanceof Node && !details.contains(event.target)) details.open = false;
-    };
-    document.addEventListener("pointerdown", closeOutside);
-    return () => document.removeEventListener("pointerdown", closeOutside);
-  }, []);
+  useCloseOnOutside(legend);
   const snap = viewer.snapshot();
   const shownColours = new Set(scene.nodes.map((node) => node.colour));
   const top = (snap.communities || []).filter((group) => shownColours.has(group.colour)).slice(0, 6);

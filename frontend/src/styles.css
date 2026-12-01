@@ -133,9 +133,9 @@ kbd { color: var(--dim); border: 1px solid var(--border); border-radius: 4px; pa
 .graph-toolbar svg { width: 15px; fill: none; stroke: currentColor; stroke-width: 1.3; }
 
 .legend { position: absolute; z-index: 3; top: 82px; right: 22px; color: var(--dim); font-size: 10.5px; }
-.legend > summary { width: max-content; height: 32px; margin-left: auto; padding: 0 11px; display: flex; align-items: center; border: 1px solid var(--border); border-radius: calc(var(--radius) - 2px); background: var(--popover); color: var(--muted-foreground); backdrop-filter: blur(12px); cursor: pointer; list-style: none; }
+.legend > summary { width: max-content; height: 30px; margin-left: auto; padding: 0 8px; display: flex; align-items: center; border: 1px solid var(--border); border-radius: calc(var(--radius) - 2px); background: var(--popover); color: var(--muted-foreground); font-size: 11px; backdrop-filter: blur(12px); cursor: pointer; list-style: none; }
 .legend > summary::-webkit-details-marker { display: none; }
-.legend > summary::before { content: ""; width: 11px; height: 6px; margin-right: 7px; border-radius: 2px; background: var(--primary); }
+.legend > summary::before { content: ""; width: 9px; height: 5px; margin-right: 5px; border-radius: 2px; background: var(--primary); }
 .legend[open] > summary { color: var(--foreground); border-color: var(--ring); }
 .legend-panel { width: min(340px, calc(100vw - 44px)); max-height: min(70vh, 520px); margin-top: 7px; padding: 13px; display: grid; gap: 14px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--popover); color: var(--popover-foreground); box-shadow: 0 14px 38px rgba(0,0,0,.34); backdrop-filter: blur(14px); }
 .legend-section + .legend-section { padding-top: 13px; border-top: 1px solid var(--border); }

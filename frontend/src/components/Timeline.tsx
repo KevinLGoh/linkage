@@ -31,8 +31,7 @@ export function Timeline({ viewer }: { viewer: Viewer }) {
   useEffect(() => { showYears(); });
   useEffect(() => {
     try { localStorage.setItem("linkage:timeline-collapsed", collapsed ? "1" : "0"); } catch { /* File URLs may deny storage. */ }
-    viewer.setTimelineCollapsed(collapsed);
-  }, [collapsed, viewer]);
+  }, [collapsed]);
 
   const applyYears = () => {
     const problem = viewer.applyYears(...typed());

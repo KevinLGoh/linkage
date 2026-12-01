@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { keyOf } from "../data";
 import type { Payload } from "../types";
 import { Viewer } from "../viewer";
 import { EmptyState, GraphCanvas, Legend, Toolbar } from "./GraphPane";
@@ -16,6 +17,17 @@ export function App({ data }: { data: Payload }) {
   const search = useRef<HTMLInputElement>(null);
 
   useEffect(() => () => viewer.stopPlay(), [viewer]);
+  // A newly pinned item opens a collapsed sidebar, since pinning asks to read it. Only a change of pin does, so collapsing
+  // the sidebar again while the item stays pinned is respected. Subscribed here rather than through `useViewer`, which
+  // would re-render the whole page on every hover.
+  useEffect(() => {
+    let shown = keyOf(viewer.ui.pinned);
+    return viewer.subscribe(() => {
+      const pinned = keyOf(viewer.ui.pinned);
+      if (pinned && pinned !== shown) setInspectorCollapsed(false);
+      shown = pinned;
+    });
+  }, [viewer]);
   useEffect(() => {
     try { localStorage.setItem("linkage:inspector-collapsed", inspectorCollapsed ? "1" : "0"); } catch { /* File URLs may deny storage. */ }
   }, [inspectorCollapsed]);
