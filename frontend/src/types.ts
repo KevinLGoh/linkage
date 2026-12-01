@@ -24,6 +24,9 @@ export interface Claim {
   file?: number; fragment?: string; located?: boolean | null;
 }
 
+/** A customer or supplier a filing reports without naming: kept as a record of its filer, never a node. */
+export interface Unnamed { document_id: string; issuer: string; role: string; label: string; method: string; quote: string; exposure?: string }
+
 export interface FilingDocument {
   published_at: string; available_at: string; company?: string; accession?: string; url?: string; form?: string;
   files?: { type: string; url: string }[];
@@ -32,7 +35,7 @@ export interface FilingDocument {
 export interface Payload {
   types: string[]; prose_types: string[]; community_types: string[]; include_owns: boolean; snapshots: Snapshot[];
   claims: Record<string, Claim>; documents: Record<string, FilingDocument>; failures: string[]; semantic: unknown[] | null;
-  stale_after_days: number; title?: string; generated_at?: string;
+  stale_after_days: number; unnamed?: Unnamed[]; title?: string; generated_at?: string;
 }
 
 export interface SceneNode extends PayloadNode { x: number; y: number; vx: number; vy: number; degree: number; radius: number }

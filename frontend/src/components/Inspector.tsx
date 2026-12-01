@@ -1,6 +1,6 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { day, DIRECTED, keyOf, swatchColour, TYPE_LABEL } from "../data";
-import type { Community, FilingDocument, PayloadEdge, RangedEdge, SceneNode, Snapshot } from "../types";
+import type { Community, FilingDocument, PayloadEdge, RangedEdge, SceneNode, Snapshot, Unnamed } from "../types";
 import { useViewer, type Viewer } from "../viewer";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -87,6 +87,24 @@ function CommunitySection({ viewer, node }: { viewer: Viewer; node: SceneNode })
   );
 }
 
+function UnnamedSection({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
+  // As with evidence: filed by the cutoff shown, and in a year range not before its start.
+  const cutoff = Date.parse(viewer.snapshot().cutoff);
+  const from = viewer.ui.from === null ? null : Date.parse(viewer.data.snapshots[viewer.ui.from].cutoff);
+  const filed = (u: Unnamed) => Date.parse(viewer.data.documents[u.document_id]?.available_at || "");
+  const seen = (viewer.data.unnamed || []).filter((u) => u.issuer === node.id && filed(u) <= cutoff && (from === null || filed(u) >= from));
+  if (!seen.length) return null;
+  const newestFirst = [...seen].sort((x, y) => y.document_id.localeCompare(x.document_id) || x.label.localeCompare(y.label));
+  return (
+    <>
+      <h2>Unnamed counterparties<small>{String(seen.length)}</small></h2>
+      <p>Reported in its filings without a name, so no node or link is drawn for them.</p>
+      <ul className="link-list">{newestFirst.map((u, i) => (
+        <li key={i}><b>{u.label}</b> <small>{`${u.role}, ${u.document_id}${u.exposure ? `, ${u.exposure}` : ""}`}</small></li>))}</ul>
+    </>
+  );
+}
+
 type Group = [string, (e: RangedEdge) => boolean, (e: RangedEdge) => string];
 
 function NodePanel({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
@@ -119,6 +137,7 @@ function NodePanel({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
       <div className="note-body">
         {sections.length ? sections : <p>No link of the chosen types is shown.</p>}
         <CommunitySection viewer={viewer} node={node} />
+        <UnnamedSection viewer={viewer} node={node} />
       </div>
     </>
   );
