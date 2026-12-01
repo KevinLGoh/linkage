@@ -2,15 +2,18 @@
 
     python -m linkgraph.reference.legal_forms [--out DIR] [--repin]
 
-GLEIF's API serves only the current list, so it is fetched once, every page, and saved as one file pinned by digest
-(`sources.pinned`); the pipeline reads that file and nothing else. `reference.names` strips these forms from the end of a
+GLEIF's API leaves the abbreviations out, so the list is GLEIF's published code-list file, one version named by `URL`,
+saved as one file pinned by digest (`sources.pinned`); the pipeline reads that file and nothing else. A later version is
+taken by changing `URL` and fetching with `--repin`. `reference.names` strips these forms from the end of a
 name. The scorers keep the frozen `annotation/score_relations.LEGAL` on purpose, so recorded scores stay comparable.
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import functools
+import io
 import json
 import re
 import sys
@@ -23,8 +26,7 @@ from ..core.errors import LinkgraphError
 from ..sources import pinned, public
 from . import DATA
 
-URL = "https://api.gleif.org/api/v1/entity-legal-forms"
-PAGE_SIZE = 200
+URL = "https://www.gleif.org/lei-data/code-lists/iso-20275-entity-legal-forms-code-list/2026-02-19-elf-code-list-v1.6.csv"
 FOLDER = DATA
 FILE = "iso20275_entity_legal_forms.json"
 FETCH_COMMAND = "python -m linkgraph.reference.legal_forms"
@@ -45,8 +47,7 @@ def _listed(value: Any) -> list[str]:
 
 
 def parse(record: dict[str, Any]) -> LegalForm:
-    """One record of the API's `data` array. The field names are those of GLEIF's JSON:API resource as understood when this
-    was written, unverified against a real response until the first fetch, which `save` refuses if they do not fit.
+    """One form as `records_of` builds it from the code list's rows.
 
     Raises:
         LinkgraphError: the record lacks the code, the country or the names.
@@ -62,30 +63,32 @@ def parse(record: dict[str, Any]) -> LegalForm:
     return LegalForm(str(code), str(country).upper(), tuple(names), tuple(abbreviations))
 
 
-def fetch_records(get: Callable[[str], bytes] = public.fetch) -> list[dict[str, Any]]:
-    """Every record, page by page through `links.next`, sorted by id so an unchanged list saves to the same bytes.
+def records_of(csv_bytes: bytes) -> list[dict[str, Any]]:
+    """The code list's rows, one per form and language, as one record per form in the shape `parse` reads, sorted by code
+    so an unchanged list saves to the same bytes. The placeholder code with no country (8888) is left out.
 
     Raises:
-        LinkgraphError: a record repeats, or the pages hold fewer or more records than the API says it has.
+        LinkgraphError: the file lacks a column this reads.
     """
-    url: str | None = f"{URL}?page[size]={PAGE_SIZE}&page[number]=1"
-    records: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    total = None
-    while url and url not in seen:
-        seen.add(url)
-        page = json.loads(get(url))
-        if not page.get("data"):
-            break
-        records.extend(page["data"])
-        total = ((page.get("meta") or {}).get("pagination") or {}).get("total", total)
-        url = (page.get("links") or {}).get("next")
-    ids = [str(record.get("id")) for record in records]
-    if len(set(ids)) != len(ids):
-        raise LinkgraphError(f"{URL} listed {len(ids) - len(set(ids))} record(s) twice across its pages")
-    if total is not None and len(records) != total:
-        raise LinkgraphError(f"{URL} says it has {total} records, and its pages held {len(records)}")
-    return sorted(records, key=lambda record: str(record.get("id")))
+    rows = list(csv.DictReader(io.StringIO(csv_bytes.decode("utf-8-sig"))))
+    columns = ("ELF Code", "Country Code (ISO 3166-1)", "Entity Legal Form name Local name",
+               "Entity Legal Form name Transliterated name (per ISO 01-140-10)", "Abbreviations Local language",
+               "Abbreviations transliterated")
+    missing = [c for c in columns if rows and c not in rows[0]]
+    if not rows or missing:
+        raise LinkgraphError(f"{URL} is not the code list as read here: missing columns {missing or list(columns)}")
+    code_of, country_of, local, transliterated, abbreviations, transliterated_abbreviations = columns
+    forms: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        code, country = row[code_of].strip(), row[country_of].strip()
+        if not code or not country:
+            continue
+        form = forms.setdefault(code, {"type": "entity-legal-forms", "id": code,
+                                       "attributes": {"code": code, "countryCode": country, "names": []}})
+        form["attributes"]["names"].append({"localName": row[local] or None, "transliteratedName": row[transliterated] or None,
+                                            "localAbbreviations": row[abbreviations],
+                                            "transliteratedAbbreviations": row[transliterated_abbreviations]})
+    return [forms[code] for code in sorted(forms)]
 
 
 def save(folder: Path, *, repin: bool = False, get: Callable[[str], bytes] = public.fetch) -> dict[str, Any]:
@@ -95,7 +98,7 @@ def save(folder: Path, *, repin: bool = False, get: Callable[[str], bytes] = pub
     Raises:
         LinkgraphError: the response is not as `parse` reads it, or the file is pinned with other bytes and `repin` is not set.
     """
-    records = fetch_records(get)
+    records = records_of(get(URL))
     forms = [parse(record) for record in records]
     if not any(form.abbreviations for form in forms):
         raise LinkgraphError(f"none of the {len(forms)} legal forms from {URL} has an abbreviation: the response was misread")

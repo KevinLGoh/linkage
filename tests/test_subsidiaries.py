@@ -16,8 +16,8 @@ from linkgraph.reference import places
 TERRITORIES = {"main": {"en": {"localeDisplayNames": {"territories": {
     "001": "world", "150": "Europe", "BM": "Bermuda", "GB": "United Kingdom", "GB-alt-short": "UK", "KR": "South Korea",
     "CZ": "Czechia", "CZ-alt-variant": "Czech Republic", "NL": "Netherlands", "SG": "Singapore", "MT": "Malta"}}}}}
-SUBDIVISIONS = {"main": {"en": {"localeDisplayNames": {"subdivisions": {"subdivision": {
-    "usde": "Delaware", "usca": "California", "usny": "New York", "usdc": "District of Columbia", "cabc": "British Columbia"}}}}}}
+SUBDIVISIONS = {"subdivisions": {"localeDisplayNames": {"subdivisions": {
+    "usde": "Delaware", "usca": "California", "usny": "New York", "usdc": "District of Columbia", "cabc": "British Columbia"}}}}
 KNOWN = ["Bermuda", "United Kingdom", "UK", "Singapore", "Malta", "Netherlands", "Delaware", "California", "New York"]
 
 
@@ -62,8 +62,8 @@ class PlacesTest(unittest.TestCase):
     def test_save_pins_both_files_and_names_reads_them(self):
         get = self.get({"territories.json": {"main": {"en": {"localeDisplayNames": {"territories": {
             f"{chr(65 + i // 26)}{chr(65 + i % 26)}": f"Land {i}" for i in range(220)}}}}},
-            "subdivisions.json": {"main": {"en": {"localeDisplayNames": {"subdivisions": {"subdivision": {
-                f"us{chr(97 + i // 26)}{chr(97 + i % 26)}": f"State {i}" for i in range(55)}}}}}}})
+            "en.json": {"subdivisions": {"localeDisplayNames": {"subdivisions": {
+                f"us{chr(97 + i // 26)}{chr(97 + i % 26)}": f"State {i}" for i in range(55)}}}}})
         written = places.save(self.folder, get=get)
         self.assertEqual(set(written), {places.TERRITORIES_FILE, places.SUBDIVISIONS_FILE})
         self.assertIn("State 3", places.names(self.folder))
@@ -71,7 +71,7 @@ class PlacesTest(unittest.TestCase):
 
     def test_a_file_with_too_few_names_is_not_pinned(self):
         with self.assertRaisesRegex(LinkgraphError, "misread"):
-            places.save(self.folder, get=self.get({"territories.json": TERRITORIES, "subdivisions.json": SUBDIVISIONS}))
+            places.save(self.folder, get=self.get({"territories.json": TERRITORIES, "en.json": SUBDIVISIONS}))
         self.assertFalse((self.folder / places.TERRITORIES_FILE).exists())
 
     def test_missing_files_name_the_command(self):

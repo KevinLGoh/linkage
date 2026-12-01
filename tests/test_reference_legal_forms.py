@@ -1,4 +1,4 @@
-"""The ISO 20275 list: fetched page by page, pinned only when it reads as expected, and read as forms by country."""
+"""The ISO 20275 list: read from GLEIF's code-list file, pinned only when it reads as expected, and read as forms by country."""
 
 import json
 import tempfile
@@ -16,36 +16,33 @@ class Fetch(unittest.TestCase):
     def setUp(self):
         self.folder = Path(tempfile.mkdtemp())
 
-    def test_every_page_is_followed_and_saved_as_one_sorted_file(self):
-        shuffled = list(reversed(elf_fixture.RECORDS))
-        legal_forms.save(self.folder, get=elf_fixture.pages(shuffled).__getitem__)
+    def test_rows_by_language_are_saved_as_one_sorted_record_per_form(self):
+        two_languages = elf_fixture.record("BE01", "BE", "Naamloze vennootschap", "NV")
+        two_languages["attributes"]["names"].append({"localName": "Société anonyme", "transliteratedName": None,
+                                                     "localAbbreviations": "SA", "transliteratedAbbreviations": ""})
+        records = list(reversed(elf_fixture.RECORDS)) + [two_languages]
+        legal_forms.save(self.folder, get=elf_fixture.served(records).__getitem__)
         saved = json.loads(pinned.read(self.folder / legal_forms.FILE))["data"]
-        self.assertEqual([r["id"] for r in saved], sorted(r["id"] for r in elf_fixture.RECORDS))
+        self.assertEqual([r["id"] for r in saved], sorted(r["id"] for r in records))
+        belgian = next(r for r in saved if r["id"] == "BE01")["attributes"]["names"]
+        self.assertEqual([n["localAbbreviations"] for n in belgian], ["NV", "SA"])
 
     def test_the_same_list_fetched_again_keeps_its_pin_and_a_revision_needs_repin(self):
-        first = legal_forms.save(self.folder, get=elf_fixture.pages().__getitem__)
-        again = legal_forms.save(self.folder, get=elf_fixture.pages(size=4).__getitem__)
+        first = legal_forms.save(self.folder, get=elf_fixture.served().__getitem__)
+        again = legal_forms.save(self.folder, get=elf_fixture.served().__getitem__)
         self.assertEqual(again["sha256"], first["sha256"])
         revised = elf_fixture.RECORDS + [elf_fixture.record("IT01", "IT", "Società per azioni", "S.p.A.")]
         with self.assertRaisesRegex(LinkgraphError, "changed it"):
-            legal_forms.save(self.folder, get=elf_fixture.pages(revised).__getitem__)
-        legal_forms.save(self.folder, repin=True, get=elf_fixture.pages(revised).__getitem__)
+            legal_forms.save(self.folder, get=elf_fixture.served(revised).__getitem__)
+        legal_forms.save(self.folder, repin=True, get=elf_fixture.served(revised).__getitem__)
 
-    def test_pages_that_miss_records_are_refused(self):
-        pages = elf_fixture.pages()
-        last = list(pages)[-1]
-        pages[last] = json.dumps({"data": [], "meta": {"pagination": {"total": len(elf_fixture.RECORDS)}}}).encode()
-        with self.assertRaisesRegex(LinkgraphError, "pages held"):
-            legal_forms.save(self.folder, get=pages.__getitem__)
-        self.assertFalse((self.folder / legal_forms.FILE).exists())
-
-    def test_a_response_of_another_shape_is_never_pinned(self):
-        renamed = [{"id": r["id"], "attributes": {"elfCode": r["id"]}} for r in elf_fixture.RECORDS]
-        with self.assertRaisesRegex(LinkgraphError, "expected shape"):
-            legal_forms.save(self.folder, get=elf_fixture.pages(renamed).__getitem__)
+    def test_a_file_of_another_shape_is_never_pinned(self):
+        renamed = tuple("Abbreviations" if c == "Abbreviations Local language" else c for c in elf_fixture.COLUMNS)
+        with self.assertRaisesRegex(LinkgraphError, "missing columns"):
+            legal_forms.save(self.folder, get=elf_fixture.served(columns=renamed).__getitem__)
         unabbreviated = [elf_fixture.record(r["id"], "US", "Corporation") for r in elf_fixture.RECORDS]
         with self.assertRaisesRegex(LinkgraphError, "misread"):
-            legal_forms.save(self.folder, get=elf_fixture.pages(unabbreviated).__getitem__)
+            legal_forms.save(self.folder, get=elf_fixture.served(unabbreviated).__getitem__)
         self.assertFalse((self.folder / legal_forms.FILE).exists())
 
     def test_a_list_of_abbreviations_reads_as_well_as_a_separated_string(self):
@@ -80,7 +77,7 @@ class Read(unittest.TestCase):
 
     def test_an_edited_list_is_not_read(self):
         folder = Path(tempfile.mkdtemp())
-        legal_forms.save(folder, get=elf_fixture.pages().__getitem__)
+        legal_forms.save(folder, get=elf_fixture.served().__getitem__)
         (folder / legal_forms.FILE).write_text('{"data": []}', encoding="utf-8")
         with mock.patch.object(legal_forms, "FOLDER", folder):
             with self.assertRaisesRegex(LinkgraphError, "changed after it was fetched"):

@@ -1,8 +1,9 @@
-"""A small ISO 20275 list in the API's paged shape, pinned through `legal_forms.save` for the whole test run.
+"""A small ISO 20275 list in the shape of GLEIF's code-list file, pinned through `legal_forms.save` for the whole test run.
 
 It keeps the forms the tests name, with "Co." used in the US and China. It says nothing about the real list."""
 
-import json
+import csv
+import io
 import tempfile
 from pathlib import Path
 
@@ -35,20 +36,35 @@ RECORDS = [
 ]
 
 
-def pages(records=RECORDS, size=5):
-    """Each page's URL to its bytes, linked by `links.next` from the URL `fetch_records` starts at."""
-    first = f"{legal_forms.URL}?page[size]={legal_forms.PAGE_SIZE}&page[number]=1"
-    urls = [first] + [f"{legal_forms.URL}?page[number]={n}" for n in range(2, len(records) // size + 2)]
-    out = {}
-    for n, url in enumerate(urls):
-        chunk = records[n * size:(n + 1) * size]
-        links = {"next": urls[n + 1]} if n + 1 < len(urls) else {}
-        out[url] = json.dumps({"data": chunk, "links": links, "meta": {"pagination": {"total": len(records)}}}).encode()
-    return out
+COLUMNS = ("ELF Code", "Country of formation", "Country Code (ISO 3166-1)", "Entity Legal Form name Local name",
+           "Entity Legal Form name Transliterated name (per ISO 01-140-10)", "Abbreviations Local language",
+           "Abbreviations transliterated", "ELF Status ACTV/INAC")
+
+
+def code_list(records=RECORDS, columns=COLUMNS) -> bytes:
+    """The records as the code-list CSV: one row per form and language, and the placeholder 8888 with no country."""
+    held = io.StringIO()
+    writer = csv.writer(held, quoting=csv.QUOTE_ALL)
+    writer.writerow(columns)
+    writer.writerow(["8888"] + [""] * (len(columns) - 1))
+    for record in records:
+        attributes = record["attributes"]
+        for name in attributes["names"]:
+            row = {"ELF Code": attributes["code"], "Country Code (ISO 3166-1)": attributes["countryCode"],
+                   "Entity Legal Form name Local name": name["localName"] or "",
+                   "Entity Legal Form name Transliterated name (per ISO 01-140-10)": name["transliteratedName"] or "",
+                   "Abbreviations Local language": name["localAbbreviations"],
+                   "Abbreviations transliterated": name["transliteratedAbbreviations"], "ELF Status ACTV/INAC": "ACTV"}
+            writer.writerow([row.get(column, "") for column in columns])
+    return held.getvalue().encode("utf-8")
+
+
+def served(records=RECORDS, columns=COLUMNS) -> dict[str, bytes]:
+    return {legal_forms.URL: code_list(records, columns)}
 
 
 def install() -> Path:
     folder = Path(tempfile.mkdtemp())
-    legal_forms.save(folder, get=pages().__getitem__)
+    legal_forms.save(folder, get=served().__getitem__)
     legal_forms.FOLDER = folder
     return folder

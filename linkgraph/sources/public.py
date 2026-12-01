@@ -17,7 +17,7 @@ from typing import Any
 
 from ..core.errors import LinkgraphError, SecurityError
 
-HOSTS = frozenset({"mba.tuck.dartmouth.edu", "api.gleif.org", "raw.githubusercontent.com"})
+HOSTS = frozenset({"mba.tuck.dartmouth.edu", "www.gleif.org", "raw.githubusercontent.com"})
 USER_AGENT = "linkgraph-research"
 MAX_BYTES = 200_000_000
 TIMEOUT_SECONDS = 60

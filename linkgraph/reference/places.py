@@ -3,10 +3,10 @@
 
     python -m linkgraph.reference.places [--out DIR] [--repin]
 
-The two files are taken from the unicode-org cldr-json repository and pinned by digest (`sources.pinned`); the pipeline
-reads them and nothing else. `extract/subsidiaries` splits these names off the end of an EX-21 line. The file paths and
-their JSON layout are as understood when this was written, unverified until the first fetch, which `save` refuses if
-they do not fit.
+The two files are taken from one release of the unicode-org cldr-json repository (`RELEASE`) and pinned by digest
+(`sources.pinned`); the pipeline reads them and nothing else. `extract/subsidiaries` splits these names off the end of an
+EX-21 line. A later release is taken by changing `RELEASE` and fetching with `--repin`; `save` refuses a file whose
+layout does not fit.
 """
 
 from __future__ import annotations
@@ -23,9 +23,9 @@ from ..core.errors import LinkgraphError
 from ..sources import pinned, public
 from . import DATA
 
-RELEASE = "https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/"
+RELEASE = "https://raw.githubusercontent.com/unicode-org/cldr-json/49.0.0/cldr-json/"
 TERRITORIES_PATH = "cldr-localenames-full/main/en/territories.json"
-SUBDIVISIONS_PATH = "cldr-localenames-full/main/en/subdivisions.json"
+SUBDIVISIONS_PATH = "cldr-subdivisions-full/subdivisions/en/en.json"
 TERRITORIES_FILE = "cldr_en_territories.json"
 SUBDIVISIONS_FILE = "cldr_en_subdivisions.json"
 FOLDER = DATA
@@ -64,7 +64,7 @@ def us_state_names(raw: bytes) -> list[str]:
     Raises:
         LinkgraphError: the file is not laid out as CLDR's English subdivision names.
     """
-    names = _names_under(json.loads(raw), ("main", "en", "localeDisplayNames", "subdivisions", "subdivision"), SUBDIVISIONS_PATH)
+    names = _names_under(json.loads(raw), ("subdivisions", "localeDisplayNames", "subdivisions"), SUBDIVISIONS_PATH)
     return sorted({name for key, name in names.items() if US_SUBDIVISION_KEY.match(key)})
 
 
