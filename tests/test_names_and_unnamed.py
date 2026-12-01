@@ -42,11 +42,42 @@ class BeforeAsideTest(unittest.TestCase):
                          "Taiwan Semiconductor Manufacturing Company Limited")
         self.assertEqual(before_aside("Hon Hai Precision Industry Co., Ltd. (“Foxconn”), its affiliates"),
                          "Hon Hai Precision Industry Co., Ltd.")
-        self.assertEqual(before_aside("(the WSA)"), "(the WSA)")
+        self.assertEqual(before_aside("our largest end customer (Apple)"), "Apple")
+        self.assertEqual(before_aside("(the WSA)"), "the WSA")
         self.assertEqual(before_aside("Apple Inc."), "Apple Inc.")
 
 
+class ShortenedTest(unittest.TestCase):
+    def test_a_long_form_whose_short_form_begins_it_takes_the_short_form(self):
+        from linkgraph.annotation.short_forms import described, shortened
+        self.assertEqual(shortened("ASML Holding N.V.", {("asml",): {"ASML Holding N.V."}}), "asml")
+        self.assertEqual(shortened("Apple Inc.", {("asml",): {"ASML Holding N.V."}}), "Apple Inc.")
+        self.assertTrue(described("third-party foundries"))
+        self.assertFalse(described("eBay"))
+
+
 class LoadTest(unittest.TestCase):
+    def test_spacings_meet_long_forms_shorten_and_descriptions_make_no_node(self):
+        slots = {"amd_2014": {"links": [link("amd_2014", "ASML Holding N.V.", "supplier"),
+                                          link("amd_2014", "STATS ChipPAC Ltd.", "supplier"),
+                                          link("amd_2014", "third-party foundries", "supplier")]},
+                 "nvidia_2015": {"links": [link("nvidia_2015", "ASML", "supplier"), link("nvidia_2015", "STATSChipPAC", "supplier")]}}
+        accepted = {"amd_2014": "2014-02-18T21:00:00.000Z", "nvidia_2015": "2015-02-20T21:00:00.000Z"}
+        defined = {"amd_2014": {("asml",): {"ASML Holding N.V."}}}
+        store = Store()
+        counts = load(store, slots, accepted, INGESTED, definitions=lambda slot: defined.get(slot, {}))
+        self.assertEqual({e.source for e in edges(store, CUTOFF)}, {"name:asml", "name:stats-chippac"})
+        self.assertEqual(counts["skipped as described, not named"], 1)
+
+    def test_names_are_dated_by_the_registrant_s_filings_in_every_manifest(self):
+        from linkgraph.store.load import issuer_names
+        slots = {"broadcom_2014": {"links": [link("broadcom_2014", "x")]}, "nvidia_2024": {"links": [link("nvidia_2024", "x")]}}
+        accepted = {"broadcom_2014": "2014-02-20T21:00:00.000Z", "nvidia_2024": "2024-02-20T21:00:00.000Z"}
+        ends = lambda elsewhere: {n.valid_to for n in issuer_names(slots, accepted, None, elsewhere) if n.business == "broadcom"}
+        # Alone, the sample's one Broadcom 10-K ends its name in 2015; a later 10-K another manifest pins keeps it held.
+        self.assertEqual(ends(None), {"2015-05-22"})
+        self.assertEqual(ends({"broadcom": ["2024-01-30T00:00:00Z"]}), {None})
+
     def test_short_forms_and_long_forms_meet_on_one_node(self):
         slots = {"amd_2014": {"links": [link("amd_2014", "GF", "supplier")]},
                  "nvidia_2014": {"links": [link("nvidia_2014", "GLOBALFOUNDRIES Inc.", "supplier")]}}

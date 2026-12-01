@@ -97,5 +97,26 @@ def before_aside(name: str) -> str:
     """The name before its first parenthesis, where words come before it: "Taiwan Semiconductor Manufacturing Company
     Limited ("TSMC")", "Wolfspeed, Inc. (f/k/a Cree)" and "Hon Hai Precision Industry Co., Ltd. ("Foxconn"), its affiliates"
     are each the firm named before the parenthesis. The text in it defines a short form, or is an aside, not the name."""
-    cut = name.split("(", 1)[0].rstrip(" ,;:-")
-    return cut if words(cut) else name
+    cut, _, rest = name.partition("(")
+    cut = cut.rstrip(" ,;:-")
+    inside = rest.split(")", 1)[0].strip(" \"“”'‘’")
+    # "our largest end customer (Apple)": a description, in lower case, before a capitalised name in the parenthesis.
+    if words(cut) and not described(cut) or not (inside and words(inside) and not described(inside)):
+        return cut if words(cut) else name
+    return inside
+
+
+def described(name: str) -> bool:
+    """Whether the text is a description rather than a name: a firm's name is written with capitals ("STMicroelectronics",
+    "eBay"), and "third-party foundries" or "numerous smaller companies" has none."""
+    return not any(c.isupper() for c in name)
+
+
+def shortened(name: str, definitions: dict[tuple[str, ...], set[str]]) -> str:
+    """The short form a filing defines for `name`, where the short form begins it and so names the same firm more briefly:
+    "ASML Holding N.V." defined as "ASML" reads as "ASML", so both spellings are one firm. The name as it is where no
+    definition, or more than one short form, does that."""
+    key = words(name)
+    shorts = {words(short): short for short_key, fulls in definitions.items() for full in fulls
+              for short in [" ".join(short_key)] if words(full) == key and key[:len(short_key)] == short_key and short_key != key}
+    return next(iter(shorts.values())) if len(shorts) == 1 else name

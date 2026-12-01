@@ -28,7 +28,7 @@ from ..annotation.relations_sheet import business, rules_sha256
 from ..parsing.tree import decode
 from ..reference import legal_forms
 from ..reference.names import legal_form, same_firm, words
-from .master import STATE_SUFFIX, STILL_FILING_WITHIN, SUBMISSIONS, registrant_names
+from .master import MANIFEST_NAMES, STATE_SUFFIX, STILL_FILING_WITHIN, SUBMISSIONS, registrant_names
 from ..extract import llm_arm, verify
 from .fragments import document_text
 from .temporal import CheckOutcome, Extraction, Provenance, Store, Unnamed, _iso, available_from_acceptance
@@ -78,7 +78,8 @@ def _earlier(a: str | None, b: str | None) -> str | None:
 
 
 def issuer_names(slots: Mapping[str, Mapping[str, Any]], acceptance: Mapping[str, str],
-                 submissions: Mapping[str, Mapping[str, Any]] | None = None) -> list[IssuerName]:
+                 submissions: Mapping[str, Mapping[str, Any]] | None = None,
+                 filed_elsewhere: Mapping[str, Iterable[str]] | None = None) -> list[IssuerName]:
     """The dated names of every registrant in `slots`, which `Resolver` matches counterparties against.
 
     Links carry EDGAR's current name, which can belong to a later owner: IDT's filings all read "Renesas Electronics America",
@@ -87,13 +88,20 @@ def issuer_names(slots: Mapping[str, Mapping[str, Any]], acceptance: Mapping[str
     - To its last 10-K plus `STILL_FILING_WITHIN`, or with no end while it still files.
     - Within the name's own dates when the registrant's submission history is saved (`submissions`, by 10-digit CIK), and
       only if the name was in use on one of the registrant's own filings, so a name taken after the last 10-K never counts.
-    So "Broadcom" means Broadcom Corp. in 2014, nobody in mid-2016, and Broadcom Inc. from its first 10-K."""
+    So "Broadcom" means Broadcom Corp. in 2014, nobody in mid-2016, and Broadcom Inc. from its first 10-K.
+
+    `filed_elsewhere` gives, by anchor, the dates of the registrant's other pinned 10-Ks, as the other fetch manifests
+    list them: a sample that skips some of a registrant's filings would otherwise leave its name held by nobody between
+    the ones it keeps, as Broadcom Inc. between April 2018 and December 2019 in the sampled corpus."""
     filed: dict[str, list[str]] = defaultdict(list)
     current: dict[str, tuple[str, str]] = {}
     for slot, entry in slots.items():
         filed[slot.rsplit("_", 1)[0]].append(acceptance[slot][:10])
         for link in entry["links"][:1]:
             current[link["anchor"]] = (link["issuer"], str(link.get("issuer_cik") or "").zfill(10))
+    for anchor, dates in (filed_elsewhere or {}).items():
+        if anchor in filed:
+            filed[anchor] = sorted({*filed[anchor], *(d[:10] for d in dates)})
     newest = date.fromisoformat(max(d for dates in filed.values() for d in dates))
     by_business: dict[str, list[str]] = defaultdict(list)
     for anchor in current:
@@ -144,12 +152,18 @@ class Resolver:
         self.names, self.entities, self.families = dict(names), dict(entities), dict(families)
         self.ambiguous: Counter[str] = Counter()
         self.other_form: Counter[str] = Counter()
+        self.spelled: dict[str, tuple[str, ...]] = {}
+
+    def _name(self, name: tuple[str, ...]) -> str:
+        """A name node, one for every spacing of the same letters: "STATS ChipPAC" and "STATSChipPAC", or "ST
+        Microelectronics" and "STMicroelectronics", take the id of the spacing loaded first."""
+        return "name:" + "-".join(self.spelled.setdefault("".join(name), name))
 
     def _business(self, key: str, counterparty: str, name: tuple[str, ...]) -> str:
         family, known = form_family(counterparty), self.families[key]
         if family is not None and None not in known and family not in known:
             self.other_form[" ".join(name)] += 1
-            return "name:" + "-".join(name)
+            return self._name(name)
         return f"business:{key}"
 
     def node(self, counterparty: str, role: str, parent: str, on: str) -> str | None:
@@ -171,7 +185,7 @@ class Resolver:
             if len(exact) == 1:
                 return self._business(exact[0], counterparty, name)
             self.ambiguous[" ".join(name)] += 1
-        return "name:" + "-".join(name)
+        return self._name(name)
 
 
 def edge(link: dict[str, Any], issuer_node: str, counterparty_node: str) -> tuple[str, str, str]:
@@ -279,7 +293,8 @@ def read_verdicts(path: Path, links_sha256: str) -> dict[str, Any]:
 def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, str], ingested_at: datetime,
          submissions: Mapping[str, Mapping[str, Any]] | None = None, *, links_sha256: str | None = None,
          verdicts: Sequence[Mapping[str, Any]] = (),
-         definitions: Callable[[str], dict[tuple[str, ...], set[str]]] | None = None) -> Counter[str]:
+         definitions: Callable[[str], dict[tuple[str, ...], set[str]]] | None = None,
+         filed_elsewhere: Mapping[str, Iterable[str]] | None = None) -> Counter[str]:
     """Write one document per slot and one assertion per loadable link; returns counts of what was written and skipped.
     `slots` has the shape of semis_links.json, `acceptance` maps each slot to EDGAR's acceptanceDateTime (UTC), and
     `submissions` holds saved EDGAR submission histories by 10-digit CIK, for dated former names. Each assertion's ordinal
@@ -290,8 +305,10 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
     each slot's filing defines, a counterparty the filing names by a short form, or cuts short inside a long form it
     defines, is named by that long form (`short_forms.expanded`), so "GF" and "GLOBALFOUNDRIES Inc." are one node. A short
     form its own filing does not define takes the long form every earlier filing gives it, where those filed by then
-    all name one firm (`defined_before`). The name as written stays in the assertion."""
-    resolver = Resolver(issuer_names(slots, acceptance, submissions))
+    all name one firm (`defined_before`). A long form whose defined short form begins it takes the short form, so "ASML
+    Holding N.V." and "ASML" are one node too. A counterparty written with no capital letter is a description ("third-party
+    foundries"), not a name, and makes no node. The name as written stays in the assertion."""
+    resolver = Resolver(issuer_names(slots, acceptance, submissions, filed_elsewhere))
     earlier = defined_before(slots, acceptance, definitions) if definitions is not None else None
     at_load = extraction_at_load(slots, links_sha256)
     counts: Counter[str] = Counter()
@@ -328,11 +345,16 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
                 counts["skipped as named by no one"] += 1
                 continue
             named = short_forms.before_aside(link["counterparty"])
+            if link["role"] != "subsidiary" and short_forms.described(named):
+                counts["skipped as described, not named"] += 1
+                continue
             if definitions is not None and earlier is not None and link["role"] != "subsidiary":
+                written = named
                 named = short_forms.expanded(named, definitions(slot))
-                if named == short_forms.before_aside(link["counterparty"]):
+                if named == written:
                     named = short_forms.expanded(named, earlier(words(named), acceptance[slot]))
-                counts["named by a long form the filing defines"] += named != short_forms.before_aside(link["counterparty"])
+                named = short_forms.shortened(named, {**earlier(words(named), acceptance[slot]), **definitions(slot)})
+                counts["named by a form the filings define"] += named != written
             counterparty = resolver.node(named, link["role"], parent, acceptance[slot])
             if counterparty is None:
                 counts["skipped unnamed"] += 1
@@ -383,11 +405,33 @@ def defined_before(slots: Mapping[str, Any], acceptance: Mapping[str, str],
     for slot in slots:
         for key, fulls in definitions(slot).items():
             given[key] += [(acceptance[slot], full) for full in fulls]
+    # The same definitions found by their long form, so a long name can find the short form that begins it.
+    by_long: dict[tuple[str, ...], set[tuple[str, ...]]] = defaultdict(set)
+    for key, dated in given.items():
+        for _, full in dated:
+            by_long[words(full)].add(key)
 
     def before(key: tuple[str, ...], on: str) -> dict[tuple[str, ...], set[str]]:
-        fulls = {full for at, full in given.get(key, ()) if at <= on}
-        return {key: fulls} if fulls else {}
+        """The definitions filed by `on` of the short form `key`, and of every short form defined for the long form `key`."""
+        out: dict[tuple[str, ...], set[str]] = {}
+        for short in {key, *by_long.get(key, ())}:
+            fulls = {full for at, full in given.get(short, ()) if at <= on}
+            if fulls:
+                out[short] = fulls
+        return out
     return before
+
+
+def pinned_filings(root: Path = ANNOTATION) -> dict[str, list[str]]:
+    """The acceptance times of every 10-K the fetch manifests pin, by anchor."""
+    out: dict[str, list[str]] = defaultdict(list)
+    for name in MANIFEST_NAMES:
+        path = root / name
+        if path.exists():
+            for slot, entry in json.loads(path.read_text(encoding="utf-8"))["slots"].items():
+                if entry.get("acceptance_datetime") and entry.get("anchor"):
+                    out[entry["anchor"]].append(entry["acceptance_datetime"])
+    return dict(out)
 
 
 def filing_definitions(manifest: Mapping[str, Mapping[str, Any]], folder: Path) -> Callable[[str], dict[tuple[str, ...], set[str]]]:
@@ -434,7 +478,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         counts = load(store, slots, acceptance, args.ingested_at or datetime.now(timezone.utc).replace(microsecond=0),
                       submissions, links_sha256=links_sha256, verdicts=verdicts,
-                      definitions=filing_definitions(manifest, args.manifest.parent))
+                      definitions=filing_definitions(manifest, args.manifest.parent), filed_elsewhere=pinned_filings())
     except BaseException:
         store.db.close()
         building.unlink(missing_ok=True)
