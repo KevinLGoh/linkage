@@ -54,6 +54,19 @@ class Sessions(unittest.TestCase):
         self.assertEqual(bars[date(2026, 7, 6)]["open"], 6.0)
 
 
+class Daily(unittest.TestCase):
+    def test_daily_candles_are_read_by_their_session_date(self):
+        text = "time,open,high,low,close,volume,trades,date\n2026-01-05 09:00:00,9.0,11.0,8.5,10.5,5000,40,2026-01-05\n"
+        self.assertEqual(lse_bars.daily(text),
+                         {date(2026, 1, 5): {"open": 9.0, "high": 11.0, "low": 8.5, "close": 10.5, "volume": 5000.0}})
+
+    def test_the_first_thirty_minute_files_keep_their_names(self):
+        self.assertEqual(lse_prices.candles_name(7, "30m", date(2026, 1, 1), date(2026, 7, 31)),
+                         "candles_7_2026-01-01_2026-07-31.csv")
+        self.assertEqual(lse_prices.candles_name(7, "1d", date(2026, 1, 1), date(2026, 7, 31)),
+                         "candles_7_1d_2026-01-01_2026-07-31.csv")
+
+
 class CorporateActions(unittest.TestCase):
     def test_splits_and_dividends_by_day(self):
         splits, paid = lse_bars.corporate_actions(FACTORS, date(2026, 1, 1))
@@ -132,7 +145,7 @@ class EndToEnd(Folder):
         patches = self.answers()
         with patches[0] as export, patches[1], patches[2]:
             result = lse_prices.fetch(["0000000001", "0000000002"], date(2026, 1, 1), date(2026, 7, 31),
-                                      self.folder / "prices")
+                                      self.folder / "prices", timeframe="30m")
         return result, export
 
     def test_fetch_pins_then_skips_and_builds_bars_a_panel_reads(self):
@@ -156,6 +169,7 @@ class EndToEnd(Folder):
         self.assertAlmostEqual(panel.total_return[1, 0], 2 * 5.6 / 10.8 - 1)
         self.assertEqual(panel.market_cap[0, 0], 10.8 * 1000)
         self.assertIn(lse.CITATION, panel.source)
+        self.assertIn("regular-session", panel.source)
 
     def test_an_open_end_date_is_refused(self):
         with self.assertRaises(LinkgraphError):

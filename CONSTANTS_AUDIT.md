@@ -860,7 +860,10 @@ the fetches and paid runs, and no figure can be scored again, because labelling 
   that history may be rebuilt; every file is pinned so a rebuild is refused, not absorbed. Market capitalisation
   comes from SEC cover-page share counts filed before each day, not the provider's snapshot, which would be
   look-ahead. No delisting returns, so the bars are not survivorship-free. Whether `portfolio.py` and the rest stay
-  is still the Phase 2 rewrite's call.
+  is still the Phase 2 rewrite's call. First run, 1 December 2026: 129 registrants from the graph; 121 have SEC share
+  counts (the other 8 report by class or file no 10-K). The free plan charges a 30-minute export for the stored
+  1-minute bars it folds (about a million rows a company), so the owner chose the provider's daily candles, one row a
+  session, whose open and close include pre-market and after-hours trading.
 - D3, D4, D5 and D6, kept by the owner's choice or outside section K.
 - The FASB deprecation files for renamed concepts (B6).
 - F2, F3, F6, F7, G3 and G6, which are outside section K.

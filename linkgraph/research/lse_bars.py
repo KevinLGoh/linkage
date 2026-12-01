@@ -2,9 +2,11 @@
 
     python -m linkgraph.research.lse_bars --prices DIR --shares DIR --bars FILE
 
-Each registrant with a price series (`lse_prices`) gets one row a regular session, under its `cik:` security id:
-- open, high, low, close and volume from the 30-minute candles that start from 09:30 to 15:30 New York, so an early
-  close ends with its last candle. The open is the first trade of the session, not the opening auction's price.
+Each registrant with a price series (`lse_prices`) gets one row a session, under its `cik:` security id:
+- open, high, low, close and volume. From daily candles, the provider's own: the whole day, 04:00 to 20:00 New York, so
+  the open is the first pre-market trade and the close the last after-hours one. From 30-minute candles, the regular
+  session: those that start from 09:30 to 15:30 New York, so an early close ends with its last candle, and the open is
+  the session's first trade, not the opening auction's price.
 - `split_factor`, new shares per old, from the splits that took effect that day, and `distribution`, the cash dividends
   that went ex that day, as paid. With prices as published, `CsvBarsSource` computes the total return from them.
 - `shares_outstanding` from the latest cover-page count filed before the day (`shares`), blank where none is known.
@@ -56,6 +58,17 @@ def sessions(candles_csv: str) -> dict[date, dict[str, float]]:
     return bars
 
 
+def daily(candles_csv: str) -> dict[date, dict[str, float]]:
+    """The provider's daily candles, by the session date it gives each."""
+    return {date.fromisoformat(row["date"]): {name: float(row[name]) for name in ("open", "high", "low", "close", "volume")}
+            for row in csv.DictReader(io.StringIO(candles_csv))}
+
+
+READERS = {"1d": daily, "30m": sessions}
+SESSIONS = {"1d": "the provider's daily candles, 04:00 to 20:00 New York, pre-market and after-hours included",
+            "30m": "regular-session bars, 09:30 to 16:00 New York, from 30-minute candles"}
+
+
 def corporate_actions(factors: dict[str, Any], start: date) -> tuple[dict[date, float], dict[date, float]]:
     """Split factors and dividends paid, by day.
 
@@ -87,6 +100,8 @@ def bars(prices: Path, shares: Path) -> tuple[list[dict[str, Any]], list[tuple[s
     """The rows of every registrant with a price series, and each one left out with its reason."""
     listed = json.loads(pinned.read(prices / LISTINGS))
     start, end = date.fromisoformat(listed["from"]), date.fromisoformat(listed["to"])
+    timeframe = listed.get("timeframe", "30m")
+    read = READERS[timeframe]
     rows, left_out = [], []
     for entry in listed["listings"]:
         pair_id, cik = entry["pair_id"], entry["cik"]
@@ -100,7 +115,7 @@ def bars(prices: Path, shares: Path) -> tuple[list[dict[str, Any]], list[tuple[s
             continue
         counts = (SharesOutstanding.read(shares, cik) if pinned.entry(shares, shares_name(cik))
                   else SharesOutstanding([]))
-        for day, bar in sessions(pinned.read(prices / candles_name(pair_id, start, end)).decode("utf-8")).items():
+        for day, bar in read(pinned.read(prices / candles_name(pair_id, timeframe, start, end)).decode("utf-8")).items():
             count = counts.on(day)
             rows.append({"security": security_id(cik), "date": day.isoformat(), **bar,
                          "split_factor": splits.get(day, ""), "distribution": paid.get(day, ""),
@@ -112,8 +127,9 @@ def source(prices: Path) -> str:
     """The citation the licence asks for, with the days the files were fetched and what the prices are."""
     fetched = sorted({entry["fetched_at"][:10] for name in json.loads((prices / pinned.MANIFEST).read_text())
                       if (entry := pinned.entry(prices, name))})
+    timeframe = json.loads(pinned.read(prices / LISTINGS)).get("timeframe", "30m")
     return (f"{lse.CITATION}, accessed {fetched[0]} to {fetched[-1]}; the provider's own prices, not official exchange "
-            "prices, from sources it does not publish; regular-session bars from 30-minute candles")
+            f"prices, from sources it does not publish; {SESSIONS[timeframe]}")
 
 
 def write(rows: Iterable[dict[str, Any]], path: Path) -> None:

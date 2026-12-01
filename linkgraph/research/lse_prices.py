@@ -1,6 +1,6 @@
 """Fetch the daily price inputs of the registrants the research needs from LSE Data, each file pinned by its hash.
 
-    python -m linkgraph.research.lse_prices --ciks FILE --from 2016-12-01 --to 2025-12-31 --out DIR [--repin]
+    python -m linkgraph.research.lse_prices --ciks FILE --from 2016-12-02 --to 2025-12-31 --out DIR [--timeframe 1d|30m] [--repin]
 
 FILE names one CIK a line, bare or as `cik:<10 digits>`. For each, in order:
 1. Its listing: the rows of the provider's company profiles (`company_profiles.csv`, today's snapshot) whose `cik` it
@@ -8,9 +8,11 @@ FILE names one CIK a line, bare or as `cik:<10 digits>`. For each, in order:
    never chosen for it. The listing's symbol is then looked up in the US stocks catalogue, and only one instrument
    (`pair_id`, which never changes with a rename) is taken; two, such as a reused ticker, are an abstention too.
 2. Its splits and dividends (`factors_<pair_id>.json`): amounts as paid, not adjusted for splits.
-3. Its 30-minute candles over the dates, as published (`as_published=1`), not split-adjusted
-   (`candles_<pair_id>_<from>_<to>.csv`). Thirty-minute candles, not daily ones: the provider's daily candle spans
-   04:00 to 20:00 New York, so its open and close are not the regular session's. `lse_bars` keeps 09:30 to 16:00.
+3. Its candles over the dates, as published (`as_published=1`), not split-adjusted (`candles_name`). Daily candles by
+   default: the provider stores them, so an export is charged one row a session. They span 04:00 to 20:00 New York, so
+   their open and close are not the regular session's. Thirty-minute candles (`--timeframe 30m`) give the regular
+   session, which `lse_bars` keeps, but are charged for the stored 1-minute bars they are folded from: about a million
+   rows a company over nine years, against the free plan's 12.5 million a day.
 
 The listings and every abstention go in `listings.json`. A file already pinned is not fetched again, so a run stopped by
 the daily row allowance is finished by running it again; `--repin` fetches everything again and takes revised bytes.
@@ -34,7 +36,7 @@ from ..core.errors import LinkgraphError
 from ..sources import lse, pinned
 
 MARKET = "us_stocks"
-TIMEFRAME = "30m"
+TIMEFRAMES = ("1d", "30m")
 PROFILES = "company_profiles.csv"
 LISTINGS = "listings.json"
 
@@ -50,8 +52,9 @@ def read_ciks(path: Path) -> list[str]:
     return list(dict.fromkeys(ciks))
 
 
-def candles_name(pair_id: int, start: date, end: date) -> str:
-    return f"candles_{pair_id}_{start}_{end}.csv"
+def candles_name(pair_id: int, timeframe: str, start: date, end: date) -> str:
+    # The first files fetched were 30-minute ones, named before a second timeframe existed.
+    return f"candles_{pair_id}_{start}_{end}.csv" if timeframe == "30m" else f"candles_{pair_id}_{timeframe}_{start}_{end}.csv"
 
 
 def factors_name(pair_id: int) -> str:
@@ -91,7 +94,8 @@ def listing(cik: str, symbols: Sequence[str]) -> dict[str, Any]:
             "listed_date": pair.get("listed_date"), "delisted_date": pair.get("delisted_date"), "reason": None}
 
 
-def fetch(ciks: Sequence[str], start: date, end: date, out: Path, *, repin: bool = False) -> dict[str, Any]:
+def fetch(ciks: Sequence[str], start: date, end: date, out: Path, *, timeframe: str = "1d",
+          repin: bool = False) -> dict[str, Any]:
     """Fetch and pin every input; the listings, with counts of what was fetched, skipped and had no rows."""
     if end >= datetime.now(timezone.utc).date():
         raise LinkgraphError(f"--to {end} is not a closed day; give one before today")
@@ -110,11 +114,11 @@ def fetch(ciks: Sequence[str], start: date, end: date, out: Path, *, repin: bool
         if not _fetched(out, factors_name(pair_id), repin):
             params = {"market": MARKET, "pair_id": pair_id}
             pinned.record(out, factors_name(pair_id), lse.get("factors", params)[0], lse.url("factors", params), repin=repin)
-        name = candles_name(pair_id, start, end)
+        name = candles_name(pair_id, timeframe, start, end)
         if _fetched(out, name, repin):
             counts["already pinned"] += 1
             continue
-        params = {"market": MARKET, "pair_id": pair_id, "timeframe": TIMEFRAME, "from": start.isoformat(),
+        params = {"market": MARKET, "pair_id": pair_id, "timeframe": timeframe, "from": start.isoformat(),
                   "to": end.isoformat(), "format": "csv", "as_published": 1}
         try:
             raw = lse.export("export", params)
@@ -126,7 +130,7 @@ def fetch(ciks: Sequence[str], start: date, end: date, out: Path, *, repin: bool
             continue
         pinned.record(out, name, raw, lse.url("export", params), repin=repin)
         counts["fetched"] += 1
-    written = {"from": start.isoformat(), "to": end.isoformat(), "timeframe": TIMEFRAME, "listings": rows}
+    written = {"from": start.isoformat(), "to": end.isoformat(), "timeframe": timeframe, "listings": rows}
     pinned.record(out, LISTINGS, json.dumps(written, indent=1).encode("utf-8"), "derived: profiles and pairs", repin=True)
     return {"listings": rows, **counts}
 
@@ -137,10 +141,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--from", dest="start", required=True, type=date.fromisoformat)
     parser.add_argument("--to", dest="end", required=True, type=date.fromisoformat)
     parser.add_argument("--out", required=True, type=Path, help="a directory outside the repository's tracked files")
+    parser.add_argument("--timeframe", choices=TIMEFRAMES, default="1d",
+                        help="daily candles, 04:00 to 20:00 New York, or 30-minute ones for the regular session")
     parser.add_argument("--repin", action="store_true", help="fetch every file again and take revised bytes")
     args = parser.parse_args(argv)
     try:
-        result = fetch(read_ciks(args.ciks), args.start, args.end, args.out, repin=args.repin)
+        result = fetch(read_ciks(args.ciks), args.start, args.end, args.out, timeframe=args.timeframe,
+                       repin=args.repin)
     except LinkgraphError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
