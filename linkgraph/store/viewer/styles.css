@@ -93,7 +93,9 @@ kbd { color: var(--dim); border: 1px solid var(--line); border-radius: 4px; padd
 .legend { position: absolute; z-index: 3; right: 22px; bottom: 112px; display: grid; gap: 6px; justify-items: end; max-width: 46%; color: var(--dim); font-size: 10.5px; pointer-events: none; }
 .legend-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 14px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
-.legend .dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; }
+.legend .dot, .lineage .dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; }
+.lineage { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+.lineage li { display: flex; align-items: center; gap: 8px; }
 .legend .stroke { flex: 0 0 auto; width: 16px; height: 0; border-top: 2px solid currentColor; }
 
 .timeline {

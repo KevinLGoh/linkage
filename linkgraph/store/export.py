@@ -1,12 +1,14 @@
 """Export the graph as knowable at a cutoff to GEXF 1.3, for Gephi.
 
     python -m linkgraph.store.export [--db PATH] --cutoff YYYY-MM-DD [--out FILE.gexf] [--include-owns] [--include-prose-roles]
-                                     [--communities auto|leiden|louvain] [--semantic [MODEL]]
+                                     [--communities auto|leiden|louvain] [--whole-graph] [--semantic [MODEL]]
 
 Edges are the store's `snapshot(cutoff)`, so a later filing cannot change an earlier view. A relationship with only
 negating evidence, or only proposals, is left out. `owns` edges are left out unless asked for: the 2,500 Exhibit 21
-subsidiaries swamp the customer and supplier links. Communities come from Leiden when igraph and leidenalg are installed,
-else from deterministic Louvain (communities.py); the method is printed and written into the file's description. With
+subsidiaries swamp the customer and supplier links. Communities are found on the active and stale customer and supplier
+links alone, whatever else is exported, by Leiden when igraph and leidenalg are installed, else by deterministic Louvain
+(`communities.supply_communities`), on the 2-core unless `--whole-graph` is given; the method is printed and written
+into the file's description. With
 `--semantic`, an assertion the stored semantic check denies (wrong counterparty, wrong role, not stated) is left out
 before any state is derived, so statuses and evidence counts agree with the edges shown; unchecked assertions, those
 judged wrong only in status and Exhibit 21 lines stay."""
@@ -23,7 +25,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from . import master as company_master
-from .communities import detect
+from .communities import supply_communities
 from .load import DEFAULT_DB
 from .master import STATE_SUFFIX, Master
 from .temporal import Semantic, Store, semantic_runs
@@ -120,11 +122,10 @@ def industries(master: Master, submissions: Mapping[str, Mapping[str, Any]], cut
     return out
 
 
-def communities(nodes: set[str], links: list[Edge], method: str = "auto") -> tuple[dict[str, int], str]:
-    """Communities of the undirected graph and the method that found them (`communities.detect`), each edge weighted like
-    the GEXF weight: its evidence count, floored at 1 so an edge known only from a termination still counts. Numbered from 0
-    by size, largest first."""
-    return detect(nodes, [(link.source, link.target, max(1, link.evidence_count)) for link in links], method)
+def communities(links: list[Edge], method: str = "auto", peel: bool = True) -> tuple[dict[str, int], str]:
+    """Communities of the present supply links and the method that found them (`communities.supply_communities`), numbered
+    from 0 by size, largest first. A node with no active or stale supply link has none."""
+    return supply_communities(links, method, peel)
 
 
 def gexf(links: list[Edge], names: dict[str, str], community: dict[str, int], cutoff: datetime,
@@ -155,7 +156,7 @@ def gexf(links: list[Edge], names: dict[str, str], community: dict[str, int], cu
         sic, description = industry.get(node, (None, None))
         element = ET.SubElement(nodes, "node", {"id": node, "label": names[node]})
         values(element, {"kind": "issuer" if node.startswith("business:") else "counterparty",
-                         "sector": description or "unknown", "sic": sic, "community": community[node]})
+                         "sector": description or "unknown", "sic": sic, "community": community.get(node)})
     edges_element = ET.SubElement(graph, "edges")
     for index, link in enumerate(sorted(links, key=lambda e: (e.source, e.target, e.type))):
         # GEXF's own `type` attribute means directed or undirected, so the relationship type goes in `relation`. A
@@ -169,12 +170,12 @@ def gexf(links: list[Edge], names: dict[str, str], community: dict[str, int], cu
 
 
 def export(store: Store, cutoff: datetime, out: Path, include_owns: bool = False, include_prose: bool = False,
-           method: str = "auto", semantic: Semantic | None = None, industry: Mapping[str, tuple[str, str]] | None = None
-           ) -> tuple[list[Edge], dict[str, str], dict[str, int], str]:
+           method: str = "auto", semantic: Semantic | None = None, industry: Mapping[str, tuple[str, str]] | None = None,
+           peel: bool = True) -> tuple[list[Edge], dict[str, str], dict[str, int], str]:
     links = edges(store, cutoff, include_owns, include_prose, semantic)
     nodes = {n for link in links for n in (link.source, link.target)}
     names = labels(store, cutoff, nodes)
-    community, found_by = communities(nodes, links, method)
+    community, found_by = communities(links, method, peel)
     gexf(links, names, community, cutoff, found_by, industry).write(out, encoding="utf-8", xml_declaration=True)
     return links, names, community, found_by
 
@@ -203,6 +204,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--include-prose-roles", action="store_true", help="also export competitor and partner edges")
     parser.add_argument("--communities", choices=("auto", "leiden", "louvain"), default="auto",
                         help="auto: Leiden when igraph and leidenalg are installed, else Louvain (default: %(default)s)")
+    parser.add_argument("--whole-graph", action="store_true",
+                        help="find communities on the whole present supply graph, not on its 2-core with leaves attached after")
     parser.add_argument("--semantic", nargs="?", const="", metavar="MODEL",
                         help="hide links the stored semantic check denies; name its MODEL or MODEL@PROMPT if the graph stores several runs")
     args = parser.parse_args(argv)
@@ -217,11 +220,11 @@ def main(argv: list[str] | None = None) -> int:
     semantic = chosen_semantic(store, args.semantic) if args.semantic is not None else None
     industry = industries(company_master.load(), company_master.submission_histories(), cutoff)
     links, names, community, found_by = export(store, cutoff, out, args.include_owns, args.include_prose_roles,
-                                               args.communities, semantic, industry)
+                                               args.communities, semantic, industry, not args.whole_graph)
     print(f"cutoff {cutoff.isoformat()}: {len(names)} nodes, {len(links)} edges")
     print("edges: " + ", ".join(f"{k} {v}" for k, v in sorted(Counter((e.type, e.status) for e in links).items())))
     sizes = Counter(community.values())
-    print(f"communities: {len(sizes)}, by {found_by}")
+    print(f"communities: {len(sizes)}, by {found_by}; {len(names) - len(community)} nodes have no active or stale supply link")
     for index, size in sorted(sizes.items(), key=lambda item: (-item[1], item[0]))[:5]:
         members = sorted((n for n, c in community.items() if c == index), key=lambda n: (not n.startswith("business:"), n))
         print(f"  {index}: {size} nodes, e.g. {', '.join(names[n] for n in members[:6])}")

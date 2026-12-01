@@ -15,8 +15,10 @@
     return [el("div", { class: "note-heading" }, el("h1", { text: "Who supplied whom, and when it was known." }),
       el("p", { text: "Links between companies extracted from 10-K filings, each backed by a quoted passage." })),
     el("div", { class: "note-body" }, ...cards,
-      el("p", { class: "provenance", text: `Colours are communities found by ${snap.communities_by} on customer and supplier links at each cutoff; `
-        + "a colour follows the community most like it at the cutoff before. Filled rings mark the filers; plain dots are the counterparties they name. "
+      el("p", { class: "provenance", text: `Colours are communities found by ${snap.communities_by} on the active and stale customer and supplier `
+        + "links at each cutoff, each pair counted once; counterparties named by one filer only join the community of the company that names them. "
+        + "A colour follows the community most like it at the cutoff before. Communities are named after their filers' commonest SEC industry, "
+        + "which describes them but never decides them. Filled rings mark the filers; plain dots are the counterparties they name. "
         + `Built ${day(DATA.generated_at)}.` }))];
   }
 
@@ -24,6 +26,41 @@
     const count = ui.from === null ? `${edge.evidence_count} claim${edge.evidence_count === 1 ? "" : "s"}` : `${edge.range.length} in range`;
     return el("li", {}, el("button", { type: "button", onclick: () => { ui.pinned = { kind: "edge", data: edge }; ui.hover = null; render(); } },
       el("span", { class: "name", text: nodeName(otherId) }), statusBadge(edge.status), el("span", { class: "count", text: count })));
+  }
+
+  // Every community value comes from the snapshot; the page only looks them up by colour and names their members.
+  const swatch = (colour) => el("i", { class: "dot", style: `background:${PALETTE[colour % PALETTE.length]}` });
+  const groupOf = (snap, colour) => (snap.communities || []).find((group) => group.colour === colour);
+  const labelIn = (snap, id) => (snap.nodes.find((node) => node.id === id) || {}).label || id.split(":").slice(1).join(":");
+  // The lead member comes first: in a one-industry corpus the commonest industry rarely tells communities apart.
+  const groupTitle = (snap, group) => [labelIn(snap, group.central[0]), group.industries.length ? group.industries[0][0] : null]
+    .filter(Boolean).join(" · ");
+
+  function communitySection(node) {
+    const snap = snapshot();
+    const group = node.colour === null || node.colour === undefined ? null : groupOf(snap, node.colour);
+    if (!group) return [];
+    const before = ui.index > 0 ? DATA.snapshots[ui.index - 1] : null;
+    const earlier = (colour) => { const old = before && groupOf(before, colour); return old ? groupTitle(before, old) : "an earlier community"; };
+    const industries = group.industries.length
+      ? `${group.industries.map(([name, n]) => `${name} (${n})`).join(", ")}: the SEC industries of the ${group.with_industry} of its ${group.size} `
+        + "members that have one. SEC gives each filer's present industry, not the one it had at this cutoff."
+      : "None of its members has an SEC industry on file.";
+    const linkItem = (id) => {
+      const edge = scene.edgeById.get(id), row = edge || snap.edges.find((e) => e.id === id);
+      const text = `${labelIn(snap, row.source)} → ${labelIn(snap, row.target)}`;
+      return el("li", {}, edge ? el("button", { type: "button", onclick: () => { ui.pinned = { kind: "edge", data: edge }; ui.hover = null; render(); } },
+        el("span", { class: "name", text }), statusBadge(edge.status)) : el("span", { class: "name", text }));
+    };
+    const lineage = group.from.map(([colour, n]) => el("li", {}, swatch(colour), `${n} from ${earlier(colour)}`));
+    if (group.new) lineage.push(el("li", { text: `${group.new} in no community then` }));
+    const split = group.split_with.map(([colour, n]) => el("li", {}, swatch(colour), `${n} now in ${groupTitle(snap, groupOf(snap, colour))}`));
+    return [el("h2", {}, "Supply community", el("small", { text: `${group.size} members` })),
+      el("p", { text: industries }),
+      el("p", { text: `Most connected inside it: ${group.central.map((id) => labelIn(snap, id)).join(", ")}.` }),
+      group.links.length ? el("ul", { class: "link-list" }, group.links.map(linkItem)) : null,
+      before ? [el("h2", {}, "At the cutoff before", el("small", { text: day(before.cutoff) })), el("ul", { class: "lineage" }, lineage)] : null,
+      split.length ? [el("p", { text: "Members of the community it drew most from are now also in:" }), el("ul", { class: "lineage" }, split)] : null];
   }
 
   function nodePanel(node) {
@@ -44,10 +81,10 @@
       el("p", { text: node.kind === "issuer" ? "A filer in the corpus: its links come from its own 10-K filings."
         : "A counterparty named in a filer's 10-K. Name nodes are not matched to identifiers, so spellings of one firm can stay apart." })),
     el("div", { class: "note-meta" },
-      el("span", { class: "chip", text: node.community === null || node.community === undefined ? "No supply community" : `Community ${node.community}` }),
+      el("span", { class: "chip", text: groupOf(snapshot(), node.colour) ? groupTitle(snapshot(), groupOf(snapshot(), node.colour)) : "No present supply link" }),
       el("span", { class: "chip quiet", text: `${node.degree} link${node.degree === 1 ? "" : "s"} shown` }),
       el("span", { class: "chip quiet", text: node.id })),
-    el("div", { class: "note-body" }, sections.length ? sections : el("p", { text: "No link of the chosen types is shown." }))];
+    el("div", { class: "note-body" }, sections.length ? sections : el("p", { text: "No link of the chosen types is shown." }), communitySection(node))];
   }
 
   const CAVEATS = {
@@ -151,17 +188,10 @@
       el("span", {}, el("b", { text: String(scene.edges.length) }), " links"), el("span", {}, el("b", { text: String(shownClaims) }), " claims"),
       el("span", { text: snap.communities_by.split(" ")[0] }));
     $("empty").hidden = scene.nodes.length > 0;
-    const sizes = new Map();
-    for (const node of scene.nodes) if (node.colour !== null && node.colour !== undefined) {
-      const entry = sizes.get(node.colour) || { size: 0, lead: null };
-      entry.size += 1;
-      if (!entry.lead || node.degree > entry.lead.degree || (node.kind === "issuer" && entry.lead.kind !== "issuer")) entry.lead = node;
-      sizes.set(node.colour, entry);
-    }
-    const top = [...sizes.entries()].sort((a, b) => b[1].size - a[1].size).slice(0, 6);
+    const shownColours = new Set(scene.nodes.map((node) => node.colour));
+    const top = (snap.communities || []).filter((group) => shownColours.has(group.colour)).slice(0, 6);
     $("legend").replaceChildren(
-      el("div", { class: "legend-row" }, top.map(([colour, entry]) => el("span", {}, el("i", { class: "dot", style: `background:${PALETTE[colour % PALETTE.length]}` }),
-        `${entry.lead.label} · ${entry.size}`))),
+      el("div", { class: "legend-row" }, top.map((group) => el("span", {}, swatch(group.colour), `${groupTitle(snap, group)} · ${group.size}`))),
       el("div", { class: "legend-row" }, ["active", "stale", "ended", "conflicted"].map((s) =>
         el("span", { class: `s-${s}` }, el("i", { class: "stroke", style: s === "stale" ? "border-top-style:dashed" : "" }), s))));
   }

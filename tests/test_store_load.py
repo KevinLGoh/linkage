@@ -268,6 +268,17 @@ class ExportTest(Loaded):
         dell = root.find(".//g:edge[@target='name:dell']", ns)
         self.assertEqual(dell.find("g:attvalues/g:attvalue[@for='exposure']", ns).get("value"), "12% revenue")
 
+    def test_communities_ignore_owns_edges_and_nodes_without_supply_links_have_none(self):
+        ns = {"g": GEXF_NS}
+
+        def community(root: ET.Element) -> dict[str, str | None]:
+            return {n.get("id"): next((v.get("value") for v in n.iterfind("g:attvalues/g:attvalue", ns) if v.get("for") == "community"), None)
+                    for n in root.iterfind(".//g:node", ns)}
+
+        plain, with_owns = community(self.write(False)), community(self.write(True))
+        self.assertEqual({k: v for k, v in with_owns.items() if k in plain}, plain)
+        self.assertIsNone(with_owns["name:mellanox"])
+
     def test_owns_edges_on_request(self):
         root = self.write(include_owns=True)
         relations = [e.get("label") for e in root.iterfind(f".//{{{GEXF_NS}}}edge")]
@@ -275,9 +286,8 @@ class ExportTest(Loaded):
 
     def test_communities_are_deterministic_and_ranked_by_size(self):
         links = edges(self.store, parse_cutoff("2020-01-01"))
-        nodes = {n for e in links for n in (e.source, e.target)}
-        first, method = communities(nodes, links)
-        self.assertEqual(first, communities(set(sorted(nodes, reverse=True)), list(reversed(links)))[0])
+        first, method = communities(links)
+        self.assertEqual(first, communities(list(reversed(links)))[0])
         self.assertTrue(method.startswith(("Leiden", "Louvain")))
         self.assertEqual(first["business:amkor"], first["name:apple"])
         self.assertNotEqual(first["business:amkor"], first["business:nvidia"])

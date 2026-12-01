@@ -2,7 +2,7 @@
 slider, and for every link the quoted evidence visible at the chosen cutoff.
 
     python -m linkgraph.store.view [--db PATH] [--out FILE.html] [--cutoffs YYYY-MM-DD ...] [--include-owns]
-                                   [--communities auto|leiden|louvain] [--manifest FILE.json ...] [--jobs N]
+                                   [--communities auto|leiden|louvain] [--whole-graph] [--manifest FILE.json ...] [--jobs N]
                                    [--semantic [MODEL]]
 
 Without `--cutoffs`, the cutoffs are 1 January of every year from the year the first filing became available to the year
@@ -10,9 +10,11 @@ after the last. The first sees nothing and the last sees every filing, so a year
 every filing. Each cutoff's edges, statuses, evidence counts and exposures are
 `export.edges()` at that cutoff, and its evidence is the claims of that cutoff's `State`, so moving the slider back never
 shows a later filing. Customer and supplier edges always appear; rivals and partners named in prose are in the page behind a
-switch, and `owns` edges only with `--include-owns`. Communities are found, as in the Gephi export, on the customer and
-supplier edges alone, at each cutoff; their colours carry over from the cutoff before by greatest overlap, so a colour
-follows a community through time without using later data. Each claim links to its own document on sec.gov with a text
+switch, and `owns` edges only with `--include-owns`. Communities are found, as in the Gephi export, on the active and
+stale customer and supplier edges alone, afresh at each cutoff; their colours carry over from the cutoff before by greatest
+overlap, so a colour follows a community through time without using later data, and each community records which earlier
+ones its members came from. Each is described by its filers' SEC industries, its most connected members and its central
+links. Each claim links to its own document on sec.gov with a text
 fragment that opens the filing at its quote (`fragments.py`), checked against the saved copy named in the manifests; the
 filings are read in `--jobs` processes. `--semantic` leaves out the assertions the stored semantic check denies, as in
 the Gephi export. The page's data and behaviour load nothing from the network;
@@ -28,17 +30,18 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable, Mapping
 
 from . import fragments
-from .communities import detect
-from .export import PROSE_TYPES, Edge, chosen_semantic, edges, labels, parse_cutoff
+from . import master as company_master
+from .communities import PRESENT_STATUSES, SUPPLY_TYPES, describe, present_supply_pairs, supply_communities
+from .export import PROSE_TYPES, Edge, chosen_semantic, edges, industries, labels, parse_cutoff
 from .load import ANNOTATION, DEFAULT_DB
 from .temporal import STALE_AFTER, Semantic, Store
 
 PAGE = Path(__file__).with_name("viewer")
 DEFAULT_MANIFESTS = (ANNOTATION / "semis_manifest.json", ANNOTATION / "semis_all_manifest.json")
-COMMUNITY_TYPES = ("supplies_to",)
+COMMUNITY_TYPES = SUPPLY_TYPES
 # Reading each filing's HTML is the slow part; it is CPU-bound, so it runs in processes.
 DEFAULT_JOBS = min(8, os.cpu_count() or 1)
 
@@ -169,11 +172,30 @@ def _carry_colours(community: dict[str, int], previous: dict[str, int], next_col
     return colours, next_colour
 
 
+def _lineage(members: dict[int, list[str]], colours: dict[int, int], previous: dict[str, int]) -> dict[int, dict[str, Any]]:
+    """Where each community's members were at the cutoff before: `from`, each earlier colour and how many members it gave,
+    most first; `new`, how many were in no earlier community; and `split_with`, the other communities now holding members of
+    the earlier community this one drew most from, so a split shows on every part and a merger as several `from` colours."""
+    drawn = {index: Counter(previous[n] for n in nodes if n in previous) for index, nodes in members.items()}
+    out = {}
+    for index, nodes in members.items():
+        sources = sorted(drawn[index].items(), key=lambda item: (-item[1], item[0]))
+        main = sources[0][0] if sources else None
+        split = sorted(((colours[other], drawn[other][main]) for other in members if other != index and drawn[other][main]),
+                       key=lambda item: (-item[1], item[0])) if main is not None else []
+        out[index] = {"from": [list(item) for item in sources], "new": sum(1 for n in nodes if n not in previous),
+                      "split_with": [list(item) for item in split]}
+    return out
+
+
 def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, method: str = "auto",
-            documents: dict[str, dict[str, Any]] | None = None, jobs: int = 1, semantic: Semantic | None = None) -> dict[str, Any]:
+            documents: dict[str, dict[str, Any]] | None = None, jobs: int = 1, semantic: Semantic | None = None,
+            industry: Callable[[datetime], Mapping[str, tuple[str, str]]] | None = None, peel: bool = True) -> dict[str, Any]:
     """Everything the page shows; with `semantic`, from only the assertions that semantic check run does not deny. Snapshots hold, per cutoff, the nodes and edges visible then; every quote, document and
     claim is stored once and named by id, and only those some snapshot cites are included. `failures` names each filing
-    whose quotes could not be placed."""
+    whose quotes could not be placed. `industry` gives each filer's SIC code and description at a cutoff (`industries`)
+    to describe communities with; without it they are described by their members alone. `peel` is as in
+    `supply_communities`."""
     types = {row[0] for row in store.db.execute("SELECT DISTINCT type FROM relationships")}
     snapshots, cited = [], set()
     previous: dict[str, int] = {}
@@ -183,12 +205,23 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
         links: list[Edge] = edges(store, cutoff, include_owns, include_prose=True, semantic=semantic)
         nodes = sorted({n for link in links for n in (link.source, link.target)})
         names = labels(store, cutoff, set(nodes))
-        supply = [link for link in links if link.type in COMMUNITY_TYPES]
-        community, found_by = detect({n for link in supply for n in (link.source, link.target)},
-                                     [(link.source, link.target, max(1, link.evidence_count)) for link in supply], method)
+        community, found_by = supply_communities(links, method, peel)
         colours, next_colour = _carry_colours(community, previous, next_colour)
         colour_of = {node: colours[index] for node, index in community.items()}
+        members: dict[int, list[str]] = {}
+        for node, index in sorted(community.items()):
+            members.setdefault(index, []).append(node)
+        lineage = _lineage(members, colours, previous)
         previous = colour_of
+        sectors = {node: description for node, (_, description) in (industry(cutoff) if industry else {}).items() if description}
+        link_id = {}
+        for link in sorted(links, key=lambda e: (e.source, e.target, e.type)):
+            if link.type in COMMUNITY_TYPES and link.status in PRESENT_STATUSES:
+                link_id.setdefault(tuple(sorted((link.source, link.target))), link.relationship_id)
+        groups = []
+        for index, summary in sorted(describe(community, present_supply_pairs(links), sectors).items()):
+            groups.append({"id": index, "colour": colours[index], **summary,
+                           "links": [link_id[tuple(pair)] for pair in summary["links"]], **lineage[index]})
         rows = []
         for link in sorted(links, key=lambda e: (e.source, e.target, e.type)):
             state = states[link.relationship_id]
@@ -199,7 +232,7 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
                          "last_confirmed_at": link.last_confirmed_at, "claims": list(state.claims)})
         snapshots.append({
             "cutoff": cutoff.astimezone(timezone.utc).isoformat(timespec="seconds"), "communities_by": found_by,
-            "nodes": [{"id": node, "label": names[node], "kind": "issuer" if node.startswith("business:") else "counterparty",
+            "communities": groups, "nodes": [{"id": node, "label": names[node], "kind": "issuer" if node.startswith("business:") else "counterparty",
                        "community": community.get(node), "colour": colour_of.get(node)} for node in nodes],
             "edges": rows})
     claims, used_documents = {}, set()
@@ -249,8 +282,9 @@ def page(data: dict[str, Any], title: str) -> str:
 
 def write(store: Store, cutoffs: list[datetime], out: Path, include_owns: bool = False, method: str = "auto",
           documents: dict[str, dict[str, Any]] | None = None, title: str = "Company links", jobs: int = 1,
-          semantic: Semantic | None = None) -> dict[str, Any]:
-    data = payload(store, cutoffs, include_owns, method, documents, jobs, semantic)
+          semantic: Semantic | None = None, industry: Callable[[datetime], Mapping[str, tuple[str, str]]] | None = None,
+          peel: bool = True) -> dict[str, Any]:
+    data = payload(store, cutoffs, include_owns, method, documents, jobs, semantic, industry, peel)
     data["title"] = title
     data["generated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     out.write_text(page(data, title), encoding="utf-8")
@@ -265,6 +299,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--include-owns", action="store_true", help="also show Exhibit 21 ownership edges")
     parser.add_argument("--communities", choices=("auto", "leiden", "louvain"), default="auto",
                         help="auto: Leiden when igraph and leidenalg are installed, else Louvain (default: %(default)s)")
+    parser.add_argument("--whole-graph", action="store_true",
+                        help="find communities on the whole present supply graph, not on its 2-core with leaves attached after")
     parser.add_argument("--manifest", type=Path, nargs="*", default=list(DEFAULT_MANIFESTS),
                         help="fetch manifests that name each filing's accession and address (default: the semiconductor ones)")
     parser.add_argument("--jobs", type=int, default=DEFAULT_JOBS,
@@ -284,8 +320,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{args.db} holds no documents", file=sys.stderr)
         return 1
     out = args.out or args.db.with_name(f"{args.db.stem}{'_semantic' if semantic else ''}_view.html")
+    master, submissions = company_master.load(), company_master.submission_histories()
     data = write(store, cutoffs, out, args.include_owns, args.communities, filings(args.manifest),
-                 f"Company links · {args.db.stem}", args.jobs, semantic)
+                 f"Company links · {args.db.stem}", args.jobs, semantic, lambda at: industries(master, submissions, at),
+                 not args.whole_graph)
     for snapshot in data["snapshots"]:
         print(f"{snapshot['cutoff'][:10]}: {len(snapshot['nodes'])} nodes, {len(snapshot['edges'])} edges, "
               f"communities by {snapshot['communities_by']}")

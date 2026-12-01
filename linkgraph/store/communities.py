@@ -1,5 +1,6 @@
-"""Deterministic community detection for the Gephi export: Leiden (Traag et al., 2019) when its packages are installed,
-else Louvain (Blondel et al., 2008) in pure Python.
+"""Deterministic community detection for the Gephi export and the interactive view: Leiden (Traag et al., 2019) when its
+packages are installed, else Louvain (Blondel et al., 2008) in pure Python. `supply_communities` decides what is clustered:
+present supply links, each pair once, on the 2-core.
 
 Louvain can return a community that is internally disconnected; Leiden refines communities so each is connected. Leiden
 needs `igraph` and `leidenalg` (`linkgraph/requirements-communities.txt`); without them `detect` falls back to Louvain and
@@ -8,8 +9,8 @@ and communities are numbered by size, never by hash order."""
 
 from __future__ import annotations
 
-from collections import defaultdict
-from typing import Iterable
+from collections import Counter, defaultdict, deque
+from typing import Any, Iterable, Mapping, Protocol
 
 # Smallest modularity gain, as a fraction of (2m)², that counts as a move; it stops float rounding from cycling.
 MIN_GAIN = 1e-12
@@ -152,3 +153,97 @@ def modularity(community: dict[str, int], edges: Iterable[tuple[str, str, float]
     if total == 0:
         return 0.0
     return sum(inside[c] / total - resolution * (degree[c] / (2 * total)) ** 2 for c in sorted(degree))
+
+
+# Clusters describe the supply chain as it stands, so only customer and supplier links count, and only those not ended or
+# disputed at the cutoff. Ownership, rivals and partners say nothing about who trades with whom.
+SUPPLY_TYPES = ("supplies_to",)
+PRESENT_STATUSES = ("active", "stale")
+
+
+class Link(Protocol):
+    source: str
+    target: str
+    type: str
+    status: str
+
+
+def present_supply_pairs(links: Iterable[Link]) -> list[tuple[str, str]]:
+    """The undirected pairs joined by a present supply link, each once whatever its evidence count or direction: repeated
+    disclosure measures how often a filer mentions a link, not how strong it is."""
+    return sorted({tuple(sorted((link.source, link.target))) for link in links
+                   if link.type in SUPPLY_TYPES and link.status in PRESENT_STATUSES and link.source != link.target})
+
+
+def _peel(pairs: list[tuple[str, str]]) -> tuple[set[str], list[tuple[str, str | None]]]:
+    """The 2-core of the graph and the order the rest were peeled off in, each with the one neighbour it still had then.
+    A component with no cycle peels away entirely; its last node has no neighbour left."""
+    neighbours: dict[str, set[str]] = defaultdict(set)
+    for a, b in pairs:
+        neighbours[a].add(b)
+        neighbours[b].add(a)
+    degree = {node: len(around) for node, around in neighbours.items()}
+    queue = deque(sorted(node for node, d in degree.items() if d <= 1))
+    peeled: list[tuple[str, str | None]] = []
+    gone: set[str] = set()
+    while queue:
+        node = queue.popleft()
+        if node in gone:
+            continue
+        gone.add(node)
+        anchor = min(neighbours[node] - gone, default=None)
+        peeled.append((node, anchor))
+        if anchor is not None:
+            degree[anchor] -= 1
+            if degree[anchor] == 1:
+                queue.append(anchor)
+    return set(neighbours) - gone, peeled
+
+
+def supply_communities(links: Iterable[Link], method: str = "auto", peel: bool = True) -> tuple[dict[str, int], str]:
+    """Communities of the present supply graph (`present_supply_pairs`), numbered from 0 by size, and the method that found
+    them. With `peel`, communities are found on the 2-core, so counterparties named by one filer only cannot pull a cluster
+    their way; each peeled node then joins the community of the neighbour it hung from, and a component with no cycle is one
+    community. Without it they are found on the whole graph. A node with no present supply link has none."""
+    pairs = present_supply_pairs(links)
+    if not peel:
+        return detect(set(), [(a, b, 1) for a, b in pairs], method)
+    core, peeled = _peel(pairs)
+    found, found_by = detect(core, [(a, b, 1) for a, b in pairs if a in core and b in core], method)
+    community = dict(found)
+    roots = len(set(found.values()))
+    for node, anchor in reversed(peeled):
+        if anchor is None:
+            community[node], roots = roots, roots + 1
+        else:
+            community[node] = community[anchor]
+    groups: dict[int, list[str]] = defaultdict(list)
+    for node, label in community.items():
+        groups[label].append(node)
+    return _ranked(groups.values()), f"{found_by} on the 2-core"
+
+
+def describe(community: Mapping[str, int], pairs: Iterable[tuple[str, str]], industry: Mapping[str, str],
+             top: int = 3) -> dict[int, dict[str, Any]]:
+    """For each community: its size, its members' commonest industries (`industry` maps a node to one; most counterparties
+    have none, so `with_industry` says how many the industries rest on), its `top` most connected members by links inside
+    it, and its `top` links between the best-connected pairs. Industries describe a community; they never decide one."""
+    inside: dict[str, int] = Counter()
+    links: dict[int, list[tuple[str, str]]] = defaultdict(list)
+    for a, b in pairs:
+        if a in community and community.get(b) == community[a]:
+            inside[a] += 1
+            inside[b] += 1
+            links[community[a]].append((a, b))
+    members: dict[int, list[str]] = defaultdict(list)
+    for node, label in community.items():
+        members[label].append(node)
+    out = {}
+    for label, nodes in sorted(members.items()):
+        sectors = Counter(industry[node] for node in nodes if industry.get(node))
+        central = sorted(nodes, key=lambda n: (-inside[n], not n.startswith("business:"), n))[:top]
+        key_links = sorted(links[label], key=lambda pair: (-(inside[pair[0]] + inside[pair[1]]), pair))[:top]
+        out[label] = {"size": len(nodes), "with_industry": sum(sectors.values()),
+                      "industries": [list(item) for item in sorted(sectors.items(), key=lambda item: (-item[1], item[0]))[:top]],
+                      "central": central, "links": [list(pair) for pair in key_links]}
+    return out
