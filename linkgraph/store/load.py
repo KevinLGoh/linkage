@@ -245,6 +245,25 @@ def reported_unnamed(link: Mapping[str, Any], verdict: Mapping[str, str] | None)
         and verdict["verdict"] in (verify.SUPPORTED, verify.WRONG_STATUS) and any(c.isdigit() for c in link.get("exposure") or "")
 
 
+def name_kinds(slots: Mapping[str, Mapping[str, Any]], run: Mapping[str, Any]) -> dict[tuple[str, ...], str]:
+    """The names a check run judged not to be a company in most of their claims, with the kind it gave most: the kind
+    belongs to the name, so a lone "company" among "unnamed_company" verdicts for "Customer A" is the odd one out. A tie
+    decides nothing."""
+    given: dict[tuple[str, ...], Counter[str]] = defaultdict(Counter)
+    for slot, entry in slots.items():
+        for ordinal, link in enumerate(entry["links"]):
+            kind = (run["verdicts"].get(slot, {}).get(str(ordinal)) or {}).get("kind")
+            if kind:
+                given[words(short_forms.before_aside(link["counterparty"]))][kind] += 1
+    out = {}
+    for key, kinds in given.items():
+        (top, most), *rest = kinds.most_common()
+        others = sum(kinds.values()) - kinds[verify.COMPANY]
+        if top != verify.COMPANY and others > kinds[verify.COMPANY] and (not rest or rest[0][1] < most):
+            out[key] = top
+    return out
+
+
 def semantic_outcome(link: Mapping[str, Any], verdict: Mapping[str, str] | None) -> tuple[str, tuple[str, ...]] | None:
     """The semantic check's outcome and reason codes for one stored link, or None for an Exhibit 21 line, which the check
     does not cover. Only `supported` passes; a corrected role or status is recorded, not applied. A claim the model gave no valid
@@ -272,6 +291,8 @@ def semantic_outcome(link: Mapping[str, Any], verdict: Mapping[str, str] | None)
     # From verify_v4 each verdict says whether the counterparty is a named company; only one that is can pass.
     if verdict.get("kind"):
         reasons += (f"kind {verdict['kind']}",)
+    if verdict.get("kind_from"):
+        reasons += (f"kind_from {verdict['kind_from']}",)
     named = verdict.get("kind", verify.COMPANY) == verify.COMPANY
     return ("pass" if verdict["verdict"] == verify.SUPPORTED and named else "fail"), reasons
 
@@ -310,6 +331,7 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
     foundries"), not a name, and makes no node. The name as written stays in the assertion."""
     resolver = Resolver(issuer_names(slots, acceptance, submissions, filed_elsewhere))
     earlier = defined_before(slots, acceptance, definitions) if definitions is not None else None
+    verdicts = [{**run, "name_kinds": name_kinds(slots, run)} for run in verdicts]
     at_load = extraction_at_load(slots, links_sha256)
     counts: Counter[str] = Counter()
     outcomes: list[CheckOutcome] = []
@@ -372,7 +394,11 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
                                       confidence=link.get("confidence"), provenance=provenance)
             counts[f"assertions {kind}"] += 1
             for run in verdicts:
-                judged = semantic_outcome(link, run["verdicts"].get(slot, {}).get(str(ordinal)))
+                verdict = run["verdicts"].get(slot, {}).get(str(ordinal))
+                majority = run["name_kinds"].get(words(short_forms.before_aside(link["counterparty"])))
+                if verdict and majority and verdict.get("kind") == verify.COMPANY:
+                    verdict = {**verdict, "kind": majority, "kind_from": "name"}
+                judged = semantic_outcome(link, verdict)
                 if judged is not None:
                     outcomes.append(CheckOutcome(assertion, "semantic", run["code_tag"], judged[0], judged[1],
                                                  model=run["model"], prompt_version=run["prompt_version"],

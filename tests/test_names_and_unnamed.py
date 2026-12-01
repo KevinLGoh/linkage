@@ -133,3 +133,21 @@ class ParentTest(unittest.TestCase):
     def test_a_parent_owns_the_issuer(self):
         from linkgraph.store.load import edge
         self.assertEqual(edge({"role": "parent"}, "business:nvidia", "name:holdco"), ("name:holdco", "business:nvidia", "owns"))
+
+
+class NameKindTest(unittest.TestCase):
+    def test_a_lone_company_verdict_against_a_name_s_other_claims_is_overruled(self):
+        slots = {"nvidia_2024": {"links": [link("nvidia_2024", "Customer A", exposure="12% revenue"),
+                                           link("nvidia_2024", "Customer A", exposure="12% revenue"),
+                                           link("nvidia_2024", "Customer A", exposure="12% revenue"),
+                                           link("nvidia_2024", "Dell")]}}
+        firm, unnamed = ({"verdict": "supported", "kind": kind, "reason": "r"} for kind in ("company", "unnamed_company"))
+        run = {**run_file(slots, {0: firm, 1: unnamed, 2: unnamed, 3: firm}), "sha256": "f" * 64}
+        store = Store()
+        load(store, slots, {"nvidia_2024": "2024-02-20T21:00:00.000Z"}, INGESTED, verdicts=[run])
+        self.assertEqual({e.target for e in edges(store, CUTOFF, semantic=RUN) if e.type == "supplies_to"}, {"name:dell"})
+
+    def test_a_possessive_before_a_lower_case_word_describes(self):
+        from linkgraph.annotation.short_forms import described
+        self.assertTrue(described("Apple’s contract manufacturers"))
+        self.assertFalse(described("Dick's Sporting Goods"))

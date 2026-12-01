@@ -108,8 +108,13 @@ def before_aside(name: str) -> str:
 
 def described(name: str) -> bool:
     """Whether the text is a description rather than a name: a firm's name is written with capitals ("STMicroelectronics",
-    "eBay"), and "third-party foundries" or "numerous smaller companies" has none."""
-    return not any(c.isupper() for c in name)
+    "eBay"), and "third-party foundries" or "numerous smaller companies" has none. A possessive followed by a word in lower
+    case describes others by their tie to the firm, "Apple's contract manufacturers", where a name that holds a possessive
+    goes on in capitals, "Dick's Sporting Goods"."""
+    if not any(c.isupper() for c in name):
+        return True
+    parts = name.replace("’", "'").split()
+    return any(word.endswith("'s") and following[:1].islower() for word, following in zip(parts, parts[1:]))
 
 
 def shortened(name: str, definitions: dict[tuple[str, ...], set[str]]) -> str:
