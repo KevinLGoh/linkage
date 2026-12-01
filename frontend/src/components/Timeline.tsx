@@ -1,0 +1,160 @@
+import { useCallback, useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from "react";
+import { clamp, day } from "../data";
+import { useViewer, type Viewer } from "../viewer";
+import { Button } from "./ui/button";
+
+const fitBox = (box: HTMLInputElement) => { box.style.width = `${Math.max(4, box.value.length) + 0.6}ch`; };
+const savedTimelineState = () => {
+  try { return localStorage.getItem("linkage:timeline-collapsed") === "1"; } catch { return false; }
+};
+
+/**
+ * The play button, the year boxes and the slider. The year boxes are uncontrolled: they show the selected years unless
+ * someone is typing in them, so a move made while typing never overwrites what was typed.
+ */
+export function Timeline({ viewer }: { viewer: Viewer }) {
+  const { ui, scene, data } = useViewer(viewer);
+  const fromBox = useRef<HTMLInputElement>(null), toBox = useRef<HTMLInputElement>(null), fill = useRef<HTMLDivElement>(null);
+  const [error, setError] = useState("");
+  const [collapsed, setCollapsed] = useState(savedTimelineState);
+  const ranged = ui.from !== null;
+  // The slider runs over filing years, one fewer than the cutoffs, since the last cutoff opens no year.
+  const max = ranged ? viewer.lastIndex() - 1 : viewer.lastIndex();
+
+  const boxes = () => [fromBox.current!, toBox.current!];
+  const typed = () => boxes().map((box) => box.value.trim()) as [string, string];
+  const showYears = useCallback((force = false) => {
+    const all = [fromBox.current!, toBox.current!];
+    if (all.includes(document.activeElement as HTMLInputElement) && !force) return;
+    viewer.yearTexts().forEach((text, i) => { all[i].value = text; fitBox(all[i]); });
+  }, [viewer]);
+  useEffect(() => { showYears(); });
+  useEffect(() => {
+    try { localStorage.setItem("linkage:timeline-collapsed", collapsed ? "1" : "0"); } catch { /* File URLs may deny storage. */ }
+    viewer.setTimelineCollapsed(collapsed);
+  }, [collapsed, viewer]);
+
+  const applyYears = () => {
+    const problem = viewer.applyYears(...typed());
+    setError(problem || "");
+    if (!problem) showYears(true);
+    return !problem;
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    const box = event.currentTarget;
+    if (event.key === "Enter") { if (applyYears()) box.blur(); }
+    else if (event.key === "Escape") { setError(""); showYears(true); box.blur(); }
+  };
+  // A box holds four digits and nothing else, so the dash between the boxes is the only separator.
+  const onInput = (box: HTMLInputElement) => {
+    // A pasted range such as 2015–2019 fills both boxes in Year range; elsewhere only its first year is kept.
+    const pasted = box.value.match(/(\d{4})\D+(\d{4})/);
+    if (pasted && !ui.single) {
+      [fromBox.current!.value, toBox.current!.value] = [pasted[1], pasted[2]];
+      setError(""); boxes().forEach(fitBox);
+      return;
+    }
+    const digits = box.value.replace(/\D/g, "").slice(0, 4);
+    if (digits !== box.value) box.value = digits;
+    setError(""); fitBox(box);
+  };
+  // Leaving both boxes applies changed years that read well; otherwise the selection stays and the boxes show it.
+  const onBlur = (event: FocusEvent<HTMLSpanElement>) => {
+    if (boxes().includes(event.relatedTarget as HTMLInputElement)) return;
+    const texts = viewer.yearTexts();
+    const changed = boxes().some((box, i) => box.value !== texts[i]);
+    if (changed && !("error" in viewer.readYears(...typed()))) applyYears(); else setError("");
+    showYears(true);
+  };
+
+  // In a range a handle dragged past the other pushes it along, so the two can meet on one year and never jam.
+  const onEnd = (value: number) => {
+    viewer.stopPlay();
+    if (ui.from === null) viewer.setIndex(value, false);
+    else viewer.setView(value + 1, ui.single ? value : Math.min(ui.from, value), false);
+  };
+  const onStart = (value: number) => {
+    viewer.stopPlay();
+    viewer.setView(Math.max(ui.index, value + 1), value, false);
+  };
+  // Only the thumbs take the pointer, so a press on the bare track moves a handle there: in a range, the one on that
+  // side of the selected years, or the nearer one inside them.
+  const onTrack = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget && event.target !== fill.current) return;
+    viewer.stopPlay();
+    const box = event.currentTarget.getBoundingClientRect(), inset = 8;
+    const at = Math.round(clamp((event.clientX - box.left - inset) / Math.max(1, box.width - 2 * inset), 0, 1) * max);
+    if (ui.from === null) { viewer.setIndex(at, false); return; }
+    if (ui.single) { viewer.setView(at + 1, at, false); return; }
+    const first = ui.from, lastYear = ui.index - 1;
+    if (at < first || (at <= lastYear && at - first < lastYear - at)) viewer.setView(ui.index, at, false);
+    else viewer.setView(at + 1, ui.from, false);
+  };
+
+  // A point's fill runs from the first cutoff to it; a range's covers its filing years, from the first to the last.
+  const last = Math.max(1, max);
+  const start = ranged ? ui.from! / last : 0, end = (ranged ? ui.index - 1 : ui.index) / last;
+  const every = Math.ceil((max + 1) / 9);
+  // One cutoff opens no year, and cutoffs off 1 January have no year to type; the handles still work.
+  const typeable = ranged && viewer.yearly;
+  const groupTitle = !ranged ? "There is only one cutoff, so there are no years to choose."
+    : !viewer.yearly ? "Drag the handles: these cutoffs are not yearly." : "Type four-digit years, then press Enter";
+  const play = viewer.playLabel();
+  const period = ranged ? viewer.rangeLabel() : day(viewer.snapshot().cutoff);
+  return (
+    <div className={collapsed ? "timeline collapsed" : "timeline"}>
+      <div className="timeline-summary" hidden={!collapsed}>
+        <span>{ranged ? "Filed in" : "Knowable at"}</span><b>{period}</b>
+        <small>{`${scene.nodes.length} companies · ${scene.edges.length} links`}</small>
+      </div>
+      <Button variant="outline" size="icon" id="play" className={ui.playing ? "play playing" : "play"} aria-label={play} title={play}
+        onClick={() => viewer.togglePlay()}><span></span></Button>
+      <div className="timeline-track">
+        <div className="timeline-head">
+          <label className="eyebrow" id="cutoff-eyebrow" htmlFor={ui.single ? "years-to" : "years-from"}>{ranged ? "Filed in" : "Knowable at"}</label>
+          <span className="years" id="years" role="group" aria-label="Filing years" aria-describedby="years-help years-error"
+            title={groupTitle} onBlur={onBlur}>
+            {/* Single year keeps one box; the first box and the dash between them go with the start handle. */}
+            <input id="years-from" ref={fromBox} className="year" type="text" inputMode="numeric" maxLength={4} autoComplete="off"
+              spellCheck={false} aria-label="First filing year" aria-invalid={Boolean(error)} disabled={!typeable} hidden={ui.single}
+              onKeyDown={onKeyDown} onInput={(event) => onInput(event.currentTarget)} onFocus={(event) => event.currentTarget.select()} />
+            <span className="dash" id="years-dash" aria-hidden="true" hidden={ui.single}>–</span>
+            <input id="years-to" ref={toBox} className="year" type="text" inputMode="numeric" maxLength={4} autoComplete="off"
+              spellCheck={false} aria-label={ui.single ? "Filing year" : "Last filing year"} aria-invalid={Boolean(error)} disabled={!typeable}
+              onKeyDown={onKeyDown} onInput={(event) => onInput(event.currentTarget)} onFocus={(event) => event.currentTarget.select()} />
+          </span>
+          <span id="cutoff-counts" className="cutoff-counts">{`${scene.nodes.length} companies · ${scene.edges.length} links shown`
+            + (ranged ? ` · as knowable at ${day(viewer.snapshot().cutoff)}` : "")}</span>
+          <div className="mode" role="group" aria-label="Choose by">
+            <Button variant="ghost" size="sm" id="mode-single" aria-pressed={ui.single} disabled={!ranged}
+              onClick={() => viewer.setSingle(true)}>Single year</Button>
+            <Button variant="ghost" size="sm" id="mode-range" aria-pressed={!ui.single} disabled={!ranged}
+              onClick={() => viewer.setSingle(false)}>Year range</Button>
+          </div>
+          <span id="years-error" className="years-error" role="alert" hidden={!error}>{error}</span>
+          <span id="years-help" className="visually-hidden">Type four-digit years, then press Enter.</span>
+        </div>
+        <div className="slider" id="slider" onPointerDown={onTrack}>
+          <div className="slider-fill" id="slider-fill" ref={fill}
+            style={{ left: `calc(var(--thumb) / 2 + (100% - var(--thumb)) * ${start})`, width: `calc((100% - var(--thumb)) * ${end - start})` }} />
+          {/* Handles on one year overlap; the start's goes on top there, except at the first year, where only the end can move. */}
+          <input id="cutoff-from" type="range" min={0} max={max} step={1} value={ranged ? ui.from! : 0} aria-label="First filing year"
+            className={ranged && ui.index - 1 === ui.from && ui.from > 0 ? "on-top" : undefined} hidden={!ranged || ui.single}
+            onChange={(event) => onStart(Number(event.currentTarget.value))} />
+          <input id="cutoff" type="range" min={0} max={max} step={1} value={ranged ? ui.index - 1 : ui.index}
+            aria-label={ui.single ? "Filing year" : "Last filing year"} onChange={(event) => onEnd(Number(event.currentTarget.value))} />
+        </div>
+        <div className="ticks" id="ticks" aria-hidden="true">
+          {data.snapshots.slice(0, max + 1).map((snap, i) => (i % every && i !== max) ? null
+            : <span key={i} style={{ left: `${(i / Math.max(1, max)) * 100}%` }}>{snap.cutoff.slice(0, 4)}</span>)}
+        </div>
+      </div>
+      <Button variant="ghost" size="icon" className="timeline-toggle" title={collapsed ? "Expand timeline" : "Collapse timeline"}
+        aria-label={collapsed ? "Expand timeline" : "Collapse timeline"} aria-expanded={!collapsed}
+        onClick={() => setCollapsed(!collapsed)}>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d={collapsed ? "M4 12.5 10 6.5l6 6" : "M4 7.5l6 6 6-6"} /></svg>
+      </Button>
+    </div>
+  );
+}

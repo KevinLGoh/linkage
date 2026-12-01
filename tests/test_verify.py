@@ -48,12 +48,12 @@ class FakeClient:
 
 def truthful(passage, c):
     if c["counterparty"] not in passage.split("Claims:")[0]:
-        return {"verdict": "not_stated", "flow": "not_stated"}
+        return {"verdict": "not_stated", "flow": "not_stated", "kind": "company"}
     if c["counterparty"] == "Sony" and c["status"] != "terminated":
-        return {"verdict": "wrong_status", "corrected_status": "terminated", "flow": "issuer_to_counterparty"}
+        return {"verdict": "wrong_status", "corrected_status": "terminated", "flow": "issuer_to_counterparty", "kind": "company"}
     if c["role"] != "customer":
-        return {"verdict": "wrong_role", "corrected_role": "customer", "flow": "issuer_to_counterparty"}
-    return {"verdict": "supported", "flow": "issuer_to_counterparty"}
+        return {"verdict": "wrong_role", "corrected_role": "customer", "flow": "issuer_to_counterparty", "kind": "company"}
+    return {"verdict": "supported", "flow": "issuer_to_counterparty", "kind": "company"}
 
 
 class VerifyTest(unittest.TestCase):
@@ -117,13 +117,13 @@ class VerifyTest(unittest.TestCase):
         self.assertEqual(self.run_verify(FakeClient(truthful, stop=END, finish="stop"))["failed"], 0)
 
     def test_malformed_verdicts_are_failures(self):
-        verdicts = [{"passage": 1, "claim": 1, "verdict": "supported", "flow": "issuer_to_counterparty", "reason": "r"},
-                    {"passage": 1, "claim": 2, "verdict": "probably", "flow": "issuer_to_counterparty", "reason": "r"},                    # not a verdict
-                    {"passage": 1, "claim": 3, "verdict": "supported", "flow": "issuer_to_counterparty", "reason": "r"},
-                    {"passage": 1, "claim": 3, "verdict": "not_stated", "flow": "issuer_to_counterparty", "reason": "r"},                  # contradicted
-                    {"passage": 2, "claim": 1, "verdict": "wrong_status", "flow": "issuer_to_counterparty", "reason": "r"},               # no correction
-                    {"passage": True, "claim": 1, "verdict": "supported", "flow": "issuer_to_counterparty", "reason": "r"},               # not a number
-                    {"passage": 9, "claim": 1, "verdict": "supported", "flow": "issuer_to_counterparty", "reason": "r"}]                  # no such passage
+        verdicts = [{"passage": 1, "claim": 1, "verdict": "supported", "flow": "issuer_to_counterparty", "kind": "company", "reason": "r"},
+                    {"passage": 1, "claim": 2, "verdict": "probably", "flow": "issuer_to_counterparty", "kind": "company", "reason": "r"},                    # not a verdict
+                    {"passage": 1, "claim": 3, "verdict": "supported", "flow": "issuer_to_counterparty", "kind": "company", "reason": "r"},
+                    {"passage": 1, "claim": 3, "verdict": "not_stated", "flow": "issuer_to_counterparty", "kind": "company", "reason": "r"},                  # contradicted
+                    {"passage": 2, "claim": 1, "verdict": "wrong_status", "flow": "issuer_to_counterparty", "kind": "company", "reason": "r"},               # no correction
+                    {"passage": True, "claim": 1, "verdict": "supported", "flow": "issuer_to_counterparty", "kind": "company", "reason": "r"},               # not a number
+                    {"passage": 9, "claim": 1, "verdict": "supported", "flow": "issuer_to_counterparty", "kind": "company", "reason": "r"}]                  # no such passage
         result = self.run_verify(FakeClient(verdicts=verdicts))
         self.assertEqual(result["predictions"]["r001"], [claim("Apple Inc.")])
         self.assertEqual(result["predictions"]["r002"], [])
@@ -134,9 +134,9 @@ class VerifyTest(unittest.TestCase):
 
     def test_a_role_rejected_without_another_role_is_a_failure(self):
         # A distributor called "not a customer" has no other role to give: the claim stays unjudged, not dropped.
-        verdicts = [{"passage": 1, "claim": 1, "verdict": "wrong_role", "flow": "issuer_to_counterparty", "reason": "a distributor, not a customer"},
-                    {"passage": 1, "claim": 2, "verdict": "wrong_role", "corrected_role": "supplier", "flow": "issuer_to_counterparty", "reason": "r"},
-                    {"passage": 1, "claim": 3, "verdict": "wrong_role", "corrected_role": "supplier", "flow": "counterparty_to_issuer", "reason": "r"}]
+        verdicts = [{"passage": 1, "claim": 1, "verdict": "wrong_role", "flow": "issuer_to_counterparty", "kind": "company", "reason": "a distributor, not a customer"},
+                    {"passage": 1, "claim": 2, "verdict": "wrong_role", "corrected_role": "supplier", "flow": "issuer_to_counterparty", "kind": "company", "reason": "r"},
+                    {"passage": 1, "claim": 3, "verdict": "wrong_role", "corrected_role": "supplier", "flow": "counterparty_to_issuer", "kind": "company", "reason": "r"}]
         self.predictions = {"r001": [claim("Arrow"), claim("Apple Inc.", role="supplier"), claim("TSMC")]}
         result = self.run_verify(FakeClient(verdicts=verdicts))
         self.assertEqual([v["verdict"] for v in result["verdicts"]["r001"]], ["failed", "failed", "wrong_role"])
@@ -145,12 +145,12 @@ class VerifyTest(unittest.TestCase):
 
     def test_a_supply_role_against_its_own_flow_is_a_failure(self):
         to_us, to_them = "counterparty_to_issuer", "issuer_to_counterparty"
-        verdicts = [{"passage": 1, "claim": 1, "verdict": "wrong_role", "corrected_role": "supplier", "flow": to_them, "reason": "r"},
-                    {"passage": 1, "claim": 2, "verdict": "supported", "flow": to_us, "reason": "r"},
-                    {"passage": 1, "claim": 3, "verdict": "wrong_role", "corrected_role": "supplier", "flow": "not_stated", "reason": "r"},
-                    {"passage": 1, "claim": 4, "verdict": "wrong_role", "corrected_role": "supplier", "flow": to_us, "reason": "r"},
-                    {"passage": 1, "claim": 5, "verdict": "wrong_role", "corrected_role": "partner", "flow": "not_stated", "reason": "r"},
-                    {"passage": 1, "claim": 6, "verdict": "not_stated", "flow": to_us, "reason": "r"},
+        verdicts = [{"passage": 1, "claim": 1, "verdict": "wrong_role", "corrected_role": "supplier", "flow": to_them, "kind": "company", "reason": "r"},
+                    {"passage": 1, "claim": 2, "verdict": "supported", "flow": to_us, "kind": "company", "reason": "r"},
+                    {"passage": 1, "claim": 3, "verdict": "wrong_role", "corrected_role": "supplier", "flow": "not_stated", "kind": "company", "reason": "r"},
+                    {"passage": 1, "claim": 4, "verdict": "wrong_role", "corrected_role": "supplier", "flow": to_us, "kind": "company", "reason": "r"},
+                    {"passage": 1, "claim": 5, "verdict": "wrong_role", "corrected_role": "partner", "flow": "not_stated", "kind": "company", "reason": "r"},
+                    {"passage": 1, "claim": 6, "verdict": "not_stated", "flow": to_us, "kind": "company", "reason": "r"},
                     {"passage": 1, "claim": 7, "verdict": "supported", "reason": "r"}]
         # 1: a distributor the passage sells to, called a supplier. 2: a customer the passage buys from, left standing.
         # 3: customer and supplier swapped with no flow stated. 7: no flow given.
@@ -160,8 +160,19 @@ class VerifyTest(unittest.TestCase):
                          ["failed", "failed", "failed", "wrong_role", "wrong_role", "not_stated", "failed"])
         self.assertEqual(result["verdicts"]["r001"][3]["flow"], to_us)
 
+    def test_a_counterparty_that_is_not_a_company_is_dropped_whatever_its_verdict(self):
+        verdicts = [{"passage": 1, "claim": 1, "verdict": "supported", "flow": "not_stated", "kind": "not_a_company", "reason": "r"},
+                    {"passage": 1, "claim": 2, "verdict": "supported", "flow": "issuer_to_counterparty", "kind": "unnamed_company",
+                     "reason": "r"},
+                    {"passage": 1, "claim": 3, "verdict": "supported", "flow": "issuer_to_counterparty", "reason": "r"}]
+        self.predictions = {"r001": [claim("Stanford University", role="partner"), claim("Customer A"), claim("Apple Inc.")]}
+        result = self.run_verify(FakeClient(verdicts=verdicts))
+        self.assertEqual([v["kind"] for v in result["verdicts"]["r001"][:2]], ["not_a_company", "unnamed_company"])
+        self.assertEqual(result["verdicts"]["r001"][2]["verdict"], "failed")    # no kind given
+        self.assertEqual(result["predictions"]["r001"], [claim("Customer A")])
+
     def test_status_corrected_to_itself_is_a_failure(self):
-        verdicts = [{"passage": 1, "claim": 1, "verdict": "wrong_status", "corrected_status": "current", "flow": "issuer_to_counterparty", "reason": "r"}]
+        verdicts = [{"passage": 1, "claim": 1, "verdict": "wrong_status", "corrected_status": "current", "flow": "issuer_to_counterparty", "kind": "company", "reason": "r"}]
         self.predictions = {"r001": [claim("Apple Inc.")]}
         self.assertEqual(self.run_verify(FakeClient(verdicts=verdicts))["failed"], 1)
 

@@ -11,6 +11,10 @@ claim's own, or the verdict is a failure: a model that rejects a role but can na
 Each verdict also says which way the passage has goods or services go between the issuer and the counterparty (`flow`).
 A customer is one the issuer's goods go to and a supplier one the issuer's inputs come from, so a verdict that leaves a
 customer or supplier role standing against its own flow, or swaps customer and supplier with no flow stated, is a failure.
+Each verdict also gives the counterparty's kind: a company the passage names, a company it describes without naming, or
+not a company at all (`kind`). A company is defined by what it is, a business that makes or sells goods or services for
+profit, and the code acts on the field: a claim whose counterparty is not a company is dropped whatever its verdict, and
+the graph hides links to unnamed companies too (store/temporal.py).
 The model is never asked for its confidence, and only its verdict on the stated claim is used.
 
 All the claims on one passage go in one request, and several passages share a request, each claim tagged with its passage
@@ -44,6 +48,9 @@ CORRECTIONS = {WRONG_ROLE: ("role", "corrected_role", ROLES), WRONG_STATUS: ("st
 TO_COUNTERPARTY, TO_ISSUER, NO_FLOW = "issuer_to_counterparty", "counterparty_to_issuer", "not_stated"
 FLOWS = (TO_COUNTERPARTY, TO_ISSUER, NO_FLOW)
 FLOW_ROLE = {TO_COUNTERPARTY: "customer", TO_ISSUER: "supplier"}
+# What the counterparty is: one business the passage names, one it describes without naming, or anything else.
+COMPANY, UNNAMED_COMPANY, NOT_A_COMPANY = "company", "unnamed_company", "not_a_company"
+KINDS = (COMPANY, UNNAMED_COMPANY, NOT_A_COMPANY)
 FIELDS = ("counterparty", "role", "status", "exposure", "quote")
 SYSTEM = """You check claims an extractor made from numbered passages of a company's SEC filing. Each claim says that a
 counterparty has a business relationship with the filing company (the issuer). Judge each claim only from its own passage.
@@ -68,10 +75,17 @@ First give each claim's flow: which way the passage has goods or services go bet
   assembles or tests for the issuer, or anything the issuer buys or pays it for
 - not_stated: the passage says neither
 
+Next give each claim's kind: what the counterparty is, as the passage presents it. A company here is one business
+enterprise: a firm that makes or sells goods or services for profit.
+- company: the passage names one company
+- unnamed_company: the passage refers to one company without naming it, or names it only by a letter, number or rank
+- not_a_company: anything else, including any organisation that is not run for profit, anything that is not an
+  organisation at all, and two or more firms counted together
+
 Then give each claim one verdict:
 - supported: the passage states this relationship with this counterparty, in this role and with this status
-- wrong_counterparty: the passage states such a relationship, but with another company; or the counterparty is not a
-  company (a region, product, market or segment) or is the issuer itself
+- wrong_counterparty: the passage states such a relationship, but with another company, or the counterparty is the issuer
+  itself
 - wrong_role: the counterparty is right, but the passage gives it another of the roles above, such as a supplier recorded
   as a customer; give that role as corrected_role
 - wrong_status: the counterparty and role are right but the status is not; give the status the passage supports as
@@ -89,9 +103,10 @@ TOOL = {
     "name": "record_verdicts",
     "description": "Record one verdict for every claim on every passage.",
     "input_schema": {"type": "object", "required": ["verdicts"], "properties": {"verdicts": {"type": "array", "items": {
-        "type": "object", "required": ["passage", "claim", "flow", "verdict", "reason"],
+        "type": "object", "required": ["passage", "claim", "flow", "kind", "verdict", "reason"],
         "properties": {"passage": {"type": "integer"}, "claim": {"type": "integer"},
                        "flow": {"type": "string", "enum": list(FLOWS)},
+                       "kind": {"type": "string", "enum": list(KINDS)},
                        "verdict": {"type": "string", "enum": list(VERDICTS)},
                        "corrected_role": {"type": "string", "enum": sorted(ROLES),
                                           "description": "only with wrong_role: the role the passage gives"},
@@ -170,7 +185,7 @@ def parse_verdicts(answer: Any, batch: list[tuple[dict[str, str], list[dict[str,
     """For each passage in the batch, each claim's verdict, or None where it is missing, malformed, contradicted by another
     verdict for the same claim, a correction that names no other allowed value, or a supply role against its own flow
     (`consistent`). Verdicts for passages or claims that do not exist are ignored."""
-    found: dict[tuple[int, int], set[tuple[str, str, str, str]]] = {}
+    found: dict[tuple[int, int], set[tuple[str, str, str, str, str]]] = {}
     for v in answer if isinstance(answer, list) else []:
         if not isinstance(v, dict):
             continue
@@ -179,24 +194,24 @@ def parse_verdicts(answer: Any, batch: list[tuple[dict[str, str], list[dict[str,
             continue
         verdict = v.get("verdict") if isinstance(v.get("verdict"), str) else None
         corrected = (v.get(CORRECTIONS[verdict][1]) or "") if verdict in CORRECTIONS else ""
-        flow = v.get("flow")
-        if verdict not in VERDICTS or not isinstance(corrected, str) or flow not in FLOWS:
-            found.setdefault((passage, claim), set()).add(("", "", "", ""))
+        flow, kind = v.get("flow"), v.get("kind")
+        if verdict not in VERDICTS or not isinstance(corrected, str) or flow not in FLOWS or kind not in KINDS:
+            found.setdefault((passage, claim), set()).add(("", "", "", "", ""))
             continue
-        found.setdefault((passage, claim), set()).add((verdict, corrected, flow, str(v.get("reason", ""))))
+        found.setdefault((passage, claim), set()).add((verdict, corrected, flow, kind, str(v.get("reason", ""))))
     out: list[list[dict[str, str] | None]] = []
     for p, (_, claims) in enumerate(batch, 1):
         mine: list[dict[str, str] | None] = []
         for c, claim in enumerate(claims, 1):
             given = found.get((p, c), set())
             # Two copies of one verdict differing only in the reason agree; differing verdicts do not.
-            outcomes = {(verdict, corrected, flow) for verdict, corrected, flow, _ in given}
-            verdict, corrected, flow = next(iter(outcomes)) if len(outcomes) == 1 else ("", "", "")
+            outcomes = {(verdict, corrected, flow, kind) for verdict, corrected, flow, kind, _ in given}
+            verdict, corrected, flow, kind = next(iter(outcomes)) if len(outcomes) == 1 else ("", "", "", "")
             valid = verdict in VERDICTS and (verdict not in CORRECTIONS or (corrected in CORRECTIONS[verdict][2]
                                                                             and corrected != claim[CORRECTIONS[verdict][0]]))
             valid = valid and consistent(claim["role"], verdict, corrected, flow)
-            reason = next(r for v, k, f, r in sorted(given) if (v, k, f) == (verdict, corrected, flow)) if valid else ""
-            mine.append(outcome(verdict, corrected, reason, flow) if valid else None)
+            reason = next(r for v, k, f, n, r in sorted(given) if (v, k, f, n) == (verdict, corrected, flow, kind)) if valid else ""
+            mine.append(outcome(verdict, corrected, reason, flow, kind) if valid else None)
         out.append(mine)
     return out
 
@@ -213,14 +228,17 @@ def consistent(role: str, verdict: str, corrected: str, flow: str) -> bool:
     return not (verdict == WRONG_ROLE and {role, corrected} == set(FLOW_ROLE.values()) and flow == NO_FLOW)
 
 
-def outcome(verdict: str, corrected: str = "", reason: str = "", flow: str = "") -> dict[str, str]:
+def outcome(verdict: str, corrected: str = "", reason: str = "", flow: str = "", kind: str = "") -> dict[str, str]:
     """A verdict as stored and cached: every correction field present, empty unless this verdict corrects it."""
-    return {"verdict": verdict, "flow": flow,
+    return {"verdict": verdict, "flow": flow, "kind": kind,
             **{field: corrected if verdict == name else "" for name, (_, field, _) in CORRECTIONS.items()}, "reason": reason}
 
 
 def applied(claim: dict[str, str], verdict: dict[str, str]) -> dict[str, str] | None:
-    """The claim as kept, or None when it is dropped."""
+    """The claim as kept, or None when it is dropped. A counterparty that is not a company is never kept; an unnamed
+    company is, since the labelled sheets count unnamed customers."""
+    if verdict.get("kind") == NOT_A_COMPANY:
+        return None
     if verdict["verdict"] == SUPPORTED:
         return dict(claim)
     if verdict["verdict"] in CORRECTIONS:

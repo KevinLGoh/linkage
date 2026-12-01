@@ -159,6 +159,44 @@ class Extraction:
     links_sha256: str | None = None   # SHA-256 of the link file loaded; None when the links came from no file
 
 
+# The customers and suppliers a filing reports without naming ("Distributor A", "our largest customer"). They make no node
+# or edge, since nothing says which firm each is, but the filer's record keeps them. A row with a model and prompt version
+# comes from that semantic check run; one without, from the filing's own XBRL tags.
+UNNAMED_TABLES = (
+    "CREATE TABLE IF NOT EXISTS unnamed_counterparties ("
+    " id INTEGER PRIMARY KEY, document_id TEXT NOT NULL REFERENCES documents(id), issuer TEXT NOT NULL, role TEXT NOT NULL,"
+    " label TEXT NOT NULL, method TEXT NOT NULL, exposure TEXT, quote TEXT NOT NULL, model TEXT, prompt_version TEXT,"
+    " CHECK ((model IS NULL) = (prompt_version IS NULL)))",
+    "CREATE TRIGGER IF NOT EXISTS unnamed_counterparties_fixed_u BEFORE UPDATE ON unnamed_counterparties"
+    " BEGIN SELECT RAISE(ABORT, 'unnamed counterparties are written once'); END",
+    "CREATE TRIGGER IF NOT EXISTS unnamed_counterparties_fixed_d BEFORE DELETE ON unnamed_counterparties"
+    " BEGIN SELECT RAISE(ABORT, 'unnamed counterparties are written once'); END",
+)
+
+
+@dataclass(frozen=True)
+class Unnamed:
+    document_id: str
+    issuer: str
+    role: str
+    label: str
+    method: str
+    quote: str
+    exposure: str | None = None
+    model: str | None = None
+    prompt_version: str | None = None
+
+
+def read_unnamed(db: sqlite3.Connection, semantic: "Semantic | None" = None) -> list[Unnamed]:
+    """Every unnamed counterparty from the filings' own tags, and those `semantic`'s run found; none for a graph without the
+    table."""
+    if not has_table(db, "unnamed_counterparties"):
+        return []
+    rows = db.execute("SELECT document_id, issuer, role, label, method, quote, exposure, model, prompt_version "
+                      "FROM unnamed_counterparties ORDER BY id").fetchall()
+    return [Unnamed(*row) for row in rows if row[7] is None or (semantic is not None and (row[7], row[8]) == tuple(semantic))]
+
+
 def has_table(db: sqlite3.Connection, name: str) -> bool:
     return db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone() is not None
 
@@ -238,9 +276,11 @@ _VISIBLE = ("SELECT a.relationship_id, a.id, a.kind, a.supersedes, a.valid_from,
             "d.published_at "
             "FROM assertions a JOIN documents d ON d.id = a.document_id WHERE d.available_at <= ? {} "
             "ORDER BY a.relationship_id, d.published_at, a.ordinal, a.id")
-# Semantic reason codes that say the passage does not state the link with this counterparty and role. A wrong status, an
-# unchecked link and an Exhibit 21 line are never hidden.
-DENYING_REASONS = ("verdict wrong_counterparty", "verdict wrong_role", "verdict not_stated")
+# Semantic reason codes that hide an assertion: the passage does not state the link with this counterparty and role, the
+# counterparty is not a company the passage names, or the check was asked and never gave a valid verdict, so nothing
+# shows the link stands. A wrong status, a link the check does not cover (XBRL) and an Exhibit 21 line are never hidden.
+DENYING_REASONS = ("verdict wrong_counterparty", "verdict wrong_role", "verdict not_stated", "kind not_a_company",
+                   "kind unnamed_company", "verdict failed")
 _NOT_DENIED = ("AND NOT EXISTS (SELECT 1 FROM check_outcomes c, json_each(c.reasons) j WHERE c.assertion_id = a.id "
                "AND c.check_name = 'semantic' AND c.model = ? AND c.prompt_version = ? "
                f"AND j.value IN ({', '.join('?' * len(DENYING_REASONS))}))")
@@ -354,6 +394,16 @@ class Store:
         """Write once the model and prompt version an LLM link carried, creating the tables if absent."""
         _create(self.db, EXTRACTION_TABLES)
         self.db.execute("INSERT INTO assertion_models VALUES (?, ?, ?)", (assertion_id, model, prompt_version))
+
+    def record_unnamed(self, rows: Iterable[Unnamed]) -> int:
+        """Write once each unnamed counterparty, creating the table if absent; the caller commits."""
+        found = list(rows)
+        _create(self.db, UNNAMED_TABLES)
+        self.db.executemany("INSERT INTO unnamed_counterparties (document_id, issuer, role, label, method, exposure, quote, "
+                            "model, prompt_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            [(u.document_id, u.issuer, u.role, u.label, u.method, u.exposure, u.quote, u.model,
+                              u.prompt_version) for u in found])
+        return len(found)
 
     def record_check_outcomes(self, outcomes: Iterable[CheckOutcome]) -> int:
         return write_check_outcomes(self.db, outcomes)

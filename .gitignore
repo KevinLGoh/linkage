@@ -11,3 +11,5 @@ linkgraph/annotation/graph/
 linkgraph/annotation/.*.lock
 linkgraph/research/data/
 linkgraph/reference/data/
+node_modules/
+frontend/dist/

@@ -32,6 +32,11 @@ def _split(key: Sequence[str]) -> tuple[tuple[str, ...], list[tuple[str, ...]]]:
     return stem, forms
 
 
+def tokens(name: str) -> tuple[str, ...]:
+    """A name's lower-case words, legal forms kept: the key before `words` takes its forms off."""
+    return _tokens(name)
+
+
 def without_legal_form(key: Sequence[str]) -> tuple[str, ...]:
     """A key of name words without the legal forms at its end; a key without one is returned unchanged."""
     return _split(key)[0]

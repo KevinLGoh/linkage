@@ -1,5 +1,5 @@
 """The customers a filing's Inline XBRL tags: named by the filing's own label linkbase, and sorted by a model into one
-company, several companies or none.
+company, several companies, one company it does not name, or none.
 
     SEC_USER_AGENT="..." python3 -m linkgraph.annotation.xbrl_members --fetch
     python3 -m linkgraph.annotation.xbrl_members --judge --model SPEC [--price-as PROFILE] --budget USD
@@ -37,7 +37,7 @@ from .fetch_semis import ALL_MANIFEST_NAME, MANIFEST_NAME, _load_manifest, _save
 LABEL_LINKBASE = "EX-101.LAB"
 CACHE = Path("llm_cache") / "xbrl_members"
 MODEL_RECORD = "model.json"
-ONE, SEVERAL, ANONYMOUS = "one_company", "several_companies", "anonymous"
+ONE, SEVERAL, UNNAMED, ANONYMOUS = "one_company", "several_companies", "unnamed_company", "anonymous"
 AWAITING, INVALID = "awaiting_judgement", "invalid_judgement"
 SYSTEM = """You read the label a company gave one member of the major-customers axis in its XBRL financial statements:
 a customer for which it reports a share of its revenue or receivables. Judge from the label alone. Do not use what you
@@ -48,16 +48,18 @@ Give one kind:
   or "Arrow Electronics and Affiliates"
 - several_companies: the label names two or more specific companies. Give each one in companies, copied exactly as the
   label writes it
-- anonymous: the label names no specific company. This includes a customer known only by a letter, number or rank
-  ("Customer A", "Distributor 1", "Second Largest Customer"), a group or total ("Other Customers", "Authorized
-  Distributors", "Ten Largest Customers"), and anything that is not a company, such as a product, segment or region
+- unnamed_company: the label stands for one specific company without naming it, known only by a letter, number or
+  rank, such as "Customer A", "Distributor 1" or "Second Largest Customer"
+- anonymous: the label stands for no one company: a group or total of customers, such as "Other Customers",
+  "Authorized Distributors" or "Ten Largest Customers", or anything that is not a company, such as a product, segment
+  or region
 
 Call record_member once."""
 TOOL = {
     "name": "record_member",
     "description": "Record what the member label names.",
     "input_schema": {"type": "object", "required": ["kind"], "properties": {
-        "kind": {"type": "string", "enum": [ONE, SEVERAL, ANONYMOUS]},
+        "kind": {"type": "string", "enum": [ONE, SEVERAL, UNNAMED, ANONYMOUS]},
         "companies": {"type": "array", "items": {"type": "string"},
                       "description": "several_companies only: each company the label names, as the label writes it"}}},
 }
@@ -194,8 +196,8 @@ def counterparties(answer: Mapping[str, Any] | None, text: str) -> tuple[str, li
     kind = answer.get("kind")
     if kind == ONE:
         return ONE, [text]
-    if kind == ANONYMOUS:
-        return ANONYMOUS, []
+    if kind in (UNNAMED, ANONYMOUS):
+        return kind, []
     names = [n.strip() for n in answer.get("companies") or [] if isinstance(n, str) and n.strip()]
     if kind == SEVERAL and len(names) >= 2 and all(_squeezed(n) in _squeezed(text) for n in names):
         return SEVERAL, list(dict.fromkeys(names))
@@ -228,6 +230,19 @@ def customer_links(root: Path, entry: Mapping[str, Any], members: Mapping[str, l
         kinds[kind] += 1
         links += [(name, member, bases) for name in names]
     return links, kinds
+
+
+def anonymous_members(root: Path, entry: Mapping[str, Any], members: Mapping[str, list[str]]) -> list[tuple[str, str, list[str]]]:
+    """The customer members judged to stand for one company the label does not name, as (label, member, benchmarks): the
+    filing reports a share for a customer it does not identify, so the graph keeps the label as a record and makes no node
+    of it. Groups, totals and members that are no company are neither linked nor kept."""
+    labels = saved_labels(root, entry) if members else {}
+    out = []
+    for member, bases in members.items():
+        name = member_name(member, labels)
+        if judgement(root, name)[0] == UNNAMED:
+            out.append((name, member, list(bases)))
+    return out
 
 
 def corpus_member_names(root: Path, manifest_names: list[str]) -> set[str]:

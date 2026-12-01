@@ -11,7 +11,7 @@ schema and queries, `load.py` fills it from the semiconductor corpus, `export.py
 python -m linkgraph.store.load [--replace]                     # semis_links.json → annotation/graph/semis.sqlite
 python -m linkgraph.store.load --db linkgraph/annotation/graph/semis_all.sqlite --links linkgraph/annotation/semis_all_links.json \
     --manifest linkgraph/annotation/semis_all_manifest.json --replace     # the all-years graph, kept apart
-python -m linkgraph.store.export --cutoff 2020-01-01 [--include-owns] [--include-prose-roles] [--communities auto|leiden|louvain]
+python -m linkgraph.store.export --cutoff 2020-01-01 [--include-owns] [--include-prose-roles] [--communities auto|leiden|louvain] [--whole-graph]
 python -m linkgraph.checks.graph_checks --db GRAPH [--write]    # checks 3 and 4 on every assertion; --write stores them
 ```
 
@@ -29,10 +29,11 @@ do not. Three tables outside the plan hold check outcomes and extraction identit
 | `check_outcomes` | One check's outcome for one assertion under one ruleset; see Check outcomes |
 | `document_extractions` | What extracted one document's links; see Extraction identity |
 | `assertion_models` | The model and prompt version one LLM link carried; see Extraction identity |
+| `unnamed_counterparties` | A customer or supplier a filing reports without naming it: the filer, role, label, method, quote and exposure. Never a node; see Unnamed counterparties |
 
 Times are ISO 8601 text in UTC, to the second. Indexes: `assertions(relationship_id)` and `documents(available_at)`.
 
-The last three tables are not in `SCHEMA`, so a graph built before them lacks them and needs no rebuild. A writer
+The last four tables are not in `SCHEMA`, so a graph built before them lacks them and needs no rebuild. A writer
 creates them when it first writes (`CHECK_TABLES` and `EXTRACTION_TABLES`, `CREATE ... IF NOT EXISTS`); opening a graph
 creates nothing. Every reader takes an absent table as nothing stored, never as an error. By default no query of state,
 snapshot, export or `research/contracts.py` reads them, so storing an outcome hides no link. Only `snapshot(cutoff,
@@ -104,6 +105,13 @@ A counterparty becomes a corpus business by name, on the date of the filing that
 - A subsidiary maps to a business only when its full name, legal form included, equals one of that business's names, on
   any date, and never to its own parent. So `NVIDIA Ltd` under NVIDIA stays a subsidiary node, while `Xilinx, Inc` under AMD becomes
   `business:xilinx`.
+- A counterparty its own filing names by a short form it defines, such as `GLOBALFOUNDRIES Inc. ("GF")`, is named by the
+  long form, and so is a name cut short inside a long form the filing defines ("Ajax Foresight Global Manufacturing Sdn"
+  inside "… Sdn. Bhd."). A short form its own filing does not define takes the long form the filings accepted by then
+  give it, only where they all name one firm, so no mention takes a meaning from a later filing. A short form that
+  already begins its long form ("GlobalFoundries" for "GLOBALFOUNDRIES Singapore Pte. Ltd.") stays as written.
+  Definitions are found by `annotation/short_forms.py`, a fixed rule for text in parentheses after a name, and read from
+  the saved filings at load (`filing_definitions`); the name as written stays in the assertion.
 - A counterparty with no words left (`Inc.`, `(12)`, empty) is skipped and counted. So is a customer or supplier that
   resolves to the issuer itself. Tests: `DirectionTest` in `tests/test_store_load.py`.
 
@@ -165,9 +173,10 @@ outcomes in `check_outcomes`, one row per assertion and check.
   an outcome only when its assertion's document was available by the cutoff. `checked_at` is not filtered on.
 - **Stored, gating only on request.** By default nothing reads the table to drop, hide or weigh a link. `snapshot(cutoff,
   semantic=(model, prompt_version))` leaves out, before deriving any state, each assertion whose semantic outcome of that
-  run gives `verdict wrong_counterparty`, `verdict wrong_role` or `verdict not_stated` (`DENYING_REASONS`), so statuses
-  and evidence counts agree with the edges shown. An unchecked assertion, one judged wrong only in its status, and an
-  Exhibit 21 line stay. A run the graph does not store is an error. `research/contracts.py` never filters.
+  run gives `verdict wrong_counterparty`, `verdict wrong_role` or `verdict not_stated`, or from `verify_v4` on a
+  counterparty of `kind not_a_company` or `kind unnamed_company`, or that was asked and never given a valid verdict
+  (`verdict failed`) (`DENYING_REASONS`), so statuses and evidence counts agree with the edges shown. An assertion the
+  check does not cover (an XBRL link, `no_passage`), one judged wrong only in its status, and an Exhibit 21 line stay. A run the graph does not store is an error. `research/contracts.py` never filters.
 - **Semantic outcomes come with the load.** `annotation/verify_corpus.py` runs `extract/verify.py` on every text and table
   link of a links file, reading the passage text `corpus_links` saved beside the links (`passages`, keyed
   `<method>:<narrative_id>`), and writes `<links stem>.verdicts.<model>.<prompt version>.json`. `load.py --verdicts` stores each run under
@@ -290,34 +299,51 @@ Edges whose state is `unknown` (only negations, perhaps with proposals) or `prop
 partners named in prose describe the industry, not the supply chain. Without `--out`, the file name gains `_owns` and
 `_prose` to match.
 
-Communities come from **Leiden** (`leiden()` in `communities.py`, with `igraph` and `leidenalg` pinned in
-`linkgraph/requirements-communities.txt`) when those packages are installed, and otherwise from **Louvain** in pure Python.
-`--communities auto|leiden|louvain` chooses (auto by default), and the method and package versions are printed and written
-into the file's description, so a view never changes method silently. Both run on the undirected exported graph: both
-directions of a pair add their weights, and each edge weighs its evidence count, floored at 1 like the GEXF weight.
+Communities are found on the **present supply chain** alone (`supply_communities()` in `communities.py`), whatever the
+export includes, and afresh at each cutoff:
+
+1. **Supply links only.** `supplies_to` edges; `owns`, `competes_with` and `partners_with` never shape a community, so
+   `--include-owns` and `--include-prose-roles` change the edges shown but not the communities.
+2. **Active and stale only.** An `ended` or `conflicted` link is exported and shown but does not shape the present
+   communities. A node with no active or stale supply link has no `community`.
+3. **Equal weights.** Each undirected pair counts once, whatever its direction or evidence count: evidence counts measure
+   how often a link is disclosed, not how strong it is. The GEXF `weight` is still the evidence count, for layouts.
+4. **The 2-core first**, unless `--whole-graph` is given. Nodes with one neighbour are peeled off until none is left, and the communities are found on what
+   remains. Each peeled node then joins the community of the neighbour it hung from, so the many counterparties that only
+   one filer names (about three in four nodes) cannot pull a community their way. A component with no cycle is one community.
+5. **Leiden** (`leiden()`, with `igraph` and `leidenalg` pinned in `linkgraph/requirements-communities.txt`) when those
+   packages are installed, and otherwise **Louvain** in pure Python. `--communities auto|leiden|louvain` chooses (auto by
+   default), and the method, package versions and "on the 2-core" are printed and written into the file's description, so a
+   view never changes method silently.
 
 - **Leiden:** nodes in sorted order, the two directions summed into one edge in sorted order, a fixed seed (20261127), and
-  iterations until no node moves. It guarantees connected communities.
+  iterations until no node moves. It guarantees connected communities, and attaching peeled nodes keeps them connected.
 - **Louvain:** nodes and candidate communities are visited in sorted order, a node moves only for a strictly positive gain,
   and ties go to the smallest community. It can return a disconnected community, though none is at these cutoffs.
 
 Both number communities by size, then by their smallest member, so a rerun gives the same file under any hash seed.
+The owner installed the pinned packages on 27 November 2026, so exports use Leiden, `runbook` stages included. The Gephi
+exports and view pages in `graph/` were written again with these rules on 1 December 2026.
+Industries describe communities in the interactive view; they never decide them.
 
-Customer and supplier edges only. The owner installed the pinned packages on 27 November 2026, so exports now use Leiden,
-`runbook` stages included; the Gephi files in `graph/` are Leiden's, byte-identical whether exported in the owner's Python
-or a fresh environment with the same versions. Louvain's figures are kept for comparison (`--communities louvain`):
+The table compares Leiden on the whole present supply graph with the 2-core method, on the stores as of 1 December 2026.
+Each cell is communities, modularity and the three largest. Modularity is measured on the whole present supply graph with
+equal weights, so the 2-core method, which optimises only the core, scores lower by construction:
 
-| Graph | Cutoff | Nodes | Edges | Louvain: communities, modularity, largest | Leiden: communities, modularity, largest |
-| --- | --- | --- | --- | --- | --- |
-| 69 filings | 2015-01-01 | 103 | 117 | 10, 0.716, 23 14 13 | 10, 0.718, 23 14 14 |
-| 69 filings | 2020-01-01 | 161 | 201 | 11, 0.676, 33 26 21 | 11, 0.676, 33 26 21 |
-| 69 filings | 2025-01-01 | 177 | 227 | 10, 0.658, 43 25 23 | 10, 0.658, 43 26 24 |
-| All years | 2015-01-01 | 450 | 646 | 17, 0.671, 59 53 51 | 17, 0.672, 60 55 55 |
-| All years | 2020-01-01 | 621 | 891 | 19, 0.666, 92 68 61 | 20, 0.667, 67 62 58 |
-| All years | 2025-01-01 | 704 | 1,023 | 16, 0.667, 100 79 70 | 19, 0.664, 77 77 68 |
+| Graph | Cutoff | Nodes | Pairs | 2-core | Whole graph (Leiden) | 2-core, then attach (Leiden) | 2-core, then attach (Louvain) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 69 filings | 2015-01-01 | 102 | 114 | 25 | 12, 0.694, 19 13 11 | 6, 0.597, 40 26 17 | 7, 0.528, 53 20 14 |
+| 69 filings | 2020-01-01 | 160 | 197 | 40 | 12, 0.676, 28 25 18 | 8, 0.633, 57 29 28 | 9, 0.636, 55 30 18 |
+| 69 filings | 2025-01-01 | 176 | 223 | 45 | 12, 0.666, 36 25 18 | 6, 0.592, 75 38 27 | 6, 0.595, 74 30 28 |
+| All years | 2015-01-01 | 429 | 607 | 111 | 16, 0.651, 54 50 39 | 8, 0.598, 160 96 74 | 8, 0.574, 158 117 87 |
+| All years | 2020-01-01 | 584 | 828 | 134 | 19, 0.675, 64 62 62 | 10, 0.645, 176 93 81 | 9, 0.632, 146 136 104 |
+| All years | 2025-01-01 | 660 | 950 | 150 | 16, 0.676, 94 74 68 | 9, 0.649, 166 104 98 | 9, 0.617, 188 149 100 |
 
-No community is disconnected under either method. Modularity agrees within 0.003; on the all-years graph Leiden splits the
-largest Louvain communities, giving more even ones.
+No community is disconnected under either method. Peeling roughly halves the number of communities and makes the largest
+two to three times bigger. Few whole-graph communities were one filer with only its own counterparties (two or three per
+cutoff on the all-years graph); the change comes from finding communities among the quarter of nodes in the 2-core, where
+each counterparty named by one filer no longer weighs in. `--whole-graph`, on both the export and the view, clusters the
+whole present supply graph instead, with the same rules 1–3 and 5.
 
 ## Interactive view
 
@@ -337,7 +363,7 @@ python3 -m linkgraph.store.view --db linkgraph/annotation/graph/semis_all.sqlite
 | Play | Replays the years' filings a year at a time, from the first year alone to the whole span, where it stops; the button pauses and resumes. On a single year it steps to the next year, and on through the years. Moving a handle, typing years or pressing an arrow key ends it |
 | Edges | `edges()` of the Gephi export at each cutoff: the same statuses, evidence counts and exposures. Customer and supplier links are on by default; rivals and partners are behind switches, and `owns` is in the file only with `--include-owns` |
 | Evidence | For a link, every claim of its `State` at that cutoff: the quote, kind, method, source check, the filing's accession, and a link to its own document on sec.gov that opens at the quote (below) |
-| Communities | Found, as in the export, on customer and supplier links alone at each cutoff. A colour carries over from the cutoff before to the community that overlaps it most, so no colour depends on later data. A node with no supply link has none |
+| Communities | Found, as in the export, on the active and stale customer and supplier links alone at each cutoff. A colour carries over from the cutoff before to the community that overlaps it most, so no colour depends on later data. A node with no active or stale supply link has none. A filer's panel describes its community: the commonest SEC industries of its members that have one (today's SIC, as in the export), its most connected members and central links, how many members came from each community at the cutoff before, and, when that earlier community split, where its other members are now |
 
 Every value is computed in Python at its cutoff, and the page derives none of them, so moving the slider back never shows a
 later filing (`tests/test_store_view.py`). Quotes are set as text, never as HTML, and every `<` in the data is escaped. The
@@ -418,3 +444,21 @@ seconds in one process; the time with more was not measured, since this sandbox 
 - `semis.sqlite` and `semis_all.sqlite` were built before extraction identity was stored, so they store none, and the
   manifest says so. Loaded again with `--replace`, they would get identity recorded at load.
 - No entity, security or market data tables, so nothing yet maps a node to a tradable security.
+
+## Unnamed counterparties
+
+A filing often reports a customer or supplier without naming it: an XBRL member such as `DistributorAMember`, or a
+sentence such as "one distributor accounted for 12% of revenue". Nothing says which firm it is, so it makes no node and
+no edge, but `unnamed_counterparties` keeps it as a record of its filer, which the viewer lists last in the filer's
+panel, filed by the cutoff shown and, in a year range, not before its start. Rows come from two places:
+
+- an XBRL customer member judged `unnamed_company` (`annotation/xbrl_members.py`); a member judged a group, a total or
+  no company is neither linked nor kept;
+- a text or table link, its counterparty written `unnamed` by the extraction or named only by a label, that the semantic
+  check (`verify_v4` on) finds stated, judges of kind `unnamed_company`, and for which the filing gives a figure in the
+  link's exposure (`reported_unnamed`). A passing mention such as "our suppliers" gives none and is not kept. These rows
+  carry the run's model and prompt version and are read only with that run (`read_unnamed(db, semantic)`).
+
+A link the extraction writes `unnamed` never makes a node.
+
+The table is written once, like the check outcomes, and created when first written.

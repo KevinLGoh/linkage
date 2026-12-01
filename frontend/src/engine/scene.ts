@@ -1,0 +1,64 @@
+import { hash } from "../data";
+import type { RangedEdge, Scene, SceneEdge, SceneNode, Snapshot } from "../types";
+
+export interface SceneFilter {
+  types: Set<string>; statuses: Set<string> | null;
+  /** The view's range start in milliseconds, or null for a single cutoff. */
+  start: number | null;
+}
+
+export const EMPTY_SCENE: Scene = { nodes: [], edges: [], byId: new Map(), edgeById: new Map(), adjacency: new Map() };
+
+/**
+ * The nodes and edges a snapshot shows under a filter. Nodes are kept in `cache` across scenes, so a company keeps its
+ * place as the view moves; `placed` counts the newcomers laid out afresh, which decides how long the layout runs.
+ */
+export function buildScene(snap: Snapshot, filter: SceneFilter, claimTime: Map<number, number>,
+  cache: Map<string, SceneNode>): { scene: Scene; placed: number } {
+  const meta = new Map(snap.nodes.map((node) => [node.id, node]));
+  const { start } = filter;
+  const rows: RangedEdge[] = snap.edges.filter((edge) => filter.types.has(edge.type) && (!filter.statuses || filter.statuses.has(edge.status)))
+    .map((edge) => ({ ...edge, range: start === null ? edge.claims : edge.claims.filter((id) => (claimTime.get(id) ?? NaN) >= start) }))
+    .filter((edge) => start === null || edge.range.length);
+  const ids = new Set(rows.flatMap((edge) => [edge.source, edge.target]));
+  const adjacency = new Map<string, RangedEdge[]>([...ids].map((id) => [id, []]));
+  for (const edge of rows) { adjacency.get(edge.source)!.push(edge); adjacency.get(edge.target)!.push(edge); }
+  const placed: SceneNode[] = [];
+  const nodes = [...ids].sort().map((id) => {
+    let node = cache.get(id);
+    if (!node) {
+      node = { id, vx: 0, vy: 0 } as SceneNode;
+      cache.set(id, node);
+      // A newcomer starts beside a neighbour already on the canvas, so the layout grows rather than reshuffles.
+      const anchor = adjacency.get(id)!.map((e) => cache.get(e.source === id ? e.target : e.source)).find((n) => n && n.x !== undefined);
+      const jitter = (hash(id) % 1000) / 1000 * Math.PI * 2;
+      if (anchor) { node.x = anchor.x + Math.cos(jitter) * 30; node.y = anchor.y + Math.sin(jitter) * 30; }
+      else placed.push(node);
+    }
+    Object.assign(node, meta.get(id));
+    node.degree = adjacency.get(id)!.length;
+    node.radius = Math.min(15, (node.kind === "issuer" ? 5.5 : 3.4) + Math.sqrt(node.degree) * 1.3);
+    return node;
+  });
+  const spread = Math.max(160, Math.sqrt(nodes.length) * 34);
+  placed.forEach((node, i) => {
+    const angle = (hash(node.id) % 360) / 57.3 + i * 2.39996;
+    const r = spread * Math.sqrt((i + 0.5) / Math.max(placed.length, 1));
+    node.x = Math.cos(angle) * r; node.y = Math.sin(angle) * r;
+  });
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const pairs = new Map<string, SceneEdge[]>();
+  const edges = rows.map((row) => {
+    const edge: SceneEdge = { ...row, a: byId.get(row.source)!, b: byId.get(row.target)!, bend: 0 };
+    const pair = [row.source, row.target].sort().join("|");
+    if (!pairs.has(pair)) pairs.set(pair, []);
+    pairs.get(pair)!.push(edge);
+    return edge;
+  });
+  // Several relationships between one pair are drawn as separate arcs so each can be hovered and read.
+  for (const group of pairs.values()) group.forEach((edge, i) => {
+    const side = edge.source < edge.target ? 1 : -1;
+    edge.bend = group.length === 1 ? 0 : (i - (group.length - 1) / 2) * 16 * side;
+  });
+  return { scene: { nodes, edges, byId, edgeById: new Map(edges.map((edge) => [edge.id, edge])), adjacency }, placed: placed.length };
+}

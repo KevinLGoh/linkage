@@ -9,11 +9,16 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 from linkgraph.store import Store
 from linkgraph.store.temporal import STALE_AFTER, Provenance
-from linkgraph.store.view import _carry_colours, default_cutoffs, filings, main, page, payload
+from linkgraph.store.view import BUILT, _carry_colours, _lineage, default_cutoffs, filings, main, page, payload
 
+FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
+# The built viewer's shape, so these tests run without Node or a build.
+TEMPLATE = Path(__file__).resolve().parent / "fixtures" / "viewer_page.html"
+MARKERS = ("/*DATA*/", "<!--TITLE-->")
 INGESTED = datetime(2026, 11, 27, tzinfo=timezone.utc)
 
 
@@ -160,8 +165,51 @@ class TypesTest(Built):
         self.assertEqual(nodes["name:tsmc"]["kind"], "counterparty")
         self.assertEqual(nodes["business:nvidia"]["label"], "NVIDIA CORP")
 
+    def test_each_community_is_described_by_its_filers_industries_and_traced_to_the_cutoff_before(self):
+        industry = lambda at: {"business:nvidia": ("3674", "Semiconductors & Related Devices")}
+        early, late = (snapshot["communities"] for snapshot in self.build(industry=industry)["snapshots"])
+        self.assertEqual(len(late), 1)
+        group = late[0]
+        self.assertEqual((group["size"], group["with_industry"]), (3, 1))
+        self.assertEqual(group["industries"], [["Semiconductors & Related Devices", 1]])
+        self.assertEqual(group["central"][0], "business:nvidia")
+        self.assertIn(self.tsmc, group["links"])
+        self.assertEqual((group["from"], group["new"], group["split_with"]), ([[early[0]["colour"], 2]], 1, []))
+        self.assertEqual(group["colour"], early[0]["colour"])
+
+    def test_a_later_filing_changes_no_earlier_community(self):
+        alone = payload(self.store, [cutoff(2015)], method="louvain")["snapshots"][0]
+        with_later = self.build()["snapshots"][0]
+        self.assertEqual((alone["communities"], alone["nodes"]), (with_later["communities"], with_later["nodes"]))
+
+    def test_an_ended_supply_link_keeps_its_counterparty_out_of_every_community(self):
+        gone = self.store.relationship("name:gone", "business:nvidia", "supplies_to")
+        self.claim(gone, "nvidia_2014", "We bought from Gone Corp.", "supplier", "Gone")
+        self.store.assert_(gone, "nvidia_2016", "terminates", "We no longer buy from Gone Corp.", provenance=Provenance(
+            method="text", role="supplier", source_status="current", raw_issuer="NVIDIA CORP", raw_counterparty="Gone"))
+        nodes = {node["id"]: node for node in self.build()["snapshots"][1]["nodes"]}
+        self.assertEqual(self.edge(self.build()["snapshots"][1], gone)["status"], "ended")
+        self.assertIsNone(nodes["name:gone"]["community"])
+
+    def test_a_central_link_is_a_present_one_when_the_pair_also_has_an_ended_link(self):
+        back = self.store.relationship("business:nvidia", "name:tsmc", "supplies_to")
+        self.claim(back, "nvidia_2014", "We sold boards to TSMC.", "customer", "TSMC")
+        self.store.assert_(back, "nvidia_2016", "terminates", "We no longer sell to TSMC.", provenance=Provenance(
+            method="text", role="customer", source_status="current", raw_issuer="NVIDIA CORP", raw_counterparty="TSMC"))
+        late = self.build()["snapshots"][1]
+        self.assertEqual(self.edge(late, back)["status"], "ended")
+        self.assertIn(self.tsmc, late["communities"][0]["links"])
+        self.assertNotIn(back, late["communities"][0]["links"])
+
 
 class ColourTest(unittest.TestCase):
+    def test_lineage_shows_a_split_on_both_parts_and_a_merger_as_several_sources(self):
+        members = {0: ["a", "b", "c"], 1: ["d", "e"], 2: ["f", "g", "h"]}
+        found = _lineage(members, {0: 5, 1: 9, 2: 6}, {"a": 5, "b": 5, "d": 5, "f": 6, "g": 7})
+        self.assertEqual(found[0], {"from": [[5, 2]], "new": 1, "split_with": [[9, 1]]})
+        self.assertEqual(found[1], {"from": [[5, 1]], "new": 1, "split_with": [[5, 2]]})
+        self.assertEqual(found[2], {"from": [[6, 1], [7, 1]], "new": 1, "split_with": []})
+
     def test_a_colour_follows_the_community_it_overlaps_most(self):
         colours, next_colour = _carry_colours({"a": 1, "b": 1, "c": 0, "d": 0, "e": 0}, {"a": 4, "b": 4, "c": 7}, 8)
         self.assertEqual(colours, {0: 7, 1: 4})
@@ -177,7 +225,7 @@ class PageTest(Built):
     def test_filing_text_cannot_close_the_data_script(self):
         hostile = self.store.relationship("name:evil", "business:nvidia", "supplies_to")
         self.claim(hostile, "nvidia_2014", "</script><script>alert(1)</script><!-- x", "supplier", "Evil")
-        html = page(self.build(), "Company links <test>")
+        html = page(self.build(), "Company links <test>", TEMPLATE)
         self.assertNotIn("alert(1)</script>", html)
         self.assertIn("<title>Company links &lt;test></title>", html)
         data = re.search(r'<script id="graph-data" type="application/json">(.*?)</script>', html, re.S).group(1)
@@ -186,14 +234,35 @@ class PageTest(Built):
 
     def test_the_stale_window_comes_from_the_store(self):
         self.assertEqual(self.build()["stale_after_days"], STALE_AFTER.days)
-        script = (Path(__file__).resolve().parent.parent / "linkgraph" / "store" / "viewer" / "app.js").read_text(encoding="utf-8")
-        self.assertIn("DATA.stale_after_days", script)
-        self.assertNotIn(str(STALE_AFTER.days), script)
+        sources = {path: path.read_text(encoding="utf-8") for path in (FRONTEND / "src").rglob("*") if path.is_file()}
+        self.assertTrue(any("stale_after_days" in text for text in sources.values()))
+        self.assertEqual([path for path, text in sources.items() if str(STALE_AFTER.days) in text], [])
 
     def test_every_marker_is_filled(self):
-        html = page(self.build(), "t")
-        for marker in ("/*STYLES*/", "/*GRAPH*/", "/*SCRIPT*/", "/*DATA*/", "<!--TITLE-->"):
+        html = page(self.build(), "t", TEMPLATE)
+        for marker in MARKERS:
             self.assertNotIn(marker, html)
+
+    def test_a_marker_missing_or_repeated_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for text in (TEMPLATE.read_text().replace("<!--TITLE-->", ""), TEMPLATE.read_text() + "/*DATA*/"):
+                broken = Path(folder) / "page.html"
+                broken.write_text(text)
+                with self.assertRaises(ValueError):
+                    page(self.build(), "t", broken)
+
+    def test_an_unbuilt_viewer_says_how_to_build_it(self):
+        with self.assertRaises(FileNotFoundError) as raised:
+            page(self.build(), "t", FRONTEND / "dist" / "missing.html")
+        self.assertIn("npm install && npm run build", str(raised.exception))
+
+    @unittest.skipUnless(BUILT.exists(), "the viewer is not built; run npm run build in frontend/")
+    def test_the_built_viewer_holds_each_marker_once(self):
+        html = BUILT.read_text(encoding="utf-8")
+        for marker in MARKERS:
+            self.assertEqual(html.count(marker), 1, marker)
+        self.assertIn('<script id="graph-data" type="application/json">/*DATA*/</script>', html)
+        self.assertIn("<title><!--TITLE--></title>", html)
 
 
 class CommandTest(Built):
@@ -219,7 +288,7 @@ class CommandTest(Built):
             on_disk = sqlite3.connect(db)
             self.store.db.backup(on_disk)
             on_disk.close()
-            with redirect_stdout(io.StringIO()) as printed:
+            with redirect_stdout(io.StringIO()) as printed, mock.patch("linkgraph.store.view.BUILT", TEMPLATE):
                 self.assertEqual(main(["--db", str(db), "--communities", "louvain", "--manifest"]), 0)
             out = Path(folder) / "graph_view.html"
             self.assertTrue(out.exists())

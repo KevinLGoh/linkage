@@ -1,0 +1,43 @@
+// Every status, count and claim comes from the payload, computed in Python at each cutoff; nothing here derives them,
+// so the page cannot show what was not yet public. Filing text is untrusted and only ever rendered as text.
+import type { Item, Payload, SceneNode } from "./types";
+
+export const PALETTE = ["#9b87f5", "#62c5c3", "#db819f", "#77bd86", "#d19a65", "#7898d5", "#b987d8", "#c9c46a", "#5fa8d3",
+  "#e07a5f", "#8ab17d", "#c77dff"];
+export const NO_COMMUNITY = "#5d5a63";
+export const STATUS_STROKE: Record<string, string> = { active: "rgba(160,155,175,.42)", stale: "rgba(150,146,158,.26)",
+  ended: "rgba(224,133,124,.62)", conflicted: "rgba(227,185,96,.7)", proposed: "rgba(127,167,224,.5)" };
+export const TYPE_STROKE: Record<string, string> = { competes_with: "rgba(219,129,159,.36)", partners_with: "rgba(119,189,134,.4)",
+  owns: "rgba(120,152,213,.34)" };
+export const TYPE_LABEL: Record<string, string> = { supplies_to: "Supplies to", owns: "Owns", competes_with: "Competes with",
+  partners_with: "Partners with" };
+export const DIRECTED = new Set(["supplies_to", "owns"]);
+
+/**
+ * The payload `page()` in view.py writes into the `graph-data` script, or null on a page that was never filled, whose
+ * script still holds the build's placeholder comment.
+ */
+export function readPayload(): Payload | null {
+  const text = (document.getElementById("graph-data")?.textContent ?? "").trim();
+  if (!text || text.startsWith("/*")) return null;
+  return JSON.parse(text) as Payload;
+}
+
+export const hash = (text: string) => { let h = 0; for (const c of text) h = ((h << 5) - h + c.charCodeAt(0)) | 0; return Math.abs(h); };
+export const day = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "";
+export const keyOf = (item: Item | null) => item ? `${item.kind}:${item.data.id}` : "";
+export const colourOf = (node: SceneNode) =>
+  node.colour === null || node.colour === undefined ? NO_COMMUNITY : PALETTE[node.colour % PALETTE.length];
+export const swatchColour = (colour: number) => PALETTE[colour % PALETTE.length];
+export const isNewYear = (iso: string) => iso.slice(5, 19) === "01-01T00:00:00";
+export const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
+
+export const matches = (node: SceneNode, query: string) => {
+  const q = query.trim().toLocaleLowerCase();
+  return !q || node.label.toLocaleLowerCase().includes(q) || node.id.toLocaleLowerCase().includes(q);
+};
+
+/** When each claim became public: its document's `available_at`, in milliseconds. */
+export const claimTimes = (data: Payload) => new Map(Object.entries(data.claims).map(([id, claim]) =>
+  [Number(id), Date.parse(data.documents[claim.document_id]?.available_at ?? "")]));
