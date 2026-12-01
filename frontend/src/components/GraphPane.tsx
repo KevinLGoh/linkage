@@ -1,19 +1,25 @@
 import { useEffect, useRef } from "react";
 import { GraphEngine } from "../engine/engine";
-import { swatchColour } from "../data";
+import { NO_COMMUNITY, STATUS_STROKE, swatchColour, TYPE_LABEL, TYPE_STROKE } from "../data";
 import { useViewer, type Viewer } from "../viewer";
 import { groupTitle } from "./Inspector";
+import { Button } from "./ui/button";
 
 /** The canvas, with an engine that lives as long as it is mounted. */
 export function GraphCanvas({ viewer }: { viewer: Viewer }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
+    let hoverTimer = 0;
     const engine = new GraphEngine(canvas.current!, viewer.ui, {
-      hover: (item) => viewer.setHover(item),
+      hover: (item) => {
+        window.clearTimeout(hoverTimer);
+        if (!item) viewer.setHover(null);
+        else hoverTimer = window.setTimeout(() => viewer.setHover(item), 120);
+      },
       pick: (item) => viewer.togglePin(item),
     });
     viewer.attach(engine);
-    return () => { viewer.detach(engine); engine.destroy(); };
+    return () => { window.clearTimeout(hoverTimer); viewer.detach(engine); engine.destroy(); };
   }, [viewer]);
   return <canvas id="graph" ref={canvas} className="graph-canvas"
     aria-label="Company link network. Hover a company or link to read it; click to pin." />;
@@ -22,26 +28,60 @@ export function GraphCanvas({ viewer }: { viewer: Viewer }) {
 export function Toolbar({ viewer }: { viewer: Viewer }) {
   return (
     <div className="graph-toolbar" aria-label="Graph controls">
-      <button type="button" id="zoom-in" title="Zoom in" aria-label="Zoom in" onClick={() => viewer.zoomBy(1.25)}>+</button>
-      <button type="button" id="zoom-out" title="Zoom out" aria-label="Zoom out" onClick={() => viewer.zoomBy(0.8)}>−</button>
-      <button type="button" id="fit" title="Fit graph" aria-label="Fit graph" onClick={() => viewer.fit()}>
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" /></svg></button>
+      <Button variant="ghost" size="icon" id="zoom-in" title="Zoom in" aria-label="Zoom in" onClick={() => viewer.zoomBy(1.25)}>+</Button>
+      <Button variant="ghost" size="icon" id="zoom-out" title="Zoom out" aria-label="Zoom out" onClick={() => viewer.zoomBy(0.8)}>−</Button>
+      <Button variant="ghost" size="icon" id="fit" title="Fit graph" aria-label="Fit graph" onClick={() => viewer.fit()}>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" /></svg></Button>
     </div>
   );
 }
 
 export function Legend({ viewer }: { viewer: Viewer }) {
   const { scene } = useViewer(viewer);
+  const legend = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const closeOutside = (event: globalThis.PointerEvent) => {
+      const details = legend.current;
+      if (details?.open && event.target instanceof Node && !details.contains(event.target)) details.open = false;
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, []);
   const snap = viewer.snapshot();
   const shownColours = new Set(scene.nodes.map((node) => node.colour));
   const top = (snap.communities || []).filter((group) => shownColours.has(group.colour)).slice(0, 6);
+  const statuses = ["active", "stale", "ended", "conflicted", "proposed"];
+  const statusLabel: Record<string, string> = { active: "Active supply link", stale: "Stale supply link", ended: "Ended link",
+    conflicted: "Conflicting evidence", proposed: "Proposed link" };
+  const relationshipTypes = ["competes_with", "partners_with", "owns"].filter((type) => viewer.data.types.includes(type));
   return (
-    <div className="legend" id="legend" aria-hidden="true">
-      <div className="legend-row">{top.map((group) => <span key={group.colour}>
-        <i className="dot" style={{ background: swatchColour(group.colour) }} />{`${groupTitle(snap, group)} · ${group.size}`}</span>)}</div>
-      <div className="legend-row">{["active", "stale", "ended", "conflicted"].map((s) => <span key={s} className={`s-${s}`}>
-        <i className="stroke" style={s === "stale" ? { borderTopStyle: "dashed" } : undefined} />{s}</span>)}</div>
-    </div>
+    <details className="legend" id="legend" ref={legend}>
+      <summary>Legend</summary>
+      <div className="legend-panel">
+        <section className="legend-section">
+          <h3>Node colours</h3>
+          <p>Companies with the same colour belong to the same network community.</p>
+          <div className="legend-list">{top.map((group) => <span key={group.colour}>
+            <i className="legend-swatch" style={{ background: swatchColour(group.colour) }} />
+            <b>{groupTitle(snap, group)}</b><small>{`${group.size} companies`}</small></span>)}
+            {shownColours.has(null) && <span><i className="legend-swatch" style={{ background: NO_COMMUNITY }} />
+              <b>No community</b><small>Not assigned</small></span>}
+          </div>
+        </section>
+        <section className="legend-section">
+          <h3>Link styles</h3>
+          <p>Colour shows status or relationship type. Line patterns distinguish non-supply links.</p>
+          <div className="legend-link-grid">{statuses.map((status) => <span key={status}>
+            <i className="stroke" style={{ color: STATUS_STROKE[status], borderTopStyle: status === "stale" ? "dashed" : undefined }} />
+            {statusLabel[status]}</span>)}
+            {relationshipTypes.map((type) => <span key={type}>
+              <i className="stroke" style={{ color: TYPE_STROKE[type],
+                borderTopStyle: type === "competes_with" ? "dashed" : type === "partners_with" ? "dotted" : undefined }} />
+              {TYPE_LABEL[type] || type}</span>)}
+          </div>
+        </section>
+      </div>
+    </details>
   );
 }
 

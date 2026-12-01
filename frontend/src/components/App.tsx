@@ -6,11 +6,19 @@ import { Inspector } from "./Inspector";
 import { Timeline } from "./Timeline";
 import { Topbar } from "./Topbar";
 
+const savedInspectorState = () => {
+  try { return localStorage.getItem("linkage:inspector-collapsed") === "1"; } catch { return false; }
+};
+
 export function App({ data }: { data: Payload }) {
   const [viewer] = useState(() => new Viewer(data));
+  const [inspectorCollapsed, setInspectorCollapsed] = useState(savedInspectorState);
   const search = useRef<HTMLInputElement>(null);
 
   useEffect(() => () => viewer.stopPlay(), [viewer]);
+  useEffect(() => {
+    try { localStorage.setItem("linkage:inspector-collapsed", inspectorCollapsed ? "1" : "0"); } catch { /* File URLs may deny storage. */ }
+  }, [inspectorCollapsed]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName ?? "");
@@ -24,7 +32,7 @@ export function App({ data }: { data: Payload }) {
   }, [viewer]);
 
   return (
-    <main className="app-shell">
+    <main className={inspectorCollapsed ? "app-shell inspector-collapsed" : "app-shell"}>
       <section className="graph-shell" aria-label="Company link network">
         <Topbar viewer={viewer} search={search} />
         <GraphCanvas viewer={viewer} />
@@ -33,7 +41,7 @@ export function App({ data }: { data: Payload }) {
         <Timeline viewer={viewer} />
         <EmptyState viewer={viewer} />
       </section>
-      <Inspector viewer={viewer} />
+      <Inspector viewer={viewer} collapsed={inspectorCollapsed} onCollapsedChange={setInspectorCollapsed} />
     </main>
   );
 }

@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from "react";
 import { clamp, day } from "../data";
 import { useViewer, type Viewer } from "../viewer";
+import { Button } from "./ui/button";
 
 const fitBox = (box: HTMLInputElement) => { box.style.width = `${Math.max(4, box.value.length) + 0.6}ch`; };
+const savedTimelineState = () => {
+  try { return localStorage.getItem("linkage:timeline-collapsed") === "1"; } catch { return false; }
+};
 
 /**
  * The play button, the year boxes and the slider. The year boxes are uncontrolled: they show the selected years unless
@@ -12,6 +16,7 @@ export function Timeline({ viewer }: { viewer: Viewer }) {
   const { ui, scene, data } = useViewer(viewer);
   const fromBox = useRef<HTMLInputElement>(null), toBox = useRef<HTMLInputElement>(null), fill = useRef<HTMLDivElement>(null);
   const [error, setError] = useState("");
+  const [collapsed, setCollapsed] = useState(savedTimelineState);
   const ranged = ui.from !== null;
   // The slider runs over filing years, one fewer than the cutoffs, since the last cutoff opens no year.
   const max = ranged ? viewer.lastIndex() - 1 : viewer.lastIndex();
@@ -24,6 +29,10 @@ export function Timeline({ viewer }: { viewer: Viewer }) {
     viewer.yearTexts().forEach((text, i) => { all[i].value = text; fitBox(all[i]); });
   }, [viewer]);
   useEffect(() => { showYears(); });
+  useEffect(() => {
+    try { localStorage.setItem("linkage:timeline-collapsed", collapsed ? "1" : "0"); } catch { /* File URLs may deny storage. */ }
+    viewer.setTimelineCollapsed(collapsed);
+  }, [collapsed, viewer]);
 
   const applyYears = () => {
     const problem = viewer.applyYears(...typed());
@@ -92,10 +101,15 @@ export function Timeline({ viewer }: { viewer: Viewer }) {
   const groupTitle = !ranged ? "There is only one cutoff, so there are no years to choose."
     : !viewer.yearly ? "Drag the handles: these cutoffs are not yearly." : "Type four-digit years, then press Enter";
   const play = viewer.playLabel();
+  const period = ranged ? viewer.rangeLabel() : day(viewer.snapshot().cutoff);
   return (
-    <div className="timeline">
-      <button type="button" id="play" className={ui.playing ? "play playing" : "play"} aria-label={play} title={play}
-        onClick={() => viewer.togglePlay()}><span></span></button>
+    <div className={collapsed ? "timeline collapsed" : "timeline"}>
+      <div className="timeline-summary" hidden={!collapsed}>
+        <span>{ranged ? "Filed in" : "Knowable at"}</span><b>{period}</b>
+        <small>{`${scene.nodes.length} companies · ${scene.edges.length} links`}</small>
+      </div>
+      <Button variant="outline" size="icon" id="play" className={ui.playing ? "play playing" : "play"} aria-label={play} title={play}
+        onClick={() => viewer.togglePlay()}><span></span></Button>
       <div className="timeline-track">
         <div className="timeline-head">
           <label className="eyebrow" id="cutoff-eyebrow" htmlFor={ui.single ? "years-to" : "years-from"}>{ranged ? "Filed in" : "Knowable at"}</label>
@@ -113,8 +127,10 @@ export function Timeline({ viewer }: { viewer: Viewer }) {
           <span id="cutoff-counts" className="cutoff-counts">{`${scene.nodes.length} companies · ${scene.edges.length} links shown`
             + (ranged ? ` · as knowable at ${day(viewer.snapshot().cutoff)}` : "")}</span>
           <div className="mode" role="group" aria-label="Choose by">
-            <button type="button" id="mode-single" aria-pressed={ui.single} disabled={!ranged} onClick={() => viewer.setSingle(true)}>Single year</button>
-            <button type="button" id="mode-range" aria-pressed={!ui.single} disabled={!ranged} onClick={() => viewer.setSingle(false)}>Year range</button>
+            <Button variant="ghost" size="sm" id="mode-single" aria-pressed={ui.single} disabled={!ranged}
+              onClick={() => viewer.setSingle(true)}>Single year</Button>
+            <Button variant="ghost" size="sm" id="mode-range" aria-pressed={!ui.single} disabled={!ranged}
+              onClick={() => viewer.setSingle(false)}>Year range</Button>
           </div>
           <span id="years-error" className="years-error" role="alert" hidden={!error}>{error}</span>
           <span id="years-help" className="visually-hidden">Type four-digit years, then press Enter.</span>
@@ -134,6 +150,11 @@ export function Timeline({ viewer }: { viewer: Viewer }) {
             : <span key={i} style={{ left: `${(i / Math.max(1, max)) * 100}%` }}>{snap.cutoff.slice(0, 4)}</span>)}
         </div>
       </div>
+      <Button variant="ghost" size="icon" className="timeline-toggle" title={collapsed ? "Expand timeline" : "Collapse timeline"}
+        aria-label={collapsed ? "Expand timeline" : "Collapse timeline"} aria-expanded={!collapsed}
+        onClick={() => setCollapsed(!collapsed)}>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d={collapsed ? "M4 12.5 10 6.5l6 6" : "M4 7.5l6 6 6-6"} /></svg>
+      </Button>
     </div>
   );
 }

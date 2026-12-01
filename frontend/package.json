@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build"
+    "build": "tsc --noEmit && vite build",
+    "page": "npm run build && cd .. && .venv/bin/python -m linkgraph.store.view"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",

@@ -1,9 +1,12 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { day, DIRECTED, keyOf, swatchColour, TYPE_LABEL } from "../data";
 import type { Community, FilingDocument, PayloadEdge, RangedEdge, SceneNode, Snapshot } from "../types";
 import { useViewer, type Viewer } from "../viewer";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Card } from "./ui/card";
 
-const StatusBadge = ({ status }: { status: string }) => <span className={`badge s-${status}`}>{status}</span>;
+const StatusBadge = ({ status }: { status: string }) => <Badge className={`badge s-${status}`}>{status}</Badge>;
 const Swatch = ({ colour }: { colour: number }) => <i className="dot" style={{ background: swatchColour(colour) }} />;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -109,9 +112,9 @@ function NodePanel({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
         <p>{node.kind === "issuer" ? "A filer in the corpus: its links come from its own 10-K filings."
           : "A counterparty named in a filer's 10-K. Name nodes are not matched to identifiers, so spellings of one firm can stay apart."}</p></div>
       <div className="note-meta">
-        <span className="chip">{group ? groupTitle(snap, group) : "No present supply link"}</span>
-        <span className="chip quiet">{`${plural(node.degree, "link")} shown`}</span>
-        <span className="chip quiet">{node.id}</span>
+        <span className="meta-primary">{group ? groupTitle(snap, group) : "No present supply link"}</span>
+        <span className="meta-text">{`${plural(node.degree, "link")} shown`}</span>
+        <span className="meta-text">{node.id}</span>
       </div>
       <div className="note-body">
         {sections.length ? sections : <p>No link of the chosen types is shown.</p>}
@@ -138,9 +141,9 @@ function ClaimCard({ viewer, id }: { viewer: Viewer; id: number }) {
     : claim.located ? "Opens the filing with this quote highlighted, in browsers that support text fragments."
     : "The quote was not found in the saved copy, so the browser may open the document at its top.";
   return (
-    <div className="claim">
-      <div className="claim-head"><span className={`kind k-${claim.kind}`}>{claim.kind}</span>
-        <b>{doc.company || claim.raw_issuer || claim.document_id}</b>
+    <Card className="claim">
+      <div className="claim-head"><b>{doc.company || claim.raw_issuer || claim.document_id}</b>
+        <span className={`kind k-${claim.kind}`}>{claim.kind}</span>
         <span>{`${file.type || doc.form || "filing"} · ${day(doc.published_at)}`}</span>
         {claim.method && <span>{`by ${claim.method}`}</span>}
         {claim.source_status && claim.source_status !== "current" && <span>{claim.source_status}</span>}</div>
@@ -151,7 +154,7 @@ function ClaimCard({ viewer, id }: { viewer: Viewer; id: number }) {
         {doc.accession && <span>{doc.accession}</span>}
         {href && <a href={href} title={title} target="_blank" rel="noopener noreferrer"
           className={claim.fragment && !claim.located ? "unchecked" : undefined}>{label}</a>}</div>
-    </div>
+    </Card>
   );
 }
 
@@ -196,19 +199,39 @@ function EdgePanel({ viewer, edge }: { viewer: Viewer; edge: RangedEdge }) {
   );
 }
 
-export function Inspector({ viewer }: { viewer: Viewer }) {
+export function Inspector({ viewer, collapsed, onCollapsedChange }: {
+  viewer: Viewer; collapsed: boolean; onCollapsedChange(collapsed: boolean): void;
+}) {
   const { ui, scene, version } = useViewer(viewer);
-  const active = ui.hover || ui.pinned;
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const active = ui.pinned || ui.hover;
+  const expanded = Boolean(active) || sheetOpen;
   const pinnedShown = Boolean(ui.pinned && keyOf(active) === keyOf(ui.pinned));
   const eyebrow = !active ? "Graph guide" : active.kind === "node" ? (active.data.kind === "issuer" ? "Filer" : "Counterparty")
     : (TYPE_LABEL[active.data.type] || active.data.type);
   const shownClaims = scene.edges.reduce((sum, edge) => sum + edge.range.length, 0);
+  const toggleSheet = () => {
+    if (!expanded) { setSheetOpen(true); return; }
+    viewer.pin(null);
+    viewer.setHover(null);
+    setSheetOpen(false);
+  };
   return (
-    <aside className={active ? "inspector active" : "inspector"} id="inspector" aria-live="polite">
+    <aside className={`${expanded ? "inspector active" : "inspector"}${collapsed ? " collapsed" : ""}`}
+      id="inspector" aria-live="polite">
+      <Button variant="ghost" className="sheet-handle" aria-label={expanded ? "Close details" : "Open graph guide"}
+        aria-expanded={expanded} onClick={toggleSheet}><span></span><b>{active ? eyebrow : "Graph guide"}</b></Button>
       <div className="inspector-top"><div><span className="eyebrow" id="eyebrow">{eyebrow}</span>
         <span className={pinnedShown ? "status-dot is-pinned" : "status-dot"} id="pin-state" hidden={!active}>{pinnedShown ? "Pinned" : "Previewing"}</span></div>
-        <button className="icon-button" type="button" id="unpin" title="Clear pinned item" aria-label="Clear pinned item" hidden={!ui.pinned}
-          onClick={() => viewer.togglePin(null)}>×</button></div>
+        <div className="inspector-actions">
+          <Button variant="ghost" size="icon" className="sidebar-toggle" title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!collapsed}
+            onClick={() => onCollapsedChange(!collapsed)}>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d={collapsed ? "M12.5 4 6.5 10l6 6" : "M7.5 4l6 6-6 6"} /></svg>
+          </Button>
+          <Button variant="ghost" size="icon" className="icon-button" id="unpin" title="Clear pinned item" aria-label="Clear pinned item"
+            hidden={!ui.pinned} onClick={() => viewer.togglePin(null)}>×</Button>
+        </div></div>
       <div id="panel" className="panel">
         {/* Rebuilt only when the item shown or the scene changes, so a search or play keeps an open <details> and the scroll. */}
         <Fragment key={`${keyOf(active)}@${version}`}>
