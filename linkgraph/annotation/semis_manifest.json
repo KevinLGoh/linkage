@@ -103,6 +103,14 @@
    "form": "10-K",
    "identifier": "AMD",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "d8fa69228ee0cbeb1e814d61bf5d4b52bc79643dad35ee35521fdcb49f048efc",
+    "name": "amd-20231230_lab.xml",
+    "path": "filings/semis/amd_2024/amd-20231230_lab.xml",
+    "size": 1122646,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248824000012/amd-20231230_lab.xml"
+   },
    "report_date": "2023-12-30",
    "role": "designer",
    "slot": "amd_2024",
@@ -211,6 +219,14 @@
    "form": "10-K",
    "identifier": "AMKR",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "a02a42a2146eb8e34b81b054cfeb7d8119d816447c3cc6be5443bc72cec6415a",
+    "name": "amkr-20231231_lab.xml",
+    "path": "filings/semis/amkor_2024/amkr-20231231_lab.xml",
+    "size": 1150083,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1047127/000104712724000019/amkr-20231231_lab.xml"
+   },
    "report_date": "2023-12-31",
    "role": "assembly_test",
    "slot": "amkor_2024",
@@ -283,6 +299,14 @@
    "form": "10-K",
    "identifier": "AMAT",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "708b607471f6e96397257be493b7b6d10689435c9285bbd1a902944a0bcc4a46",
+    "name": "amat-20191027_lab.xml",
+    "path": "filings/semis/applied_materials_2019/amat-20191027_lab.xml",
+    "size": 1139189,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/6951/000000695119000046/amat-20191027_lab.xml"
+   },
    "report_date": "2019-10-27",
    "role": "equipment",
    "slot": "applied_materials_2019",
@@ -319,6 +343,14 @@
    "form": "10-K",
    "identifier": "AMAT",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "3e57062eb7a995b1db74a705689483ad90fca14f3af9d2f39c32ec249377e91a",
+    "name": "amat-20241027_lab.xml",
+    "path": "filings/semis/applied_materials_2024/amat-20241027_lab.xml",
+    "size": 948726,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/6951/000000695124000044/amat-20241027_lab.xml"
+   },
    "report_date": "2024-10-27",
    "role": "equipment",
    "slot": "applied_materials_2024",
@@ -427,6 +459,14 @@
    "form": "10-K",
    "identifier": "AVGO",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "125bfe58d6d80e65fc67ac14ab205665c9a18ec0ed28fc842cdb959f5f172284",
+    "name": "avgo-20191103_lab.xml",
+    "path": "filings/semis/broadcom_2019/avgo-20191103_lab.xml",
+    "size": 1546065,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016819000144/avgo-20191103_lab.xml"
+   },
    "report_date": "2019-11-03",
    "role": "designer",
    "slot": "broadcom_2019",
@@ -463,6 +503,14 @@
    "form": "10-K",
    "identifier": "AVGO",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "aa08d272a45573870200ca8cba3955f967b68de00b93d7d8cd00a5c7d39b20f7",
+    "name": "avgo-20241103_lab.xml",
+    "path": "filings/semis/broadcom_2024/avgo-20241103_lab.xml",
+    "size": 1188599,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016824000139/avgo-20241103_lab.xml"
+   },
    "report_date": "2024-11-03",
    "role": "designer",
    "slot": "broadcom_2024",
@@ -670,6 +718,14 @@
    "form": "10-K",
    "identifier": "CRUS",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "ace8f6886b0a3782c0fc250a7c165ee92ab888b33d0d8caedfe66e630d1335c0",
+    "name": "crus-20240330_lab.xml",
+    "path": "filings/semis/cirrus_2024/crus-20240330_lab.xml",
+    "size": 910713,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/772406/000077240624000031/crus-20240330_lab.xml"
+   },
    "report_date": "2024-03-30",
    "role": "designer",
    "slot": "cirrus_2024",
@@ -778,6 +834,14 @@
    "form": "10-K",
    "identifier": "791915",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "ddb3850b00b3099246d6796472fc3894d8573d3d8a5419912c9190d93877ccc2",
+    "name": "cy-20191229_lab.xml",
+    "path": "filings/semis/cypress_2020/cy-20191229_lab.xml",
+    "size": 1470364,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/791915/000079191520000006/cy-20191229_lab.xml"
+   },
    "report_date": "2019-12-29",
    "role": "acquired",
    "slot": "cypress_2020",
@@ -850,6 +914,14 @@
    "form": "10-K",
    "identifier": "ICHR",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "b27c66efd4af01451fa39e4454e3a02afaaff4e449ad9b34b4b5d16b79a8d983",
+    "name": "ichr-20231229_lab.xml",
+    "path": "filings/semis/ichor_2024/ichr-20231229_lab.xml",
+    "size": 775265,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1652535/000162828024006527/ichr-20231229_lab.xml"
+   },
    "report_date": "2023-12-29",
    "role": "equipment",
    "slot": "ichor_2024",
@@ -958,6 +1030,14 @@
    "form": "10-K",
    "identifier": "INTC",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "307c23f2b3c0ec9e07bb6c3186a0cd80a1dfba81be507a696c96eb530ef25254",
+    "name": "intc-20231230_lab.xml",
+    "path": "filings/semis/intel_2024/intc-20231230_lab.xml",
+    "size": 1390395,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/50863/000005086324000010/intc-20231230_lab.xml"
+   },
    "report_date": "2023-12-30",
    "role": "manufacturer",
    "slot": "intel_2024",
@@ -1066,6 +1146,14 @@
    "form": "10-K",
    "identifier": "KLAC",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "a1b0683716cf5ead25e370d0c8f07f1d36cc19f6b326a7f3fb3f9985dfec4e55",
+    "name": "klac-20240630_lab.xml",
+    "path": "filings/semis/kla_2024/klac-20240630_lab.xml",
+    "size": 1396207,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/319201/000031920124000021/klac-20240630_lab.xml"
+   },
    "report_date": "2024-06-30",
    "role": "equipment",
    "slot": "kla_2024",
@@ -1138,6 +1226,14 @@
    "form": "10-K",
    "identifier": "LRCX",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "40a67532d63a4a4f52e2d09884b488b1b7cef5ce74654ed44b1f59c51e27d831",
+    "name": "lrcx-20190630_lab.xml",
+    "path": "filings/semis/lam_2019/lrcx-20190630_lab.xml",
+    "size": 1304737,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/707549/000070754919000124/lrcx-20190630_lab.xml"
+   },
    "report_date": "2019-06-30",
    "role": "equipment",
    "slot": "lam_2019",
@@ -1174,6 +1270,14 @@
    "form": "10-K",
    "identifier": "LRCX",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "6d6de8b7277ba4c9898f87e5825aa6db157bb20dd7c63e589d638dcf0c9b9cdb",
+    "name": "lrcx-20240630_lab.xml",
+    "path": "filings/semis/lam_2024/lrcx-20240630_lab.xml",
+    "size": 996566,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/707549/000070754924000106/lrcx-20240630_lab.xml"
+   },
    "report_date": "2024-06-30",
    "role": "equipment",
    "slot": "lam_2024",
@@ -1282,6 +1386,14 @@
    "form": "10-K",
    "identifier": "MRVL",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "f489b23d891cf38b845927e517e4af6563b3bdc70a049ce2bad0e1094e1d85e6",
+    "name": "mrvl-20240203_lab.xml",
+    "path": "filings/semis/marvell_2024/mrvl-20240203_lab.xml",
+    "size": 1102135,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1835632/000183563224000009/mrvl-20240203_lab.xml"
+   },
    "report_date": "2024-02-03",
    "role": "designer",
    "slot": "marvell_2024",
@@ -1390,6 +1502,14 @@
    "form": "10-K",
    "identifier": "1058057",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "d1334957a76f5efe4738af5edcd14b3fc9a281f7decbb5c33b242ad3a967a572",
+    "name": "mrvl-20210130_lab.xml",
+    "path": "filings/semis/marvell_group_2021/mrvl-20210130_lab.xml",
+    "size": 1218004,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1058057/000105805721000009/mrvl-20210130_lab.xml"
+   },
    "report_date": "2021-01-30",
    "role": "predecessor",
    "slot": "marvell_group_2021",
@@ -1498,6 +1618,14 @@
    "form": "10-K",
    "identifier": "743316",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "c0a45b4b659114aafb6d07f2172d1fd4195d83e274f96285e5d3123e81a8042a",
+    "name": "mxim-20210626_lab.xml",
+    "path": "filings/semis/maxim_2021/mxim-20210626_lab.xml",
+    "size": 1036157,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/743316/000074331621000025/mxim-20210626_lab.xml"
+   },
    "report_date": "2021-06-26",
    "role": "acquired",
    "slot": "maxim_2021",
@@ -1570,6 +1698,14 @@
    "form": "10-K",
    "identifier": "MCHP",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "ecfcf32b3dae5f04380935dbe495f3ebe725387733a03db457bc8f6bd7099269",
+    "name": "mchp-20190331_lab.xml",
+    "path": "filings/semis/microchip_2019/mchp-20190331_lab.xml",
+    "size": 1435097,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/827054/000082705419000143/mchp-20190331_lab.xml"
+   },
    "report_date": "2019-03-31",
    "role": "manufacturer",
    "slot": "microchip_2019",
@@ -1606,6 +1742,14 @@
    "form": "10-K",
    "identifier": "MCHP",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "81dbf71db35c61b39d058894ff162a0594ad50ba143bab468a24a29cfc5a1f9a",
+    "name": "mchp-20240331_lab.xml",
+    "path": "filings/semis/microchip_2024/mchp-20240331_lab.xml",
+    "size": 889908,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/827054/000082705424000098/mchp-20240331_lab.xml"
+   },
    "report_date": "2024-03-31",
    "role": "manufacturer",
    "slot": "microchip_2024",
@@ -1714,6 +1858,14 @@
    "form": "10-K",
    "identifier": "MU",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "b1b94ab9890fe343556c247e97fcd8bab39e1e8124cb267ed36392e548427741",
+    "name": "mu-20240829_lab.xml",
+    "path": "filings/semis/micron_2024/mu-20240829_lab.xml",
+    "size": 1132377,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/723125/000072312524000027/mu-20240829_lab.xml"
+   },
    "report_date": "2024-08-29",
    "role": "manufacturer",
    "slot": "micron_2024",
@@ -1822,6 +1974,14 @@
    "form": "10-K",
    "identifier": "NVDA",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "4855c1c99cb66d05923d4812457bfbe9a18b78ca202832569b64e8010f6c10c8",
+    "name": "nvda-20240128_lab.xml",
+    "path": "filings/semis/nvidia_2024/nvda-20240128_lab.xml",
+    "size": 993109,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581024000029/nvda-20240128_lab.xml"
+   },
    "report_date": "2024-01-28",
    "role": "designer",
    "slot": "nvidia_2024",
@@ -1930,6 +2090,14 @@
    "form": "10-K",
    "identifier": "1604778",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "e872628d701641f6502b3b1c7930d9132b90c6aec8f24582aa351945295071d7",
+    "name": "rfmd-20240330_lab.xml",
+    "path": "filings/semis/qorvo_2024/rfmd-20240330_lab.xml",
+    "size": 972105,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1604778/000160477824000036/rfmd-20240330_lab.xml"
+   },
    "report_date": "2024-03-30",
    "role": "designer",
    "slot": "qorvo_2024",
@@ -2002,6 +2170,14 @@
    "form": "10-K",
    "identifier": "QCOM",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "774952c2d92cb0102d0c8109b9e6a138ff87afbf7eec32cf6088762b95309e65",
+    "name": "qcom-20190929_lab.xml",
+    "path": "filings/semis/qualcomm_2019/qcom-20190929_lab.xml",
+    "size": 1178804,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/804328/000172894919000072/qcom-20190929_lab.xml"
+   },
    "report_date": "2019-09-29",
    "role": "designer",
    "slot": "qualcomm_2019",
@@ -2038,6 +2214,14 @@
    "form": "10-K",
    "identifier": "QCOM",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "a5ccb84f2035ec3e214c47d63a716e6243b16d75ee5538a6f300df40e859af1c",
+    "name": "qcom-20240929_lab.xml",
+    "path": "filings/semis/qualcomm_2024/qcom-20240929_lab.xml",
+    "size": 906189,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/804328/000080432824000075/qcom-20240929_lab.xml"
+   },
    "report_date": "2024-09-29",
    "role": "designer",
    "slot": "qualcomm_2024",
@@ -2110,6 +2294,14 @@
    "form": "10-K",
    "identifier": "SWKS",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "74c7662c5d6d4512c486e00e786db2b1523ebf5f36b1c6b1565fa69831c55ac0",
+    "name": "swks-20190927_lab.xml",
+    "path": "filings/semis/skyworks_2019/swks-20190927_lab.xml",
+    "size": 913327,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/4127/000000412719000049/swks-20190927_lab.xml"
+   },
    "report_date": "2019-09-27",
    "role": "designer",
    "slot": "skyworks_2019",
@@ -2146,6 +2338,14 @@
    "form": "10-K",
    "identifier": "SWKS",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "518d89d4319190c9dcd46f6e7d9934ca0d9b794143e7a6418300d51396e47127",
+    "name": "swks-20240927_lab.xml",
+    "path": "filings/semis/skyworks_2024/swks-20240927_lab.xml",
+    "size": 764262,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/4127/000000412724000131/swks-20240927_lab.xml"
+   },
    "report_date": "2024-09-27",
    "role": "designer",
    "slot": "skyworks_2024",
@@ -2254,6 +2454,14 @@
    "form": "10-K",
    "identifier": "TXN",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "f83206c1058be2ee813025c69da3ec3ee6b337f9f3af23a48681e1049a419b3e",
+    "name": "txn-20231231_lab.xml",
+    "path": "filings/semis/texas_instruments_2024/txn-20231231_lab.xml",
+    "size": 918399,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/97476/000009747624000007/txn-20231231_lab.xml"
+   },
    "report_date": "2023-12-31",
    "role": "manufacturer",
    "slot": "texas_instruments_2024",
@@ -2470,6 +2678,14 @@
    "form": "10-K",
    "identifier": "743988",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "75b10af90749b31a29c6a4dda516e38e78022cbb5b9542088840dd82e5de9892",
+    "name": "xlnx-20210403_lab.xml",
+    "path": "filings/semis/xilinx_2021/xlnx-20210403_lab.xml",
+    "size": 965165,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/743988/000074398821000016/xlnx-20210403_lab.xml"
+   },
    "report_date": "2021-04-03",
    "role": "acquired",
    "slot": "xilinx_2021",
