@@ -864,6 +864,10 @@ the fetches and paid runs, and no figure can be scored again, because labelling 
   counts (the other 8 report by class or file no 10-K). The free plan charges a 30-minute export for the stored
   1-minute bars it folds (about a million rows a company), so the owner chose the provider's daily candles, one row a
   session, whose open and close include pre-market and after-hours trading.
+  The catalogue holds no delisted stock: of the 129, the acquired chip makers (Maxim, Xilinx, Altera, Cypress, Linear,
+  Atmel, Cavium, Microsemi, IDT, Avago, the old Broadcom, Qorvo and others) have no series, so the bars are not
+  survivorship-free and lean towards firms that still trade. Listings keep NASDAQ, NYSE and AMEX rows and, where a
+  CIK has several, the instrument the exchange names as common stock.
 - D3, D4, D5 and D6, kept by the owner's choice or outside section K.
 - The FASB deprecation files for renamed concepts (B6).
 - F2, F3, F6, F7, G3 and G6, which are outside section K.

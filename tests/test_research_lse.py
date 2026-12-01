@@ -31,12 +31,22 @@ CANDLES = """time,open,high,low,close,volume,trades
 FACTORS = {"splits": [{"date": "2026-01-06", "price_factor": 0.5, "volume_factor": 2, "type": "split"}],
            "dividends": {"status": "ok", "unit": "USD", "truncated": False,
                          "rows": [{"ex_date": "2026-01-06", "amount": 0.1}]}}
-PROFILES = """symbol,cik,is_etf,is_fund
-AAA,0000000001,0,0
-BBB,0000000002,0,0
-BBC,0000000002,0,0
-FND,0000000003,0,1
+PROFILES = """symbol,cik,exchange,is_etf,is_fund
+AAA,0000000001,NASDAQ,0,0
+AAA.TO,0000000001,TSX,0,0
+BBB,0000000002,NYSE,0,0
+BBC,0000000002,NYSE,0,0
+FND,0000000003,NASDAQ,0,1
 """
+# Made-up catalogue entries, named as the exchanges name share types.
+CATALOGUE = {"AAA": [{"pair_id": 7, "symbol": "AAA", "name": "A Corp - Common Stock"}],
+             "AAAP": [{"pair_id": 70, "symbol": "AAAP", "name": "A Corp - 7.5% Mandatory Convertible Preferred Stock"}],
+             "BBB": [{"pair_id": 8, "symbol": "BBB", "name": "B Inc. - Class A Common Stock"}],
+             "BBC": [{"pair_id": 9, "symbol": "BBC", "name": "B Inc. - Class C Capital Stock Common Stock"}]}
+
+
+def catalogue(route, params):
+    return {"pairs": CATALOGUE.get(params["symbol"], [])}
 
 
 class Folder(unittest.TestCase):
@@ -126,19 +136,24 @@ class Client(unittest.TestCase):
 
 
 class Listings(unittest.TestCase):
-    def test_one_listing_or_none(self):
+    def test_us_exchanges_only_and_funds_left_out(self):
         found = lse_prices.symbols_by_cik(csv.DictReader(io.StringIO(PROFILES)))
         self.assertEqual(found, {"0000000001": ["AAA"], "0000000002": ["BBB", "BBC"]})
-        self.assertEqual(lse_prices.listing("0000000002", found["0000000002"])["reason"], "2 listings")
-        with mock.patch.object(lse, "get_json", return_value={"pairs": [{"pair_id": 1}, {"pair_id": 2}]}):
-            self.assertEqual(lse_prices.listing("0000000001", ["AAA"])["reason"], "2 instruments for the symbol")
+
+    def test_the_common_stock_is_taken_and_two_classes_abstain(self):
+        with mock.patch.object(lse, "get_json", side_effect=catalogue):
+            self.assertEqual(lse_prices.listing("0000000001", ["AAA", "AAAP"])["pair_id"], 7)
+            self.assertEqual(lse_prices.listing("0000000001", ["AAAP"])["pair_id"], 70)
+            self.assertEqual(lse_prices.listing("0000000002", ["BBB", "BBC"])["reason"], "2 common-stock instruments")
+            self.assertEqual(lse_prices.listing("0000000004", ["GONE"])["reason"], "not in the catalogue (delisted?)")
+            self.assertEqual(lse_prices.listing("0000000005", [])["reason"], "no listing on a US exchange")
 
 
 class EndToEnd(Folder):
     def answers(self):
         exports = {"reference/export": PROFILES.encode(), "export": CANDLES.encode()}
         return (mock.patch.object(lse, "export", side_effect=lambda route, params: exports[route]),
-                mock.patch.object(lse, "get_json", return_value={"pairs": [{"pair_id": 7, "symbol": "AAA"}]}),
+                mock.patch.object(lse, "get_json", side_effect=catalogue),
                 mock.patch.object(lse, "get", return_value=(json.dumps(FACTORS).encode(), {})))
 
     def fetch(self):
@@ -158,7 +173,7 @@ class EndToEnd(Folder):
         facts = [{"end": "2025-12-31", "filed": "2026-01-02", "form": "10-K", "val": 1000}]
         pinned.record(self.folder / "shares", shares.shares_name("0000000001"), json.dumps(facts).encode(), "test")
         rows, left_out = lse_bars.bars(self.folder / "prices", self.folder / "shares")
-        self.assertEqual(left_out, [("0000000002", "2 listings")])
+        self.assertEqual(left_out, [("0000000002", "2 common-stock instruments")])
         bars = self.folder / "bars.csv"
         lse_bars.write(rows, bars)
         days = (date(2026, 1, 5), date(2026, 1, 6), date(2026, 7, 6))

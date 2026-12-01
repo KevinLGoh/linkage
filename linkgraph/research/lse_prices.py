@@ -4,9 +4,13 @@
 
 FILE names one CIK a line, bare or as `cik:<10 digits>`. For each, in order:
 1. Its listing: the rows of the provider's company profiles (`company_profiles.csv`, today's snapshot) whose `cik` it
-   is, funds and ETFs left out. A CIK with no listing, or with several (share classes), gets none: a price series is
-   never chosen for it. The listing's symbol is then looked up in the US stocks catalogue, and only one instrument
-   (`pair_id`, which never changes with a rename) is taken; two, such as a reused ticker, are an abstention too.
+   is, on NASDAQ, NYSE or AMEX (the exchanges the French industry returns cover), funds and ETFs left out. Each symbol
+   is looked up in the US stocks catalogue, which gives one instrument (`pair_id`, which never changes with a rename).
+   Where a CIK has several, only those the exchange names as common or ordinary shares are kept, which drops preferred
+   stock, notes and when-issued lines; a CIK left with no instrument, or with several (two classes, as Alphabet's), gets
+   none: a price series is never chosen for it.
+   The catalogue holds no delisted stock, so a registrant acquired or delisted before the fetch (Maxim, Xilinx, Altera)
+   has none either, and the bars are not survivorship-free.
 2. Its splits and dividends (`factors_<pair_id>.json`): amounts as paid, not adjusted for splits.
 3. Its candles over the dates, as published (`as_published=1`), not split-adjusted (`candles_name`). Daily candles by
    default: the provider stores them, so an export is charged one row a session. They span 04:00 to 20:00 New York, so
@@ -39,6 +43,8 @@ MARKET = "us_stocks"
 TIMEFRAMES = ("1d", "30m")
 PROFILES = "company_profiles.csv"
 LISTINGS = "listings.json"
+US_EXCHANGES = ("NASDAQ", "NYSE", "AMEX")
+COMMON = ("common stock", "ordinary shares")
 
 
 def read_ciks(path: Path) -> list[str]:
@@ -73,22 +79,26 @@ def profiles(out: Path, repin: bool) -> list[dict[str, str]]:
 
 
 def symbols_by_cik(rows: Iterable[dict[str, str]]) -> dict[str, list[str]]:
-    """Each CIK's listed symbols, funds and ETFs left out."""
+    """Each CIK's symbols on a US exchange, funds and ETFs left out."""
     found: dict[str, list[str]] = {}
     for row in rows:
         cik = (row.get("cik") or "").strip()
-        if cik.isdigit() and row.get("is_etf") not in ("1", "True") and row.get("is_fund") not in ("1", "True"):
+        if (cik.isdigit() and row.get("exchange") in US_EXCHANGES and row.get("is_etf") not in ("1", "True")
+                and row.get("is_fund") not in ("1", "True")):
             found.setdefault(cik.zfill(10), []).append(row["symbol"])
     return {cik: sorted(set(symbols)) for cik, symbols in found.items()}
 
 
 def listing(cik: str, symbols: Sequence[str]) -> dict[str, Any]:
     """The one instrument of the CIK, or the reason it has none."""
-    if len(symbols) != 1:
-        return {"cik": cik, "pair_id": None, "reason": f"{len(symbols)} listings", "symbols": list(symbols)}
-    pairs = lse.get_json("pairs", {"market": MARKET, "symbol": symbols[0]}).get("pairs", [])
+    pairs = [pair for symbol in symbols
+             for pair in lse.get_json("pairs", {"market": MARKET, "symbol": symbol}).get("pairs", [])]
+    if len(pairs) > 1:
+        pairs = [pair for pair in pairs if any(word in (pair.get("name") or "").lower() for word in COMMON)]
     if len(pairs) != 1:
-        return {"cik": cik, "pair_id": None, "reason": f"{len(pairs)} instruments for the symbol", "symbols": list(symbols)}
+        reason = "not in the catalogue (delisted?)" if not pairs and symbols else (
+            "no listing on a US exchange" if not symbols else f"{len(pairs)} common-stock instruments")
+        return {"cik": cik, "pair_id": None, "reason": reason, "symbols": list(symbols)}
     pair = pairs[0]
     return {"cik": cik, "pair_id": int(pair["pair_id"]), "symbol": pair["symbol"], "name": pair.get("name"),
             "listed_date": pair.get("listed_date"), "delisted_date": pair.get("delisted_date"), "reason": None}
@@ -103,7 +113,7 @@ def fetch(ciks: Sequence[str], start: date, end: date, out: Path, *, timeframe: 
         raise LinkgraphError(f"--from {start} is after --to {end}")
     by_cik = symbols_by_cik(profiles(out, repin))
     known = {} if repin or pinned.entry(out, LISTINGS) is None else {
-        row["cik"]: row for row in json.loads(pinned.read(out / LISTINGS))["listings"]}
+        row["cik"]: row for row in json.loads(pinned.read(out / LISTINGS))["listings"] if row["pair_id"] is not None}
     rows, counts = [], {"fetched": 0, "already pinned": 0, "no rows": 0}
     for cik in ciks:
         row = known.get(cik) or listing(cik, by_cik.get(cik, []))
