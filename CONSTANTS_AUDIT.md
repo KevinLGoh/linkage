@@ -868,6 +868,10 @@ the fetches and paid runs, and no figure can be scored again, because labelling 
   Atmel, Cavium, Microsemi, IDT, Avago, the old Broadcom, Qorvo and others) have no series, so the bars are not
   survivorship-free and lean towards firms that still trade. Listings keep NASDAQ, NYSE and AMEX rows and, where a
   CIK has several, the instrument the exchange names as common stock.
+  The first build has 246,503 rows of 110 registrants. Over the training years it shares all 1,027 days with the French
+  calendar, and its equal-weighted mean return correlates 0.90 with the French market. 29 of its 30 split days move
+  by their factor; the provider recorded IDT's Rafael spin-off (27 March 2018) as a 1-for-2 reverse split, so a factor
+  its own prices contradict now leaves that day without a return.
 - D3, D4, D5 and D6, kept by the owner's choice or outside section K.
 - The FASB deprecation files for renamed concepts (B6).
 - F2, F3, F6, F7, G3 and G6, which are outside section K.

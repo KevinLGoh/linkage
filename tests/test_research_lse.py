@@ -77,6 +77,13 @@ class Daily(unittest.TestCase):
                          "candles_7_1d_2026-01-01_2026-07-31.csv")
 
 
+class Contradicted(unittest.TestCase):
+    def test_a_split_must_move_the_open_by_its_ratio(self):
+        self.assertFalse(lse_bars.contradicted(2.0, 5.1, 10.0))         # two for one, as published
+        self.assertFalse(lse_bars.contradicted(1.6, 7.5, 10.0))         # a spin-off given as a value factor
+        self.assertTrue(lse_bars.contradicted(0.5, 8.0, 10.0))          # a reverse split the price did not follow
+
+
 class CorporateActions(unittest.TestCase):
     def test_splits_and_dividends_by_day(self):
         splits, paid = lse_bars.corporate_actions(FACTORS, date(2026, 1, 1))
@@ -172,7 +179,8 @@ class EndToEnd(Folder):
 
         facts = [{"end": "2025-12-31", "filed": "2026-01-02", "form": "10-K", "val": 1000}]
         pinned.record(self.folder / "shares", shares.shares_name("0000000001"), json.dumps(facts).encode(), "test")
-        rows, left_out = lse_bars.bars(self.folder / "prices", self.folder / "shares")
+        rows, left_out, unsplit = lse_bars.bars(self.folder / "prices", self.folder / "shares")
+        self.assertEqual(unsplit, [])
         self.assertEqual(left_out, [("0000000002", "2 common-stock instruments")])
         bars = self.folder / "bars.csv"
         lse_bars.write(rows, bars)

@@ -8,7 +8,12 @@ Each registrant with a price series (`lse_prices`) gets one row a session, under
   session: those that start from 09:30 to 15:30 New York, so an early close ends with its last candle, and the open is
   the session's first trade, not the opening auction's price.
 - `split_factor`, new shares per old, from the splits that took effect that day, and `distribution`, the cash dividends
-  that went ex that day, as paid. With prices as published, `CsvBarsSource` computes the total return from them.
+  that went ex that day, as paid. With prices as published, `total_return` is `split_factor * (close + distribution) /
+  previous close - 1`, as `CsvBarsSource` would compute it, written here so that a day can be left without one. The
+  provider also records spin-offs as factors; where it gives one as a value factor this is the spin-off's total
+  return, but one it recorded inverted (IDT's Rafael spin-off, 27 March 2018, as a 1-for-2 reverse split) would read as
+  a 67% loss. So a factor the day's own move contradicts, an open over the previous close more than `CONTRADICTED`
+  times away from 1 / `split_factor`, leaves that day's return missing, and the day is named.
 - `shares_outstanding` from the latest cover-page count filed before the day (`shares`), blank where none is known.
 
 A registrant is left out, and named, when its dividends cannot be read whole: the provider reports them unlinked or
@@ -22,6 +27,7 @@ import argparse
 import csv
 import io
 import json
+import math
 import sys
 from collections import defaultdict
 from datetime import date, datetime, time, timezone
@@ -38,7 +44,9 @@ from .shares import SharesOutstanding, shares_name
 NEW_YORK = ZoneInfo("America/New_York")
 OPEN, CLOSE = time(9, 30), time(16, 0)
 COLUMNS = ("security", "date", "open", "high", "low", "close", "volume", "split_factor", "distribution",
-           "shares_outstanding")
+           "total_return", "shares_outstanding")
+# A true split moves the open by its own ratio within a normal day's move; a factor further off than this is not one.
+CONTRADICTED = 1.5
 
 
 def sessions(candles_csv: str) -> dict[date, dict[str, float]]:
@@ -96,13 +104,19 @@ def corporate_actions(factors: dict[str, Any], start: date) -> tuple[dict[date, 
     return dict(splits), dict(paid)
 
 
-def bars(prices: Path, shares: Path) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
-    """The rows of every registrant with a price series, and each one left out with its reason."""
+def contradicted(split: float, open_price: float, previous_close: float) -> bool:
+    """Whether a split factor disagrees with the day's own move, the open against the previous close."""
+    return abs(math.log(open_price / previous_close * split)) > math.log(CONTRADICTED)
+
+
+def bars(prices: Path, shares: Path) -> tuple[list[dict[str, Any]], list[tuple[str, str]], list[tuple[str, date]]]:
+    """The rows of every registrant with a price series, each one left out with its reason, and each day whose split
+    factor its own prices contradict."""
     listed = json.loads(pinned.read(prices / LISTINGS))
     start, end = date.fromisoformat(listed["from"]), date.fromisoformat(listed["to"])
     timeframe = listed.get("timeframe", "30m")
     read = READERS[timeframe]
-    rows, left_out = [], []
+    rows, left_out, unsplit = [], [], []
     for entry in listed["listings"]:
         pair_id, cik = entry["pair_id"], entry["cik"]
         if pair_id is None or entry.get("reason"):
@@ -115,12 +129,18 @@ def bars(prices: Path, shares: Path) -> tuple[list[dict[str, Any]], list[tuple[s
             continue
         counts = (SharesOutstanding.read(shares, cik) if pinned.entry(shares, shares_name(cik))
                   else SharesOutstanding([]))
+        previous = math.nan
         for day, bar in read(pinned.read(prices / candles_name(pair_id, timeframe, start, end)).decode("utf-8")).items():
-            count = counts.on(day)
+            count, split, cash = counts.on(day), splits.get(day, 1.0), paid.get(day, 0.0)
+            value: float | str = split * (bar["close"] + cash) / previous - 1 if previous > 0 else ""
+            if day in splits and previous > 0 and contradicted(split, bar["open"], previous):
+                value = ""
+                unsplit.append((cik, day))
+            previous = bar["close"]
             rows.append({"security": security_id(cik), "date": day.isoformat(), **bar,
-                         "split_factor": splits.get(day, ""), "distribution": paid.get(day, ""),
+                         "split_factor": splits.get(day, ""), "distribution": paid.get(day, ""), "total_return": value,
                          "shares_outstanding": "" if count is None else count})
-    return rows, left_out
+    return rows, left_out, unsplit
 
 
 def source(prices: Path) -> str:
@@ -146,7 +166,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--bars", required=True, type=Path, help="the CSV to write")
     args = parser.parse_args(argv)
     try:
-        rows, left_out = bars(args.prices, args.shares)
+        rows, left_out, unsplit = bars(args.prices, args.shares)
     except LinkgraphError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -154,6 +174,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"{len(rows):,} rows of {len({row['security'] for row in rows})} registrants; {len(left_out)} left out")
     for cik, reason in left_out:
         print(f"  cik:{cik}  {reason}")
+    print(f"{len(unsplit)} days whose split factor their prices contradict, left without a return")
+    for cik, day in unsplit:
+        print(f"  cik:{cik}  {day}")
     print(source(args.prices))
     return 0
 
