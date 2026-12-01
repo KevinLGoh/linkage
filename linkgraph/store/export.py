@@ -86,7 +86,8 @@ def labels(store: Store, cutoff: datetime, nodes: set[str]) -> dict[str, str]:
         "WHERE d.available_at <= ? AND a.role IS NOT NULL AND a.raw_issuer IS NOT NULL AND a.raw_counterparty IS NOT NULL "
         "ORDER BY d.published_at, a.ordinal, a.id", (cutoff.astimezone(timezone.utc).isoformat(timespec="seconds"),))
     for row in rows:
-        issuer_node, other = (row["target"], row["source"]) if row["role"] == "supplier" else (row["source"], row["target"])
+        # A supplier supplies the issuer and a parent owns it, so on those edges the issuer is the target.
+        issuer_node, other = (row["target"], row["source"]) if row["role"] in ("supplier", "parent") else (row["source"], row["target"])
         issuer[issuer_node] = STATE_SUFFIX.sub("", row["raw_issuer"])
         spelled[other][row["raw_counterparty"]] += 1
     out = {}
