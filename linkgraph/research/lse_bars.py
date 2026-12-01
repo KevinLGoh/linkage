@@ -1,0 +1,146 @@
+"""Turn the pinned LSE Data and SEC files into the daily-bars CSV that `sources.CsvBarsSource` reads.
+
+    python -m linkgraph.research.lse_bars --prices DIR --shares DIR --bars FILE
+
+Each registrant with a price series (`lse_prices`) gets one row a regular session, under its `cik:` security id:
+- open, high, low, close and volume from the 30-minute candles that start from 09:30 to 15:30 New York, so an early
+  close ends with its last candle. The open is the first trade of the session, not the opening auction's price.
+- `split_factor`, new shares per old, from the splits that took effect that day, and `distribution`, the cash dividends
+  that went ex that day, as paid. With prices as published, `CsvBarsSource` computes the total return from them.
+- `shares_outstanding` from the latest cover-page count filed before the day (`shares`), blank where none is known.
+
+A registrant is left out, and named, when its dividends cannot be read whole: the provider reports them unlinked or
+unavailable, in another unit than USD, or cut to the newest 500 with older ones inside the window. No delisting
+return exists in the source, so the bars are not survivorship-free: pass `survivorship_free=False` and an assumed
+delisting return to `CsvBarsSource`, and report `source(...)` with every result, as the licence asks for a citation."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import io
+import json
+import sys
+from collections import defaultdict
+from datetime import date, datetime, time, timezone
+from pathlib import Path
+from typing import Any, Iterable, Sequence
+from zoneinfo import ZoneInfo
+
+from ..core.errors import LinkgraphError
+from ..sources import lse, pinned
+from .lse_prices import LISTINGS, candles_name, factors_name
+from .securities import security_id
+from .shares import SharesOutstanding, shares_name
+
+NEW_YORK = ZoneInfo("America/New_York")
+OPEN, CLOSE = time(9, 30), time(16, 0)
+COLUMNS = ("security", "date", "open", "high", "low", "close", "volume", "split_factor", "distribution",
+           "shares_outstanding")
+
+
+def sessions(candles_csv: str) -> dict[date, dict[str, float]]:
+    """The regular session of each New York day, from 30-minute candles timed in UTC."""
+    days: dict[date, list[tuple[datetime, dict[str, str]]]] = defaultdict(list)
+    for row in csv.DictReader(io.StringIO(candles_csv)):
+        start = datetime.fromisoformat(row["time"]).replace(tzinfo=timezone.utc).astimezone(NEW_YORK)
+        if OPEN <= start.time() < CLOSE:
+            days[start.date()].append((start, row))
+    bars = {}
+    for day, held in sorted(days.items()):
+        held.sort(key=lambda pair: pair[0])
+        rows = [row for _, row in held]
+        bars[day] = {"open": float(rows[0]["open"]), "close": float(rows[-1]["close"]),
+                     "high": max(float(r["high"]) for r in rows), "low": min(float(r["low"]) for r in rows),
+                     "volume": sum(float(r["volume"]) for r in rows)}
+    return bars
+
+
+def corporate_actions(factors: dict[str, Any], start: date) -> tuple[dict[date, float], dict[date, float]]:
+    """Split factors and dividends paid, by day.
+
+    Raises:
+        LinkgraphError: the dividends cannot be read whole from `start` on.
+    """
+    splits: dict[date, float] = defaultdict(lambda: 1.0)
+    for split in factors.get("splits", []):
+        splits[date.fromisoformat(split["date"])] *= float(split["volume_factor"])
+    held = factors.get("dividends") or {}
+    status = held.get("status")
+    if status == "none":
+        return dict(splits), {}
+    if status != "ok":
+        raise LinkgraphError(f"dividends {status or 'missing'}")
+    if held.get("unit") != "USD":
+        raise LinkgraphError(f"dividends in {held.get('unit')}, not USD")
+    rows = held.get("rows", [])
+    if held.get("truncated") and rows and min(date.fromisoformat(r["ex_date"]) for r in rows) > start:
+        raise LinkgraphError("dividends cut to the newest 500, older ones inside the window")
+    paid: dict[date, float] = defaultdict(float)
+    for row in rows:
+        if row.get("amount") is not None:
+            paid[date.fromisoformat(row["ex_date"])] += float(row["amount"])
+    return dict(splits), dict(paid)
+
+
+def bars(prices: Path, shares: Path) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
+    """The rows of every registrant with a price series, and each one left out with its reason."""
+    listed = json.loads(pinned.read(prices / LISTINGS))
+    start, end = date.fromisoformat(listed["from"]), date.fromisoformat(listed["to"])
+    rows, left_out = [], []
+    for entry in listed["listings"]:
+        pair_id, cik = entry["pair_id"], entry["cik"]
+        if pair_id is None or entry.get("reason"):
+            left_out.append((cik, entry.get("reason") or "no listing"))
+            continue
+        try:
+            splits, paid = corporate_actions(json.loads(pinned.read(prices / factors_name(pair_id))), start)
+        except LinkgraphError as exc:
+            left_out.append((cik, str(exc)))
+            continue
+        counts = (SharesOutstanding.read(shares, cik) if pinned.entry(shares, shares_name(cik))
+                  else SharesOutstanding([]))
+        for day, bar in sessions(pinned.read(prices / candles_name(pair_id, start, end)).decode("utf-8")).items():
+            count = counts.on(day)
+            rows.append({"security": security_id(cik), "date": day.isoformat(), **bar,
+                         "split_factor": splits.get(day, ""), "distribution": paid.get(day, ""),
+                         "shares_outstanding": "" if count is None else count})
+    return rows, left_out
+
+
+def source(prices: Path) -> str:
+    """The citation the licence asks for, with the days the files were fetched and what the prices are."""
+    fetched = sorted({entry["fetched_at"][:10] for name in json.loads((prices / pinned.MANIFEST).read_text())
+                      if (entry := pinned.entry(prices, name))})
+    return (f"{lse.CITATION}, accessed {fetched[0]} to {fetched[-1]}; the provider's own prices, not official exchange "
+            "prices, from sources it does not publish; regular-session bars from 30-minute candles")
+
+
+def write(rows: Iterable[dict[str, Any]], path: Path) -> None:
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=COLUMNS)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--prices", required=True, type=Path, help="the directory lse_prices wrote")
+    parser.add_argument("--shares", required=True, type=Path, help="the directory shares wrote")
+    parser.add_argument("--bars", required=True, type=Path, help="the CSV to write")
+    args = parser.parse_args(argv)
+    try:
+        rows, left_out = bars(args.prices, args.shares)
+    except LinkgraphError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    write(rows, args.bars)
+    print(f"{len(rows):,} rows of {len({row['security'] for row in rows})} registrants; {len(left_out)} left out")
+    for cik, reason in left_out:
+        print(f"  cik:{cik}  {reason}")
+    print(source(args.prices))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

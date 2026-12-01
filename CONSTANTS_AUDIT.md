@@ -852,7 +852,15 @@ the fetches and paid runs, and no figure can be scored again, because labelling 
 **Not done, or the owner's to decide:**
 
 - F4.
-- The research price pipeline (G2).
+- The research price pipeline (G2). Its price source is now chosen: LSE Data (`research/lse_prices.py`, `shares.py`,
+  `lse_bars.py`), written to the API's documentation and tested on made-up answers only. Not run: it needs the owner's
+  key, and the free plan's ten-year window starts about 1 December 2016, after `TRAIN` starts (1 January 2014), so the
+  study needs a paid plan or a later start. The licence covers personal research only (any organisation needs a
+  licence), forbids publishing the data, and says the prices are the provider's own, from undisclosed sources, and
+  that history may be rebuilt; every file is pinned so a rebuild is refused, not absorbed. Market capitalisation
+  comes from SEC cover-page share counts filed before each day, not the provider's snapshot, which would be
+  look-ahead. No delisting returns, so the bars are not survivorship-free. Whether `portfolio.py` and the rest stay
+  is still the Phase 2 rewrite's call.
 - D3, D4, D5 and D6, kept by the owner's choice or outside section K.
 - The FASB deprecation files for renamed concepts (B6).
 - F2, F3, F6, F7, G3 and G6, which are outside section K.
