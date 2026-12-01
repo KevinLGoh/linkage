@@ -217,13 +217,14 @@ export class Viewer {
       .sort((a, b) => Number(b.kind === "issuer") - Number(a.kind === "issuer") || b.degree - a.degree);
   }
 
-  /** Pins the first company the search finds and moves the camera to it. */
+  /** Pins the first company the search finds and moves the camera to it. Returns whether there was one. */
   pinFound() {
     const [first] = this.found();
-    if (!first) return;
+    if (!first) return false;
     this.ui.pinned = { kind: "node", data: first };
     this.engine?.centreOn(first);
     this.emit();
+    return true;
   }
 
   setHover(item: Item | null) {

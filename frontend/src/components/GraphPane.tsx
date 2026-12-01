@@ -4,6 +4,7 @@ import { NO_COMMUNITY, STATUS_STROKE, swatchColour, TYPE_LABEL, TYPE_STROKE } fr
 import { useViewer, type Viewer } from "../viewer";
 import { groupTitle } from "./Inspector";
 import { Button } from "./ui/button";
+import { useCloseOnOutside } from "./ui/useCloseOnOutside";
 
 /** The canvas, with an engine that lives as long as it is mounted. */
 export function GraphCanvas({ viewer }: { viewer: Viewer }) {
@@ -39,14 +40,7 @@ export function Toolbar({ viewer }: { viewer: Viewer }) {
 export function Legend({ viewer }: { viewer: Viewer }) {
   const { scene } = useViewer(viewer);
   const legend = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    const closeOutside = (event: globalThis.PointerEvent) => {
-      const details = legend.current;
-      if (details?.open && event.target instanceof Node && !details.contains(event.target)) details.open = false;
-    };
-    document.addEventListener("pointerdown", closeOutside);
-    return () => document.removeEventListener("pointerdown", closeOutside);
-  }, []);
+  useCloseOnOutside(legend);
   const snap = viewer.snapshot();
   const shownColours = new Set(scene.nodes.map((node) => node.colour));
   const top = (snap.communities || []).filter((group) => shownColours.has(group.colour)).slice(0, 6);
