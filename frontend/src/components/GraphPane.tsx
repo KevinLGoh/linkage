@@ -10,6 +10,19 @@ import { useCloseOnOutside } from "./ui/useCloseOnOutside";
 export function GraphCanvas({ viewer }: { viewer: Viewer }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
+    // The header and the timeline float over the canvas, so the graph is fitted into the band between them, measured
+    // rather than assumed since both wrap and the timeline collapses.
+    const shell = canvas.current!.parentElement!;
+    const measure = () => {
+      const box = shell.getBoundingClientRect();
+      const topbar = shell.querySelector(".topbar"), timeline = shell.querySelector(".timeline");
+      const top = topbar ? Math.max(150, Math.round(topbar.getBoundingClientRect().bottom - box.top + 16)) : 150;
+      const bottom = timeline ? Math.round(box.bottom - timeline.getBoundingClientRect().top + 16) : 120;
+      viewer.setInsets(top, bottom);
+    };
+    measure();
+    const insets = new ResizeObserver(measure);
+    for (const element of [shell, shell.querySelector(".topbar"), shell.querySelector(".timeline")]) if (element) insets.observe(element);
     let hoverTimer = 0;
     const engine = new GraphEngine(canvas.current!, viewer.ui, {
       hover: (item) => {
@@ -20,7 +33,7 @@ export function GraphCanvas({ viewer }: { viewer: Viewer }) {
       pick: (item) => viewer.togglePin(item),
     });
     viewer.attach(engine);
-    return () => { window.clearTimeout(hoverTimer); viewer.detach(engine); engine.destroy(); };
+    return () => { insets.disconnect(); window.clearTimeout(hoverTimer); viewer.detach(engine); engine.destroy(); };
   }, [viewer]);
   return <canvas id="graph" ref={canvas} className="graph-canvas"
     aria-label="Company link network. Hover a company or link to read it; click to pin." />;

@@ -6,6 +6,10 @@ import { EMPTY_SCENE } from "./scene";
 
 const SETTLE = 0.3;
 const CLUSTER_GAP = 72;
+// The best-linked filers keep their names at any zoom, so the opening view has places to start from.
+const LANDMARKS = 10;
+// With nothing hovered, pinned or searched, links sit back so the companies read first.
+const RESTING_LINK_ALPHA = 0.45;
 
 interface Camera { x: number; y: number; scale: number }
 interface Pointer {
@@ -47,6 +51,7 @@ export class GraphEngine {
   private readonly observer: ResizeObserver;
   private scene: Scene = EMPTY_SCENE;
   private communities = new Map<string, number | null>();
+  private landmarks = new Set<string>();
   private hovered: Item | null = null;
   private transition: SceneTransition | null = null;
   private heat = 0;
@@ -56,7 +61,7 @@ export class GraphEngine {
   private alive = true;
   private loop = 0;
   private cameraMove = 0;
-  private bottomInset = 120;
+  private insets = { top: 150, bottom: 120 };
   private readonly canvas: HTMLCanvasElement;
   private readonly highlight: Highlight;
   private readonly events: EngineEvents;
@@ -92,6 +97,8 @@ export class GraphEngine {
     const communityChanges = scene.nodes.filter((node) => this.communities.has(node.id) && this.communities.get(node.id) !== node.colour).length;
     this.scene = scene;
     this.communities = new Map(scene.nodes.map((node) => [node.id, node.colour]));
+    this.landmarks = new Set(scene.nodes.filter((node) => node.kind === "issuer")
+      .sort((a, b) => b.degree - a.degree).slice(0, LANDMARKS).map((node) => node.id));
     if (previous.nodes.length && (enteringNodes.size || enteringEdges.size || leavingNodes.length || leavingEdges.length)) {
       this.transition = { started: performance.now(), duration: 190, leavingNodes, leavingEdges, enteringNodes, enteringEdges };
     }
@@ -259,10 +266,11 @@ export class GraphEngine {
     const active = this.highlight.pinned || this.hovered || this.highlight.hover;
     const near = this.related(active);
     const searching = Boolean(query.trim());
+    const resting = !active && !searching;
     for (const edge of this.scene.edges) {
       const selected = near.edges.has(edge.id);
       const dimmed = (active && !selected) || (searching && !matches(edge.a, query) && !matches(edge.b, query));
-      ctx.globalAlpha = transition?.enteringEdges.has(edge.id) ? progress : 1;
+      ctx.globalAlpha = (transition?.enteringEdges.has(edge.id) ? progress : 1) * (resting ? RESTING_LINK_ALPHA : 1);
       const c = control(edge);
       ctx.beginPath(); ctx.moveTo(edge.a.x, edge.a.y); ctx.quadraticCurveTo(c.x, c.y, edge.b.x, edge.b.y);
       const base = edge.type === "supplies_to" || edge.status !== "active" ? STATUS_STROKE[edge.status] : TYPE_STROKE[edge.type];
@@ -302,7 +310,8 @@ export class GraphEngine {
       ctx.fillStyle = colourOf(node); ctx.fill();
       ctx.strokeStyle = selected ? "#f4f1ff" : node.kind === "issuer" ? "rgba(255,255,255,.75)" : "rgba(255,255,255,.22)";
       ctx.lineWidth = (selected ? 2 : node.kind === "issuer" ? 1.3 : 0.6) / scale; ctx.stroke();
-      const showLabel = selected || isNear || (searching && match) || (node.kind === "issuer" && scale > 0.75) || scale > 1.7;
+      const showLabel = selected || isNear || (searching && match) || this.landmarks.has(node.id)
+        || (node.kind === "issuer" && scale > 0.75) || scale > 1.7;
       if (showLabel && !dimmed && appear > 0.25) labels.push({ node, selected: Boolean(selected), near: isNear, match, alpha: appear,
         priority: selected ? 10000 : searching && match ? 9000 : isNear ? 8000 : node.kind === "issuer" ? 1000 + node.degree : node.degree });
     }
@@ -368,7 +377,7 @@ export class GraphEngine {
     const xs = nodes.map((n) => n.x), ys = nodes.map((n) => n.y);
     const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     // Leave room for the header above and the timeline below.
-    const top = 150, bottom = this.bottomInset;
+    const { top, bottom } = this.insets;
     const scale = Math.max(0.12, Math.min(1.6, view.width / (maxX - minX + 120), (view.height - top - bottom) / (maxY - minY + 120)));
     const target = { x: view.width / 2 - (minX + maxX) / 2 * scale, y: top + (view.height - top - bottom) / 2 - (minY + maxY) / 2 * scale, scale };
     this.moveCamera(target, animate);
@@ -377,9 +386,15 @@ export class GraphEngine {
   /** Fits on the next frame, once the scene just set has been laid out at least once. */
   fitSoon() { requestAnimationFrame(() => { if (this.alive) this.fit(true); }); }
 
-  setBottomInset(bottom: number, refit = true) {
-    this.bottomInset = bottom;
+  setInsets(top: number, bottom: number, refit = true) {
+    this.insets = { top, bottom };
     if (refit) this.fit(true);
+  }
+
+  /** The part of the canvas the header and the timeline leave uncovered, in screen pixels. */
+  private area() {
+    const { view, insets } = this, margin = 32;
+    return { left: margin, right: view.width - margin, top: insets.top, bottom: Math.max(insets.top + 40, view.height - insets.bottom) };
   }
 
   private moveCamera(target: Camera, animate: boolean) {
@@ -400,9 +415,31 @@ export class GraphEngine {
   }
 
   centreOn(node: SceneNode) {
-    const { view } = this;
+    const { view } = this, area = this.area();
     const scale = Math.max(view.scale, 1.1);
-    this.moveCamera({ x: view.width / 2 - node.x * scale, y: view.height / 2 - node.y * scale, scale }, true);
+    this.moveCamera({ x: (area.left + area.right) / 2 - node.x * scale, y: (area.top + area.bottom) / 2 - node.y * scale, scale }, true);
+  }
+
+  /**
+   * Brings a node, or both ends of a link, into the uncovered part of the canvas. Leaves the camera alone when they are
+   * already there, and zooms out only as far as a long link needs.
+   */
+  reveal(item: Item) {
+    const { view } = this, area = this.area();
+    const ends = item.kind === "node" ? [this.scene.byId.get(item.data.id)]
+      : (() => { const edge = this.scene.edgeById.get(item.data.id); return edge ? [edge.a, edge.b] : []; })();
+    const nodes = ends.filter((node): node is SceneNode => Boolean(node));
+    if (!nodes.length) return;
+    const pad = 24;
+    const minX = Math.min(...nodes.map((n) => n.x - n.radius)), maxX = Math.max(...nodes.map((n) => n.x + n.radius));
+    const minY = Math.min(...nodes.map((n) => n.y - n.radius)), maxY = Math.max(...nodes.map((n) => n.y + n.radius + 18));
+    const onScreen = minX * view.scale + view.x >= area.left && maxX * view.scale + view.x <= area.right
+      && minY * view.scale + view.y >= area.top && maxY * view.scale + view.y <= area.bottom;
+    if (onScreen) return;
+    const scale = Math.max(0.12, Math.min(view.scale, (area.right - area.left - 2 * pad) / Math.max(1, maxX - minX),
+      (area.bottom - area.top - 2 * pad) / Math.max(1, maxY - minY)));
+    this.moveCamera({ x: (area.left + area.right) / 2 - (minX + maxX) / 2 * scale,
+      y: (area.top + area.bottom) / 2 - (minY + maxY) / 2 * scale, scale }, true);
   }
 
   zoomBy(factor: number, sx = this.view.width / 2, sy = this.view.height / 2, animate = false) {
