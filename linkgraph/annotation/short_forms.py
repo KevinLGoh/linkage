@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 
-from ..reference.names import words
+from ..reference.names import tokens, words
 
 # Quoted, a short form may be several words ("ST Micro"); unquoted, only one, as an unquoted phrase is usually an aside.
 _DEFINED = re.compile(r"\(\s*(?:the\s+)?(?:[\"“]\s*([^\"“”()]{1,60}?)\s*[\"”]|([A-Za-z0-9][\w&.\-]*))\s*\)")
@@ -66,3 +66,36 @@ def defined(text: str) -> dict[tuple[str, ...], set[str]]:
         if full and key and words(full) != key:
             out.setdefault(key, set()).add(full)
     return out
+
+
+def expanded(name: str, definitions: dict[tuple[str, ...], set[str]]) -> str:
+    """The long form a filing gives for `name`, so its short form and its full name read as one firm: "GF" for
+    "GLOBALFOUNDRIES Inc.", or "Ajax Foresight Global Manufacturing Sdn", cut short inside the long form "Ajax Foresight
+    Global Manufacturing Sdn. Bhd.". The name as it is where the filing defines nothing for it, or more than one firm.
+
+    A short form whose words already begin its long form is the same firm named more briefly, so it stays as it is:
+    "GlobalFoundries" defined for "GLOBALFOUNDRIES Singapore Pte. Ltd." keeps the shorter name every filing uses."""
+    key = words(name)
+    if not key:
+        return name
+    # Spellings of one long form are one firm; the first in sorted order names it, so the choice never depends on set order.
+    longs: dict[tuple[str, ...], str] = {}
+    for full in sorted(definitions.get(key, ())):
+        if words(full)[:len(key)] != key:
+            longs.setdefault(words(full), full)
+    if len(longs) == 1:
+        return next(iter(longs.values()))
+    written = tokens(name)
+    cut_short: dict[tuple[str, ...], str] = {}
+    for full in sorted(full for fulls in definitions.values() for full in fulls):
+        if len(written) < len(tokens(full)) and tokens(full)[:len(written)] == written and written[:len(words(full))] == words(full):
+            cut_short.setdefault(words(full), full)
+    return next(iter(cut_short.values())) if len(cut_short) == 1 else name
+
+
+def before_aside(name: str) -> str:
+    """The name before its first parenthesis, where words come before it: "Taiwan Semiconductor Manufacturing Company
+    Limited ("TSMC")", "Wolfspeed, Inc. (f/k/a Cree)" and "Hon Hai Precision Industry Co., Ltd. ("Foxconn"), its affiliates"
+    are each the firm named before the parenthesis. The text in it defines a short form, or is an aside, not the name."""
+    cut = name.split("(", 1)[0].rstrip(" ,;:-")
+    return cut if words(cut) else name

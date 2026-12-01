@@ -138,20 +138,24 @@ class Judgement(Base):
     def test_a_filing_s_members_link_by_their_cached_judgement(self):
         filing = entry()
         xbrl_members.fetch_label_linkbase(self.root, filing, Http())
-        answers = {"Apple Inc.": {"kind": "one_company"}, "Distributor A": {"kind": "anonymous"},
+        answers = {"Apple Inc.": {"kind": "one_company"}, "Distributor A": {"kind": "unnamed_company"},
+                   "Other Customers": {"kind": "anonymous"},
                    "Lam Research Corporation and Applied Materials, Inc.": {
                        "kind": "several_companies", "companies": ["Lam Research Corporation", "Applied Materials, Inc."]},
                    "Customer Seven": {"kind": "several_companies", "companies": ["Intel"]}}
         xbrl_members.judge_members(set(answers), self.root, Client(answers), "m", PROFILES["claude-haiku-5-5"], 1.0)
         members = {"crus:AppleIncMember": ["SalesRevenueNet"], "crus:LamAndAmatMember": ["AccountsReceivable"],
                    "crus:DistributorAMember": ["SalesRevenueNet"], "crus:CustomerSevenMember": ["SalesRevenueNet"],
+                   "crus:OtherCustomersMember": ["SalesRevenueNet"],
                    "crus:CustomerBMember": ["SalesRevenueNet"]}
         links, kinds = xbrl_members.customer_links(self.root, filing, members)
         self.assertEqual(links, [("Apple Inc.", "crus:AppleIncMember", ["SalesRevenueNet"]),
                                  ("Lam Research Corporation", "crus:LamAndAmatMember", ["AccountsReceivable"]),
                                  ("Applied Materials, Inc.", "crus:LamAndAmatMember", ["AccountsReceivable"])])
-        self.assertEqual(kinds, {"one_company": 1, "several_companies": 1, "anonymous": 1, "invalid_judgement": 1,
+        self.assertEqual(kinds, {"one_company": 1, "several_companies": 1, "unnamed_company": 1, "anonymous": 1, "invalid_judgement": 1,
                                  "awaiting_judgement": 1})
+        self.assertEqual(xbrl_members.anonymous_members(self.root, filing, members),
+                         [("Distributor A", "crus:DistributorAMember", ["SalesRevenueNet"])])
 
     def test_the_command_checks_prices_before_reading_filings_and_reports_the_judgements(self):
         names = mock.patch.object(xbrl_members, "corpus_member_names", return_value={"Apple Inc.", "Customer B"})
@@ -171,7 +175,7 @@ class Judgement(Base):
     def test_the_question_s_version_follows_its_wording(self):
         self.assertRegex(xbrl_members.QUESTION.version, r"^xbrl_member-[0-9a-f]{12}$")
         self.assertEqual(xbrl_members.QUESTION.tool["input_schema"]["properties"]["kind"]["enum"],
-                         [xbrl_members.ONE, xbrl_members.SEVERAL, xbrl_members.ANONYMOUS])
+                         [xbrl_members.ONE, xbrl_members.SEVERAL, xbrl_members.UNNAMED, xbrl_members.ANONYMOUS])
         self.assertIsInstance(xbrl_members.QUESTION, judge.Question)
 
 

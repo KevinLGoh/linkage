@@ -26,6 +26,8 @@ from ..llm.model import (END, PROFILES, TOOL_CALLS, Callbacks, ModelClient, Prof
 from . import arm_tags
 from .rules import Candidate
 
+# What the prompt asks for in place of a name the passage does not give.
+UNNAMED = "unnamed"
 SYSTEM = """You read one passage from a company's SEC filing and record the business relationships it states between the
 filing company (the issuer) and other companies. Use only the passage. Never use what you know about these companies from
 elsewhere, and never add a company or relationship the passage does not state.
