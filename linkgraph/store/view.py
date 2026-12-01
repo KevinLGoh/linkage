@@ -39,7 +39,7 @@ from .export import PROSE_TYPES, Edge, chosen_semantic, edges, industries, label
 from .load import ANNOTATION, DEFAULT_DB
 from .temporal import STALE_AFTER, Semantic, Store
 
-PAGE = Path(__file__).with_name("viewer")
+PAGE = Path(__file__).resolve().parents[2] / "frontend"
 DEFAULT_MANIFESTS = (ANNOTATION / "semis_manifest.json", ANNOTATION / "semis_all_manifest.json")
 COMMUNITY_TYPES = SUPPLY_TYPES
 # Reading each filing's HTML is the slow part; it is CPU-bound, so it runs in processes.

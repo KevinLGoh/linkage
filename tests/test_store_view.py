@@ -229,7 +229,7 @@ class PageTest(Built):
 
     def test_the_stale_window_comes_from_the_store(self):
         self.assertEqual(self.build()["stale_after_days"], STALE_AFTER.days)
-        script = (Path(__file__).resolve().parent.parent / "linkgraph" / "store" / "viewer" / "app.js").read_text(encoding="utf-8")
+        script = (Path(__file__).resolve().parent.parent / "frontend" / "app.js").read_text(encoding="utf-8")
         self.assertIn("DATA.stale_after_days", script)
         self.assertNotIn(str(STALE_AFTER.days), script)
 
