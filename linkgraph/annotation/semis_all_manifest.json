@@ -679,6 +679,14 @@
    "form": "10-K",
    "identifier": "AMD",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "2ad05af2b8a2cc349fbc8f107f513b32afa77e758d516faffcbfe6344a90538a",
+    "name": "amd-20191228_lab.xml",
+    "path": "filings/semis/amd_2020/amd-20191228_lab.xml",
+    "size": 1060213,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248820000008/amd-20191228_lab.xml"
+   },
    "report_date": "2019-12-28",
    "role": "designer",
    "slot": "amd_2020",
@@ -715,6 +723,14 @@
    "form": "10-K",
    "identifier": "AMD",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "b9263d3fdb2d1c940f6a218d62ef86a9b2e60893448dc03b43e064ef801bc3f6",
+    "name": "amd-20201226_lab.xml",
+    "path": "filings/semis/amd_2021/amd-20201226_lab.xml",
+    "size": 893748,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/2488/000162828021001185/amd-20201226_lab.xml"
+   },
    "report_date": "2020-12-26",
    "role": "designer",
    "slot": "amd_2021",
@@ -751,6 +767,14 @@
    "form": "10-K",
    "identifier": "AMD",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "96da6cebac21fdc16080ebfca5c8ad46df687cc482248b1e3219c5845dd22499",
+    "name": "amd-20211225_lab.xml",
+    "path": "filings/semis/amd_2022/amd-20211225_lab.xml",
+    "size": 951026,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248822000016/amd-20211225_lab.xml"
+   },
    "report_date": "2021-12-25",
    "role": "designer",
    "slot": "amd_2022",
@@ -787,6 +811,14 @@
    "form": "10-K",
    "identifier": "AMD",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "9743c01f96e714e0b2bb35da9fcfb2103a99509f21d5c674b68655d9b1d36308",
+    "name": "amd-20221231_lab.xml",
+    "path": "filings/semis/amd_2023/amd-20221231_lab.xml",
+    "size": 1109235,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248823000047/amd-20221231_lab.xml"
+   },
    "report_date": "2022-12-31",
    "role": "designer",
    "slot": "amd_2023",
@@ -823,6 +855,14 @@
    "form": "10-K",
    "identifier": "AMD",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "d8fa69228ee0cbeb1e814d61bf5d4b52bc79643dad35ee35521fdcb49f048efc",
+    "name": "amd-20231230_lab.xml",
+    "path": "filings/semis/amd_2024/amd-20231230_lab.xml",
+    "size": 1122646,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248824000012/amd-20231230_lab.xml"
+   },
    "report_date": "2023-12-30",
    "role": "designer",
    "slot": "amd_2024",
@@ -859,6 +899,14 @@
    "form": "10-K",
    "identifier": "AMD",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "80aebc2d11de4281cae3e8b567c8660c374011f27d2c262b282061f2d3f1ef72",
+    "name": "amd-20241228_lab.xml",
+    "path": "filings/semis/amd_2025/amd-20241228_lab.xml",
+    "size": 1171411,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248825000012/amd-20241228_lab.xml"
+   },
    "report_date": "2024-12-28",
    "role": "designer",
    "slot": "amd_2025",
@@ -1291,6 +1339,14 @@
    "form": "10-K",
    "identifier": "AMKR",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "a5050060a8953fd3b777210e3a5caacec095f6b86744063288f83708cb21662f",
+    "name": "amkr-20191231_lab.xml",
+    "path": "filings/semis/amkor_2020/amkr-20191231_lab.xml",
+    "size": 1160395,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1047127/000104712720000006/amkr-20191231_lab.xml"
+   },
    "report_date": "2019-12-31",
    "role": "assembly_test",
    "slot": "amkor_2020",
@@ -1327,6 +1383,14 @@
    "form": "10-K",
    "identifier": "AMKR",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "f7760d3bbbccaa97d03580058a3f365cb8ef1463578eb20bf537d0cff926a72a",
+    "name": "amkr-20201231_lab.xml",
+    "path": "filings/semis/amkor_2021/amkr-20201231_lab.xml",
+    "size": 1083735,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1047127/000104712721000010/amkr-20201231_lab.xml"
+   },
    "report_date": "2020-12-31",
    "role": "assembly_test",
    "slot": "amkor_2021",
@@ -1363,6 +1427,14 @@
    "form": "10-K",
    "identifier": "AMKR",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "13273e004e287dde185a24d53f3890973b8bf6f298765d1e0fd56280563f4982",
+    "name": "amkr-20211231_lab.xml",
+    "path": "filings/semis/amkor_2022/amkr-20211231_lab.xml",
+    "size": 1068084,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1047127/000104712722000006/amkr-20211231_lab.xml"
+   },
    "report_date": "2021-12-31",
    "role": "assembly_test",
    "slot": "amkor_2022",
@@ -1399,6 +1471,14 @@
    "form": "10-K",
    "identifier": "AMKR",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "fec471e58e34ffe7c20727464827a03bd577e1f3237364342d84e46328d6935d",
+    "name": "amkr-20221231_lab.xml",
+    "path": "filings/semis/amkor_2023/amkr-20221231_lab.xml",
+    "size": 1101093,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1047127/000104712723000009/amkr-20221231_lab.xml"
+   },
    "report_date": "2022-12-31",
    "role": "assembly_test",
    "slot": "amkor_2023",
@@ -1435,6 +1515,14 @@
    "form": "10-K",
    "identifier": "AMKR",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "a02a42a2146eb8e34b81b054cfeb7d8119d816447c3cc6be5443bc72cec6415a",
+    "name": "amkr-20231231_lab.xml",
+    "path": "filings/semis/amkor_2024/amkr-20231231_lab.xml",
+    "size": 1150083,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1047127/000104712724000019/amkr-20231231_lab.xml"
+   },
    "report_date": "2023-12-31",
    "role": "assembly_test",
    "slot": "amkor_2024",
@@ -1471,6 +1559,14 @@
    "form": "10-K",
    "identifier": "AMKR",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "04e9d6ba5df86231ce5c07aa2935bb127d443698b800e389ba989191da42a226",
+    "name": "amkr-20241231_lab.xml",
+    "path": "filings/semis/amkor_2025/amkr-20241231_lab.xml",
+    "size": 1107484,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1047127/000104712725000030/amkr-20241231_lab.xml"
+   },
    "report_date": "2024-12-31",
    "role": "assembly_test",
    "slot": "amkor_2025",
@@ -1867,6 +1963,14 @@
    "form": "10-K",
    "identifier": "ADI",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "ddc45352128c0b0a97cc421dd46e8a6ffc9ad00eb7112562582157652e668687",
+    "name": "adi-20191102_lab.xml",
+    "path": "filings/semis/analog_devices_2019/adi-20191102_lab.xml",
+    "size": 1266236,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/6281/000000628119000144/adi-20191102_lab.xml"
+   },
    "report_date": "2019-11-02",
    "role": "manufacturer",
    "slot": "analog_devices_2019",
@@ -1903,6 +2007,14 @@
    "form": "10-K",
    "identifier": "ADI",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "c2e6766929a0e50b36e08b12422a36c86551e77d4218c497f942ce74d8b15e7c",
+    "name": "adi-20201031_lab.xml",
+    "path": "filings/semis/analog_devices_2020/adi-20201031_lab.xml",
+    "size": 1160649,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/6281/000000628120000156/adi-20201031_lab.xml"
+   },
    "report_date": "2020-10-31",
    "role": "manufacturer",
    "slot": "analog_devices_2020",
@@ -1939,6 +2051,14 @@
    "form": "10-K",
    "identifier": "ADI",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "9ae1148038f5dd3894976b55e2905334308aa6637cf9a3480205d190f4122377",
+    "name": "adi-20211030_lab.xml",
+    "path": "filings/semis/analog_devices_2021/adi-20211030_lab.xml",
+    "size": 1244405,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/6281/000000628121000294/adi-20211030_lab.xml"
+   },
    "report_date": "2021-10-30",
    "role": "manufacturer",
    "slot": "analog_devices_2021",
@@ -1975,6 +2095,14 @@
    "form": "10-K",
    "identifier": "ADI",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "cc9e7b7b8ff703f7c3a4db428f24d34e3c48f57b0c189d4e4637af34e1c0848c",
+    "name": "adi-20221029_lab.xml",
+    "path": "filings/semis/analog_devices_2022/adi-20221029_lab.xml",
+    "size": 1194024,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/6281/000000628122000250/adi-20221029_lab.xml"
+   },
    "report_date": "2022-10-29",
    "role": "manufacturer",
    "slot": "analog_devices_2022",
@@ -2011,6 +2139,14 @@
    "form": "10-K",
    "identifier": "ADI",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "be030d737bd4430fc8fb30aceee736ea9705f3216025196932d3595c8b89d478",
+    "name": "adi-20231028_lab.xml",
+    "path": "filings/semis/analog_devices_2023/adi-20231028_lab.xml",
+    "size": 1276468,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/6281/000000628123000203/adi-20231028_lab.xml"
+   },
    "report_date": "2023-10-28",
    "role": "manufacturer",
    "slot": "analog_devices_2023",
@@ -2047,6 +2183,14 @@
    "form": "10-K",
    "identifier": "ADI",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "14c5618299bdeb475371990b7341c226b713580c7e388f32b380580e20929709",
+    "name": "adi-20241102_lab.xml",
+    "path": "filings/semis/analog_devices_2024/adi-20241102_lab.xml",
+    "size": 1083714,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/6281/000000628124000204/adi-20241102_lab.xml"
+   },
    "report_date": "2024-11-02",
    "role": "manufacturer",
    "slot": "analog_devices_2024",
@@ -2083,6 +2227,14 @@
    "form": "10-K",
    "identifier": "ADI",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "9e14a9b8c55e86f5656b5ba255f189f1f4e2992b2c09fe302038f934591578a8",
+    "name": "adi-20251101_lab.xml",
+    "path": "filings/semis/analog_devices_2025/adi-20251101_lab.xml",
+    "size": 1051906,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/6281/000000628125000153/adi-20251101_lab.xml"
+   },
    "report_date": "2025-11-01",
    "role": "manufacturer",
    "slot": "analog_devices_2025",
@@ -2479,6 +2631,14 @@
    "form": "10-K",
    "identifier": "AMAT",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "708b607471f6e96397257be493b7b6d10689435c9285bbd1a902944a0bcc4a46",
+    "name": "amat-20191027_lab.xml",
+    "path": "filings/semis/applied_materials_2019/amat-20191027_lab.xml",
+    "size": 1139189,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/6951/000000695119000046/amat-20191027_lab.xml"
+   },
    "report_date": "2019-10-27",
    "role": "equipment",
    "slot": "applied_materials_2019",
@@ -2515,6 +2675,14 @@
    "form": "10-K",
    "identifier": "AMAT",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "9f8397fdebcf7c945dd32f0ffaf98486a6eecf2c659fd6f9d008adf124aebe3b",
+    "name": "amat-20201025_lab.xml",
+    "path": "filings/semis/applied_materials_2020/amat-20201025_lab.xml",
+    "size": 1182380,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/6951/000000695120000048/amat-20201025_lab.xml"
+   },
    "report_date": "2020-10-25",
    "role": "equipment",
    "slot": "applied_materials_2020",
@@ -2551,6 +2719,14 @@
    "form": "10-K",
    "identifier": "AMAT",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "5192d5e61c0c6e4a52edc7de9025f0c1c50c67d8fd13273db312b748e1c5506b",
+    "name": "amat-20211031_lab.xml",
+    "path": "filings/semis/applied_materials_2021/amat-20211031_lab.xml",
+    "size": 1161856,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/6951/000000695121000043/amat-20211031_lab.xml"
+   },
    "report_date": "2021-10-31",
    "role": "equipment",
    "slot": "applied_materials_2021",
@@ -2587,6 +2763,14 @@
    "form": "10-K",
    "identifier": "AMAT",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "bc0c445528805b848dd91b1d5d0813bbd0b2c5f7b34a8ab2b68a58c3dcd943e4",
+    "name": "amat-20221030_lab.xml",
+    "path": "filings/semis/applied_materials_2022/amat-20221030_lab.xml",
+    "size": 1155822,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/6951/000000695122000043/amat-20221030_lab.xml"
+   },
    "report_date": "2022-10-30",
    "role": "equipment",
    "slot": "applied_materials_2022",
@@ -2623,6 +2807,14 @@
    "form": "10-K",
    "identifier": "AMAT",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "a3fe9461b0c3106b4a407568dd8617aedd0b93ff99f2de943086e7d571b733cc",
+    "name": "amat-20231029_lab.xml",
+    "path": "filings/semis/applied_materials_2023/amat-20231029_lab.xml",
+    "size": 1274211,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/6951/000000695123000041/amat-20231029_lab.xml"
+   },
    "report_date": "2023-10-29",
    "role": "equipment",
    "slot": "applied_materials_2023",
@@ -2659,6 +2851,14 @@
    "form": "10-K",
    "identifier": "AMAT",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "3e57062eb7a995b1db74a705689483ad90fca14f3af9d2f39c32ec249377e91a",
+    "name": "amat-20241027_lab.xml",
+    "path": "filings/semis/applied_materials_2024/amat-20241027_lab.xml",
+    "size": 948726,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/6951/000000695124000044/amat-20241027_lab.xml"
+   },
    "report_date": "2024-10-27",
    "role": "equipment",
    "slot": "applied_materials_2024",
@@ -2695,6 +2895,14 @@
    "form": "10-K",
    "identifier": "AMAT",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "a6f573d41d351ca05c2c6aeefadff2996d1420ba90a753a5cf007f1c37067dea",
+    "name": "amat-20251026_lab.xml",
+    "path": "filings/semis/applied_materials_2025/amat-20251026_lab.xml",
+    "size": 974450,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/6951/000162828025056742/amat-20251026_lab.xml"
+   },
    "report_date": "2025-10-26",
    "role": "equipment",
    "slot": "applied_materials_2025",
@@ -3703,6 +3911,14 @@
    "form": "10-K",
    "identifier": "ACLS",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "916a475baed4bfba5e88e1a0b22eebc94b67f5b4e51beebc5b42d9bd1c32585c",
+    "name": "acls-20201231_lab.xml",
+    "path": "filings/semis/axcelis_2021/acls-20201231_lab.xml",
+    "size": 717928,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1113232/000155837021001972/acls-20201231_lab.xml"
+   },
    "report_date": "2020-12-31",
    "role": "equipment",
    "slot": "axcelis_2021",
@@ -3739,6 +3955,14 @@
    "form": "10-K",
    "identifier": "ACLS",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "67ebc7f29873895a54ce80db5ee37102a2565b8030453f43bf1a1822054b25aa",
+    "name": "acls-20211231_lab.xml",
+    "path": "filings/semis/axcelis_2022/acls-20211231_lab.xml",
+    "size": 687497,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1113232/000155837022002096/acls-20211231_lab.xml"
+   },
    "report_date": "2021-12-31",
    "role": "equipment",
    "slot": "axcelis_2022",
@@ -3775,6 +3999,14 @@
    "form": "10-K",
    "identifier": "ACLS",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "610b40f3b2ffb518a6306754e6538c079d89c001bd03632c5a09bebfdee4769a",
+    "name": "acls-20221231_lab.xml",
+    "path": "filings/semis/axcelis_2023/acls-20221231_lab.xml",
+    "size": 696861,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1113232/000155837023002006/acls-20221231_lab.xml"
+   },
    "report_date": "2022-12-31",
    "role": "equipment",
    "slot": "axcelis_2023",
@@ -3811,6 +4043,14 @@
    "form": "10-K",
    "identifier": "ACLS",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "bdd9120e1289f328832204478272d8ad3369b321fa19f0a5e035526241ebe054",
+    "name": "acls-20231231_lab.xml",
+    "path": "filings/semis/axcelis_2024/acls-20231231_lab.xml",
+    "size": 679480,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1113232/000155837024001628/acls-20231231_lab.xml"
+   },
    "report_date": "2023-12-31",
    "role": "equipment",
    "slot": "axcelis_2024",
@@ -3847,6 +4087,14 @@
    "form": "10-K",
    "identifier": "ACLS",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "d4c06ade6e5f3496def22ad05ac6448e8a3f604057c0f65a3a1ebf6b9bfbe64d",
+    "name": "acls-20241231_lab.xml",
+    "path": "filings/semis/axcelis_2025/acls-20241231_lab.xml",
+    "size": 655612,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1113232/000155837025001855/acls-20241231_lab.xml"
+   },
    "report_date": "2024-12-31",
    "role": "equipment",
    "slot": "axcelis_2025",
@@ -3919,6 +4167,14 @@
    "form": "10-K",
    "identifier": "AVGO",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "125bfe58d6d80e65fc67ac14ab205665c9a18ec0ed28fc842cdb959f5f172284",
+    "name": "avgo-20191103_lab.xml",
+    "path": "filings/semis/broadcom_2019/avgo-20191103_lab.xml",
+    "size": 1546065,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016819000144/avgo-20191103_lab.xml"
+   },
    "report_date": "2019-11-03",
    "role": "designer",
    "slot": "broadcom_2019",
@@ -3955,6 +4211,14 @@
    "form": "10-K",
    "identifier": "AVGO",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "5061e7e3ca820e56eae1fd2313c14f9095b55d077e807ad7f3554e8ccb1b433e",
+    "name": "avgo-20201101_lab.xml",
+    "path": "filings/semis/broadcom_2020/avgo-20201101_lab.xml",
+    "size": 1318610,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016820000226/avgo-20201101_lab.xml"
+   },
    "report_date": "2020-11-01",
    "role": "designer",
    "slot": "broadcom_2020",
@@ -3991,6 +4255,14 @@
    "form": "10-K",
    "identifier": "AVGO",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "05f362626856f8795042dd069e7f3c5ff78bddf15c29f9ec5f9c1fa2169724f5",
+    "name": "avgo-20211031_lab.xml",
+    "path": "filings/semis/broadcom_2021/avgo-20211031_lab.xml",
+    "size": 1227272,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016821000153/avgo-20211031_lab.xml"
+   },
    "report_date": "2021-10-31",
    "role": "designer",
    "slot": "broadcom_2021",
@@ -4027,6 +4299,14 @@
    "form": "10-K",
    "identifier": "AVGO",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "85177bc50e9cb2d3a3a6ffd095a73671d0326b3b300d38facd1ac775bd7b2514",
+    "name": "avgo-20221030_lab.xml",
+    "path": "filings/semis/broadcom_2022/avgo-20221030_lab.xml",
+    "size": 1146594,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016822000118/avgo-20221030_lab.xml"
+   },
    "report_date": "2022-10-30",
    "role": "designer",
    "slot": "broadcom_2022",
@@ -4063,6 +4343,14 @@
    "form": "10-K",
    "identifier": "AVGO",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "13729b08f0fb892debd1a8ba908d4a1d119cac6f00bd45a230c1216190481c9c",
+    "name": "avgo-20231029_lab.xml",
+    "path": "filings/semis/broadcom_2023/avgo-20231029_lab.xml",
+    "size": 1096471,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016823000096/avgo-20231029_lab.xml"
+   },
    "report_date": "2023-10-29",
    "role": "designer",
    "slot": "broadcom_2023",
@@ -4099,6 +4387,14 @@
    "form": "10-K",
    "identifier": "AVGO",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "aa08d272a45573870200ca8cba3955f967b68de00b93d7d8cd00a5c7d39b20f7",
+    "name": "avgo-20241103_lab.xml",
+    "path": "filings/semis/broadcom_2024/avgo-20241103_lab.xml",
+    "size": 1188599,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016824000139/avgo-20241103_lab.xml"
+   },
    "report_date": "2024-11-03",
    "role": "designer",
    "slot": "broadcom_2024",
@@ -4135,6 +4431,14 @@
    "form": "10-K",
    "identifier": "AVGO",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "d670282e32952a66a41b066d69441c275ad60bb198110d42def6b4f006ae291a",
+    "name": "avgo-20251102_lab.xml",
+    "path": "filings/semis/broadcom_2025/avgo-20251102_lab.xml",
+    "size": 1170797,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016825000121/avgo-20251102_lab.xml"
+   },
    "report_date": "2025-11-02",
    "role": "designer",
    "slot": "broadcom_2025",
@@ -5197,6 +5501,14 @@
    "form": "10-K",
    "identifier": "CRUS",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "9b54168aaab3e69d6df940566d7813b4085b9704e5cd56dde5f78a1b6891e062",
+    "name": "crus-20200328_lab.xml",
+    "path": "filings/semis/cirrus_2020/crus-20200328_lab.xml",
+    "size": 899259,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/772406/000077240620000007/crus-20200328_lab.xml"
+   },
    "report_date": "2020-03-28",
    "role": "designer",
    "slot": "cirrus_2020",
@@ -5233,6 +5545,14 @@
    "form": "10-K",
    "identifier": "CRUS",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "743680962fd63ebb8f434b7e2e1dbb623dd703458a8f5ea69fd3a46c315cbe63",
+    "name": "crus-20210327_lab.xml",
+    "path": "filings/semis/cirrus_2021/crus-20210327_lab.xml",
+    "size": 887937,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/772406/000077240621000013/crus-20210327_lab.xml"
+   },
    "report_date": "2021-03-27",
    "role": "designer",
    "slot": "cirrus_2021",
@@ -5269,6 +5589,14 @@
    "form": "10-K",
    "identifier": "CRUS",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "f8e5d05eef2f5ff7c82dea0d20c3cff42162b2b6d33f6653cd95732f37d5a63d",
+    "name": "crus-20220326_lab.xml",
+    "path": "filings/semis/cirrus_2022/crus-20220326_lab.xml",
+    "size": 919450,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/772406/000077240622000014/crus-20220326_lab.xml"
+   },
    "report_date": "2022-03-26",
    "role": "designer",
    "slot": "cirrus_2022",
@@ -5305,6 +5633,14 @@
    "form": "10-K",
    "identifier": "CRUS",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "6f1d451e5612c34bb9d00ede39dbb1909dcec59c9a516e92f9c8bee44297f4e5",
+    "name": "crus-20230325_lab.xml",
+    "path": "filings/semis/cirrus_2023/crus-20230325_lab.xml",
+    "size": 886647,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/772406/000077240623000019/crus-20230325_lab.xml"
+   },
    "report_date": "2023-03-25",
    "role": "designer",
    "slot": "cirrus_2023",
@@ -5341,6 +5677,14 @@
    "form": "10-K",
    "identifier": "CRUS",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "ace8f6886b0a3782c0fc250a7c165ee92ab888b33d0d8caedfe66e630d1335c0",
+    "name": "crus-20240330_lab.xml",
+    "path": "filings/semis/cirrus_2024/crus-20240330_lab.xml",
+    "size": 910713,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/772406/000077240624000031/crus-20240330_lab.xml"
+   },
    "report_date": "2024-03-30",
    "role": "designer",
    "slot": "cirrus_2024",
@@ -5377,6 +5721,14 @@
    "form": "10-K",
    "identifier": "CRUS",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "48733d1c209bb1c095b695424390a21d6763f3638ce9503a68b7b36bc99441e6",
+    "name": "crus-20250329_lab.xml",
+    "path": "filings/semis/cirrus_2025/crus-20250329_lab.xml",
+    "size": 932128,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/772406/000077240625000014/crus-20250329_lab.xml"
+   },
    "report_date": "2025-03-29",
    "role": "designer",
    "slot": "cirrus_2025",
@@ -5809,6 +6161,14 @@
    "form": "10-K",
    "identifier": "791915",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "ddb3850b00b3099246d6796472fc3894d8573d3d8a5419912c9190d93877ccc2",
+    "name": "cy-20191229_lab.xml",
+    "path": "filings/semis/cypress_2020/cy-20191229_lab.xml",
+    "size": 1470364,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/791915/000079191520000006/cy-20191229_lab.xml"
+   },
    "report_date": "2019-12-29",
    "role": "acquired",
    "slot": "cypress_2020",
@@ -6241,6 +6601,14 @@
    "form": "10-K",
    "identifier": "DIOD",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "71d083c5c1c5943e910d62fe07e6b62c0e641da3d57d1c0db63a56ccea37570f",
+    "name": "diod-20191231_lab.xml",
+    "path": "filings/semis/diodes_2020/diod-20191231_lab.xml",
+    "size": 943648,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/29002/000156459020004248/diod-20191231_lab.xml"
+   },
    "report_date": "2019-12-31",
    "role": "manufacturer",
    "slot": "diodes_2020",
@@ -6277,6 +6645,14 @@
    "form": "10-K",
    "identifier": "DIOD",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "a449429e2693bd2a182f5f37fb1a4fbe6f3bd95c3415ef27338e0aef6e017820",
+    "name": "diod-20201231_lab.xml",
+    "path": "filings/semis/diodes_2021/diod-20201231_lab.xml",
+    "size": 999195,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/29002/000156459021007008/diod-20201231_lab.xml"
+   },
    "report_date": "2020-12-31",
    "role": "manufacturer",
    "slot": "diodes_2021",
@@ -6313,6 +6689,14 @@
    "form": "10-K",
    "identifier": "DIOD",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "0790150fd157996e9aa37a7226b11f16c81d5172dc22040063f6713d7626441f",
+    "name": "diod-20211231_lab.xml",
+    "path": "filings/semis/diodes_2022/diod-20211231_lab.xml",
+    "size": 1105589,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/29002/000095017022001438/diod-20211231_lab.xml"
+   },
    "report_date": "2021-12-31",
    "role": "manufacturer",
    "slot": "diodes_2022",
@@ -6349,6 +6733,14 @@
    "form": "10-K",
    "identifier": "DIOD",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "67c454b9595eb1dacfb1a7bb9c2737aadc7780d9138a2a185cb9c72ccfad1a81",
+    "name": "diod-20221231_lab.xml",
+    "path": "filings/semis/diodes_2023/diod-20221231_lab.xml",
+    "size": 1121307,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/29002/000095017023002499/diod-20221231_lab.xml"
+   },
    "report_date": "2022-12-31",
    "role": "manufacturer",
    "slot": "diodes_2023",
@@ -6853,6 +7245,14 @@
    "form": "10-K",
    "identifier": "ENTG",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "957c429a421b030af411e9fd2376d32d618001eb65c020b5a96036dc16a72f30",
+    "name": "entg-20191231_lab.xml",
+    "path": "filings/semis/entegris_2020/entg-20191231_lab.xml",
+    "size": 1013323,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1101302/000110130220000013/entg-20191231_lab.xml"
+   },
    "report_date": "2019-12-31",
    "role": "materials",
    "slot": "entegris_2020",
@@ -6889,6 +7289,14 @@
    "form": "10-K",
    "identifier": "ENTG",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "899dd868f4c03d576995f17293637f2e200abec161a3bdb2a5fd21385ed5c0b2",
+    "name": "entg-20201231_lab.xml",
+    "path": "filings/semis/entegris_2021/entg-20201231_lab.xml",
+    "size": 885898,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1101302/000110130221000011/entg-20201231_lab.xml"
+   },
    "report_date": "2020-12-31",
    "role": "materials",
    "slot": "entegris_2021",
@@ -6925,6 +7333,14 @@
    "form": "10-K",
    "identifier": "ENTG",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "4ee9846dcc45afe9b136a0d8d83f1e5a1c0107b0d9e34dfbcf3ae507c9f9dff9",
+    "name": "entg-20211231_lab.xml",
+    "path": "filings/semis/entegris_2022/entg-20211231_lab.xml",
+    "size": 883399,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1101302/000110130222000010/entg-20211231_lab.xml"
+   },
    "report_date": "2021-12-31",
    "role": "materials",
    "slot": "entegris_2022",
@@ -6961,6 +7377,14 @@
    "form": "10-K",
    "identifier": "ENTG",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "f7461368c6f43bd651e51ddb70546b448a740f2c729d99800e25ee57d3351e07",
+    "name": "entg-20221231_lab.xml",
+    "path": "filings/semis/entegris_2023/entg-20221231_lab.xml",
+    "size": 957433,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1101302/000110130223000021/entg-20221231_lab.xml"
+   },
    "report_date": "2022-12-31",
    "role": "materials",
    "slot": "entegris_2023",
@@ -6997,6 +7421,14 @@
    "form": "10-K",
    "identifier": "ENTG",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "2cae1a4b8a24e6316dbcf7f8c98d23ff0642d024c98e28bc4490c94529387663",
+    "name": "entg-20231231_lab.xml",
+    "path": "filings/semis/entegris_2024/entg-20231231_lab.xml",
+    "size": 1023470,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1101302/000110130224000009/entg-20231231_lab.xml"
+   },
    "report_date": "2023-12-31",
    "role": "materials",
    "slot": "entegris_2024",
@@ -7033,6 +7465,14 @@
    "form": "10-K",
    "identifier": "ENTG",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "58b56ed817b7a002535a1fec9c32677cf22e6d9b81c7f56e964648391a5298ad",
+    "name": "entg-20241231_lab.xml",
+    "path": "filings/semis/entegris_2025/entg-20241231_lab.xml",
+    "size": 1027365,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1101302/000110130225000015/entg-20241231_lab.xml"
+   },
    "report_date": "2024-12-31",
    "role": "materials",
    "slot": "entegris_2025",
@@ -7753,6 +8193,14 @@
    "form": "10-K",
    "identifier": "FORM",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "3e6950ab06309cc922347f48ac3cc4cab0149077d63e1917f309f8770b7611a1",
+    "name": "form-20191228_lab.xml",
+    "path": "filings/semis/formfactor_2020/form-20191228_lab.xml",
+    "size": 1112284,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1039399/000103939920000011/form-20191228_lab.xml"
+   },
    "report_date": "2019-12-28",
    "role": "equipment",
    "slot": "formfactor_2020",
@@ -7789,6 +8237,14 @@
    "form": "10-K",
    "identifier": "FORM",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "d97d3419d37eda7282cf8de4dacebd0b1e37065504ac4810495ae741ab08e68c",
+    "name": "form-20201226_lab.xml",
+    "path": "filings/semis/formfactor_2021/form-20201226_lab.xml",
+    "size": 977248,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1039399/000103939921000009/form-20201226_lab.xml"
+   },
    "report_date": "2020-12-26",
    "role": "equipment",
    "slot": "formfactor_2021",
@@ -7825,6 +8281,14 @@
    "form": "10-K",
    "identifier": "FORM",
    "is_inline_xbrl": true,
+   "label_linkbase": {
+    "content_sha256": "df7f27431f1404bc93787ac362f781008fb3134a7d3ed70b94ced6cd655ab698",
+    "name": "form-20211225_lab.xml",
+    "path": "filings/semis/formfactor_2022/form-20211225_lab.xml",
+    "size": 1003606,
+    "type": "EX-101.LAB",
+    "url": "https://www.sec.gov/Archives/edgar/data/1039399/000103939922000014/form-20211225_lab.xml"
+   },
    "report_date": "2021-12-25",
    "role": "equipment",
    "slot": "formfactor_2022",
