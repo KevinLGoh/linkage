@@ -190,7 +190,7 @@ outcomes in `check_outcomes`, one row per assertion and check.
   verdict that leaves a customer or supplier role against its own flow, or swaps the two with no flow stated, is no
   verdict either; an XBRL link is `not_checked`
   (`no_passage`); a claim the model gave no valid verdict for is `not_checked` (`verdict failed`); an Exhibit 21 line gets
-  none. The loader refuses a run its budget stopped and a run of other links, so rebuilding with `--replace` keeps the
+  none. The loader refuses an incomplete run and a run of other links, so rebuilding with `--replace` keeps the
   outcomes, and the runbook passes every complete run of the current links. The loader builds the new graph beside the old
   one and replaces it only when the build succeeds.
 
