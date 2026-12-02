@@ -26,6 +26,7 @@ link in the graph, so E2, E3 and E5 are one set of links.
 | Industry of a firm | The SIC code in the firm's SEC record, placed in the 49 by the library's own SIC definitions | Free, and the only classification on disk. It is today's code, not the code at each date: a known leak, stated in the plan |
 | Primary industry | The industry that holds semiconductors (SIC 3674) | 43 of the 53 corpus registrants are in that one SIC code. No other SIC code has more than two |
 | Links used | Supply relationships with assertions available by the formation date (`available_at`, `linkgraph/store/`), status active or stale, not ended, whose other end has a known industry | Point-in-time graph. A linked firm with no SEC record has no industry and adds nothing |
+| Semantic filter | A link counts only from assertions the stored semantic check does not deny (`links_as_of`, `SCHEMA.md`, Check outcomes). One run, named by its model and prompt version, filters the whole sample. XBRL links, which the check does not cover, and claims judged wrong only in status stay | A real quote can still not state the link. The check's model is a present-day one and may know what happened after a filing: a known leak, as the plan says of extraction. Its prompt tells it to judge each claim only from its own passage, which may lessen the leak but does not remove it |
 | Same-industry links | Left out of the signal | A customer in the firm's own industry repeats the industry's own momentum, which is a control |
 | Customer signal S(k, t) | For each corpus firm in industry k, the equal-weighted mean, over its customers' industries other than k, of that industry's return less the market's over the lookback. S is the mean over the firms of k that have one | The plan's first signal with an industry's return in place of a firm's; equal weights in the primary test |
 | Target | Industry k's value-weighted return less the market's over the 20 trading days after the formation day | Market-adjusted, as the plan asks. The library gives close-to-close returns, so the period starts at the formation close |
@@ -88,6 +89,8 @@ that costs remove.
       have a customer signal.
 - [ ] Which graph is tested. The only full graphs on disk are the old parser's: the graph of the 741 filings on the new
       parser was not built.
+- [ ] Which semantic check run filters that graph, named by its model and prompt version. `semis_all.sqlite` stores none, so
+      the research code refuses it until its links are checked and loaded again.
 - [ ] The research code reads a panel of securities with prices. It has to read industry returns and build the signal
       above. Until then it runs only on its made-up market.
 - [ ] `linkgraph/research/spec.py` still holds the first draft's values. Its guard closes only 2021 to 2025, and this
