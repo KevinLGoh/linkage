@@ -1,5 +1,8 @@
 # linkage
 
+[![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Data from SEC EDGAR](https://img.shields.io/badge/data-SEC%20EDGAR-1F4E79)](https://www.sec.gov/search-filings)
+
 **A point-in-time network of company relationships, built from SEC filings.**
 
 Linkage reads 10-K filings, finds customers, suppliers, subsidiaries, competitors and partners, and stores each link with
