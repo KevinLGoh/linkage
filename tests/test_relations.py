@@ -156,15 +156,14 @@ class LlmArmTest(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.cache = Path(directory.name)
-        self.profile = llm_arm.PROFILES["claude-haiku-5-5"]
 
     def test_unsupported_quotes_are_dropped_and_answers_cached(self):
         client = FakeClient([{"counterparty": "Apple Inc.", "role": "customer", "status": "current", "exposure": "25% revenue",
                               "quote": "Apple Inc. accounted for 25%"},
                              {"counterparty": "Samsung", "role": "customer", "status": "current", "exposure": "", "quote": "Samsung bought"}])
-        first = llm_arm.run([row()], client, "m", self.profile, budget=1.0, cache=self.cache)
+        first = llm_arm.run([row()], client, "m", cache=self.cache)
         self.assertEqual(([c["counterparty"] for c in first["predictions"]["r001"]], first["dropped_quotes"]), (["Apple Inc."], 1))
-        again = llm_arm.run([row()], client, "m", self.profile, budget=0.0, cache=self.cache)
+        again = llm_arm.run([row()], client, "m", cache=self.cache)
         self.assertEqual((client.calls, again["requests"]), (1, 0))
 
     def test_a_reply_cut_off_is_a_failure(self):
@@ -172,27 +171,15 @@ class LlmArmTest(unittest.TestCase):
             def turn(self, request, callbacks):
                 self.calls += 1
                 return ModelTurn("", [ToolCall("1", "record_relationships", {"relationships": []})], LENGTH, Tokens(input=500, output=80))
-        result = llm_arm.run([row()], CutOff([]), "m", self.profile, budget=1.0, cache=self.cache)
+        result = llm_arm.run([row()], CutOff([]), "m", cache=self.cache)
         self.assertEqual(result["failed"], 1)
 
-    def test_budget_and_failed_replies_are_not_cached(self):
+    def test_failed_replies_are_not_cached(self):
         client = FakeClient(None)
         for _ in range(2):
-            failed = llm_arm.run([row()], client, "m", self.profile, budget=1.0, cache=self.cache)
+            failed = llm_arm.run([row()], client, "m", cache=self.cache)
             self.assertEqual((failed["failed"], failed["predictions"]["r001"]), (1, []))
         self.assertEqual(client.calls, 2)
-        client = FakeClient([])
-        stopped = llm_arm.run([row("r009", text="Other text.")], client, "m", self.profile, budget=0.0, cache=self.cache)
-        self.assertEqual((client.calls, stopped["requests"]), (0, 0))
-
-    def test_a_routed_model_runs_with_stand_in_prices(self):
-        from linkgraph.llm.model import resolve
-        provider, model, profile = resolve("openrouter:vendor/some-model")
-        self.assertFalse(profile.priced)
-        with self.assertRaises(SystemExit):
-            llm_arm.run([row()], FakeClient([]), model, profile, budget=1.0, cache=self.cache)
-        result = llm_arm.run([row()], FakeClient([]), model, llm_arm.PROFILES["claude-haiku-5-5"], budget=1.0, cache=self.cache)
-        self.assertEqual((result["requests"], result["failed"]), (1, 0))
 
     def test_runs_are_kept_apart_by_sheet(self):
         from unittest import mock
@@ -205,14 +192,9 @@ class LlmArmTest(unittest.TestCase):
     def test_dry_run_counts_passages_not_lists(self):
         estimate = llm_arm.dry_run([row(), row("r002", frame="ex21")])
         self.assertEqual(estimate["passages"], 1)
-        # Many passages together pass Haiku's long-prompt threshold, but each request stays at the base rate.
-        from linkgraph.llm.model import Tokens, cost_usd
         many = llm_arm.dry_run([row(f"r{i}", text="x" * 2000) for i in range(300)])
-        one = Tokens(input=llm_arm.fixed_tokens() + llm_arm.estimate_tokens(llm_arm.prompt_text(row(text="x" * 2000))),
-                     output=llm_arm.OUTPUT_GUESS)
-        self.assertGreater(many["input_tokens"], 100_000)
-        self.assertAlmostEqual(many["cost_usd"]["claude-haiku-5-5"], 300 * cost_usd(self.profile, one), places=3)
-        self.assertGreater(estimate["cost_usd"]["claude-sonnet-5-5"], estimate["cost_usd"]["claude-haiku-5-5"])
+        one = llm_arm.fixed_tokens() + llm_arm.estimate_tokens(llm_arm.prompt_text(row(text="x" * 2000)))
+        self.assertEqual((many["input_tokens"], many["output_tokens"]), (300 * one, 300 * llm_arm.OUTPUT_GUESS))
 
 
 class TablesAndListsTest(unittest.TestCase):
@@ -358,7 +340,7 @@ class HybridTest(unittest.TestCase):
                               "quote": "Sales to Sony were 12% of revenue"},
                              {"passage": 1, "counterparty": "Sony", "role": "customer", "status": "current", "exposure": "",
                               "quote": "Sales to Sony were 12%"}])
-        result = hybrid.run([unsettled, terminated, settled], client, "m", llm_arm.PROFILES["claude-haiku-5-5"], 1.0, self.cache)
+        result = hybrid.run([unsettled, terminated, settled], client, "m", self.cache)
         self.assertEqual((result["routed"], result["requests"], client.calls, result["dropped_quotes"]), (2, 1, 1, 1))
         self.assertEqual([c["status"] for c in result["predictions"]["r002"]], ["terminated"])
         self.assertEqual(result["predictions"]["r001"], [])

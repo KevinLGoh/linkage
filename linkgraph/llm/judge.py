@@ -3,8 +3,7 @@ list by hand.
 
 A question is a system prompt and a tool whose input is the answer. Its version is a digest of both (`prompt_version`),
 so editing either can never reuse an answer to the old wording. Each answer is cached under the digest of that version,
-the model and the input, and only once it parses, so a failed reply is asked again on the next run. Spending stops
-before a request that could pass the budget, at the prices the caller gives, as `extract/verify.py` does.
+the model and the input, and only once it parses, so a failed reply is asked again on the next run.
 
 Labelling has stopped, so no judgement made here can be scored: an answer is only ever compared with what it replaces.
 """
@@ -17,9 +16,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
-from .model import END, TOOL_CALLS, Callbacks, ModelClient, Profile, Tokens, TurnRequest, cost_usd, user
+from .model import END, TOOL_CALLS, Callbacks, ModelClient, TurnRequest, user
 
-CHARS_PER_TOKEN = 4
 MAX_OUTPUT = 1200
 
 
@@ -42,10 +40,8 @@ class Question:
 
 @dataclass
 class Asked:
-    answers: dict[str, dict[str, Any] | None]   # by input; None where the model gave no usable answer or was not asked
+    answers: dict[str, dict[str, Any] | None]   # by input; None where the model gave no usable answer
     requests: int = 0
-    spent_usd: float = 0.0
-    unasked: int = 0                            # inputs left for lack of budget
 
 
 def cache_key(question: Question, model: str, text: str) -> str:
@@ -57,32 +53,18 @@ def cached(question: Question, model: str, text: str, cache: Path) -> dict[str, 
     return json.loads(path.read_text(encoding="utf-8"))["answer"] if path.exists() else None
 
 
-def ask(question: Question, inputs: Iterable[str], client: ModelClient, model: str, price: Profile, budget: float,
-        cache: Path) -> Asked:
-    """One request per input not already answered in the cache.
-
-    Raises:
-        SystemExit: `price` has no prices, so the budget cannot be enforced.
-    """
-    if not price.priced:
-        raise SystemExit(f"{model}: no prices known, so the budget cannot be enforced; pass prices for it")
+def ask(question: Question, inputs: Iterable[str], client: ModelClient, model: str, cache: Path) -> Asked:
+    """One request per input not already answered in the cache."""
     cache.mkdir(parents=True, exist_ok=True)
-    fixed = (len(question.system) + len(json.dumps(question.tool))) // CHARS_PER_TOKEN
     result = Asked(answers={})
     for text in dict.fromkeys(inputs):
         found = cached(question, model, text, cache)
         if found is not None:
             result.answers[text] = found
             continue
-        estimate = Tokens(input=fixed + len(text) // CHARS_PER_TOKEN, output=MAX_OUTPUT)
-        if result.spent_usd + (cost_usd(price, estimate) or 0.0) > budget:
-            result.answers[text] = None
-            result.unasked += 1
-            continue
         turn = client.turn(TurnRequest(model=model, system=question.system, tools=[question.tool], history=[user(text)],
                                        max_output_tokens=MAX_OUTPUT), Callbacks())
         result.requests += 1
-        result.spent_usd += cost_usd(price, turn.tokens) or 0.0
         call = next((c for c in turn.tool_calls if c.name == question.tool["name"]), None)
         answer = call.input if call is not None and turn.stop in (END, TOOL_CALLS) else None
         result.answers[text] = answer

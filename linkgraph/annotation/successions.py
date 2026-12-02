@@ -1,7 +1,7 @@
 """Which registrants took over another's SEC registration, and so which anchors are one business (audit B4).
 
     python3 -m linkgraph.annotation.successions --submissions DIR             # offline: rewrites successions.json
-    python3 -m linkgraph.annotation.successions --submissions DIR --model SPEC --budget USD
+    python3 -m linkgraph.annotation.successions --submissions DIR --model SPEC
                                                 # also asks about each ambiguous succession filing; needs SEC_USER_AGENT
 
 A registrant that takes over a predecessor's registration files an 8-K12B or an 8-K12G3, and the predecessor deregisters
@@ -256,7 +256,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--submissions", type=Path, default=SUBMISSIONS, help="the folder of saved CIK##########.json histories")
     parser.add_argument("--out", type=Path, default=SUCCESSIONS)
     parser.add_argument("--model", help="ask PREDECESSOR about each ambiguous filing with this model (llm_arm.client_for)")
-    parser.add_argument("--budget", type=float, default=0.0, help="most US$ the questions may spend")
     args = parser.parse_args(argv)
     histories = read_histories(args.submissions)
     if not histories:
@@ -265,11 +264,8 @@ def main(argv: list[str] | None = None) -> int:
     derived = derive(histories, recorded=recorded)
     if args.model and derived.ambiguous:
         from ..extract import llm_arm
-        client, model, price = llm_arm.client_for(args.model)
-        if price is None:
-            raise SystemExit(f"{args.model}: no prices known, so the budget cannot be enforced")
-        answers = ask_ambiguous(derived.ambiguous, lambda texts: judge.ask(PREDECESSOR, texts, client, model, price,
-                                                                             args.budget, llm_arm.CACHE))
+        client, model, _ = llm_arm.client_for(args.model)
+        answers = ask_ambiguous(derived.ambiguous, lambda texts: judge.ask(PREDECESSOR, texts, client, model, llm_arm.CACHE))
         derived = derive(histories, answers, recorded)
     written = document(derived, anchor_keys(), len(histories))
     _write_atomically(args.out, (json.dumps(written, indent=1) + "\n").encode())

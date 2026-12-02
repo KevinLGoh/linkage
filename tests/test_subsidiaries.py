@@ -6,11 +6,12 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from linkgraph.core.errors import LinkgraphError
 from linkgraph.extract import ex21_judge
 from linkgraph.extract import subsidiaries as ex21
-from linkgraph.llm.model import PROFILES, TOOL_CALLS, ModelTurn, Tokens, ToolCall
+from linkgraph.llm.model import LENGTH, TOOL_CALLS, ModelTurn, Tokens, ToolCall
 from linkgraph.reference import places
 
 TERRITORIES = {"main": {"en": {"localeDisplayNames": {"territories": {
@@ -202,23 +203,24 @@ class JudgeTest(unittest.TestCase):
         endings, texts = ex21_judge.to_ask([read], reading().places, self.FORMS, 1)
         self.assertEqual(endings, ["PRC", "England and Wales", "SUBSIDIARIES", "Ohio"])
         client = Client()
-        ex21_judge.ask_both(endings, texts, client, "m", PROFILES["claude-haiku-5-5"], 1.0, folder)
+        ex21_judge.ask_both(endings, texts, client, "m", folder)
         self.assertEqual(len(client.seen), 5)
-        ex21_judge.ask_both(endings, texts, client, "m", PROFILES["claude-haiku-5-5"], 1.0, folder)
+        ex21_judge.ask_both(endings, texts, client, "m", folder)
         self.assertEqual(len(client.seen), 5)
         judged = ex21.reading_of(KNOWN, folder)
         self.assertEqual(found(read, reading=judged),
                          [("Acme Ltd", "Bermuda"), ("Acme Co., Ltd", "PRC"), ("Acme Limited", "England and Wales"), ("Acme Inc. Ohio", "")])
 
-    def test_a_run_with_no_budget_leaves_the_model_read(self):
+    def test_a_run_with_no_answer_leaves_the_model_read(self):
         folder = Path(tempfile.mkdtemp())
-        ex21_judge.ask_both(["PRC"], [], Client(), "m", PROFILES["claude-haiku-5-5"], 1.0, folder)
-        ex21_judge.ask_both(["PRC"], [], Client(), "other", PROFILES["claude-haiku-5-5"], 0.0, folder)
+        ex21_judge.ask_both(["PRC"], [], Client(), "m", folder)
+        with mock.patch.object(Client, "turn", lambda self, request, callbacks: ModelTurn("", [], LENGTH, Tokens())):
+            ex21_judge.ask_both(["PRC"], [], Client(), "other", folder)
         self.assertEqual(ex21.judged(ex21.JURISDICTION_QUESTION, folder), {"PRC": {"jurisdiction": True, "name": ""}})
 
     def test_only_the_named_models_answers_are_read(self):
         folder = Path(tempfile.mkdtemp())
-        ex21_judge.ask_both(["PRC"], [], Client(), "m", PROFILES["claude-haiku-5-5"], 1.0, folder)
+        ex21_judge.ask_both(["PRC"], [], Client(), "m", folder)
         (folder / ex21.JURISDICTION_QUESTION.family / ex21.MODEL_FILE).write_text("other\n")
         self.assertEqual(ex21.judged(ex21.JURISDICTION_QUESTION, folder), {})
 

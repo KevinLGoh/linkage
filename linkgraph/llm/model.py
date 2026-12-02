@@ -53,12 +53,11 @@ class ToolCall:
 
 @dataclass
 class Tokens:
-    input: int = 0          # read at full price: not served from a cache and not written to one
+    input: int = 0          # not served from a cache and not written to one
     cache_read: int = 0
     cache_write: int = 0
-    output: int = 0         # includes any reasoning the provider bills as output
+    output: int = 0         # includes any reasoning the provider counts as output
     reasoning: int = 0      # the part of `output` that was reasoning, where the provider says
-    cost: float | None = None   # what the provider says it charged for the request, in US$, where it says (OpenRouter does)
 
 
 @dataclass
@@ -131,23 +130,14 @@ def native_for(entry: dict[str, Any], provider: str, model: str) -> dict[str, An
     return native.get("data") or {} if native.get("provider") == provider and native.get("model") == model else {}
 
 
-# ------------------------------------------------------------------ what a model costs and holds
+# ------------------------------------------------------------------ what a model holds
 
 
 @dataclass(frozen=True)
 class Profile:
-    """What the application needs to know about one model. Prices are US$ per million tokens."""
+    """What the application needs to know about one model."""
     provider: str
     window: int                          # input tokens it can hold
-    price_input: float
-    price_cache_read: float
-    price_cache_write: float
-    price_output: float
-    long_prompt_over: int | None = None  # a request with more input tokens than this is billed at the multipliers below
-    long_input_x: float = 1.0
-    long_output_x: float = 1.0
-    verified: str = ""                   # how the figures are known: a measured run, or the page they were read from and when
-    priced: bool = True                  # False: the prices are not known here, and a cost is known only if the provider reports it
     max_output: int | None = None        # output tokens it can write in one reply, where known
     # Whether the model has passed the depth evaluation and may be given analyses. Until it has, every question it is
     # asked is answered as a lookup. A model earns lookups first (U7 and the short questions) and analyses after.
@@ -162,56 +152,18 @@ class Profile:
     tools_without_reasoning: bool = False
 
 
-def cost_usd(profile: Profile, tokens: Tokens) -> float | None:
-    """What one request cost: what the provider said it charged, or else the tokens at the profile's prices, or None when
-    neither is known. A provider that bills long prompts at a higher rate does so for the whole request."""
-    if tokens.cost is not None:
-        return tokens.cost
-    if not profile.priced:
-        return None
-    prompt = tokens.input + tokens.cache_read + tokens.cache_write
-    long = profile.long_prompt_over is not None and prompt > profile.long_prompt_over
-    scale_in, scale_out = (profile.long_input_x, profile.long_output_x) if long else (1.0, 1.0)
-    return ((tokens.input * profile.price_input + tokens.cache_read * profile.price_cache_read
-             + tokens.cache_write * profile.price_cache_write) * scale_in + tokens.output * profile.price_output * scale_out) / 1e6
-
-
-READ = "read from the provider's pricing page on 2026-11-14, not yet checked against a bill"
 PROFILES: dict[str, Profile] = {
-    "claude-sonnet-5-5": Profile("anthropic", 1_000_000, 2.00, 0.10, 2.50, 10.00, verified="the prices every evaluation run here was costed at",
-                                 analyses=True),
-    "claude-opus-5-5": Profile("anthropic", 1_000_000, 4.00, 0.20, 5.00, 20.00, verified="the prices the judge is costed at", analyses=True),
-    # Two rate cards, by the length of the prompt: these up to 100,000 tokens, and five times as much for a longer one.
+    "claude-sonnet-5-5": Profile("anthropic", 1_000_000, analyses=True),
+    "claude-opus-5-5": Profile("anthropic", 1_000_000, analyses=True),
     # On a question needing 21 disclosures it handled 4 or fewer, where claude-sonnet-5-5 handles 11 to 16, so `analyses`
     # stays unset.
-    "claude-haiku-5-5": Profile("anthropic", 1_000_000, 0.10, 0.01, 0.125, 0.50, long_prompt_over=100_000, long_input_x=5.0, long_output_x=5.0,
-                                verified="read from Anthropic's pricing page on 2026-11-15, not yet checked against a bill",
-                                refusal_fallback=False),
-    "gpt-5.6-sol": Profile("openai", 1_050_000, 4.00, 0.40, 5.00, 20.00, long_prompt_over=272_000, long_input_x=2.0, long_output_x=1.5, verified=READ),
-    # Standard-tier rates. The pricing page's $0.05 and $0.25 are its Flex (beta) rates, half of these; requests here do not
-    # ask for Flex, so they are billed at Standard.
-    "gpt-6-luna": Profile("openai", 1_050_000, 0.10, 0.01, 0.125, 0.50, long_prompt_over=272_000, long_input_x=2.0, long_output_x=1.5,
-                          verified="read from OpenAI's model page on 2026-11-27 (Standard tier), not yet checked against a bill",
-                          max_output=128_000, tools_without_reasoning=True),
+    "claude-haiku-5-5": Profile("anthropic", 1_000_000, refusal_fallback=False),
+    "gpt-5.6-sol": Profile("openai", 1_050_000),
+    "gpt-6-luna": Profile("openai", 1_050_000, max_output=128_000, tools_without_reasoning=True),
 }
 
-# This table is the one place a model's prices, window and limits are written down. The rest of the application asks
-# it, here and through the functions below, so a new model or a changed price is a change to this file alone.
-
-
-def priced_models() -> tuple[str, ...]:
-    """Every model whose prices are known here, so a dry run costs each one this table holds and names none itself."""
-    return tuple(name for name, profile in PROFILES.items() if profile.priced)
-
-
-def flat_rate(model: str) -> Profile | None:
-    """The profile of a Claude model billed at one rate whatever the prompt's length, or None for any other model.
-
-    For such a model a question's cost is its token totals at the profile's prices. Any other model is costed request
-    by request (cost_usd): one with a dearer band for long prompts is charged by each request's own length, and another
-    provider may report the charge itself."""
-    profile = PROFILES.get(model)
-    return profile if profile and profile.provider == "anthropic" and profile.priced and profile.long_prompt_over is None else None
+# This table is the one place a model's window and limits are written down. The rest of the application asks
+# it, here and through the functions below, so a new model is a change to this file alone.
 
 
 def refusal_fallback(model: str) -> bool:
@@ -223,7 +175,7 @@ def refusal_fallback(model: str) -> bool:
 
 # ------------------------------------------------------------------ a model named by a spec
 
-# Servers run on this machine, or one the user runs: no key and no charge per token. And the hosted ones the adapter serves.
+# Servers run on this machine, or one the user runs: no key. And the hosted ones the adapter serves.
 LOCAL = ("ollama", "lmstudio", "llamacpp", "vllm")
 HOSTED = ("openrouter", "openai", "deepseek", "qwen", "litellm")     # a LiteLLM proxy is the user's, but the models behind it are not
 CONTEXT_ENV = "LINKGRAPH_LLM_CONTEXT_TOKENS"
@@ -260,10 +212,9 @@ def resolve(spec: str, context: int | None = None) -> tuple[str, str, Profile | 
             raise ModelConfigError(
                 f"{spec}: set {CONTEXT_ENV} to the context length your server loads this model with. It is the server's setting, "
                 "not the model's maximum, and a server may shorten a longer request without saying so.")
-        profile = Profile(provider, stated, 0.0, 0.0, 0.0, 0.0, verified="runs on your own server: no charge per token", max_output=writes)
+        profile = Profile(provider, stated, max_output=writes)
     else:
-        profile = Profile(provider, stated or UNSTATED_HOSTED_WINDOW, 0.0, 0.0, 0.0, 0.0, priced=False, max_output=writes,
-                          verified=f"window from {CONTEXT_ENV}" if stated else "window assumed; no prices known here")
+        profile = Profile(provider, stated or UNSTATED_HOSTED_WINDOW, max_output=writes)
     if profile.window < MIN_WINDOW:
         raise ModelConfigError(
             f"{spec}: a context of {profile.window:,} tokens is too small for this agent, which needs at least {MIN_WINDOW:,}. "

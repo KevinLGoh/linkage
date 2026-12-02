@@ -1,16 +1,16 @@
 """The semantic check on a whole links file: the verifier of extract/verify.py reads every passage link's own passage.
 
     python -m linkgraph.annotation.verify_corpus --links semis_all_links.json --dry-run
-    python -m linkgraph.annotation.verify_corpus --links semis_all_links.json --model SPEC --budget USD [--price-as PROFILE]
+    python -m linkgraph.annotation.verify_corpus --links semis_all_links.json --model SPEC
 
 The passages are the ones corpus_links saved beside the links, so the verifier reads exactly what was extracted from; a links file
 written before passages were saved is refused. Only links the loader would store are asked about. XBRL and Exhibit 21 links
-have no passage and are not asked about. Verdicts are cached per passage by verify.py, so a run stopped by its budget is
-finished by running it again, at no cost for what was answered.
+have no passage and are not asked about. Verdicts are cached per passage by verify.py, so an interrupted run is
+finished by running it again, without asking about what was answered.
 
 The verdicts go to `<links stem>.verdicts.<model>.<prompt version>.json` beside the links file, keyed by slot and the link's position in
 its slot, with the SHA-256 of the links file they belong to. The loader stores them as semantic check outcomes
-(`load.py --verdicts`) and refuses a file of other links or a run the budget stopped before every link was asked about; a
+(`load.py --verdicts`) and refuses a file of other links or an incomplete run; a
 claim the model gave no valid verdict for loads as not_checked."""
 
 from __future__ import annotations
@@ -25,7 +25,6 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from ..extract import arm_tags, llm_arm, verify
-from ..llm.model import PROFILES
 from ..store.load import KIND
 from .corpus_links import passage_key
 
@@ -93,8 +92,6 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--model")
-    parser.add_argument("--budget", type=float, default=0.0, help="most US$ this run may spend on new requests")
-    parser.add_argument("--price-as", help="a model in llm/model.py whose prices cost the requests, for a model reached by a router")
     parser.add_argument("--batch-size", type=int, default=verify.BATCH_SIZE, help="passages per request")
     args = parser.parse_args(argv)
     path = args.root / args.links
@@ -108,24 +105,17 @@ def main(argv: list[str] | None = None) -> int:
         estimate["most_claims"] = {"row_id": crowded, "claims": len(claims[crowded])} if crowded else None
         print(json.dumps(estimate, indent=1))
         return 0
-    client, model, profile = llm_arm.client_for(args.model)
-    price = PROFILES[args.price_as] if args.price_as else profile
-    if price is None:
-        raise SystemExit(f"{args.model}: no prices known; pass --price-as, such as claude-haiku-5-5")
-    result = verify.verify(rows, claims, client, model, price, args.budget, llm_arm.CACHE, args.batch_size)
-    complete = not result["unverified"]
+    client, model, _ = llm_arm.client_for(args.model)
+    result = verify.verify(rows, claims, client, model, llm_arm.CACHE, args.batch_size)
     by_link = verdicts_by_link(result["verdicts"], owners)
     counts = Counter(v["verdict"] for links in by_link.values() for v in links.values())
     out = verdicts_path(path, model)
     out.write_text(json.dumps({"prompt_version": verify.PROMPT_VERSION, "model": model, "code_tag": arm_tags.tag("verify_corpus"),
-                               "links": path.name, "links_sha256": hashlib.sha256(raw).hexdigest(), "complete": complete,
-                               "failed": result["failed"], "unverified": result["unverified"],
+                               "links": path.name, "links_sha256": hashlib.sha256(raw).hexdigest(), "complete": True,
+                               "failed": result["failed"],
                                "counts": dict(sorted(counts.items())), "verdicts": by_link}, indent=1, ensure_ascii=False) + "\n",
                    encoding="utf-8")
-    print(f"{result['claims']} claim(s), {result['requests']} request(s), ${result['spent_usd']}. Verdicts: {json.dumps(dict(counts))}")
-    if not complete:
-        print(f"Partial: {result['unverified']} claim(s) were not asked, so the loader refuses this file. Run again to ask "
-              "about them, at no cost for the verdicts already cached.")
+    print(f"{result['claims']} claim(s), {result['requests']} request(s). Verdicts: {json.dumps(dict(counts))}")
     if result["failed"]:
         print(f"Partial: {result['failed']} claim(s) got no valid verdict; they load as not_checked. Run again to ask again.")
     print(f"Verdicts: {out}")

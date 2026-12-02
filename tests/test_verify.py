@@ -1,4 +1,4 @@
-"""The semantic check with a stand-in model: verdicts kept, dropped or corrected, batching, failures, budget and cache."""
+"""The semantic check with a stand-in model: verdicts kept, dropped or corrected, batching, failures and cache."""
 
 import json
 import re
@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from linkgraph.extract import verify
-from linkgraph.llm.model import END, PROFILES, TOOL_CALLS, ModelTurn, Tokens, ToolCall, cost_usd
+from linkgraph.llm.model import END, TOOL_CALLS, ModelTurn, Tokens, ToolCall
 
 APPLE = "In fiscal 2024, Apple Inc. accounted for 25% of net revenue."
 SONY = "Sales to Sony were 12% of revenue until the agreement was terminated in 2023."
@@ -61,13 +61,12 @@ class VerifyTest(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.cache = Path(directory.name)
-        self.price = PROFILES["claude-haiku-5-5"]
         self.rows = [row("r001", APPLE), row("r002", SONY), row("r003", "No customer above 10%.")]
         self.predictions = {"r001": [claim("Apple Inc."), claim("Apple Inc.", role="supplier"), claim("Dell Inc.")],
                             "r002": [claim("Sony")], "r003": []}
 
-    def run_verify(self, client, budget=1.0, **kw):
-        return verify.verify(self.rows, self.predictions, client, "m", self.price, budget, self.cache, **kw)
+    def run_verify(self, client, **kw):
+        return verify.verify(self.rows, self.predictions, client, "m", self.cache, **kw)
 
     def test_kept_dropped_and_corrected(self):
         result = self.run_verify(FakeClient(truthful))
@@ -76,7 +75,7 @@ class VerifyTest(unittest.TestCase):
         self.assertEqual(result["predictions"]["r002"], [claim("Sony", status="terminated")])
         self.assertEqual(result["predictions"]["r003"], [])
         self.assertEqual([v["verdict"] for v in result["verdicts"]["r001"]], ["supported", "wrong_role", "not_stated"])
-        self.assertEqual((result["requests"], result["failed"], result["unverified"]), (1, 0, 0))
+        self.assertEqual((result["requests"], result["failed"]), (1, 0))
 
     def test_wrong_counterparty_is_dropped(self):
         result = self.run_verify(FakeClient(lambda p, c: {"verdict": "wrong_counterparty"}))
@@ -179,29 +178,16 @@ class VerifyTest(unittest.TestCase):
     def test_cache_hit_makes_no_request(self):
         client = FakeClient(truthful)
         first = self.run_verify(client)
-        again = self.run_verify(client, budget=0.0)
-        self.assertEqual((len(client.requests), again["requests"], again["spent_usd"]), (1, 0, 0.0))
+        again = self.run_verify(client)
+        self.assertEqual((len(client.requests), again["requests"]), (1, 0))
         self.assertEqual(again["predictions"], first["predictions"])
         self.assertEqual(again["verdicts"], first["verdicts"])
 
-    def test_budget_stop(self):
-        client = FakeClient(truthful)
-        result = self.run_verify(client, budget=0.0)
-        self.assertEqual((len(client.requests), result["requests"], result["unverified"]), (0, 0, 4))
-        self.assertEqual(sum(map(len, result["predictions"].values())), 0)
-        self.assertEqual({v["verdict"] for v in result["verdicts"]["r001"]}, {"unverified"})
-
-    def test_rows_without_claims_cost_nothing(self):
+    def test_rows_without_claims_make_no_request(self):
         self.predictions = {"r003": []}
         client = FakeClient(truthful)
         result = self.run_verify(client)
         self.assertEqual((len(client.requests), result["claims"], result["predictions"]["r003"]), (0, 0, []))
-
-    def test_unpriced_model_needs_a_stand_in(self):
-        from linkgraph.llm.model import resolve
-        _, model, profile = resolve("openrouter:vendor/some-model")
-        with self.assertRaises(SystemExit):
-            verify.verify(self.rows, self.predictions, FakeClient(truthful), model, profile, 1.0, self.cache)
 
     def test_output_scores_as_a_predictions_file(self):
         from linkgraph.annotation.score_relations import saved_predictor, score
@@ -211,18 +197,15 @@ class VerifyTest(unittest.TestCase):
         path.write_text(json.dumps({"predictions": result["predictions"], "verdicts": result["verdicts"]}))
         self.assertTrue(score(self.rows, saved_predictor(path))["rule_named/customer"]["precision"].endswith("(100%)"))
 
-    def test_dry_run_costs_each_request_alone(self):
+    def test_dry_run_counts_each_request(self):
         rows = [row(f"r{i:03}", "x" * 4000) for i in range(300)]
         predictions = {r["row_id"]: [claim("Acme Corp")] for r in rows}
         estimate = verify.dry_run(rows, predictions)
         self.assertEqual((estimate["passages"], estimate["claims"], estimate["requests"]), (300, 300, 30))
         self.assertGreater(estimate["input_tokens"], 100_000)
-        expected = sum(cost_usd(self.price, Tokens(input=verify.fixed_tokens() + verify.llm_arm.estimate_tokens(verify.batch_text(b)),
-                                                   output=verify.OUTPUT_PER_CLAIM * len(b)))
+        expected = sum(verify.fixed_tokens() + verify.llm_arm.estimate_tokens(verify.batch_text(b))
                        for b in verify.batches(verify.claims_for(rows, predictions)))
-        self.assertAlmostEqual(estimate["cost_usd"]["claude-haiku-5-5"], expected, places=4)
-        aggregated = cost_usd(self.price, Tokens(input=estimate["input_tokens"], output=estimate["output_tokens"]))
-        self.assertLess(estimate["cost_usd"]["claude-haiku-5-5"], aggregated)
+        self.assertEqual(estimate["input_tokens"], expected)
         self.assertEqual(list(self.cache.iterdir()), [])
 
     def test_batches_cap_claims(self):
@@ -243,9 +226,9 @@ class MainTest(unittest.TestCase):
                          f'h001,rule_named,x_2024,Example Corp,item_7,,"{APPLE}",,\n', encoding="utf-8")
         source.write_text(json.dumps({"predictions": {"h001": [claim("Apple Inc."), claim("Dell Inc.")]}}))
         with mock.patch.object(llm_arm, "PREDICTIONS", root / "runs"), mock.patch.object(llm_arm, "CACHE", root / "cache"), \
-                mock.patch.object(llm_arm, "client_for", lambda spec: (FakeClient(truthful), "m", PROFILES["claude-haiku-5-5"])), \
+                mock.patch.object(llm_arm, "client_for", lambda spec: (FakeClient(truthful), "m", None)), \
                 mock.patch("sys.stdout"):
-            verify.main([str(sheet), "--predictions", str(source), "--model", "m", "--budget", "1"])
+            verify.main([str(sheet), "--predictions", str(source), "--model", "m"])
         from linkgraph.extract import arm_tags
         name = f"hybrid_x_m_{arm_tags.tag('verify')}.verified.json"     # the source, the model, then the code
         saved = json.loads((root / "runs" / "relations_holdout" / name).read_text())

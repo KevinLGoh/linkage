@@ -13,12 +13,11 @@ from unittest import mock
 from linkgraph.annotation import runbook
 from linkgraph.annotation.runbook import (COMPARE, CORPUS, EX21_JUDGE, EXPORT, FETCH, HYBRID, LEGAL_FORMS, LLM_ARM, LOAD,
                                           MODEL_ARM, PATTERNS, PLACES, RESOLVE, RESOLVE_JUDGE, LATE_START, RESOLUTION, RUNS,
-                                          SUCCESSIONS, SURVEY, VERIFY, VERIFY_CORPUS, XBRL_MEMBERS, budget_runs, cutoffs,
+                                          SUCCESSIONS, SURVEY, VERIFY, VERIFY_CORPUS, XBRL_MEMBERS, run_count, cutoffs,
                                           filing_years, partial_warnings, survey_problems)
 
 AGENT = {"SEC_USER_AGENT": "Test Runner test@example.com"}
-MODEL = ["--model", "openrouter:test/model", "--budget", "1", "--price-as", "claude-haiku-5-5"]
-PRICED_MODEL = ["--model", "claude-haiku-5-5", "--budget", "1"]
+MODEL = ["--model", "openrouter:test/model"]
 ROW = {"key": "lattice", "role": "designer", "identifier": "LSCC", "cik": "0000855658", "edgar_name": "LATTICE SEMICONDUCTOR CORP",
        "name_matches": True, "ten_k_count": 30, "first_year": 1995, "last_year": 2025, "html_ten_ks": 25, "foreign_forms": []}
 GRAPH = [LOAD]            # no view until the links have a semantic check
@@ -26,15 +25,9 @@ VIEWS = [EXPORT] * 3
 SEC = [FETCH] * 5 + [LEGAL_FORMS, PLACES, XBRL_MEMBERS, PATTERNS] + [CORPUS] * 2 + GRAPH
 RESOLVE_STAGE = [RESOLVE, SUCCESSIONS, RESOLVE] + GRAPH
 ARMS = [HYBRID, LLM_ARM, VERIFY] * 3 + [COMPARE]
-# The production chain under a model priced through --price-as, which successions cannot take.
-CHAIN = [XBRL_MEMBERS, EX21_JUDGE, MODEL_ARM] + [CORPUS] * 3 + [RESOLVE_JUDGE, RESOLVE, VERIFY_CORPUS] + GRAPH + VIEWS
+CHAIN = [XBRL_MEMBERS, EX21_JUDGE, SUCCESSIONS, MODEL_ARM] + [CORPUS] * 3 + [RESOLVE_JUDGE, RESOLVE, VERIFY_CORPUS] + GRAPH + VIEWS
 ORDER = SEC + RESOLVE_STAGE + ARMS + CHAIN
 DRY_ORDER = SEC + VIEWS + RESOLVE_STAGE + VIEWS + ARMS + CHAIN
-
-
-def spent(argv):
-    """The model arguments as the runbook passes them on, --budget as the float it parsed."""
-    return [str(float(word)) if previous == "--budget" else word for previous, word in zip(["", *argv], argv)]
 
 
 def flag(args, name):
@@ -126,8 +119,8 @@ class RunbookTest(unittest.TestCase):
         self.assertEqual(commands[0][3:], ["--survey", "--set", "prototype"])
         self.assertEqual(commands[DRY_ORDER.index(XBRL_MEMBERS)][3:], ["--fetch"])
         for paid in (XBRL_MEMBERS, EX21_JUDGE, MODEL_ARM, RESOLVE_JUDGE, VERIFY_CORPUS):
-            self.assertEqual(commands[len(DRY_ORDER) - 1 - DRY_ORDER[::-1].index(paid)][-6:], spent(MODEL))
-        self.assertIn("up to 15 times --budget", out)
+            self.assertEqual(commands[len(DRY_ORDER) - 1 - DRY_ORDER[::-1].index(paid)][-2:], MODEL)
+        self.assertIn("up to 15 model runs", out)
         self.assertFalse(any(self.root.iterdir()))
 
     def test_a_full_run_runs_the_same_commands_and_passes(self):
@@ -274,10 +267,8 @@ class RunbookTest(unittest.TestCase):
                 self.assertNotIn(EXPORT, fake.modules())
                 self.assertIn(said, out)
 
-    def test_models_refuses_to_start_without_a_model_and_budget(self):
-        for argv in (["models"], ["models", "--model", "m"], ["models", "--budget", "1"], ["all", "--budget", "1"],
-                     ["models", "--model", "m", "--budget", "0"], ["models", *MODEL, "--price-as", "no-such-profile"],
-                     ["models", "--model", "openrouter:test/model", "--budget", "1"]):
+    def test_models_refuses_to_start_without_a_model(self):
+        for argv in (["models"], ["all"]):
             fake = FakeRunner(self.root)
             with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 self.run_book(argv, fake)
@@ -376,7 +367,7 @@ class RunbookTest(unittest.TestCase):
         self.assertEqual(fake.modules(), [HYBRID, LLM_ARM, VERIFY] * 5 + [COMPARE])
         self.assertEqual([Path(args[0]).stem for module, args in fake.calls if module == HYBRID],
                          ["relations_dev", "relations_holdout", "relations_fresh", "relations_eval", "relations_recall"])
-        self.assertIn("up to 21 times --budget", out)
+        self.assertIn("up to 21 model runs", out)
         self.assertIn("python -m linkgraph.annotation.score_recall", out)
 
         (self.root / runbook.EVAL_SHEETS[1]).unlink()
@@ -384,18 +375,16 @@ class RunbookTest(unittest.TestCase):
         code, out = self.run_book(["models", *MODEL, "--dry-run"], fake)
         commands = [line[2:].split() for line in out.splitlines() if line.startswith("$ ")]
         self.assertEqual([c[2] for c in commands], [HYBRID, LLM_ARM, VERIFY] * 4 + [COMPARE] + CHAIN)
-        self.assertIn("up to 18 times --budget", out)
+        self.assertIn("up to 18 model runs", out)
         self.assertNotIn("score_recall", out)
 
     def test_partial_model_runs_are_warned_about(self):
         fake = FakeRunner(self.root, printed={
-            HYBRID: "Stopped before the batch starting d001: it could pass the budget of $1.00.\n"
-                    "3 passage(s) routed, 1 request(s), $0.9, 0 failed, 0 unsupported quote(s) dropped.\n",
-            LLM_ARM: "5 request(s), $0.1, 0 unsupported quote(s) dropped, 2 failed reply(ies), not cached.\n",
-            VERIFY: "Partial: 1 claim(s) failed and 0 unverified were dropped; scoring this file understates recall.\n"})
+            HYBRID: "3 passage(s) routed, 1 request(s), 0 failed, 0 unsupported quote(s) dropped.\n",
+            LLM_ARM: "5 request(s), 0 unsupported quote(s) dropped, 2 failed reply(ies), not cached.\n",
+            VERIFY: "Partial: 1 claim(s) failed and were dropped; scoring this file understates recall.\n"})
         code, out = self.run_book(["models", *MODEL], fake)
         self.assertEqual(code, 0, out)
-        self.assertIn("warning: hybrid on relations_dev: Stopped before the batch starting d001", out)
         self.assertIn("warning: llm_arm on relations_holdout: 2 failed", out)
         self.assertIn("warning: verify on relations_dev: Partial: 1 claim(s) failed", out)
         self.assertNotIn("0 failed", out.split("== summary ==")[1])
@@ -411,21 +400,20 @@ class RunbookTest(unittest.TestCase):
         self.assertEqual([args for module, args in fake.calls if module == CORPUS][-3:],
                          [[], ["--manifest", runbook.ALL_MANIFEST_NAME, "--links", runbook.ALL_LINKS],
                           ["--links", runbook.ALL_LINKS, "--summary"]])
-        self.assertIn("warning: successions not asked: it cannot price", out)
         self.assertNotIn("Some model runs were partial", out)
 
-    def test_successions_are_asked_of_a_model_with_its_own_prices_and_a_user_agent(self):
+    def test_successions_are_asked_only_with_a_user_agent(self):
         fake = FakeRunner(self.root)
-        code, out = self.run_book(["sec", "resolve", "models", *PRICED_MODEL], fake)
+        code, out = self.run_book(["sec", "resolve", "models", *MODEL], fake)
         self.assertEqual(code, 0, out)
         asked = [args for module, args in fake.calls if module == SUCCESSIONS]
-        self.assertEqual(asked, [[], spent(PRICED_MODEL)])
+        self.assertEqual(asked, [[], MODEL])
         modules = fake.modules()
         self.assertLess(modules.index(EX21_JUDGE), len(modules) - 1 - modules[::-1].index(SUCCESSIONS))
         self.assertLess(len(modules) - 1 - modules[::-1].index(SUCCESSIONS), modules.index(MODEL_ARM))
 
         fake = FakeRunner(self.root)
-        code, out = self.run_book(["models", *PRICED_MODEL], fake, environ={})
+        code, out = self.run_book(["models", *MODEL], fake, environ={})
         self.assertEqual(code, 0, out)
         self.assertNotIn(SUCCESSIONS, fake.modules())
         self.assertIn("warning: successions not asked: fetching their filings needs SEC_USER_AGENT", out)
@@ -449,25 +437,23 @@ class RunbookTest(unittest.TestCase):
 
     def test_work_left_by_a_chain_run_is_warned_about(self):
         fake = FakeRunner(self.root, printed={
-            EX21_JUDGE: "jurisdiction: 40 answered, 40 asked now, 12 left for lack of budget, $1.00\n"
-                        "lines: 0 answered, 0 asked now, 0 left for lack of budget, $0.00\n",
-            MODEL_ARM: "3 filing(s), 90 routed passage(s), 90 to ask: 9 request(s), $0.9; 2 passage(s) without a usable "
-                       "reply, 0 left for the budget. Run corpus_links again to read the answers.\n"})
+            EX21_JUDGE: "jurisdiction: 40 answered, 40 asked now\n"
+                        "lines: 0 answered, 0 asked now\n",
+            MODEL_ARM: "3 filing(s), 90 routed passage(s), 90 to ask: 9 request(s), 2 passage(s) without a usable "
+                       "reply. Run corpus_links again to read the answers.\n"})
         self.assertEqual(self.run_book(["sec"], FakeRunner(self.root))[0], 0)
         code, out = self.run_book(["models", *MODEL], fake)
         self.assertEqual(code, 0, out)
-        self.assertIn("warning: ex21_judge: 12 left for the budget", out)
         self.assertIn("warning: model_arm: 2 without a usable answer", out)
-        self.assertNotIn("0 left", out.split("== summary ==")[1])
         self.assertIn("Some model runs were partial", out)
 
     def test_partial_warnings_read_each_runs_phrasing(self):
-        self.assertEqual(partial_warnings("7 left for the budget, 3 without a usable answer."),
-                         ["7 left for the budget", "3 without a usable answer"])
-        self.assertEqual(partial_warnings("0 left for lack of budget, 0 passage(s) without a usable reply"), [])
+        self.assertEqual(partial_warnings("7 request(s), 3 without a usable answer."),
+                         ["3 without a usable answer"])
+        self.assertEqual(partial_warnings("0 passage(s) without a usable reply"), [])
 
-    def test_the_budget_count_is_three_arms_a_sheet_and_the_chain(self):
-        self.assertEqual((budget_runs(3), budget_runs(5)), (15, 21))
+    def test_the_run_count_is_three_arms_a_sheet_and_the_chain(self):
+        self.assertEqual((run_count(3), run_count(5)), (15, 21))
 
 
 if __name__ == "__main__":

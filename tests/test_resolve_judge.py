@@ -2,7 +2,7 @@ import unittest
 from unittest import mock
 
 from linkgraph.annotation import resolve_judge, resolve_semis
-from linkgraph.llm.model import PROFILES, TOOL_CALLS, ModelTurn, Tokens, ToolCall
+from linkgraph.llm.model import TOOL_CALLS, ModelTurn, Tokens, ToolCall
 from tests import test_resolution_coverage as coverage
 
 
@@ -25,8 +25,8 @@ class AskTest(coverage.JudgementFixture):
             inputs = resolve_judge.to_ask(found.items(), self.names)
         self.assertEqual(inputs, [self.question()])
         client = Client("0000928876")
-        resolve_judge.ask(inputs, client, "m", PROFILES["claude-haiku-5-5"], 1.0)
-        resolve_judge.ask(inputs, client, "m", PROFILES["claude-haiku-5-5"], 1.0)
+        resolve_judge.ask(inputs, client, "m")
+        resolve_judge.ask(inputs, client, "m")
         self.assertEqual(client.asked, 1)
         self.assertEqual(self.row(resolve_semis.judged_answers()), ("0000928876", "judgement"))
 
@@ -45,7 +45,7 @@ class AskTest(coverage.JudgementFixture):
 
     def test_only_the_named_models_answers_are_read(self):
         client = Client("0000928876")
-        resolve_judge.ask([self.question()], client, "m", PROFILES["claude-haiku-5-5"], 1.0)
+        resolve_judge.ask([self.question()], client, "m")
         (resolve_semis.judgement_folder() / resolve_semis.MODEL_FILE).write_text("other\n", encoding="utf-8")
         self.assertEqual(self.row(resolve_semis.judged_answers()), ("", "awaiting judgement"))
 

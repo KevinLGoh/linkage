@@ -2,12 +2,12 @@
 prefix: the judgement its last layer reads from cache.
 
     python -m linkgraph.annotation.resolve_judge --dry-run
-    python -m linkgraph.annotation.resolve_judge --model SPEC [--price-as PROFILE] --budget USD
+    python -m linkgraph.annotation.resolve_judge --model SPEC
 
 Each mention of semis_links.json outside the holdout, and each row of the judged sheet, that resolve_semis leaves with
 candidates sharing its first word is asked once (`resolve_semis.QUESTION`), with its passages from its first filing and its candidates' dated names. Answers
 go to the question's folder under llm_cache, with the model named in the folder, so resolve_semis reads that model's
-answers and no other. The run stops before a request that could pass --budget.
+answers and no other.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import sys
 from typing import Any, Iterable, Mapping, Sequence
 
 from ..llm import judge
-from ..llm.model import PROFILES, ModelClient, Profile
+from ..llm.model import ModelClient
 from . import resolve_semis
 
 
@@ -35,10 +35,10 @@ def to_ask(entries: Iterable[tuple[tuple[str, ...], Mapping[str, Any]]], names: 
     return sorted(inputs)
 
 
-def ask(inputs: Sequence[str], client: ModelClient, model: str, price: Profile, budget: float) -> judge.Asked:
+def ask(inputs: Sequence[str], client: ModelClient, model: str) -> judge.Asked:
     """Asks what is not cached, then names `model` in the folder as the one resolve_semis reads."""
     where = resolve_semis.judgement_folder()
-    asked = judge.ask(resolve_semis.QUESTION, inputs, client, model, price, budget, where)
+    asked = judge.ask(resolve_semis.QUESTION, inputs, client, model, where)
     (where / resolve_semis.MODEL_FILE).write_text(model + "\n", encoding="utf-8")
     return asked
 
@@ -49,8 +49,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true", help="count what would be asked")
     mode.add_argument("--model")
-    parser.add_argument("--budget", type=float, default=0.0, help="most US$ this run may spend on new requests")
-    parser.add_argument("--price-as", help="a model in llm/model.py whose prices cost the requests, for a model reached by a router")
     parser.add_argument("--no-past-registrants", action="store_false", dest="past_registrants",
                         help="exclude registrants outside today's tickers and the corpus, as resolve_semis does")
     args = parser.parse_args(argv)
@@ -66,13 +64,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"{len(inputs)} mention(s) to judge, less those already cached.")
     if args.dry_run:
         return 0
-    client, model, profile = llm_arm.client_for(args.model)
-    price = PROFILES[args.price_as] if args.price_as else profile
-    if price is None:
-        raise SystemExit(f"{args.model}: no prices known; pass --price-as, such as claude-haiku-5-5")
-    result = ask(inputs, client, model, price, args.budget)
+    client, model, _ = llm_arm.client_for(args.model)
+    result = ask(inputs, client, model)
     answered = sum(answer is not None for answer in result.answers.values())
-    print(f"{answered} answered, {result.requests} asked now, {result.unasked} left for lack of budget, ${result.spent_usd:.2f}")
+    print(f"{answered} answered, {result.requests} asked now")
     return 0
 
 

@@ -2,13 +2,13 @@
 of each exhibit name no entity.
 
     python -m linkgraph.extract.ex21_judge --dry-run
-    python -m linkgraph.extract.ex21_judge --model SPEC [--price-as PROFILE] --budget USD
+    python -m linkgraph.extract.ex21_judge --model SPEC
 
 Every EX-21 of the pinned filings is read. An ending is the text after a line's last ISO 20275 legal form
 (`reference.legal_forms`), or the last few words of a line with no form and no known place, and the last cell of a table
 row; each distinct ending that is no CLDR place nor judged already is asked once. Each exhibit's numbered lines are
 asked once. Answers go to `subsidiaries.JUDGED`, one folder per question, with the model named in the folder, so
-extraction reads that model's answers and no other. The run stops before a request that could pass --budget.
+extraction reads that model's answers and no other.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator, Sequence
 
 from ..llm import judge
-from ..llm.model import PROFILES, ModelClient, Profile
+from ..llm.model import ModelClient
 from ..reference import legal_forms
 from ..reference import places as cldr
 from . import subsidiaries as ex21
@@ -97,17 +97,15 @@ def _name_model(folder: Path, model: str) -> None:
     (folder / ex21.MODEL_FILE).write_text(model + "\n", encoding="utf-8")
 
 
-def ask_both(endings_: list[str], texts: list[str], client: ModelClient, model: str, price: Profile, budget: float,
+def ask_both(endings_: list[str], texts: list[str], client: ModelClient, model: str,
              folder: Path = ex21.JUDGED) -> dict[str, judge.Asked]:
-    """Both questions, endings first, within one budget; each question's folder then names `model` as the
+    """Both questions, endings first; each question's folder then names `model` as the
     one read, where it gave any answer."""
     asked = {}
-    remaining = budget
     for question, inputs in ((ex21.JURISDICTION_QUESTION, endings_), (ex21.LINES_QUESTION, texts)):
         where = folder / question.family
-        asked[question.family] = result = judge.ask(question, inputs, client, model, price, remaining, where)
-        remaining -= result.spent_usd
-        # A run that got no answer leaves the model read as it was, so a run with no budget unreads nothing.
+        asked[question.family] = result = judge.ask(question, inputs, client, model, where)
+        # A run that got no answer leaves the model read as it was.
         if any(answer is not None for answer in result.answers.values()):
             _name_model(where, model)
     return asked
@@ -120,8 +118,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true", help="count what would be asked")
     mode.add_argument("--model")
-    parser.add_argument("--budget", type=float, default=0.0, help="most US$ this run may spend on new requests")
-    parser.add_argument("--price-as", help="a model in llm/model.py whose prices cost the requests, for a model reached by a router")
     parser.add_argument("--root", type=Path, default=ROOT, help="the folder holding the pinned manifests and filings")
     args = parser.parse_args(argv)
     table = legal_forms.table()
@@ -130,14 +126,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"{len(endings_)} distinct endings and {len(texts)} exhibits to judge, less those already cached.")
     if args.dry_run:
         return 0
-    client, model, profile = llm_arm.client_for(args.model)
-    price = PROFILES[args.price_as] if args.price_as else profile
-    if price is None:
-        raise SystemExit(f"{args.model}: no prices known; pass --price-as, such as claude-haiku-5-5")
-    for family, result in ask_both(endings_, texts, client, model, price, args.budget).items():
+    client, model, _ = llm_arm.client_for(args.model)
+    for family, result in ask_both(endings_, texts, client, model).items():
         answered = sum(answer is not None for answer in result.answers.values())
-        print(f"{family}: {answered} answered, {result.requests} asked now, {result.unasked} left for lack of budget, "
-              f"${result.spent_usd:.2f}")
+        print(f"{family}: {answered} answered, {result.requests} asked now")
     return 0
 
 

@@ -1,12 +1,12 @@
 """LLM arm of the extraction benchmark: the same passages as the rules arm, read by a model through one frozen prompt.
 
-    python3 -m linkgraph.extract.llm_arm --dry-run [SHEET]                       # token and cost estimate; no requests
-    python3 -m linkgraph.extract.llm_arm --model SPEC --budget USD [SHEET]       # run, cache, and save predictions
+    python3 -m linkgraph.extract.llm_arm --dry-run [SHEET]                       # token estimate; no requests
+    python3 -m linkgraph.extract.llm_arm --model SPEC [SHEET]                    # run, cache, and save predictions
 
 SPEC names an OpenAI-compatible endpoint, `openrouter:<model id>` or `ollama:<model>`; the key comes from that provider's
-environment variable. A model with no profile in llm/model.py needs --price-as, a profile whose prices stand in for its own. Each answer is cached by prompt version, model and passage, so a rerun costs
-nothing and the frozen run can be repeated. A relationship whose quote is not in the passage is dropped and counted: the
-model may not add what the passage does not say. The run stops before a request that could take spending past --budget."""
+environment variable. Each answer is cached by prompt version, model and passage, so a rerun asks nothing again
+and the frozen run can be repeated. A relationship whose quote is not in the passage is dropped and counted: the
+model may not add what the passage does not say."""
 
 from __future__ import annotations
 
@@ -21,8 +21,7 @@ from typing import Any
 from ..annotation.check_relations import DEFAULT_SHEET, ROLES, ROOT, STATUSES, read_sheet
 from ..annotation.check_truth import squeeze
 from ..llm.judge import prompt_version
-from ..llm.model import (END, PROFILES, TOOL_CALLS, Callbacks, ModelClient, Profile, Tokens, TurnRequest, cost_usd, priced_models,
-                         resolve, user)
+from ..llm.model import END, TOOL_CALLS, Callbacks, ModelClient, Profile, Tokens, TurnRequest, resolve, user
 from . import arm_tags
 from .rules import Candidate
 
@@ -82,11 +81,10 @@ def fixed_tokens() -> int:
     return estimate_tokens(SYSTEM) + estimate_tokens(json.dumps(TOOL))
 
 
-def dry_run(rows: list[dict[str, str]], models: tuple[str, ...] | None = None) -> dict[str, Any]:
-    # One request per passage, each costed alone: a model with a long-prompt rate bills by each request's length.
+def dry_run(rows: list[dict[str, str]]) -> dict[str, Any]:
+    # One request per passage.
     requests = [Tokens(input=fixed_tokens() + estimate_tokens(prompt_text(r)), output=OUTPUT_GUESS) for r in rows if r["frame"] != "ex21"]
-    return {"passages": len(requests), "input_tokens": sum(t.input for t in requests), "output_tokens": sum(t.output for t in requests),
-            "cost_usd": {m: round(sum(cost_usd(PROFILES[m], t) or 0.0 for t in requests), 4) for m in models or priced_models()}}
+    return {"passages": len(requests), "input_tokens": sum(t.input for t in requests), "output_tokens": sum(t.output for t in requests)}
 
 
 def cache_key(model: str, row: dict[str, str]) -> str:
@@ -117,28 +115,18 @@ def client_for(spec: str) -> tuple[ModelClient, str, Profile | None]:
     return OpenAICompatible(provider), model, profile
 
 
-def run(rows: list[dict[str, str]], client: ModelClient, model: str, price: Profile, budget: float,
-        cache: Path = CACHE) -> dict[str, Any]:
-    """`price` costs each request for the budget: the model's own profile, or a stand-in such as claude-haiku-5-5 for a model
-    reached through a router. A charge the provider reports itself is used instead where it gives one (cost_usd)."""
-    if not price.priced:
-        raise SystemExit(f"{model}: no prices known, so --budget cannot be enforced. Pass --price-as with a profile in llm/model.py.")
+def run(rows: list[dict[str, str]], client: ModelClient, model: str, cache: Path = CACHE) -> dict[str, Any]:
     cache.mkdir(parents=True, exist_ok=True)
     predictions: dict[str, list[dict[str, str]]] = {}
-    spent, dropped, requests, failed = 0.0, 0, 0, 0
+    dropped, requests, failed = 0, 0, 0
     for row in (r for r in rows if r["frame"] != "ex21"):
         path = cache / f"{cache_key(model, row)}.json"
         if path.exists():
             answer = json.loads(path.read_text(encoding="utf-8"))
         else:
-            estimate = Tokens(input=fixed_tokens() + estimate_tokens(prompt_text(row)), output=MAX_OUTPUT)
-            if spent + (cost_usd(price, estimate) or 0.0) > budget:
-                print(f"Stopped before {row['row_id']}: the next request could pass the budget of ${budget:.2f}.")
-                break
             turn = client.turn(TurnRequest(model=model, system=SYSTEM, tools=[TOOL], history=[user(prompt_text(row))],
                                            max_output_tokens=MAX_OUTPUT), Callbacks())
             call = next((c for c in turn.tool_calls if c.name == TOOL["name"]), None)
-            spent += cost_usd(price, turn.tokens) or 0.0
             requests += 1
             # The adapter does not force the tool, so a reply without the call is a failure, not "no relationships". A
             # failure is not cached, so a later run asks again.
@@ -148,12 +136,12 @@ def run(rows: list[dict[str, str]], client: ModelClient, model: str, price: Prof
                 predictions[row["row_id"]] = []
                 continue
             answer = {"prompt_version": PROMPT_VERSION, "model": model, "relationships": call.input.get("relationships"),
-                      "tokens": vars(turn.tokens), "cost_usd": cost_usd(price, turn.tokens), "stop": turn.stop}
+                      "tokens": vars(turn.tokens), "stop": turn.stop}
             path.write_text(json.dumps(answer, indent=1) + "\n", encoding="utf-8")
         kept, lost = checked(answer["relationships"], row["text"])
         dropped += lost
         predictions[row["row_id"]] = [vars(c) for c in kept]
-    return {"predictions": predictions, "requests": requests, "spent_usd": round(spent, 4), "dropped_quotes": dropped,
+    return {"predictions": predictions, "requests": requests, "dropped_quotes": dropped,
             "failed": failed}
 
 
@@ -163,21 +151,16 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--model")
-    parser.add_argument("--budget", type=float, default=0.0, help="most US$ this run may spend on new requests")
-    parser.add_argument("--price-as", help="a model in llm/model.py whose prices cost the requests, for a model reached by a router")
     args = parser.parse_args(argv)
     rows = read_sheet(args.sheet)
     if args.dry_run:
         print(json.dumps(dry_run(rows), indent=1))
         return 0
-    client, model, profile = client_for(args.model)
-    price = PROFILES[args.price_as] if args.price_as else profile
-    if price is None:
-        raise SystemExit(f"{args.model}: no prices known; pass --price-as, such as claude-haiku-5-5")
-    result = run(rows, client, model, price, args.budget)
+    client, model, _ = client_for(args.model)
+    result = run(rows, client, model)
     out = run_path(args.sheet, f"llm_{PROMPT_VERSION}_{model}_{arm_tags.tag('llm')}")
     out.write_text(json.dumps(result["predictions"], indent=1) + "\n", encoding="utf-8")
-    print(f"{result['requests']} request(s), ${result['spent_usd']}, {result['dropped_quotes']} unsupported quote(s) dropped, {result['failed']} failed reply(ies), not cached. "
+    print(f"{result['requests']} request(s), {result['dropped_quotes']} unsupported quote(s) dropped, {result['failed']} failed reply(ies), not cached. "
           f"Predictions: {out}\nScore them with: python3 -m linkgraph.annotation.score_relations --predictions {out}")
     return 0
 

@@ -11,7 +11,7 @@ from unittest import mock
 from linkgraph.annotation import xbrl_members
 from linkgraph.core.errors import LinkgraphError
 from linkgraph.llm import judge
-from linkgraph.llm.model import PROFILES, TOOL_CALLS, ModelTurn, Tokens, ToolCall
+from linkgraph.llm.model import TOOL_CALLS, ModelTurn, Tokens, ToolCall
 from tests.test_structured_member_labels import LINKBASE
 
 BASE = "https://www.sec.gov/Archives/edgar/data/772406/000077240624000020"
@@ -125,14 +125,14 @@ class Judgement(Base):
     def test_links_read_the_cache_for_the_model_the_judge_recorded(self):
         self.assertEqual(xbrl_members.judgement(self.root, "Apple Inc."), ("awaiting_judgement", []))
         client = Client({"Apple Inc.": {"kind": "one_company"}, "Distributor A": {"kind": "anonymous"}})
-        asked = xbrl_members.judge_members({"Apple Inc.", "Distributor A"}, self.root, client, "m", PROFILES["claude-haiku-5-5"], 1.0)
+        asked = xbrl_members.judge_members({"Apple Inc.", "Distributor A"}, self.root, client, "m")
         self.assertEqual(asked.requests, 2)
         self.assertEqual(xbrl_members.judged_model(self.root), "m")
         self.assertEqual(xbrl_members.judgement(self.root, "Apple Inc."), ("one_company", ["Apple Inc."]))
         self.assertEqual(xbrl_members.judgement(self.root, "Distributor A"), ("anonymous", []))
         self.assertEqual(xbrl_members.judgement(self.root, "Customer B"), ("awaiting_judgement", []))
         again = Client({})
-        xbrl_members.judge_members({"Apple Inc."}, self.root, again, "m", PROFILES["claude-haiku-5-5"], 1.0)
+        xbrl_members.judge_members({"Apple Inc."}, self.root, again, "m")
         self.assertEqual(again.seen, [])
 
     def test_a_filing_s_members_link_by_their_cached_judgement(self):
@@ -143,7 +143,7 @@ class Judgement(Base):
                    "Lam Research Corporation and Applied Materials, Inc.": {
                        "kind": "several_companies", "companies": ["Lam Research Corporation", "Applied Materials, Inc."]},
                    "Customer Seven": {"kind": "several_companies", "companies": ["Intel"]}}
-        xbrl_members.judge_members(set(answers), self.root, Client(answers), "m", PROFILES["claude-haiku-5-5"], 1.0)
+        xbrl_members.judge_members(set(answers), self.root, Client(answers), "m")
         members = {"crus:AppleIncMember": ["SalesRevenueNet"], "crus:LamAndAmatMember": ["AccountsReceivable"],
                    "crus:DistributorAMember": ["SalesRevenueNet"], "crus:CustomerSevenMember": ["SalesRevenueNet"],
                    "crus:OtherCustomersMember": ["SalesRevenueNet"],
@@ -157,16 +157,12 @@ class Judgement(Base):
         self.assertEqual(xbrl_members.anonymous_members(self.root, filing, members),
                          [("Distributor A", "crus:DistributorAMember", ["SalesRevenueNet"])])
 
-    def test_the_command_checks_prices_before_reading_filings_and_reports_the_judgements(self):
+    def test_the_command_reports_the_judgements(self):
         names = mock.patch.object(xbrl_members, "corpus_member_names", return_value={"Apple Inc.", "Customer B"})
-        unpriced = mock.patch("linkgraph.extract.llm_arm.client_for", return_value=(Client({}), "m", None))
-        with names as listed, unpriced, self.assertRaises(SystemExit):
-            xbrl_members.main(["--root", str(self.root), "--judge", "--model", "x:m"])
-        listed.assert_not_called()
         client = Client({"Apple Inc.": {"kind": "one_company"}, "Customer B": {"kind": "anonymous"}})
-        priced = mock.patch("linkgraph.extract.llm_arm.client_for", return_value=(client, "m", PROFILES["claude-haiku-5-5"]))
-        with names, priced, mock.patch("builtins.print") as printed:
-            self.assertEqual(xbrl_members.main(["--root", str(self.root), "--judge", "--model", "x:m", "--budget", "1"]), 0)
+        asked = mock.patch("linkgraph.extract.llm_arm.client_for", return_value=(client, "m", None))
+        with names, asked, mock.patch("builtins.print") as printed:
+            self.assertEqual(xbrl_members.main(["--root", str(self.root), "--judge", "--model", "x:m"]), 0)
         self.assertIn('{"anonymous": 1, "one_company": 1}', printed.call_args_list[-1].args[0])
         with names, mock.patch("builtins.print") as printed:
             self.assertEqual(xbrl_members.main(["--root", str(self.root)]), 0)

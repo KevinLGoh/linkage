@@ -2,7 +2,7 @@
 no word list choosing what it reads.
 
     python3 -m linkgraph.extract.model_arm --dry-run [--manifest NAME ...]
-    python3 -m linkgraph.extract.model_arm --model SPEC [--price-as PROFILE] --budget USD [--manifest NAME ...]
+    python3 -m linkgraph.extract.model_arm --model SPEC [--manifest NAME ...]
 
 Each mode covers semis_manifest.json and semis_all_manifest.json, or the manifests named with --manifest (repeatable).
 The passages are routed by the section the parser placed them in (`ROUTED_ITEMS`); a table is read as its rows. A filing
@@ -10,7 +10,7 @@ none of whose passages lies in those items (its sections could not be placed) is
 request under hybrid.py's batched prompt, and each passage's answer is cached on its own under llm_cache/model_arm/, keyed
 by the prompt version, the model and the passage as the model reads it, so a change to one passage, or to how passages are
 batched, never loses the answers to the others. A reply cut off, without the tool call, or with a relationship given to no passage of the request caches nothing, and the passages
-are asked again next run. The run stops before a request that could pass --budget, and records the model it asked.
+are asked again next run. The run records the model it asked.
 
 corpus_links reads only this cache: a passage no model has answered gives no links and is counted as awaiting. A
 relationship whose quote is not in its passage is dropped there (llm_arm.checked)."""
@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-from ..llm.model import END, PROFILES, TOOL_CALLS, Callbacks, ModelClient, Profile, Tokens, TurnRequest, cost_usd, priced_models, user
+from ..llm.model import END, TOOL_CALLS, Callbacks, ModelClient, Tokens, TurnRequest, user
 from ..structured.table_view import row_text
 from . import hybrid, llm_arm
 from .rules import Candidate
@@ -142,12 +142,10 @@ def unanswered(rows: Iterable[dict[str, str]], cache: Path, model: str | None) -
     return [r for r in distinct.values() if model is None or not (cache / f"{cache_key(model, r)}.json").exists()]
 
 
-def dry_run(rows: list[dict[str, str]], limit: int = BATCH_TOKENS, models: tuple[str, ...] | None = None) -> dict[str, Any]:
-    # Each request costed alone: a model with a long-prompt rate bills by each request's own length.
+def dry_run(rows: list[dict[str, str]], limit: int = BATCH_TOKENS) -> dict[str, Any]:
     requests = [request_tokens(b) for b in batches(rows, limit)]
     return {"passages": len(rows), "requests": len(requests), "input_tokens": sum(t.input for t in requests),
-            "output_tokens": sum(t.output for t in requests),
-            "cost_usd": {m: round(sum(cost_usd(PROFILES[m], t) or 0.0 for t in requests), 4) for m in models or priced_models()}}
+            "output_tokens": sum(t.output for t in requests)}
 
 
 def passage_number(relationship: Any) -> int | None:
@@ -157,28 +155,17 @@ def passage_number(relationship: Any) -> int | None:
     return number if isinstance(number, int) and not isinstance(number, bool) else None
 
 
-def extract(rows: list[dict[str, str]], client: ModelClient, model: str, price: Profile, budget: float, cache: Path,
+def extract(rows: list[dict[str, str]], client: ModelClient, model: str, cache: Path,
             limit: int = BATCH_TOKENS) -> dict[str, Any]:
-    """Ask about every row not yet answered in the cache, and cache each passage's answer on its own.
-
-    Raises:
-        SystemExit: `price` has no prices, so the budget cannot be enforced.
-    """
-    if not price.priced:
-        raise SystemExit(f"{model}: no prices known, so --budget cannot be enforced. Pass --price-as with a profile in llm/model.py.")
+    """Ask about every row not yet answered in the cache, and cache each passage's answer on its own."""
     cache.mkdir(parents=True, exist_ok=True)
     (cache / MODEL_RECORD).write_text(json.dumps({"model": model, "prompt_version": PROMPT_VERSION}) + "\n", encoding="utf-8")
     to_ask = unanswered(rows, cache, model)
-    spent, requests, failed, unasked = 0.0, 0, 0, 0
+    requests, failed = 0, 0
     for batch in batches(to_ask, limit):
-        estimate = request_tokens(batch, MAX_OUTPUT)
-        if unasked or spent + (cost_usd(price, estimate) or 0.0) > budget:
-            unasked += len(batch)
-            continue
         text = hybrid.batch_text(batch)
         turn = client.turn(TurnRequest(model=model, system=SYSTEM, tools=[TOOL], history=[user(text)], max_output_tokens=MAX_OUTPUT),
                            Callbacks())
-        spent += cost_usd(price, turn.tokens) or 0.0
         requests += 1
         call = next((c for c in turn.tool_calls if c.name == TOOL["name"]), None)
         # A reply with the call stops with TOOL_CALLS; one cut off at the output limit is a failure even if it parsed.
@@ -197,7 +184,7 @@ def extract(rows: list[dict[str, str]], client: ModelClient, model: str, price: 
             entry = {"prompt_version": PROMPT_VERSION, "model": model, "relationships": mine, "request_sha256": request,
                      "request_passages": len(batch), "request_tokens": vars(turn.tokens)}
             (cache / f"{cache_key(model, row)}.json").write_text(json.dumps(entry, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    return {"passages": len(to_ask), "requests": requests, "spent_usd": round(spent, 4), "failed": failed, "unasked": unasked}
+    return {"passages": len(to_ask), "requests": requests, "failed": failed}
 
 
 def filing_rows(root: Path, entry: Mapping[str, Any]) -> tuple[list[Passage], list[Passage], str]:
@@ -232,12 +219,10 @@ def main(argv: list[str] | None = None) -> int:
     from ..annotation.fetch_semis import ALL_MANIFEST_NAME, MANIFEST_NAME
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--dry-run", action="store_true", help="tokens and cost of the passages not yet answered; no requests")
+    mode.add_argument("--dry-run", action="store_true", help="tokens of the passages not yet answered; no requests")
     mode.add_argument("--model", help="the model to ask, such as openrouter:<model>")
     parser.add_argument("--manifest", action="append", help=f"a manifest under --root, repeatable (default: {MANIFEST_NAME} and {ALL_MANIFEST_NAME})")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent / "annotation")
-    parser.add_argument("--budget", type=float, default=0.0, help="most US$ this run may spend on new requests")
-    parser.add_argument("--price-as", help="a model in llm/model.py whose prices cost the requests, for a model reached by a router")
     parser.add_argument("--batch-tokens", type=int, default=BATCH_TOKENS, help="passage tokens per request (default: %(default)s)")
     args = parser.parse_args(argv)
     rows, filings, whole = corpus_rows(args.root, args.manifest or [MANIFEST_NAME, ALL_MANIFEST_NAME])
@@ -248,13 +233,10 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"filings": filings, "read_whole": whole, "routed_passages": len(rows), "answered_by": model,
                           "to_ask": estimate}, indent=1))
         return 0
-    client, model, profile = llm_arm.client_for(args.model)
-    price = PROFILES[args.price_as] if args.price_as else profile
-    if price is None:
-        raise SystemExit(f"{args.model}: no prices known; pass --price-as, such as claude-haiku-5-5")
-    result = extract(rows, client, model, price, args.budget, cache, args.batch_tokens)
+    client, model, _ = llm_arm.client_for(args.model)
+    result = extract(rows, client, model, cache, args.batch_tokens)
     print(f"{filings} filing(s), {len(rows)} routed passage(s), {result['passages']} to ask: {result['requests']} request(s), "
-          f"${result['spent_usd']}; {result['failed']} passage(s) without a usable reply, {result['unasked']} left for the budget. "
+          f"{result['failed']} passage(s) without a usable reply. "
           "Run corpus_links again to read the answers.")
     return 0
 

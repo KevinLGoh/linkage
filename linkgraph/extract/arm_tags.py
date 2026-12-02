@@ -3,7 +3,7 @@
 A run's predictions change when any source file they depend on changes: the hybrid's routing patterns in hybrid.py as much
 as the rules. With the tag in the name, a run after such a change writes a new file beside the old one, so the run made on
 a holdout before any of it was labelled is never overwritten; a rerun on unchanged code writes the same file, which is how
-a run stopped by its budget is completed. Any edit to a file the arm imports makes a new tag, comments included.
+an interrupted run is completed. Any edit to a file the arm imports makes a new tag, comments included.
 
 The files are not listed by hand: they are each arm's entry modules and every module of the package those import at module
 level, followed to the end (`closure`). A list kept by hand had already missed `extract/rules.py`, which `llm_arm` imports."""

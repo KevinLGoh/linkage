@@ -3,8 +3,8 @@
     python -m linkgraph.annotation.runbook sec [--accept-survey]     # needs SEC_USER_AGENT: fetch, pin reference lists and
                                                                       # XBRL labels, check patterns, extract, load, export
     python -m linkgraph.annotation.runbook resolve                    # needs SEC_USER_AGENT: fetch, successions, resolution sheet, graph
-    python -m linkgraph.annotation.runbook models --model SPEC --budget USD [--price-as PROFILE]
-    python -m linkgraph.annotation.runbook all --model SPEC --budget USD [--dry-run]     # sec, resolve, models
+    python -m linkgraph.annotation.runbook models --model SPEC
+    python -m linkgraph.annotation.runbook all --model SPEC [--dry-run]     # sec, resolve, models
 
 Each command runs its module as a subprocess from the project root, so it behaves exactly as when typed by hand. The run
 stops at the first command that exits non-zero or leaves an expected file missing, and says what to fix. --dry-run prints
@@ -14,10 +14,9 @@ corpus_links from its partial file, the model runs from their caches, and the st
 The models stage runs the three arms on three sheets and compares them, then the production chain over the fetched
 corpus: the XBRL member and EX-21 judgements, the ambiguous successions, model_arm's reading of every routed passage,
 corpus_links again to read those answers, the resolver's judgements and its sheet, the semantic check on the all-years
-links (verify_corpus), and the graph. --budget caps each model run, so the stage may spend up to fifteen times it: nine
-arm runs and six in the chain. The successions question takes no --price-as, so it is asked only of a model with prices
-of its own, and it fetches filings, so only with SEC_USER_AGENT. Once eval_sheets' relations_eval.csv and
-relations_recall.csv are in labels/, the arms run on them too, so up to twenty-one times; the recall sheet holds whole
+links (verify_corpus), and the graph: fifteen model runs, nine of the arms and six in the chain. The successions question
+fetches filings, so it is asked only with SEC_USER_AGENT. Once eval_sheets' relations_eval.csv and
+relations_recall.csv are in labels/, the arms run on them too, so up to twenty-one model runs; the recall sheet holds whole
 filings, some 4,500 rows in its dry run.
 
 The all-years graph goes to graph/semis_all.sqlite and graph/semis_all_<cutoff>_semantic.gexf, beside the sampled corpus's graph.
@@ -40,7 +39,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..core.env import PROJECT_ROOT
-from ..llm.model import PROFILES, ModelConfigError, resolve
+from ..llm.model import ModelConfigError, resolve
 from .fetch_semis import ALL_MANIFEST_NAME, PROTOTYPE_SURVEY_NAME, STUDY_START, all_years
 
 ANNOTATION = Path("linkgraph/annotation")
@@ -81,7 +80,7 @@ EX21_JUDGE = "linkgraph.extract.ex21_judge"
 SUCCESSIONS = "linkgraph.annotation.successions"
 MODEL_ARM = "linkgraph.extract.model_arm"
 RESOLVE_JUDGE = "linkgraph.annotation.resolve_judge"
-# The model runs of the production chain, each capped by --budget: XBRL members, EX-21, successions, model_arm, the
+# The model runs of the production chain: XBRL members, EX-21, successions, model_arm, the
 # resolver and verify_corpus.
 CHAIN_RUNS = 6
 
@@ -89,10 +88,8 @@ CHAIN_RUNS = 6
 # that took over the ticker; either way the owner looks before fetching it.
 LATE_START = STUDY_START + 7
 PREDICTIONS = re.compile(r"[Pp]redictions: (.+)$", re.MULTILINE)       # "Verified predictions:" from verify
-STOPPED = re.compile(r"^Stopped before .*$", re.MULTILINE)
 FAILED = re.compile(r"\b(\d+) failed\b")
 PARTIAL = re.compile(r"^Partial: .*$", re.MULTILINE)
-LEFT_FOR_BUDGET = re.compile(r"\b(\d+) left for (?:lack of |the )budget\b")
 UNUSABLE = re.compile(r"\b(\d+) (?:passage\(s\) )?without a usable (?:reply|answer)\b")
 SLOW_PATTERN = re.compile(r"^.+: (?:did not finish in the timeout|\d+ times slower on text) .*$", re.MULTILINE)
 PATTERNS_CHECKED = re.compile(r"^\d+ patterns checked; \d+ slow$", re.MULTILINE)
@@ -151,17 +148,14 @@ def filing_years(manifest: Path) -> tuple[int, int]:
 
 
 def partial_warnings(output: str) -> list[str]:
-    """What a model run printed about work it did not finish: a budget stop, failed or unusable replies, questions left
-    for the budget, or a partial check."""
-    found = STOPPED.findall(output)
-    found += [f"{n} failed" for n in FAILED.findall(output) if int(n)]
-    found += [f"{n} left for the budget" for n in LEFT_FOR_BUDGET.findall(output) if int(n)]
+    """What a model run printed about work it did not finish: failed or unusable replies, or a partial check."""
+    found = [f"{n} failed" for n in FAILED.findall(output) if int(n)]
     found += [f"{n} without a usable answer" for n in UNUSABLE.findall(output) if int(n)]
     return found + PARTIAL.findall(output)
 
 
-def budget_runs(sheets: int) -> int:
-    """How many times --budget the models stage may spend: three arms on each sheet, and the production chain."""
+def run_count(sheets: int) -> int:
+    """How many model runs the models stage makes: three arms on each sheet, and the production chain."""
     return 3 * sheets + CHAIN_RUNS
 
 
@@ -173,8 +167,6 @@ class Runbook:
     dry_run: bool = False
     accept_survey: bool = False
     model: str | None = None
-    budget: float | None = None
-    price_as: str | None = None
     ran: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     next_steps: list[str] = field(default_factory=list)
@@ -346,18 +338,18 @@ class Runbook:
             self.warnings.append(f"graph: no complete semantic check of {ALL_LINKS}, so no view was written; run the models stage")
 
     @property
-    def spend(self) -> list[str]:
-        return ["--model", str(self.model), "--budget", str(self.budget), *(["--price-as", self.price_as] if self.price_as else [])]
+    def asked(self) -> list[str]:
+        return ["--model", str(self.model)]
 
     def models(self) -> None:
         sheets = [*SHEETS, *(sheet for sheet in EVAL_SHEETS if (self.root / sheet).exists())]
         included = f", {', '.join(s.stem for s in sheets[len(SHEETS):])} included" if len(sheets) > len(SHEETS) else ""
-        print(f"(models: {len(sheets)} sheets{included}, so up to {budget_runs(len(sheets))} times --budget, the production "
+        print(f"(models: {len(sheets)} sheets{included}, so up to {run_count(len(sheets))} model runs, the production "
               "chain included)", flush=True)
         for sheet in sheets:
-            self.model_run(HYBRID, sheet, *self.spend)
-            self.model_run(LLM_ARM, sheet, *self.spend)
-            self.model_run(VERIFY, sheet, "--rules", *self.spend)
+            self.model_run(HYBRID, sheet, *self.asked)
+            self.model_run(LLM_ARM, sheet, *self.asked)
+            self.model_run(VERIFY, sheet, "--rules", *self.asked)
         self.command(COMPARE, "--out", REPORT, outputs=(REPORT,))
         if self.dry_run or (self.root / ANNOTATION / ALL_MANIFEST_NAME).exists():
             self.production()
@@ -369,46 +361,40 @@ class Runbook:
             self.next_steps.append(f"Once {EVAL_SHEETS[1]} is labelled, its recall by filing: python -m {SCORE_RECALL}")
         paid = ("hybrid", "llm_arm", "verify", "xbrl_members:", "ex21_judge:", "successions:", "model_arm:", "resolve_judge:")
         if any(w.startswith(paid) for w in self.warnings):
-            self.next_steps.append("Some model runs were partial: run models again, with a larger --budget if one stopped "
-                                   "at the budget. Answers already given are cached and cost nothing.")
+            self.next_steps.append("Some model runs were partial: run models again. Answers already given "
+                                   "are cached.")
 
     def production(self) -> None:
         """The judgements and the model's reading that corpus_links reads from cache, then the links read again, the
-        resolver's judgements, the semantic check and the graph. Each answer is cached, so a rerun pays only for new ones."""
-        self.paid_run(XBRL_MEMBERS, "--judge", *self.spend)
-        self.paid_run(EX21_JUDGE, *self.spend)
+        resolver's judgements, the semantic check and the graph. Each answer is cached, so a rerun asks only for new ones."""
+        self.paid_run(XBRL_MEMBERS, "--judge", *self.asked)
+        self.paid_run(EX21_JUDGE, *self.asked)
         self.ask_successions()
-        self.paid_run(MODEL_ARM, *self.spend)
+        self.paid_run(MODEL_ARM, *self.asked)
         self.command(CORPUS, outputs=(ANNOTATION / LINKS,))
         self.command(CORPUS, "--manifest", ALL_MANIFEST_NAME, "--links", ALL_LINKS, outputs=(ANNOTATION / ALL_LINKS,))
         self.command(CORPUS, "--links", ALL_LINKS, "--summary")
         if self.dry_run or (self.root / SEC_NAMES).exists():
             # resolve_judge asks about the mentions of the links just written; the sheet then reads its answers.
-            self.paid_run(RESOLVE_JUDGE, *self.spend)
+            self.paid_run(RESOLVE_JUDGE, *self.asked)
             self.write_resolution_sheet()
         else:
             self.warnings.append(f"models: {SEC_NAMES} is missing, so the resolver's judgements were not asked; run the "
                                  "resolve stage, then models again")
-        self.paid_run(VERIFY_CORPUS, "--links", ALL_LINKS, *self.spend,
+        self.paid_run(VERIFY_CORPUS, "--links", ALL_LINKS, *self.asked,
                       hint=f"if it says the links file saved no passages, extract them again with `python -m "
                            f"{CORPUS} --manifest {ALL_MANIFEST_NAME} --links {ALL_LINKS}` and run models again")
         self.build_graph()
 
     def ask_successions(self) -> None:
-        """successions takes no --price-as and fetches each ambiguous filing's text, so it asks only a model with prices of
-        its own, and only with SEC_USER_AGENT; otherwise the ambiguous successions stay undecided, as the resolve stage
-        wrote them."""
-        if self.price_as:
-            self.warnings.append(f"successions not asked: it cannot price {self.model} with --price-as; ambiguous "
-                                 f"successions stay undecided. Ask them with a priced model: python -m {SUCCESSIONS} "
-                                 "--model SPEC --budget USD")
-            return
+        """successions fetches each ambiguous filing's text, so it asks only with SEC_USER_AGENT; otherwise
+        the ambiguous successions stay undecided, as the resolve stage wrote them."""
         if not self.environ.get("SEC_USER_AGENT", "").strip():
             self.warnings.append("successions not asked: fetching their filings needs SEC_USER_AGENT; "
                                  "ambiguous successions stay undecided")
             if not self.dry_run:
                 return
-        self.paid_run(SUCCESSIONS, "--model", self.model, "--budget", self.budget,
+        self.paid_run(SUCCESSIONS, *self.asked,
                       hint="if it says no histories are saved, run the resolve stage first; then run models again")
 
     def paid_run(self, module: str, *args: object, hint: str = "read its output above, fix the cause and run the stage again") -> None:
@@ -437,25 +423,17 @@ def main(argv: list[str] | None = None, runner: Runner = run_subprocess, environ
     parser.add_argument("--dry-run", action="store_true", help="print the commands; run and check nothing")
     parser.add_argument("--accept-survey", action="store_true", help="go on past flagged survey rows, once checked by hand")
     parser.add_argument("--model", help="SPEC for the model arms, such as openrouter:<model id>")
-    parser.add_argument("--budget", type=float, help="most US$ each model run may spend")
-    parser.add_argument("--price-as", help="a profile in llm/model.py whose prices enforce the budget")
     args = parser.parse_args(argv)
     stages = list(dict.fromkeys(s for given in args.stage for s in (STAGES if given == "all" else (given,))))
     if "models" in stages:
-        if not args.model or args.budget is None:
-            parser.error("models needs --model SPEC and --budget USD (the most each of its model runs may spend)")
-        if args.budget <= 0:
-            parser.error("--budget must be more than 0: a run stops before any request that could pass it")
-        if args.price_as and args.price_as not in PROFILES:
-            parser.error(f"--price-as {args.price_as}: not a profile in llm/model.py; one of {', '.join(sorted(PROFILES))}")
+        if not args.model:
+            parser.error("models needs --model SPEC")
         try:
-            profile = resolve(args.model)[2]
+            resolve(args.model)
         except ModelConfigError as exc:
             parser.error(str(exc))
-        if not args.price_as and (profile is None or not profile.priced):
-            parser.error(f"{args.model}: no prices known here, so --budget cannot be enforced; pass --price-as, such as claude-haiku-5-5")
     book = Runbook(root=root, runner=runner, environ=os.environ if environ is None else environ, dry_run=args.dry_run,
-                   accept_survey=args.accept_survey, model=args.model, budget=args.budget, price_as=args.price_as)
+                   accept_survey=args.accept_survey, model=args.model)
     if args.dry_run:
         print(f"Dry run: nothing runs. python is {sys.executable}, run from {root}.")
         return run_stages(book, stages, args.dry_run)

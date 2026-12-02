@@ -2,7 +2,7 @@
 company, several companies, one company it does not name, or none.
 
     SEC_USER_AGENT="..." python3 -m linkgraph.annotation.xbrl_members --fetch
-    python3 -m linkgraph.annotation.xbrl_members --judge --model SPEC [--price-as PROFILE] --budget USD
+    python3 -m linkgraph.annotation.xbrl_members --judge --model SPEC
     python3 -m linkgraph.annotation.xbrl_members         # offline: how many member names are judged
 
 Each mode covers semis_manifest.json and semis_all_manifest.json, or the manifests named with --manifest (repeatable).
@@ -251,8 +251,8 @@ def corpus_member_names(root: Path, manifest_names: list[str]) -> set[str]:
             for name in filing_member_names(root, entry).values()}
 
 
-def judge_members(names: set[str], root: Path, client: Any, model: str, price: Any, budget: float) -> judge.Asked:
-    asked = judge.ask(QUESTION, sorted(names), client, model, price, budget, cache_folder(root))
+def judge_members(names: set[str], root: Path, client: Any, model: str) -> judge.Asked:
+    asked = judge.ask(QUESTION, sorted(names), client, model, cache_folder(root))
     (cache_folder(root) / MODEL_RECORD).write_text(json.dumps({"model": model, "version": QUESTION.version}) + "\n", encoding="utf-8")
     return asked
 
@@ -265,8 +265,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--manifest", action="append", help=f"a manifest under --root, repeatable (default: {MANIFEST_NAME} and {ALL_MANIFEST_NAME})")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent)
     parser.add_argument("--model", help="with --judge: the model to ask, such as openrouter:<model>")
-    parser.add_argument("--budget", type=float, default=0.0, help="with --judge: most US$ this run may spend on new requests")
-    parser.add_argument("--price-as", help="with --judge: a model in llm/model.py whose prices cost the requests")
     args = parser.parse_args(argv)
     manifests = args.manifest or [MANIFEST_NAME, ALL_MANIFEST_NAME]
     if args.fetch:
@@ -278,16 +276,12 @@ def main(argv: list[str] | None = None) -> int:
         if not args.model:
             parser.error("--judge needs --model")
         from ..extract import llm_arm
-        from ..llm.model import PROFILES
-        client, model, profile = llm_arm.client_for(args.model)
-        price = PROFILES[args.price_as] if args.price_as else profile
-        if price is None or not price.priced:
-            raise SystemExit(f"{args.model}: no prices known; pass --price-as, such as claude-haiku-5-5")
+        client, model, _ = llm_arm.client_for(args.model)
     names = corpus_member_names(args.root, manifests)
     if args.judge:
-        asked = judge_members(names, args.root, client, model, price, args.budget)
-        print(f"{len(asked.answers)} distinct member label(s), {asked.requests} request(s), ${asked.spent_usd:.4f}; "
-              f"{asked.unasked} left for the budget, {sum(a is None for a in asked.answers.values()) - asked.unasked} without a usable answer.")
+        asked = judge_members(names, args.root, client, model)
+        print(f"{len(asked.answers)} distinct member label(s), {asked.requests} request(s), "
+              f"{sum(a is None for a in asked.answers.values())} without a usable answer.")
     counts = Counter(judgement(args.root, name)[0] for name in names)
     print(f"Member labels by judgement ({judged_model(args.root) or 'no model recorded'}): {json.dumps(dict(sorted(counts.items())))}")
     return 0
