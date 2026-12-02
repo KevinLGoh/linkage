@@ -1,4 +1,5 @@
 import { useRef, useState, type RefObject } from "react";
+import logo from "../assets/linkage.svg";
 import { STATUS_STROKE, TYPE_LABEL, TYPE_STROKE } from "../data";
 import { useViewer, type Viewer } from "../viewer";
 import { Button } from "./ui/button";
@@ -23,8 +24,7 @@ export function Topbar({ viewer, search }: { viewer: Viewer; search: RefObject<H
   const status = ui.statuses ? [...ui.statuses].join(" ") : "";
   return (
     <header className="topbar">
-      <div className="brand"><span className="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-        <b>Linkage</b></div>
+      <img className="brand" src={logo} alt="Linkage" width={132} height={33} />
       <div className="controls">
         <label className="search-control">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.35-4.35m2.35-5.65a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z" /></svg>
