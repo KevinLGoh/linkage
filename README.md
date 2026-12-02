@@ -1,4 +1,9 @@
-# linkage
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/kit/svg/linkage-horizontal-reversed.svg">
+    <img src="brand/kit/svg/linkage-horizontal-colour.svg" alt="linkage" width="280">
+  </picture>
+</h1>
 
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Data from SEC EDGAR](https://img.shields.io/badge/data-SEC%20EDGAR-1F4E79)](https://www.sec.gov/search-filings)
