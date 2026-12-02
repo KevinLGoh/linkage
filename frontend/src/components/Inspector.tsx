@@ -17,25 +17,19 @@ const labelIn = (snap: Snapshot, id: string) => snap.nodes.find((node) => node.i
 export const groupTitle = (snap: Snapshot, group: Community) =>
   [labelIn(snap, group.central[0]), group.industries.length ? group.industries[0][0] : null].filter(Boolean).join(" · ");
 
-function Guide({ viewer }: { viewer: Viewer }) {
-  const snap = viewer.snapshot();
+function Guide() {
   const cards = [
-    ["01", "Choose the years", "Pick Single year or Year range, then drag the handle, type years into the label, or press ← and →. "
-      + "Only links with a claim filed in those years show, as knowable at the end of them."],
-    ["02", "Read the evidence", "Hover a company or a link. A link lists every quoted claim visible at the cutoff, with its filing."],
-    ["03", "Pin and follow", "Click to pin, then step through the years to watch one relationship start, go stale or end."],
+    ["01", "Choose a period", "Use the timeline to select a year or range."],
+    ["02", "Inspect the graph", "Hover to preview. Click to keep the details open."],
+    ["03", "Read the evidence", "Select a link to see its filing quote."],
   ];
   return (
     <>
-      <div className="note-heading"><h1>Who supplied whom, and when it was known.</h1>
-        <p>Links between companies extracted from 10-K filings, each backed by a quoted passage.</p></div>
+      <div className="note-heading"><h1>Explore company links</h1>
+        <p>Relationships found in SEC filings, with quotes from the source.</p></div>
       <div className="note-body">
         {cards.map(([n, title, text]) => <div className="guide-card" key={n}><span>{n}</span><div><b>{title}</b><p>{text}</p></div></div>)}
-        <p className="provenance">{`Colours are communities found by ${snap.communities_by} on the active and stale customer and supplier `
-          + "links at each cutoff, each pair counted once; counterparties named by one filer only join the community of the company that names them. "
-          + "A colour follows the community most like it at the cutoff before. Communities are named after their filers' commonest SEC industry, "
-          + "which describes them but never decides them. Filled rings mark the filers; plain dots are the counterparties they name. "
-          + `Built ${day(viewer.data.generated_at)}.`}</p>
+        <p className="guide-note">Node colours group companies in the same network community. Open <b>Legend</b> to learn more.</p>
       </div>
     </>
   );
@@ -60,9 +54,9 @@ function CommunitySection({ viewer, node }: { viewer: Viewer; node: SceneNode })
   const before = index > 0 ? viewer.data.snapshots[index - 1] : null;
   const earlier = (colour: number) => { const old = before && groupOf(before, colour); return old ? groupTitle(before, old) : "an earlier community"; };
   const industries = group.industries.length
-    ? `${group.industries.map(([name, n]) => `${name} (${n})`).join(", ")}: the SEC industries of the ${group.with_industry} of its ${group.size} `
-      + "members that have one. SEC gives each filer's present industry, not the one it had at this cutoff."
-    : "None of its members has an SEC industry on file.";
+    ? `The SEC records an industry for ${group.with_industry} of ${group.size} members. The most common are `
+      + `${group.industries.map(([name, n]) => `${name} (${n})`).join(", ")}.`
+    : "The SEC does not record an industry for any member.";
   const linkItem = (id: number) => {
     const edge = viewer.scene.edgeById.get(id), row = (edge || snap.edges.find((e) => e.id === id)) as PayloadEdge;
     const text = `${labelIn(snap, row.source)} → ${labelIn(snap, row.target)}`;
@@ -77,12 +71,12 @@ function CommunitySection({ viewer, node }: { viewer: Viewer; node: SceneNode })
     {`${n} now in ${groupTitle(snap, groupOf(snap, colour)!)}`}</li>);
   return (
     <>
-      <h2>Supply community<small>{`${group.size} members`}</small></h2>
+      <h2>Network community<small>{`${group.size} members`}</small></h2>
       <p>{industries}</p>
-      <p>{`Most connected inside it: ${group.central.map((id) => labelIn(snap, id)).join(", ")}.`}</p>
+      <p>{`The most connected members are ${group.central.map((id) => labelIn(snap, id)).join(", ")}.`}</p>
       {group.links.length ? <ul className="link-list">{group.links.map(linkItem)}</ul> : null}
-      {before ? <><h2>At the cutoff before<small>{day(before.cutoff)}</small></h2><ul className="lineage">{lineage}</ul></> : null}
-      {split.length ? <><p>Members of the community it drew most from are now also in:</p><ul className="lineage">{split}</ul></> : null}
+      {before ? <><h2>Previous period<small>{day(before.cutoff)}</small></h2><ul className="lineage">{lineage}</ul></> : null}
+      {split.length ? <><p>Other members from the previous community moved to these groups.</p><ul className="lineage">{split}</ul></> : null}
     </>
   );
 }
@@ -98,7 +92,7 @@ function UnnamedSection({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
   return (
     <>
       <h2>Unnamed counterparties<small>{String(seen.length)}</small></h2>
-      <p>Reported in its filings without a name, so no node or link is drawn for them.</p>
+      <p>These relationships were reported without company names, so they are not drawn on the graph.</p>
       <ul className="link-list">{newestFirst.map((u, i) => (
         <li key={i}><b>{u.label}</b> <small>{`${u.role}, ${u.document_id}${u.exposure ? `, ${u.exposure}` : ""}`}</small></li>))}</ul>
     </>
@@ -127,15 +121,15 @@ function NodePanel({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
   return (
     <>
       <div className="note-heading"><h1>{node.label}</h1>
-        <p>{node.kind === "issuer" ? "A filer in the corpus: its links come from its own 10-K filings."
-          : "A counterparty named in a filer's 10-K. Name nodes are not matched to identifiers, so spellings of one firm can stay apart."}</p></div>
+        <p>{node.kind === "issuer" ? "This company files with the SEC. Its links come from its own annual reports."
+          : "This company is named in another company's annual report. Similar spellings may appear as separate nodes."}</p></div>
       <div className="note-meta">
-        <span className="meta-primary">{group ? groupTitle(snap, group) : "No present supply link"}</span>
+        <span className="meta-primary">{group ? groupTitle(snap, group) : "No current supply links"}</span>
         <span className="meta-text">{`${plural(node.degree, "link")} shown`}</span>
         <span className="meta-text">{node.id}</span>
       </div>
       <div className="note-body">
-        {sections.length ? sections : <p>No link of the chosen types is shown.</p>}
+        {sections.length ? sections : <p>No matching links are shown.</p>}
         <CommunitySection viewer={viewer} node={node} />
         <UnnamedSection viewer={viewer} node={node} />
       </div>
@@ -145,20 +139,20 @@ function NodePanel({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
 
 function ClaimCard({ viewer, id }: { viewer: Viewer; id: number }) {
   const claim = viewer.data.claims[String(id)];
-  if (!claim) return <div className="claim">{`Claim ${id} is not in this page.`}</div>;
+  if (!claim) return <div className="claim">This claim is not available on this page.</div>;
   const doc: Partial<FilingDocument> = viewer.data.documents[claim.document_id] || {};
-  const check = claim.source_check === 1 ? <span className="check-pass">source check passed</span>
-    : claim.source_check === 0 ? <span className="check-fail">source check failed</span> : <span>source check not recorded</span>;
+  const check = claim.source_check === 1 ? <span className="check-pass">Source checked</span>
+    : claim.source_check === 0 ? <span className="check-fail">Source check failed</span> : <span>Not checked</span>;
   // The claim's own document (the 10-K, or the EX-21 for a subsidiary row), opened at its quote by a text fragment the
   // build checked against the saved copy. Only sec.gov addresses are linked, and the directive is already encoded.
   const file = (doc.files || [])[claim.file!] || { url: doc.url, type: doc.form };
   const base = typeof file.url === "string" && file.url.startsWith("https://www.sec.gov/") ? file.url.split("#")[0] : null;
   const href = base && claim.fragment && /^text=[A-Za-z0-9%._~,-]+$/.test(claim.fragment) ? `${base}#:~:${claim.fragment}` : base;
-  const label = !base ? null : !claim.fragment ? "Open filing on sec.gov ↗"
-    : claim.located ? "Open passage on sec.gov ↗" : "Open on sec.gov ↗ (passage unchecked)";
-  const title = !claim.fragment ? "This claim quotes no text on the page, so the link opens the document at its top."
-    : claim.located ? "Opens the filing with this quote highlighted, in browsers that support text fragments."
-    : "The quote was not found in the saved copy, so the browser may open the document at its top.";
+  const label = !base ? null : !claim.fragment ? "Open filing ↗"
+    : claim.located ? "Open quoted passage ↗" : "Open filing ↗ (quote not checked)";
+  const title = !claim.fragment ? "Open the filing from the beginning."
+    : claim.located ? "Open the filing with this quote highlighted."
+    : "Open the filing. The quote may not be highlighted.";
   return (
     <Card className="claim">
       <div className="claim-head"><b>{doc.company || claim.raw_issuer || claim.document_id}</b>
@@ -169,7 +163,7 @@ function ClaimCard({ viewer, id }: { viewer: Viewer; id: number }) {
       <blockquote>{claim.quote}</blockquote>
       <div className="claim-foot">
         {claim.raw_counterparty && <span>{`Named as “${claim.raw_counterparty}”`}</span>}
-        {claim.exposure && <span>{`Exposure: ${claim.exposure}`}</span>}{check}
+        {claim.exposure && <span>{`Exposure ${claim.exposure}`}</span>}{check}
         {doc.accession && <span>{doc.accession}</span>}
         {href && <a href={href} title={title} target="_blank" rel="noopener noreferrer"
           className={claim.fragment && !claim.located ? "unchecked" : undefined}>{label}</a>}</div>
@@ -180,9 +174,9 @@ function ClaimCard({ viewer, id }: { viewer: Viewer; id: number }) {
 function EdgePanel({ viewer, edge }: { viewer: Viewer; edge: RangedEdge }) {
   const { data, claimTime } = viewer;
   const caveats: Record<string, string> = {
-    stale: `Not confirmed by a filing in the ${data.stale_after_days} days before this cutoff, so it may have lapsed unreported.`,
-    ended: "Ended by a termination claim; read its quote before trusting it.",
-    conflicted: "A negation and a present-tense confirmation are both visible at this cutoff.",
+    stale: `No filing confirmed this link in the ${data.stale_after_days} days before this date. It may have ended without being reported.`,
+    ended: "A filing says this link ended. Check the quote for context.",
+    conflicted: "The filings contain both a current confirmation and a denial.",
   };
   const directed = DIRECTED.has(edge.type);
   const newestFirst = (ids: number[]) => [...ids].sort((x, y) => (claimTime.get(y) || 0) - (claimTime.get(x) || 0) || x - y);
@@ -200,13 +194,14 @@ function EdgePanel({ viewer, edge }: { viewer: Viewer; edge: RangedEdge }) {
       <div className="note-heading">
         <h1><span>{source}</span><span className="arrow">{directed ? "→" : "↔"}</span><span>{target}</span></h1>
         <p>{edge.type === "supplies_to" ? `${source} supplies ${target}.`
-          : edge.type === "owns" ? `${source} owns ${target}, by an Exhibit 21 list.`
-          : `${TYPE_LABEL[edge.type] || edge.type}, as named in prose: this describes the industry, not the supply chain.`}</p>
+          : edge.type === "owns" ? `${source} lists ${target} as a subsidiary in Exhibit 21.`
+          : edge.type === "competes_with" ? `${source} names ${target} as a competitor. This is not a supply link.`
+          : `${source} names ${target} as a partner. This is not a supply link.`}</p>
       </div>
       <div className="note-body">
         {caveats[edge.status] && <p className="caveat">{caveats[edge.status]}</p>}
         <dl className="facts">{facts.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>
-        {ranged && <p className="provenance">{`Status and counts are as knowable at ${cutoff}, from every filing to then.`}</p>}
+        {ranged && <p className="provenance">{`Shown as at ${cutoff}, using filings available by then.`}</p>}
         <h2>Evidence<small>{ranged ? `${claims.length} filed in ${viewer.rangeLabel()}` : `${claims.length} visible at ${cutoff}`}</small></h2>
         {claims.map((id) => <ClaimCard key={id} viewer={viewer} id={id} />)}
         {earlier.length > 0 && <details className="earlier">
@@ -254,13 +249,19 @@ export function Inspector({ viewer, collapsed, onCollapsedChange }: {
       <div id="panel" className="panel">
         {/* Rebuilt only when the item shown or the scene changes, so a search or play keeps an open <details> and the scroll. */}
         <Fragment key={`${keyOf(active)}@${version}`}>
-          {!active ? <Guide viewer={viewer} /> : active.kind === "node" ? <NodePanel viewer={viewer} node={active.data} />
+          {!active ? <Guide /> : active.kind === "node" ? <NodePanel viewer={viewer} node={active.data} />
             : <EdgePanel viewer={viewer} edge={active.data} />}
         </Fragment>
       </div>
       <footer className="stats" id="stats">
-        <span><b>{String(scene.nodes.length)}</b>{" companies"}</span><span><b>{String(scene.edges.length)}</b>{" links"}</span>
-        <span><b>{String(shownClaims)}</b>{" claims"}</span><span>{viewer.snapshot().communities_by.split(" ")[0]}</span>
+        <details className="graph-summary">
+          <summary><span>Graph summary</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg></summary>
+          <div className="stats-grid">
+            <span><b>{String(scene.nodes.length)}</b><small>Companies</small></span>
+            <span><b>{String(scene.edges.length)}</b><small>Links</small></span>
+            <span><b>{String(shownClaims)}</b><small>Filing statements</small></span>
+          </div>
+        </details>
       </footer>
     </aside>
   );
