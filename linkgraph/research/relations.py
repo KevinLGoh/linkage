@@ -45,11 +45,13 @@ SHUFFLE_ATTEMPTS = 100
 
 @dataclass(frozen=True)
 class Study:
-    """The inputs every experiment shares. `conventional` holds E2's links and `extracted` E3's."""
+    """The inputs every experiment shares. `conventional` holds E2's links and `extracted` E3's. `semantic` names the
+    semantic check run to filter by where a store holds several (`links_as_of`)."""
     panel: Panel
     securities: SecurityMap
     conventional: Store | None = None
     extracted: Store | None = None
+    semantic: str | None = None
 
 
 class Edge(NamedTuple):
@@ -100,7 +102,7 @@ def resolved_parameter(ablation: str, parameter: float | None) -> float | None:
 
 def store_edges(panel: Panel, stores: Sequence[Store], securities: SecurityMap, formation: int, *,
                 cutoff: datetime | None = None, weight: LinkWeight | None = None,
-                statuses: Sequence[str] = LINK_STATUSES) -> tuple[Edge, ...]:
+                statuses: Sequence[str] = LINK_STATUSES, semantic: str | None = None) -> tuple[Edge, ...]:
     """The `supplies_to` links of each store at the cutoff (the formation's, unless an earlier one is given) as panel
     columns, store by store in link order. A link the weight gives None, or whose ends have no distinct securities in
     the panel on the formation date, is left out.
@@ -112,7 +114,8 @@ def store_edges(panel: Panel, stores: Sequence[Store], securities: SecurityMap, 
     column = {security: j for j, security in enumerate(panel.securities)}
     found = []
     for store in stores:
-        for link in links_as_of(store, cutoff or formation_cutoff(day), types=("supplies_to",), statuses=statuses):
+        for link in links_as_of(store, cutoff or formation_cutoff(day), types=("supplies_to",), statuses=statuses,
+                                semantic=semantic):
             value = 1.0 if weight is None else weight(link)
             if value is None:
                 continue
@@ -273,7 +276,8 @@ def neighbour_signals(study: Study, experiment: str, formation: int, *, lookback
     if experiment == "E1" or ablation == "industry_edges":
         edges = industry_edges(panel, formation)
     else:
-        edges = store_edges(panel, stores, study.securities, formation, cutoff=cutoff, weight=weight, statuses=statuses)
+        edges = store_edges(panel, stores, study.securities, formation, cutoff=cutoff, weight=weight, statuses=statuses,
+                            semantic=study.semantic)
     dropped = 0
     if ablation == "no_edges":
         edges = ()

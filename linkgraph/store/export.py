@@ -1,15 +1,15 @@
 """Export the graph as knowable at a cutoff to GEXF 1.3, for Gephi.
 
     python -m linkgraph.store.export [--db PATH] --cutoff YYYY-MM-DD [--out FILE.gexf] [--include-owns] [--include-prose-roles]
-                                     [--communities auto|leiden|louvain] [--whole-graph] [--semantic [MODEL]]
+                                     [--communities auto|leiden|louvain] [--whole-graph] [--semantic [MODEL] | --no-semantic]
 
 Edges are the store's `snapshot(cutoff)`, so a later filing cannot change an earlier view. A relationship with only
 negating evidence, or only proposals, is left out. `owns` edges are left out unless asked for: the 2,500 Exhibit 21
 subsidiaries swamp the customer and supplier links. Communities are found on the active and stale customer and supplier
 links alone, whatever else is exported, by Leiden when igraph and leidenalg are installed, else by deterministic Louvain
 (`communities.supply_communities`), on the 2-core unless `--whole-graph` is given; the method is printed and written
-into the file's description. With
-`--semantic`, an assertion the stored semantic check denies (wrong counterparty, wrong role, not stated) is left out
+into the file's description. Unless
+`--no-semantic` is given, an assertion the stored semantic check denies (`temporal.DENYING_REASONS`) is left out
 before any state is derived, so statuses and evidence counts agree with the edges shown; unchecked assertions, those
 judged wrong only in status and Exhibit 21 lines stay."""
 
@@ -24,11 +24,12 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
+from ..core.errors import LinkgraphError
 from . import master as company_master
 from .communities import supply_communities
 from .load import DEFAULT_DB
 from .master import STATE_SUFFIX, Master
-from .temporal import Semantic, Store, semantic_runs
+from .temporal import Semantic, Store, chosen_run
 
 GEXF_NS = "http://gexf.net/1.3"
 
@@ -181,19 +182,25 @@ def export(store: Store, cutoff: datetime, out: Path, include_owns: bool = False
     return links, names, community, found_by
 
 
-def chosen_semantic(store: Store, wanted: str | None) -> Semantic:
-    """The stored semantic check run to filter by: the only one, or the only one matching `wanted`, a model or
-    `model@prompt_version`.
+def add_semantic_options(parser: argparse.ArgumentParser) -> None:
+    """The filter is on unless --no-semantic turns it off."""
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--semantic", nargs="?", const="", default="", metavar="MODEL",
+                       help="the stored semantic check run whose denied links are hidden, by its MODEL or MODEL@PROMPT; "
+                            "needed only if the graph stores several")
+    group.add_argument("--no-semantic", dest="semantic", action="store_const", const=None,
+                       help="show every link, those the semantic check denies included")
+
+
+def chosen_semantic(store: Store, wanted: str | None) -> Semantic | None:
+    """`chosen_run` for a command line.
 
     Raises:
         SystemExit: no run, or more than one, matches."""
-    model, _, prompt = (wanted or "").partition("@")
-    runs = [run for run in semantic_runs(store.db) if model in ("", run[0]) and prompt in ("", run[1])]
-    if len(runs) != 1:
-        stored = ", ".join(f"{m}@{p}" for m, p in semantic_runs(store.db)) or "none"
-        raise SystemExit(f"--semantic needs exactly one stored run{' matching ' + wanted if wanted else ''}; the graph stores: "
-                         f"{stored}. Name one as MODEL@PROMPT, or load the graph with load.py --verdicts")
-    return runs[0]
+    try:
+        return chosen_run(store.db, wanted)
+    except LinkgraphError as error:
+        raise SystemExit(f"{error}; --no-semantic shows every link unfiltered") from None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -207,18 +214,17 @@ def main(argv: list[str] | None = None) -> int:
                         help="auto: Leiden when igraph and leidenalg are installed, else Louvain (default: %(default)s)")
     parser.add_argument("--whole-graph", action="store_true",
                         help="find communities on the whole present supply graph, not on its 2-core with leaves attached after")
-    parser.add_argument("--semantic", nargs="?", const="", metavar="MODEL",
-                        help="hide links the stored semantic check denies; name its MODEL or MODEL@PROMPT if the graph stores several runs")
+    add_semantic_options(parser)
     args = parser.parse_args(argv)
     if not args.db.exists():
         print(f"{args.db} not found; build it with python -m linkgraph.store.load", file=sys.stderr)
         return 1
     cutoff = parse_cutoff(args.cutoff)
-    suffix = ("_owns" if args.include_owns else "") + ("_prose" if args.include_prose_roles else "") \
-        + ("_semantic" if args.semantic is not None else "")
-    out = args.out or args.db.parent / f"semis_{args.cutoff[:10]}{suffix}.gexf"
     store = Store(str(args.db))
     semantic = chosen_semantic(store, args.semantic) if args.semantic is not None else None
+    suffix = ("_owns" if args.include_owns else "") + ("_prose" if args.include_prose_roles else "") \
+        + ("_semantic" if semantic else "")
+    out = args.out or args.db.parent / f"semis_{args.cutoff[:10]}{suffix}.gexf"
     industry = industries(company_master.load(), company_master.submission_histories(), cutoff)
     links, names, community, found_by = export(store, cutoff, out, args.include_owns, args.include_prose_roles,
                                                args.communities, semantic, industry, not args.whole_graph)
