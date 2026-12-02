@@ -13,9 +13,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // Every community value comes from the snapshot; the page only looks them up by colour and names their members.
 const groupOf = (snap: Snapshot, colour: number | null) => (snap.communities || []).find((group) => group.colour === colour);
 const labelIn = (snap: Snapshot, id: string) => snap.nodes.find((node) => node.id === id)?.label || id.split(":").slice(1).join(":");
-// The lead member comes first: in a one-industry corpus the commonest industry rarely tells communities apart.
-export const groupTitle = (snap: Snapshot, group: Community) =>
-  [labelIn(snap, group.central[0]), group.industries.length ? group.industries[0][0] : null].filter(Boolean).join(" · ");
+export const groupTitle = (snap: Snapshot, group: Community) => labelIn(snap, group.central[0]);
 
 function Guide() {
   const cards = [
