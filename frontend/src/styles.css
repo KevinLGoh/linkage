@@ -124,6 +124,7 @@ kbd { color: var(--dim); border: 1px solid var(--border); border-radius: 4px; pa
 .graph-toolbar svg { width: 15px; fill: none; stroke: currentColor; stroke-width: 1.3; }
 
 .legend { position: absolute; z-index: 3; top: 82px; right: 22px; color: var(--dim); font-size: 10.5px; }
+.legend[open] { z-index: 6; }
 .legend > summary { width: max-content; height: 30px; margin-left: auto; padding: 0 8px; display: flex; align-items: center; border: 1px solid var(--border); border-radius: calc(var(--radius) - 2px); background: var(--popover); color: var(--muted-foreground); font-size: 11px; backdrop-filter: blur(12px); cursor: pointer; list-style: none; }
 .legend > summary::-webkit-details-marker { display: none; }
 .legend > summary::before { content: ""; width: 9px; height: 5px; margin-right: 5px; border-radius: 2px; background: var(--primary); }
