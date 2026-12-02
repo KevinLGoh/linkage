@@ -289,7 +289,9 @@ class CommandTest(Built):
             self.store.db.backup(on_disk)
             on_disk.close()
             with redirect_stdout(io.StringIO()) as printed, mock.patch("linkgraph.store.view.BUILT", TEMPLATE):
-                self.assertEqual(main(["--db", str(db), "--communities", "louvain", "--manifest"]), 0)
+                with self.assertRaises(SystemExit):      # passage links and no semantic check
+                    main(["--db", str(db), "--communities", "louvain", "--manifest"])
+                self.assertEqual(main(["--db", str(db), "--communities", "louvain", "--no-semantic", "--manifest"]), 0)
             out = Path(folder) / "graph_view.html"
             self.assertTrue(out.exists())
             self.assertIn("2017-01-01: 4 nodes, 3 edges", printed.getvalue())

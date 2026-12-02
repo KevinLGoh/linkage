@@ -8,15 +8,17 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from datetime import datetime, timezone
+from importlib.util import find_spec
 from pathlib import Path
 from types import SimpleNamespace
 
 from linkgraph.annotation import corpus_links, runbook, verify_corpus
+from linkgraph.core.errors import LinkgraphError
 from linkgraph.store import Store
 from linkgraph.store.export import chosen_semantic, edges
 from linkgraph.store.load import load, read_verdicts, semantic_outcome
 from linkgraph.store.load import main as load_main
-from linkgraph.store.temporal import semantic_runs
+from linkgraph.store.temporal import CheckOutcome, Provenance, chosen_run, semantic_runs
 from tests.test_store_load import INGESTED, link
 
 CUTOFF = datetime(2025, 1, 1, tzinfo=timezone.utc)
@@ -145,8 +147,32 @@ class StoredTest(unittest.TestCase):
             chosen_semantic(store, "test-model@verify_v2")
         with self.assertRaises(ValueError):
             store.snapshot(CUTOFF, ("other-model", "verify_v1"))
-        with self.assertRaises(SystemExit):
-            chosen_semantic(Store(), None)
+        self.assertIsNone(chosen_semantic(Store(), None), "a graph with nothing to check has nothing to filter")
+
+    @unittest.skipIf(find_spec("numpy") is None, "needs numpy")
+    def test_research_reads_only_links_the_check_does_not_deny(self):
+        from linkgraph.research.contracts import links_as_of
+        store = self.build({0: verdict("supported"), 1: verdict("wrong_counterparty"), 2: verdict("not_stated")})
+        self.assertEqual({link.target: link.evidence_count for link in links_as_of(store, CUTOFF)},
+                         {"name:dell": 1, "name:apple": 1})
+
+    def test_a_graph_with_unchecked_passage_links_is_refused(self):
+        store = Store()
+        store.document("d", CUTOFF, CUTOFF, CUTOFF, False)
+        store.assert_(store.relationship("name:a", "name:b", "supplies_to"), "d", "asserts", "q",
+                      provenance=Provenance(method="text", source_status="current"))
+        with self.assertRaises(LinkgraphError):
+            chosen_run(store.db)
+        with self.assertRaisesRegex(SystemExit, "--no-semantic"):
+            chosen_semantic(store, None)
+
+    def test_several_runs_need_one_named(self):
+        store = self.build({0: verdict("supported"), 1: verdict("wrong_counterparty"), 2: verdict("not_stated")})
+        store.record_check_outcomes([CheckOutcome(1, "semantic", "code-ec04f5aff621", "pass", ("verdict supported",),
+                                                  model="other", prompt_version="p", checked_at="2026-11-28T00:00:00+00:00")])
+        with self.assertRaises(LinkgraphError):
+            chosen_run(store.db)
+        self.assertEqual(chosen_run(store.db, "test-model@verify_v1"), RUN)
 
 
 class ReadVerdictsTest(unittest.TestCase):

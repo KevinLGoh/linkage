@@ -20,9 +20,9 @@ of its own, and it fetches filings, so only with SEC_USER_AGENT. Once eval_sheet
 relations_recall.csv are in labels/, the arms run on them too, so up to twenty-one times; the recall sheet holds whole
 filings, some 4,500 rows in its dry run.
 
-The all-years graph goes to graph/semis_all.sqlite and graph/semis_all_<cutoff>.gexf, beside the sampled corpus's graph.
-Every build loads each complete verify_corpus run of the links as they are, and with exactly one also writes
-graph/semis_all_<cutoff>_semantic.gexf, without the links that run denies."""
+The all-years graph goes to graph/semis_all.sqlite and graph/semis_all_<cutoff>_semantic.gexf, beside the sampled corpus's graph.
+Every build loads each complete verify_corpus run of the links as they are. The view leaves out the links that run
+denies, so it is written only with exactly one run; without one, the build warns and leaves any earlier view as it is."""
 
 from __future__ import annotations
 
@@ -236,7 +236,7 @@ class Runbook:
         self.command(CORPUS, "--manifest", ALL_MANIFEST_NAME, "--links", ALL_LINKS, outputs=(ANNOTATION / ALL_LINKS,))
         self.command(CORPUS, "--links", ALL_LINKS, "--summary")
         self.build_graph()
-        self.next_steps.append(f"Open {GRAPH}/semis_all_*.gexf in Gephi. The prototype registrants, now fetched, are the "
+        self.next_steps.append(f"Open {GRAPH}/semis_all_*_semantic.gexf in Gephi, once written. The prototype registrants, now fetched, are the "
                                "source for a fresh holdout (FEASIBILITY.md, section 6).")
 
     def check_patterns(self) -> None:
@@ -334,15 +334,16 @@ class Runbook:
         verdicts = self.verdicts()
         self.command(LOAD, "--db", DB, "--links", ANNOTATION / ALL_LINKS, "--manifest", ANNOTATION / ALL_MANIFEST_NAME,
                      "--replace", *(["--verdicts", *verdicts] if verdicts else []), outputs=(DB,))
-        for cutoff in cutoffs(*filing_years(self.root / ANNOTATION / ALL_MANIFEST_NAME)):
-            out = GRAPH / f"semis_all_{cutoff}.gexf"
-            self.command(EXPORT, "--db", DB, "--cutoff", cutoff, "--out", out, outputs=(out,))
-            # With one run there is one reading to show; with several, which to filter by is the owner's choice.
-            if len(verdicts) == 1:
-                checked = GRAPH / f"semis_all_{cutoff}_semantic.gexf"
-                self.command(EXPORT, "--db", DB, "--cutoff", cutoff, "--out", checked, "--semantic", outputs=(checked,))
-        if len(verdicts) > 1:
-            self.next_steps.append(f"{DB} holds {len(verdicts)} semantic check runs; export one with --semantic MODEL.")
+        # A dry run prints the whole chain, and by its last build verify_corpus has judged the links.
+        if len(verdicts) == 1 or self.dry_run:
+            for cutoff in cutoffs(*filing_years(self.root / ANNOTATION / ALL_MANIFEST_NAME)):
+                out = GRAPH / f"semis_all_{cutoff}_semantic.gexf"
+                self.command(EXPORT, "--db", DB, "--cutoff", cutoff, "--out", out, outputs=(out,))
+        elif verdicts:
+            self.next_steps.append(f"{DB} holds {len(verdicts)} semantic check runs, so no view was written; export one with "
+                                   "--semantic MODEL@PROMPT.")
+        else:
+            self.warnings.append(f"graph: no complete semantic check of {ALL_LINKS}, so no view was written; run the models stage")
 
     @property
     def spend(self) -> list[str]:

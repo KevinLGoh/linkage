@@ -1,6 +1,7 @@
 """The owner's runbook, with every command stood in for by a fake runner in a temporary project root. Offline."""
 
 import contextlib
+import hashlib
 import io
 import json
 import sys
@@ -20,13 +21,15 @@ MODEL = ["--model", "openrouter:test/model", "--budget", "1", "--price-as", "cla
 PRICED_MODEL = ["--model", "claude-haiku-5-5", "--budget", "1"]
 ROW = {"key": "lattice", "role": "designer", "identifier": "LSCC", "cik": "0000855658", "edgar_name": "LATTICE SEMICONDUCTOR CORP",
        "name_matches": True, "ten_k_count": 30, "first_year": 1995, "last_year": 2025, "html_ten_ks": 25, "foreign_forms": []}
-GRAPH = [LOAD] + [EXPORT] * 3
+GRAPH = [LOAD]            # no view until the links have a semantic check
+VIEWS = [EXPORT] * 3
 SEC = [FETCH] * 5 + [LEGAL_FORMS, PLACES, XBRL_MEMBERS, PATTERNS] + [CORPUS] * 2 + GRAPH
 RESOLVE_STAGE = [RESOLVE, SUCCESSIONS, RESOLVE] + GRAPH
 ARMS = [HYBRID, LLM_ARM, VERIFY] * 3 + [COMPARE]
 # The production chain under a model priced through --price-as, which successions cannot take.
-CHAIN = [XBRL_MEMBERS, EX21_JUDGE, MODEL_ARM] + [CORPUS] * 3 + [RESOLVE_JUDGE, RESOLVE, VERIFY_CORPUS] + GRAPH
+CHAIN = [XBRL_MEMBERS, EX21_JUDGE, MODEL_ARM] + [CORPUS] * 3 + [RESOLVE_JUDGE, RESOLVE, VERIFY_CORPUS] + GRAPH + VIEWS
 ORDER = SEC + RESOLVE_STAGE + ARMS + CHAIN
+DRY_ORDER = SEC + VIEWS + RESOLVE_STAGE + VIEWS + ARMS + CHAIN
 
 
 def spent(argv):
@@ -46,6 +49,11 @@ class FakeRunner:
         self.root, self.survey, self.fail, self.silent, self.printed = root, survey, set(fail), set(silent), printed or {}
         self.written = written or {}
         self.calls = []
+
+    def write_verdicts(self, name="m"):
+        links = self.root / runbook.ANNOTATION / runbook.ALL_LINKS
+        self.write(links.with_name(f"{links.stem}.verdicts.{name}.json"), json.dumps(
+            {"links_sha256": hashlib.sha256(links.read_bytes()).hexdigest(), "complete": True}))
 
     def write(self, path, text="x"):
         path = self.root / path
@@ -71,6 +79,8 @@ class FakeRunner:
             self.write(runbook.ANNOTATION / runbook.ALL_MANIFEST_NAME, json.dumps({"slots": {}}))
         elif module == CORPUS and "--summary" not in args:
             self.write(runbook.ANNOTATION / (flag(args, "--links") if "--links" in args else runbook.LINKS))
+        elif module == VERIFY_CORPUS:
+            self.write_verdicts()
         elif module == LOAD:
             self.write(flag(args, "--db"))
         elif module in (EXPORT, COMPARE):
@@ -112,11 +122,11 @@ class RunbookTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(fake.calls, [])
         commands = [line[2:].split() for line in out.splitlines() if line.startswith("$ ")]
-        self.assertEqual([c[2] for c in commands], ORDER)
+        self.assertEqual([c[2] for c in commands], DRY_ORDER)
         self.assertEqual(commands[0][3:], ["--survey", "--set", "prototype"])
-        self.assertEqual(commands[ORDER.index(XBRL_MEMBERS)][3:], ["--fetch"])
+        self.assertEqual(commands[DRY_ORDER.index(XBRL_MEMBERS)][3:], ["--fetch"])
         for paid in (XBRL_MEMBERS, EX21_JUDGE, MODEL_ARM, RESOLVE_JUDGE, VERIFY_CORPUS):
-            self.assertEqual(commands[len(ORDER) - 1 - ORDER[::-1].index(paid)][-6:], spent(MODEL))
+            self.assertEqual(commands[len(DRY_ORDER) - 1 - DRY_ORDER[::-1].index(paid)][-6:], spent(MODEL))
         self.assertIn("up to 15 times --budget", out)
         self.assertFalse(any(self.root.iterdir()))
 
@@ -243,10 +253,26 @@ class RunbookTest(unittest.TestCase):
                                                   "a_2030": {"status": "ok", "filing_date": "2030-02-01"}}}))
         (manifest.parent / runbook.ALL_LINKS).write_text("{}")
         fake = FakeRunner(self.root)
+        fake.write_verdicts()
         code, out = self.run_book(["resolve"], fake)
         self.assertEqual(code, 0, out)
+        self.assertTrue(all(flag(args, "--out").endswith("_semantic.gexf") for module, args in fake.calls if module == EXPORT))
         self.assertEqual([flag(args, "--cutoff") for module, args in fake.calls if module == EXPORT],
                          ["2015-01-01", "2020-01-01", "2025-01-01", "2030-01-01"])
+
+    def test_no_view_is_written_without_exactly_one_semantic_check(self):
+        links = self.root / runbook.ANNOTATION / runbook.ALL_LINKS
+        links.parent.mkdir(parents=True)
+        links.write_text("{}")
+        for names, said in (((), "no complete semantic check"), (("a", "b"), "--semantic MODEL@PROMPT")):
+            fake = FakeRunner(self.root)
+            for name in names:
+                fake.write_verdicts(name)
+            code, out = self.run_book(["resolve"], fake)
+            with self.subTest(names=names):
+                self.assertEqual(code, 0, out)
+                self.assertNotIn(EXPORT, fake.modules())
+                self.assertIn(said, out)
 
     def test_models_refuses_to_start_without_a_model_and_budget(self):
         for argv in (["models"], ["models", "--model", "m"], ["models", "--budget", "1"], ["all", "--budget", "1"],

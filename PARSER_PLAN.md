@@ -122,7 +122,7 @@ The rebuild of the 741 filings, under new names beside the old files (the export
 
     LINKGRAPH_HINTS_CACHE=1 python -m linkgraph.annotation.corpus_links --manifest semis_all_manifest.json --links semis_all_links_source_index_v2.json
     python -m linkgraph.store.load --db linkgraph/annotation/graph/semis_all_source_index_v2.sqlite --links linkgraph/annotation/semis_all_links_source_index_v2.json --manifest linkgraph/annotation/semis_all_manifest.json
-    python -m linkgraph.store.export --db linkgraph/annotation/graph/semis_all_source_index_v2.sqlite --cutoff 2025-01-01 --out linkgraph/annotation/graph/semis_all_source_index_v2_2025-01-01.gexf
+    python -m linkgraph.store.export --db linkgraph/annotation/graph/semis_all_source_index_v2.sqlite --cutoff 2025-01-01 --out linkgraph/annotation/graph/semis_all_source_index_v2_2025-01-01.gexf --no-semantic
     python -m linkgraph.checks.graph_checks --db linkgraph/annotation/graph/semis_all_source_index_v2.sqlite --write
 
 `annotation/runbook.py` is not the way to do it: its names are `semis_all_links.json` and `graph/semis_all.sqlite`, which it writes over. `score_recall.py` and `eval_sheets.py` hold the Gate 1 sheets to `semis_all_links.json` by its hash, so the rebuilt files cannot take those names without ending that freeze. Whether they do is the owner's.

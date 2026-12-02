@@ -31,7 +31,7 @@ from ..reference.names import legal_form, same_firm, words
 from .master import MANIFEST_NAMES, STATE_SUFFIX, STILL_FILING_WITHIN, SUBMISSIONS, registrant_names
 from ..extract import llm_arm, verify
 from .fragments import document_text
-from .temporal import CheckOutcome, Extraction, Provenance, Store, Unnamed, _iso, available_from_acceptance
+from .temporal import SEMANTIC_SOURCES, CheckOutcome, Extraction, Provenance, Store, Unnamed, _iso, available_from_acceptance
 
 ANNOTATION = Path(__file__).resolve().parent.parent / "annotation"
 DEFAULT_DB = ANNOTATION / "graph" / "semis.sqlite"
@@ -233,7 +233,6 @@ def extraction_of(entry: Mapping[str, Any], at_load: Extraction) -> Extraction:
                       code_tag=found.get("code_tag"), recorded="extraction", links_sha256=at_load.links_sha256)
 
 
-SEMANTIC_SOURCES = ("llm", "text", "table")
 FAILED = "failed"                   # verify.py's mark for a claim without a valid verdict
 
 

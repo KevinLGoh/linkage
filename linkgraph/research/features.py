@@ -70,7 +70,7 @@ LinkWeight = Callable[[Link], "float | None"]
 
 def neighbour_signal(panel: Panel, store: Store, securities: SecurityMap, formation: int, *,
                      lookback: int = LOOKBACK_DAYS, adjust: str = "market", weight: LinkWeight | None = None,
-                     statuses: Sequence[str] = LINK_STATUSES) -> NeighbourSignal:
+                     statuses: Sequence[str] = LINK_STATUSES, semantic: str | None = None) -> NeighbourSignal:
     """S(i, t): the weighted mean of linked firms' lookback returns (`lookback_returns`), separately over a firm's
     customers and its suppliers. A `supplies_to` link makes its source a supplier of its target.
 
@@ -83,7 +83,7 @@ def neighbour_signal(panel: Panel, store: Store, securities: SecurityMap, format
         LinkgraphError: a weight is negative or not finite.
     """
     day = panel.dates[formation]
-    links = links_as_of(store, formation_cutoff(day), types=("supplies_to",), statuses=statuses)
+    links = links_as_of(store, formation_cutoff(day), types=("supplies_to",), statuses=statuses, semantic=semantic)
     returns = lookback_returns(panel, formation, lookback=lookback, adjust=adjust)
     column = {security: j for j, security in enumerate(panel.securities)}
     customers: dict[int, dict[int, float]] = {}

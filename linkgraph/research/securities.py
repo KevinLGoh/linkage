@@ -243,13 +243,14 @@ class Breadth:
 
 
 def registrant_breadth(store: Store, securities: RegistrantMap, corpus: Iterable[str],
-                       formations: Sequence[date]) -> list[Breadth]:
+                       formations: Sequence[date], semantic: str | None = None) -> list[Breadth]:
     """Breadth at each formation, from `links_as_of` at its `formation_cutoff`. `corpus` holds the corpus registrants'
     CIKs; a name node that resolves to one counts as that corpus registrant."""
     corpus_ids = {security_id(cik) for cik in corpus}
     out = []
     for day in formations:
-        links = links_as_of(store, formation_cutoff(day), types=("supplies_to",), statuses=LINK_STATUSES)
+        links = links_as_of(store, formation_cutoff(day), types=("supplies_to",), statuses=LINK_STATUSES,
+                            semantic=semantic)
         linked, joined = set(), 0
         for link in links:
             ends = securities.security_of(link.source, day), securities.security_of(link.target, day)
@@ -273,6 +274,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, help="write every count as JSON here; nothing is written without it")
     parser.add_argument("--ciks-out", type=Path, help="write every registrant a node maps to on some formation, one a line, "
                         "as lse_prices and shares read them")
+    parser.add_argument("--semantic", metavar="MODEL", help="the semantic check run to filter by, as MODEL or MODEL@PROMPT; needed only "
+                        "if the graph stores several")
     args = parser.parse_args(argv)
     store = open_graph(args.db)
     nodes = name_nodes(store)
@@ -283,7 +286,7 @@ def main(argv: list[str] | None = None) -> int:
     mentions = resolved_mentions(nodes)
     variants = {"default": RegistrantMap(business, mentions, lives),
                 "judged wrong removed": RegistrantMap(business, mentions, lives, judged_wrong())}
-    breadth = {name: registrant_breadth(store, securities, corpus, formations) for name, securities in variants.items()}
+    breadth = {name: registrant_breadth(store, securities, corpus, formations, args.semantic) for name, securities in variants.items()}
 
     default = variants["default"]
     supplying = {n for row in store.db.execute("SELECT source, target FROM relationships WHERE type = 'supplies_to'")

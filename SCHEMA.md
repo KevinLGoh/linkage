@@ -11,7 +11,7 @@ schema and queries, `load.py` fills it from the semiconductor corpus, `export.py
 python -m linkgraph.store.load [--replace]                     # semis_links.json → annotation/graph/semis.sqlite
 python -m linkgraph.store.load --db linkgraph/annotation/graph/semis_all.sqlite --links linkgraph/annotation/semis_all_links.json \
     --manifest linkgraph/annotation/semis_all_manifest.json --replace     # the all-years graph, kept apart
-python -m linkgraph.store.export --cutoff 2020-01-01 [--include-owns] [--include-prose-roles] [--communities auto|leiden|louvain] [--whole-graph]
+python -m linkgraph.store.export --cutoff 2020-01-01 [--include-owns] [--include-prose-roles] [--communities auto|leiden|louvain] [--whole-graph] [--semantic [MODEL] | --no-semantic]
 python -m linkgraph.checks.graph_checks --db GRAPH [--write]    # checks 3 and 4 on every assertion; --write stores them
 ```
 
@@ -35,9 +35,8 @@ Times are ISO 8601 text in UTC, to the second. Indexes: `assertions(relationship
 
 The last four tables are not in `SCHEMA`, so a graph built before them lacks them and needs no rebuild. A writer
 creates them when it first writes (`CHECK_TABLES` and `EXTRACTION_TABLES`, `CREATE ... IF NOT EXISTS`); opening a graph
-creates nothing. Every reader takes an absent table as nothing stored, never as an error. By default no query of state,
-snapshot, export or `research/contracts.py` reads them, so storing an outcome hides no link. Only `snapshot(cutoff,
-semantic=...)`, which `export --semantic` and `view --semantic` call, reads one: see Check outcomes.
+creates nothing. Every reader takes an absent table as nothing stored, never as an error. `state()` and `snapshot()` read one only
+when given `semantic=...`. The export, the view and `research/contracts.py` give it by default: see Check outcomes.
 
 Provenance is a set of nullable columns on `assertions`, not a child table. It is one-to-one with the assertion, so the
 assertion's write-once triggers cover it, and no claim can exist with half its provenance written. `state()` reads only
@@ -171,12 +170,15 @@ outcomes in `check_outcomes`, one row per assertion and check.
   adds rows beside the old ones and replaces none.
 - **Point in time through the assertion.** `read_check_outcomes(db, cutoff, assertion_id=... | relationship_id=...)` returns
   an outcome only when its assertion's document was available by the cutoff. `checked_at` is not filtered on.
-- **Stored, gating only on request.** By default nothing reads the table to drop, hide or weigh a link. `snapshot(cutoff,
+- **The semantic check gates by default; the others gate nothing.** `snapshot(cutoff,
   semantic=(model, prompt_version))` leaves out, before deriving any state, each assertion whose semantic outcome of that
   run gives `verdict wrong_counterparty`, `verdict wrong_role` or `verdict not_stated`, or from `verify_v4` on a
   counterparty of `kind not_a_company` or `kind unnamed_company`, or that was asked and never given a valid verdict
   (`verdict failed`) (`DENYING_REASONS`), so statuses and evidence counts agree with the edges shown. An assertion the
-  check does not cover (an XBRL link, `no_passage`), one judged wrong only in its status, and an Exhibit 21 line stay. A run the graph does not store is an error. `research/contracts.py` never filters.
+  check does not cover (an XBRL link, `no_passage`), one judged wrong only in its status, and an Exhibit 21 line stay. A run the graph does not store is an error. `export`, `view` and `research/contracts.py` filter by the
+  graph's only run (`chosen_run`), or the one named (`--semantic MODEL@PROMPT`, `Study.semantic`); no run or several is an error. A
+  graph with no run and no text, table or model link has nothing to filter. Only `export` and `view` can show every
+  link, with `--no-semantic`.
 - **Semantic outcomes come with the load.** `annotation/verify_corpus.py` runs `extract/verify.py` on every text and table
   link of a links file, reading the passage text `corpus_links` saved beside the links (`passages`, keyed
   `<method>:<narrative_id>`), and writes `<links stem>.verdicts.<model>.<prompt version>.json`. `load.py --verdicts` stores each run under
@@ -352,7 +354,7 @@ that can be dragged and zoomed, a side panel that previews on hover and pins on 
 slider over filing years, with a Single year or Year range switch, a label that takes typed years, a play button and the arrow keys.
 
 ```bash
-python3 -m linkgraph.store.view --db linkgraph/annotation/graph/semis_all.sqlite
+python3 -m linkgraph.store.view --db linkgraph/annotation/graph/semis.sqlite
 ```
 
 | Part | What it shows |

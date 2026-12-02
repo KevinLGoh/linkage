@@ -13,7 +13,7 @@ from typing import Iterable, Protocol, Sequence
 import numpy as np
 
 from ..core.errors import LinkgraphError
-from ..store.temporal import Store
+from ..store.temporal import Store, chosen_run
 
 LINK_STATUSES = ("active", "stale")     # RESEARCH.md, Links used: active or stale, not ended
 INDUSTRY_UNKNOWN = -1
@@ -33,16 +33,20 @@ class Link:
 
 
 def links_as_of(store: Store, cutoff: datetime, *, types: Sequence[str] = ("supplies_to",),
-                statuses: Sequence[str] = LINK_STATUSES) -> tuple[Link, ...]:
+                statuses: Sequence[str] = LINK_STATUSES, semantic: str | None = None) -> tuple[Link, ...]:
     """The links of `types` whose status at `cutoff` is one of `statuses`, from documents available by then and no later.
 
-    This is the only way research code reads the graph. `cutoff` must carry a time zone; the store refuses one that
-    does not."""
+    This is the only way research code reads the graph, and links the stored semantic check denies are always left out.
+    `semantic` names the run, as MODEL or MODEL@PROMPT, and is needed only if the graph stores several. `cutoff` must
+    carry a time zone; the store refuses one that does not.
+
+    Raises:
+        LinkgraphError: the graph holds links the check covers, but no stored run, or more than one, matches."""
     wanted = set(types)
     ends = {row["id"]: (row["source"], row["target"], row["type"])
             for row in store.db.execute("SELECT id, source, target, type FROM relationships")}
     links = []
-    for state in store.snapshot(cutoff):
+    for state in store.snapshot(cutoff, chosen_run(store.db, semantic)):
         source, target, kind = ends[state.relationship_id]
         if kind in wanted and state.status in statuses:
             links.append(Link(state.relationship_id, source, target, kind, state.status, state.last_confirmed_at,

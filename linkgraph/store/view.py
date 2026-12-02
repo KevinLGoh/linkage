@@ -3,7 +3,7 @@ slider, and for every link the quoted evidence visible at the chosen cutoff.
 
     python -m linkgraph.store.view [--db PATH] [--out FILE.html] [--cutoffs YYYY-MM-DD ...] [--include-owns]
                                    [--communities auto|leiden|louvain] [--whole-graph] [--manifest FILE.json ...] [--jobs N]
-                                   [--semantic [MODEL]]
+                                   [--semantic [MODEL] | --no-semantic]
 
 Without `--cutoffs`, the cutoffs are 1 January of every year from the year the first filing became available to the year
 after the last. The first sees nothing and the last sees every filing, so a year range from the first to the last spans
@@ -16,8 +16,8 @@ overlap, so a colour follows a community through time without using later data, 
 ones its members came from. Each is described by its filers' SEC industries, its most connected members and its central
 links. Each claim links to its own document on sec.gov with a text
 fragment that opens the filing at its quote (`fragments.py`), checked against the saved copy named in the manifests; the
-filings are read in `--jobs` processes. `--semantic` leaves out the assertions the stored semantic check denies, as in
-the Gephi export. The page's data and behaviour load nothing from the network;
+filings are read in `--jobs` processes. The assertions the stored semantic check denies are left out, as in the Gephi
+export, unless `--no-semantic` is given. The page's data and behaviour load nothing from the network;
 its display headings use Saira from Google Fonts when available and otherwise fall back to the system sans serif.
 
 The page itself is a React app in `frontend/`, built once to a single HTML file with `npm install && npm run build`
@@ -38,7 +38,7 @@ from typing import Any, Callable, Iterable, Mapping
 from . import fragments
 from . import master as company_master
 from .communities import PRESENT_STATUSES, SUPPLY_TYPES, describe, present_supply_pairs, supply_communities
-from .export import PROSE_TYPES, Edge, chosen_semantic, edges, industries, labels, parse_cutoff
+from .export import PROSE_TYPES, Edge, add_semantic_options, chosen_semantic, edges, industries, labels, parse_cutoff
 from .load import ANNOTATION, DEFAULT_DB
 from .temporal import STALE_AFTER, Semantic, Store, read_unnamed
 
@@ -323,8 +323,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="fetch manifests that name each filing's accession and address (default: the semiconductor ones)")
     parser.add_argument("--jobs", type=int, default=DEFAULT_JOBS,
                         help="processes that read the filings to place each quote (default: %(default)s)")
-    parser.add_argument("--semantic", nargs="?", const="", metavar="MODEL",
-                        help="hide links the stored semantic check denies; name its MODEL or MODEL@PROMPT if the graph stores several runs")
+    add_semantic_options(parser)
     args = parser.parse_args(argv)
     if args.jobs < 1:
         parser.error("--jobs must be at least 1")

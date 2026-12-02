@@ -17,6 +17,8 @@ from itertools import groupby
 from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
+from ..core.errors import LinkgraphError
+
 EASTERN = ZoneInfo("America/New_York")
 # An annual filer's next 10-K is due within about 15 months of its last: a year, plus the longest filing deadline (90 days
 # after the fiscal year-end), plus slack. A link unconfirmed for longer than this is reported as stale, and a registrant
@@ -285,6 +287,7 @@ _NOT_DENIED = ("AND NOT EXISTS (SELECT 1 FROM check_outcomes c, json_each(c.reas
                "AND c.check_name = 'semantic' AND c.model = ? AND c.prompt_version = ? "
                f"AND j.value IN ({', '.join('?' * len(DENYING_REASONS))}))")
 Semantic = tuple[str, str]     # the model and prompt version of one stored semantic check run
+SEMANTIC_SOURCES = ("llm", "text", "table")     # the methods whose links the semantic check covers
 
 
 def semantic_runs(db: sqlite3.Connection) -> list[Semantic]:
@@ -293,6 +296,26 @@ def semantic_runs(db: sqlite3.Connection) -> list[Semantic]:
         return []
     return [tuple(row) for row in db.execute("SELECT DISTINCT model, prompt_version FROM check_outcomes "
                                              "WHERE check_name = 'semantic' ORDER BY 1, 2")]
+
+
+def chosen_run(db: sqlite3.Connection, wanted: str | None = None) -> Semantic | None:
+    """The stored semantic check run to filter by: the only one, or the only one matching `wanted`, a model or
+    `model@prompt_version`. None only for a graph with no run and no link the check covers, where the filter could hide
+    nothing.
+
+    Raises:
+        LinkgraphError: no run, or more than one, matches."""
+    stored = semantic_runs(db)
+    if not stored and db.execute(f"SELECT 1 FROM assertions WHERE method IN ({', '.join('?' * len(SEMANTIC_SOURCES))}) LIMIT 1",
+                                 SEMANTIC_SOURCES).fetchone() is None:
+        return None
+    model, _, prompt = (wanted or "").partition("@")
+    runs = [run for run in stored if model in ("", run[0]) and prompt in ("", run[1])]
+    if len(runs) != 1:
+        raise LinkgraphError(f"the semantic filter needs exactly one stored run{' matching ' + wanted if wanted else ''}; the "
+                             f"graph stores: {', '.join(f'{m}@{p}' for m, p in stored) or 'none'}. Name one as MODEL@PROMPT, "
+                             "or load the graph with load.py --verdicts")
+    return runs[0]
 
 
 def _visible(db: sqlite3.Connection, cutoff: datetime, semantic: Semantic | None, relationship_id: int | None = None):
