@@ -101,7 +101,7 @@ A fresh clone holds the manifests and labels, but no filings, links or graph. Th
 stages and checks each result before the next. Print the commands first.
 
 ```bash
-python -m linkgraph.annotation.runbook all --model openrouter:MODEL_ID --price-as claude-haiku-5-5 --budget 1 --dry-run
+python -m linkgraph.annotation.runbook all --model openrouter:MODEL_ID --dry-run
 ```
 
 Then run the stages in order.
@@ -109,14 +109,11 @@ Then run the stages in order.
 ```bash
 python -m linkgraph.annotation.runbook sec        # fetch filings and reference lists
 python -m linkgraph.annotation.runbook resolve    # fetch name histories and resolve companies
-python -m linkgraph.annotation.runbook models --model openrouter:MODEL_ID --price-as claude-haiku-5-5 --budget 1
+python -m linkgraph.annotation.runbook models --model openrouter:MODEL_ID
 ```
 
-Replace `MODEL_ID` with a model your provider serves. `--price-as` names the known prices used to enforce the budget, and
-can be left out for a model whose prices are known here. With it, unclear company successions are left undecided.
-
-The `models` stage costs money. `--budget` is the most US$ for **each** model run. The stage has 15 runs, or 21 when the
-extra evaluation sheets are present. Answers are cached, so running a stage again pays only for new ones.
+Replace `MODEL_ID` with a model your provider serves. The `models` stage has 15 model runs, or 21 when the extra evaluation
+sheets are present. Answers are cached, so running a stage again asks only for new ones.
 
 Links from prose, tables and XBRL tags come from cached model answers, so a graph built before the `models` stage has only
 Exhibit 21 subsidiaries. The `sec` stage may stop on a flagged company. Check it on EDGAR, then run the stage again with
