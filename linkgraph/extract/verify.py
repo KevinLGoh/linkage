@@ -1,7 +1,7 @@
 """Semantic check: a model reads each extracted link's passage and says whether the passage states the link as claimed.
 
     python3 -m linkgraph.extract.verify SHEET (--predictions FILE | --rules) --dry-run
-    python3 -m linkgraph.extract.verify SHEET (--predictions FILE | --rules) --model SPEC [--price-as PROFILE] --budget USD
+    python3 -m linkgraph.extract.verify SHEET (--predictions FILE | --rules) --model SPEC
 
 The source check already proves each quote is in its passage; a real quote can still be misread. For every claim the
 model gives a verdict: supported, wrong_counterparty, wrong_role (with the role the passage gives), wrong_status (with the
@@ -20,8 +20,7 @@ The model is never asked for its confidence, and only its verdict on the stated 
 All the claims on one passage go in one request, and several passages share a request, each claim tagged with its passage
 and claim numbers. A claim whose verdict is missing, malformed or contradictory is a failure and is dropped, never taken
 as supported. Verdicts are cached per passage by prompt version, model, passage and claims, and only when every claim on
-the passage got a valid verdict, so a failed reply is asked again next run. The run stops before a request that could
-take spending past --budget; claims it did not reach are dropped and counted as unverified. The output, with every
+the passage got a valid verdict, so a failed reply is asked again next run. The output, with every
 verdict and its reason beside the kept claims, goes to labels/runs/<sheet stem>/<arm>_<model>_<code tag>.verified.json, the
 tag from extract/arm_tags.py."""
 
@@ -36,8 +35,7 @@ from typing import Any
 
 from ..annotation.check_relations import DEFAULT_SHEET, ROLES, STATUSES, read_sheet
 from ..llm.judge import prompt_version
-from ..llm.model import (END, PROFILES, TOOL_CALLS, Callbacks, ModelClient, Profile, Tokens, TurnRequest, cost_usd, priced_models,
-                         user)
+from ..llm.model import END, TOOL_CALLS, Callbacks, ModelClient, Tokens, TurnRequest, user
 from . import arm_tags, llm_arm
 
 SUPPORTED, WRONG_ROLE, WRONG_STATUS = "supported", "wrong_role", "wrong_status"
@@ -152,7 +150,7 @@ def fixed_tokens() -> int:
 
 
 def max_output(batch: list[tuple[dict[str, str], list[dict[str, str]]]]) -> int:
-    # Never below llm_arm's limit for one passage: a model that bills reasoning as output needs room before the call.
+    # Never below llm_arm's limit for one passage: a model that counts reasoning as output needs room before the call.
     return max(llm_arm.MAX_OUTPUT, MAX_OUTPUT_BASE + MAX_OUTPUT_PER_CLAIM * sum(len(c) for _, c in batch))
 
 
@@ -162,15 +160,12 @@ def claims_for(rows: list[dict[str, str]], predictions: Claims) -> list[tuple[di
             for row in rows if row["frame"] != "ex21" and predictions.get(row["row_id"])]
 
 
-def dry_run(rows: list[dict[str, str]], predictions: Claims, size: int = BATCH_SIZE,
-            models: tuple[str, ...] | None = None) -> dict[str, Any]:
-    # Each request costed alone: a model with a long-prompt rate bills by each request's own length.
+def dry_run(rows: list[dict[str, str]], predictions: Claims, size: int = BATCH_SIZE) -> dict[str, Any]:
     work = claims_for(rows, predictions)
     requests = [Tokens(input=fixed_tokens() + llm_arm.estimate_tokens(batch_text(b)), output=OUTPUT_PER_CLAIM * sum(len(c) for _, c in b))
                 for b in batches(work, size)]
     return {"passages": len(work), "claims": sum(len(c) for _, c in work), "requests": len(requests),
-            "input_tokens": sum(t.input for t in requests), "output_tokens": sum(t.output for t in requests),
-            "cost_usd": {m: round(sum(cost_usd(PROFILES[m], t) or 0.0 for t in requests), 4) for m in models or priced_models()}}
+            "input_tokens": sum(t.input for t in requests), "output_tokens": sum(t.output for t in requests)}
 
 
 def cache_key(model: str, row: dict[str, str], claims: list[dict[str, str]]) -> str:
@@ -247,13 +242,10 @@ def applied(claim: dict[str, str], verdict: dict[str, str]) -> dict[str, str] | 
     return None
 
 
-def verify(rows: list[dict[str, str]], predictions: Claims, client: ModelClient, model: str, price: Profile, budget: float,
+def verify(rows: list[dict[str, str]], predictions: Claims, client: ModelClient, model: str,
            cache: Path = llm_arm.CACHE, size: int = BATCH_SIZE) -> dict[str, Any]:
     """Kept claims for every passage on the sheet (empty where none survive), each claim's verdict with its reason, the
-    requests made and their cost. `failed` and `unverified` count claims: those without a valid verdict, and those not
-    asked about because the budget ran out. Both are dropped, so a run with either is partial."""
-    if not price.priced:
-        raise SystemExit(f"{model}: no prices known, so --budget cannot be enforced. Pass --price-as with a profile in llm/model.py.")
+    requests made. `failed` counts the claims without a valid verdict. They are dropped, so a run with any is partial."""
     cache.mkdir(parents=True, exist_ok=True)
     work = claims_for(rows, predictions)
     verdicts: dict[str, list[dict[str, str] | None]] = {}
@@ -264,18 +256,11 @@ def verify(rows: list[dict[str, str]], predictions: Claims, client: ModelClient,
             verdicts[row["row_id"]] = json.loads(path.read_text(encoding="utf-8"))["verdicts"]
         else:
             to_ask.append((row, claims))
-    spent, requests, stopped = 0.0, 0, False
+    requests = 0
     for batch in batches(to_ask, size):
         limit = max_output(batch)
-        estimate = Tokens(input=fixed_tokens() + llm_arm.estimate_tokens(batch_text(batch)), output=limit)
-        if stopped or spent + (cost_usd(price, estimate) or 0.0) > budget:
-            if not stopped:
-                print(f"Stopped before the batch starting {batch[0][0]['row_id']}: it could pass the budget of ${budget:.2f}.")
-            stopped = True
-            continue
         turn = client.turn(TurnRequest(model=model, system=SYSTEM, tools=[TOOL], history=[user(batch_text(batch))],
                                        max_output_tokens=limit), Callbacks())
-        spent += cost_usd(price, turn.tokens) or 0.0
         requests += 1
         call = next((c for c in turn.tool_calls if c.name == TOOL["name"]), None)
         # The adapter does not force the tool, so a reply without the call fails every claim in the batch, uncached. A
@@ -293,21 +278,20 @@ def verify(rows: list[dict[str, str]], predictions: Claims, client: ModelClient,
                 (cache / f"{cache_key(model, row, claims)}.json").write_text(json.dumps(entry, indent=1) + "\n", encoding="utf-8")
     kept: Claims = {r["row_id"]: [] for r in rows if r["frame"] != "ex21"}
     audit: dict[str, list[dict[str, str]]] = {}
-    failed = unverified = 0
+    failed = 0
     for row, claims in work:
-        given = verdicts.get(row["row_id"])
-        unverified += len(claims) if given is None else 0
-        failed += 0 if given is None else sum(v is None for v in given)
+        given = verdicts[row["row_id"]]
+        failed += sum(v is None for v in given)
         audit[row["row_id"]] = []
-        for claim, verdict in zip(claims, given or [None] * len(claims)):
-            judged = verdict or outcome("failed" if given is not None else "unverified")
+        for claim, verdict in zip(claims, given):
+            judged = verdict or outcome("failed")
             audit[row["row_id"]].append({**claim, **judged})
             kept_claim = applied(claim, verdict) if verdict else None
             # A correction can turn a claim into one already kept on the passage; the passage states it once.
             if kept_claim and kept_claim not in kept[row["row_id"]]:
                 kept[row["row_id"]].append(kept_claim)
     return {"predictions": kept, "verdicts": audit, "claims": sum(len(c) for _, c in work), "requests": requests,
-            "spent_usd": round(spent, 4), "failed": failed, "unverified": unverified}
+            "failed": failed}
 
 
 def load_predictions(path: Path) -> Claims:
@@ -324,8 +308,6 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--model")
-    parser.add_argument("--budget", type=float, default=0.0, help="most US$ this run may spend on new requests")
-    parser.add_argument("--price-as", help="a model in llm/model.py whose prices cost the requests, for a model reached by a router")
     parser.add_argument("--batch-size", type=int, default=BATCH_SIZE, help="passages per request")
     args = parser.parse_args(argv)
     rows = read_sheet(args.sheet)
@@ -340,11 +322,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         print(json.dumps(dry_run(rows, predictions, args.batch_size), indent=1))
         return 0
-    client, model, profile = llm_arm.client_for(args.model)
-    price = PROFILES[args.price_as] if args.price_as else profile
-    if price is None:
-        raise SystemExit(f"{args.model}: no prices known; pass --price-as, such as claude-haiku-5-5")
-    result = verify(rows, predictions, client, model, price, args.budget, llm_arm.CACHE, args.batch_size)
+    client, model, _ = llm_arm.client_for(args.model)
+    result = verify(rows, predictions, client, model, llm_arm.CACHE, args.batch_size)
     # The model and the code are in the name, so a run with another of either never overwrites this one.
     code = arm_tags.tag("verify_rules" if args.rules else "verify")
     out = llm_arm.run_path(args.sheet, f"{arm}_{model}_{code}.verified")
@@ -355,9 +334,9 @@ def main(argv: list[str] | None = None) -> int:
     for claims in result["verdicts"].values():
         for claim in claims:
             counts[claim["verdict"]] = counts.get(claim["verdict"], 0) + 1
-    print(f"{result['claims']} claim(s), {result['requests']} request(s), ${result['spent_usd']}. Verdicts: {json.dumps(counts)}")
-    if result["failed"] or result["unverified"]:
-        print(f"Partial: {result['failed']} claim(s) failed and {result['unverified']} unverified were dropped; scoring this file "
+    print(f"{result['claims']} claim(s), {result['requests']} request(s). Verdicts: {json.dumps(counts)}")
+    if result["failed"]:
+        print(f"Partial: {result['failed']} claim(s) failed and were dropped; scoring this file "
               "understates recall. Run again to ask about them; verdicts already given are cached.")
     print(f"Verified predictions: {out}\nScore them with: python3 -m linkgraph.annotation.score_relations {args.sheet} --predictions {out}")
     return 0

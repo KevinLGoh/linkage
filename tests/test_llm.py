@@ -1,4 +1,4 @@
-"""The model interface in linkgraph/llm: costs and profiles, and the Chat Completions client over a scripted transport."""
+"""The model interface in linkgraph/llm: profiles, and the Chat Completions client over a scripted transport."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from unittest import mock
 from linkgraph.llm import model
 from linkgraph.llm.model import (
     CONTEXT_FULL, END, ERROR, LENGTH, PROFILES, REFUSED, TOOL_CALLS, Callbacks, ModelConfigError, ModelError, ModelTurn,
-    Profile, Tokens, ToolCall, TurnRequest, cost_usd, flat_rate,
+    Profile, Tokens, ToolCall, TurnRequest,
 )
 from linkgraph.llm.providers import openai_compatible as oc
 from linkgraph.llm.providers.openai_compatible import OpenAICompatible
@@ -65,46 +65,19 @@ def client(dialect: str, script: Script, api_key: str = "key", waits: list | Non
                             wait=(waits if waits is not None else []).append)
 
 
-class CostTests(unittest.TestCase):
-    PROFILE = Profile("x", 200_000, 2.0, 0.1, 2.5, 10.0)
-    BANDED = Profile("x", 200_000, 2.0, 0.1, 2.5, 10.0, long_prompt_over=1000, long_input_x=5.0, long_output_x=2.0)
-
-    def test_tokens_at_the_profile_prices(self):
-        tokens = Tokens(input=1000, cache_read=2000, cache_write=400, output=500)
-        self.assertAlmostEqual(cost_usd(self.PROFILE, tokens), (2000 + 200 + 1000 + 5000) / 1e6)
-
-    def test_a_long_prompt_is_billed_at_the_multipliers_for_the_whole_request(self):
-        self.assertAlmostEqual(cost_usd(self.BANDED, Tokens(input=800, cache_read=300, output=100)), ((1600 + 30) * 5 + 2000) / 1e6)
-        self.assertAlmostEqual(cost_usd(self.BANDED, Tokens(input=700, cache_read=300, output=100)), (1400 + 30 + 1000) / 1e6)
-
-    def test_the_providers_own_charge_wins(self):
-        self.assertEqual(cost_usd(self.PROFILE, Tokens(input=10**6, cost=0.25)), 0.25)
-        self.assertEqual(cost_usd(Profile("x", 1, 0, 0, 0, 0, priced=False), Tokens(cost=0.0)), 0.0)
-
-    def test_unpriced_without_a_reported_charge_is_unknown(self):
-        self.assertIsNone(cost_usd(Profile("x", 1, 0, 0, 0, 0, priced=False), Tokens(input=10)))
-
-    def test_flat_rate_is_only_for_a_claude_model_with_one_rate(self):
-        self.assertIs(flat_rate("claude-sonnet-5-5"), PROFILES["claude-sonnet-5-5"])
-        self.assertIs(flat_rate("claude-opus-5-5"), PROFILES["claude-opus-5-5"])
-        self.assertIsNone(flat_rate("claude-haiku-5-5"))
-        self.assertIsNone(flat_rate("gpt-5.6-sol"))
-        self.assertIsNone(flat_rate("ollama:qwen3:32b"))
-
+class ProfileTests(unittest.TestCase):
     def test_published_profiles(self):
         haiku = PROFILES["claude-haiku-5-5"]
-        self.assertEqual((haiku.provider, haiku.window, haiku.long_prompt_over, haiku.refusal_fallback), ("anthropic", 1_000_000, 100_000, False))
-        self.assertAlmostEqual(cost_usd(PROFILES["claude-sonnet-5-5"], Tokens(input=10**6, output=10**6)), 12.0)
-        self.assertAlmostEqual(cost_usd(PROFILES["gpt-5.6-sol"], Tokens(input=300_000, output=10**6)), 300_000 * 4.0 * 2.0 / 1e6 + 20.0 * 1.5)
+        self.assertEqual((haiku.provider, haiku.window, haiku.refusal_fallback), ("anthropic", 1_000_000, False))
 
     def test_refusal_fallback_and_output_limit(self):
         self.assertFalse(model.refusal_fallback("claude-haiku-5-5"))
         self.assertTrue(model.refusal_fallback("claude-sonnet-5-5"))
         self.assertTrue(model.refusal_fallback("unknown"))
-        self.assertEqual(model.output_limit(Profile("x", 100_000, 0, 0, 0, 0), 50_000), 25_000)
-        self.assertEqual(model.output_limit(Profile("x", 400_000, 0, 0, 0, 0), 50_000), 32_000)
-        self.assertEqual(model.output_limit(Profile("x", 400_000, 0, 0, 0, 0, max_output=8_000), 50_000), 8_000)
-        self.assertEqual(model.output_limit(Profile("x", 400_000, 0, 0, 0, 0), 1_000), 1_000)
+        self.assertEqual(model.output_limit(Profile("x", 100_000), 50_000), 25_000)
+        self.assertEqual(model.output_limit(Profile("x", 400_000), 50_000), 32_000)
+        self.assertEqual(model.output_limit(Profile("x", 400_000, max_output=8_000), 50_000), 8_000)
+        self.assertEqual(model.output_limit(Profile("x", 400_000), 1_000), 1_000)
 
 
 class ResolveTests(unittest.TestCase):
@@ -118,18 +91,16 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(self.resolve("claude-x"), ("anthropic", "claude-x", None))
         self.assertEqual(self.resolve("nobody:model"), ("anthropic", "nobody:model", None))
 
-    def test_a_local_model_needs_its_context_and_costs_nothing(self):
+    def test_a_local_model_needs_its_context(self):
         with self.assertRaises(ModelConfigError):
             self.resolve("ollama:qwen3:32b")
         provider, name, profile = self.resolve("ollama:qwen3:32b", LINKGRAPH_LLM_CONTEXT_TOKENS="100000")
-        self.assertEqual((provider, name, profile.window, profile.priced, profile.max_output), ("ollama", "qwen3:32b", 100_000, True, None))
-        self.assertEqual(cost_usd(profile, Tokens(input=10**6, output=10**6)), 0.0)
+        self.assertEqual((provider, name, profile.window, profile.max_output), ("ollama", "qwen3:32b", 100_000, None))
         self.assertEqual(self.resolve("vllm:m", 70_000, LINKGRAPH_LLM_CONTEXT_TOKENS="100000")[2].window, 70_000)
 
-    def test_a_hosted_model_without_a_window_is_assumed_and_unpriced(self):
+    def test_a_hosted_model_without_a_window_is_assumed(self):
         provider, name, profile = self.resolve("openrouter:qwen/qwen3-max")
-        self.assertEqual((provider, name, profile.window, profile.priced), ("openrouter", "qwen/qwen3-max", 128_000, False))
-        self.assertIsNone(cost_usd(profile, Tokens(input=10)))
+        self.assertEqual((provider, name, profile.window), ("openrouter", "qwen/qwen3-max", 128_000))
 
     def test_limits(self):
         with self.assertRaises(ModelConfigError):
@@ -237,7 +208,7 @@ class ReplyTests(unittest.TestCase):
         callbacks = Callbacks(on_text=lambda t: seen.append(("text", t)), on_reasoning=lambda t: seen.append(("reasoning", t)),
                               on_tool_input=lambda i, n, j: seen.append(("tool", i, n, j)))
         usage = {"prompt_tokens": 100, "completion_tokens": 20, "prompt_tokens_details": {"cached_tokens": 30, "cache_write_tokens": 10},
-                 "completion_tokens_details": {"reasoning_tokens": 5}, "cost": 0.01}
+                 "completion_tokens_details": {"reasoning_tokens": 5}}
         turn = self.turn([
             chunk({"reasoning": "hm"}), chunk({"content": "Hel"}), chunk({"content": "lo"}),
             chunk({"tool_calls": [{"index": 0, "id": "c1", "function": {"name": "find", "arguments": '{"q":'}}]}),
@@ -249,7 +220,7 @@ class ReplyTests(unittest.TestCase):
         self.assertEqual(turn.tool_calls, [ToolCall("c1", "find", {"q": "x"}, '{"q": "x"}'), ToolCall("call_1", "bad", None, "{oops"),
                                            ToolCall("c3", "none", {}, "")])
         self.assertEqual(turn.stop, TOOL_CALLS)
-        self.assertEqual(turn.tokens, Tokens(input=60, cache_read=30, cache_write=10, output=20, reasoning=5, cost=0.01))
+        self.assertEqual(turn.tokens, Tokens(input=60, cache_read=30, cache_write=10, output=20, reasoning=5))
         self.assertEqual((turn.native, turn.notes), ({"reasoning": "hm"}, {"finish_reason": "tool_calls"}))
         self.assertEqual(seen, [("reasoning", "hm"), ("text", "Hel"), ("text", "lo"), ("tool", 0, "find", '{"q":'),
                                 ("tool", 0, "find", '{"q": "x"}'), ("tool", 1, "bad", "{oops")])
@@ -276,7 +247,6 @@ class ReplyTests(unittest.TestCase):
 
     def test_tokens_as_providers_report_them(self):
         self.assertEqual(oc.tokens_from({"prompt_tokens": 50, "prompt_cache_hit_tokens": 20, "completion_tokens": 3}), Tokens(input=30, cache_read=20, output=3))
-        self.assertIsNone(oc.tokens_from({"cost": True}).cost)
         self.assertEqual(oc.tokens_from(None), Tokens())
 
     def test_unreadable_replies(self):

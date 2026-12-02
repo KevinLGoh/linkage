@@ -13,8 +13,6 @@ details an agent depends on, and those are what a Dialect records:
   a stream and are joined here before they are kept.
 - how cached input is reported (`prompt_tokens_details.cached_tokens`, or DeepSeek's
   `prompt_cache_hit_tokens`). In every case "prompt tokens" includes the cached part.
-- what a request cost. OpenRouter reports it with every reply, as `usage.cost`, in
-  credits, which are US dollars. A local server charges nothing.
 - the name of the output limit, and how a reasoning effort is set: `reasoning_effort`
   on OpenAI and Ollama, a `reasoning` object on OpenRouter, not at all elsewhere.
 - extra reasons for stopping, and OpenRouter's habit of reporting an error inside a
@@ -44,7 +42,7 @@ day:
   arguments whole and only once the call is complete, and reports cached input. A turn
   with neither text nor calls must go back as an empty string, not null.
 - OpenRouter with deepseek/deepseek-v4-pro-0813. It sends both `reasoning` and
-  `reasoning_details`, takes the details back, and reports the cost of each request.
+  `reasoning_details`, and takes the details back.
   That endpoint reported no cached input. An account that enforces Zero Data Retention
   is refused, with a 404, any model none of whose providers offers it.
 
@@ -64,8 +62,7 @@ model does not take is left out for that model from then on, and the request sen
 which must go back with the tool results or the next request is refused; they are kept
 and sent back like OpenRouter's details. How those blocks arrive in a stream is not in
 its documentation: they are joined here as OpenRouter's are, and the smoke test is what
-will say whether that is right. What a request cost comes in a response header, not in
-the reply, so it is not known here: the proxy keeps its own account of spend.
+will say whether that is right.
 
 OpenRouter's guardrails were added from their documentation, read on 2026-11-16, and have
 not been run. A guardrail is a setting of the account, not of a request. Its prompt
@@ -130,7 +127,7 @@ class Dialect:
 
 BOTH = ("reasoning", "reasoning_content")            # a local server's name for it depends on its version and the model's template
 DIALECTS: dict[str, Dialect] = {
-    # OpenRouter reports usage, with the cost, in every reply and no longer takes the stream option for it.
+    # OpenRouter reports usage in every reply and no longer takes the stream option for it.
     "openrouter": Dialect("openrouter", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY", BOTH, details_back=True, effort="reasoning",
                           usage_in_stream=False),
     "ollama": Dialect("ollama", "http://localhost:11434/v1", None, BOTH, effort="reasoning_effort"),
@@ -274,10 +271,8 @@ def tokens_from(usage: dict[str, Any] | None) -> Tokens:
     cached = details.get("cached_tokens") or usage.get("prompt_cache_hit_tokens") or 0
     written = details.get("cache_write_tokens") or 0
     prompt = usage.get("prompt_tokens") or 0
-    cost = usage.get("cost")
     return Tokens(input=max(prompt - cached - written, 0), cache_read=cached, cache_write=written, output=usage.get("completion_tokens") or 0,
-                  reasoning=(usage.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0,
-                  cost=float(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None)
+                  reasoning=(usage.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0)
 
 
 def joined(pieces: list[Any]) -> list[dict[str, Any]]:

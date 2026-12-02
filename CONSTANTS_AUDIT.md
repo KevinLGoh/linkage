@@ -7,7 +7,6 @@
 - Branch `feat/interactive-graph-view`, commit `329e651`, which is 122 commits ahead of `main` (`b478018`).
 - Plus the uncommitted work in that checkout:
   - `annotation/verify_corpus.py`, untracked.
-  - `llm.model.priced_models()`.
   - The `verify_v2` prompt, which corrects roles.
   - The `--verdicts` load in `store/load.py`.
   - The runbook's semantic graph.
@@ -27,7 +26,7 @@ Each value is in one of five classes.
 
 | Class | Meaning |
 | --- | --- |
-| **Upkeep** | An open vocabulary or a tuned value. It grows or goes stale when new filers, new wording, new years, new models or new prices appear. |
+| **Upkeep** | An open vocabulary or a tuned value. It grows or goes stale when new filers, new wording, new years or new models appear. |
 | **Coupled** | It is derived by hand from another value, and drifts when that value changes. |
 | **Anchor** | A seed, sample size, pin or frozen rule set behind a recorded measurement. It needs no upkeep while nothing it depends on changes. |
 | **Stable** | Domain semantics, or a closed set fixed by a standard. It stays as it is. |
@@ -59,8 +58,8 @@ Each replacement is one of five kinds.
 
 | # | Value | Where | Feeds the graph? | Class | Replacement | Cost | Changes a measured result? |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| A1 | Rules regex bank | `extract/rules.py` | yes | Upkeep | F or J; no S or D replacement | F: none. J: about $37 per 4,000 filings on Haiku 5.5, plus the check | Yes: every rules row; FEASIBILITY §6, §9, Phase 1 graph tables  |
-| A2 | Hybrid routing regexes | `extract/hybrid.py:36-70` | no (hybrid arm only) | Upkeep | S: route by section, or J | Hours; about $37 per 4,000 filings for section routing | Yes: hybrid rows; §10 hybrid cost  |
+| A1 | Rules regex bank | `extract/rules.py` | yes | Upkeep | F or J; no S or D replacement | F: none. J: the whole-filing design, plus the check | Yes: every rules row; FEASIBILITY §6, §9, Phase 1 graph tables  |
+| A2 | Hybrid routing regexes | `extract/hybrid.py:36-70` | no (hybrid arm only) | Upkeep | S: route by section, or J | Hours | Yes: hybrid rows; §10 hybrid cost  |
 | A3 | `PERCENT`, `CUSTOMER`, `REVENUE`, `NAMED_PATTERNS`, `NOT_A_NAME` | `annotation/measure_semis.py:23-41` | via hybrid routing | Upkeep, or Anchor where it only produced §3/§4 | F for the coverage record; S or J for routing | None (freeze) | Yes if changed: §4 coverage counts, hybrid routing  |
 | A4 | EX-21 `PLACES`, `STATES`, `TITLE`, `ASIDE` | `extract/subsidiaries.py` | yes (`owns`, jurisdiction) | Upkeep | D: CLDR territory and US subdivision names; J for titles | Under a day; about 750 calls | Yes: EX-21 counts in `compare_arms.md`; 22,679 subsidiaries  |
 | A5 | `EXHIBIT_TITLE` | `measure_semis.py:44` | scoring only | Upkeep | J, or F | None (freeze) | Yes: EX-21 line-count rows  |
@@ -81,7 +80,6 @@ Each replacement is one of five kinds.
 | C6 | `PIPELINE_LATENCY = 30 min` | `store/temporal.py` | yes (`available_at`) | Anchor (an assumption) | None needed | None | No  |
 | D1 | `PROMPT_VERSION` strings | `llm_arm.py:28`, `hybrid.py:32`, `verify.py:35` | cache keys, run names | Upkeep (hand-bumped) | Digest of `SYSTEM` + `TOOL` | An hour, then cached answers paid for again once | Re-keys caches and run names; no number moves  |
 | D2 | `arm_tags.SOURCES` | `extract/arm_tags.py:15-24` | run names | Upkeep (hand-kept import list) | The import closure, computed | Hours | All existing runs become "(older code)"  |
-| D3 | `PROFILES` prices | `llm/model.py:180-196` | budgets, dry runs, §10 | **None found** for a first-party price feed | Budget in tokens; cost from provider report or bill | About a day | §10 dollar figures become dated records  |
 | D4 | `PROFILES` windows and output limits | `llm/model.py` | request sizing | Upkeep | D: Anthropic Models API (`max_input_tokens`, `max_tokens`); OpenRouter's model list; env for local | Half a day | No  |
 | D5 | Model quirks (`tools_without_reasoning`, `refusal_fallback`, `analyses`) | `llm/model.py:150-167` | requests | Upkeep (first two); Anchor (`analyses`) | Detect from the provider's error and retry; `analyses` stays a recorded evaluation | Hours | No  |
 | D6 | Provider error regexes (`TOO_LONG`, `BLOCKED`, `UNSUPPORTED`, `RESET`) | `llm/providers/openai_compatible.py:157-185` | error handling | Upkeep | Structured error codes where given; count tokens before sending | Hours | No  |
@@ -139,7 +137,7 @@ Section H lists frozen records and anchors. Section I lists the stable semantics
        | Rules with the check | 93% | 65% |
 
      - **The combination LLM-then-check has no row on any sheet, and with labelling stopped it cannot get one.** `verify_v2`, with role correction, is newer than every verified row, which used `verify_v1`.
-     - **Cost.** About $37 per 4,000 filings on Haiku 5.5 for the whole filing (§10), plus the check, which takes up to 40 claims a request. §10's cheaper keyword-filtered design ($29) selects passages with a keyword list, so it is not upkeep-free. Section routing (A2) costs about the whole-filing figure.
+     - **Cost.** The whole filing (§10), plus the check, which takes up to 40 claims a request. §10's smaller keyword-filtered design selects passages with a keyword list, so it is not upkeep-free. Section routing (A2) costs about the whole-filing figure.
   3. **F + J, keep the frozen rules and add the check (`verify_corpus`).** This is what the uncommitted runbook now does for the all-years graph. It needs no upkeep. Its measured analogue is "rules with the check", 93% precision and 65% recall on the fresh holdout (with `verify_v1`).
 - **What changes.**
   - Option 1 changes nothing recorded.
@@ -149,11 +147,11 @@ Section H lists frozen records and anchors. Section I lists the stable semantics
 ### A2. Hybrid routing: `extract/hybrid.py:36-70`
 
 - **What it is.** `CUE`, `STATUS`, `SUPPLY`, `LEGAL_SUFFIX`, `PROSE_CUE`, `NOT_A_FIRM` (which includes month names and words such as "Agreement" and "Merger") and `firm_like`. Together they decide which passages go to the model.
-- **What it feeds.** The hybrid arm, and the hybrid cost figure: 25 passages a filing over all years, and §10's "about 22 unsettled passages", $9 and $180 per 4,000 filings. In `corpus_links.filing_links` it only counts routed passages. It does not change the graph.
+- **What it feeds.** The hybrid arm, and the hybrid cost figure: 25 passages a filing over all years, and §10's "about 22 unsettled passages". In `corpus_links.filing_links` it only counts routed passages. It does not change the graph.
 - **Why it needs upkeep.** It is a keyword list of cue words, and a new way of writing "foundry" or "rival" is missed.
 - **Replacement.**
-  - **S, route by section.** Send every passage of Items 1, 1A, 7 and the notes of Item 8. The parser's section keys or edgartools' items give the section, with no words. Those items are most of a 10-K, so the cost is near §10's whole-filing design (about 77,000 tokens a filing, $37 or $740 per 4,000 filings), not the keyword-filtered one.
-  - **J, a one-token cheap-model gate per passage** ("does this passage state a business relationship of the issuer?"), cached by passage digest. The judgement design costs about the whole-filing figure ($37 on Haiku 5.5) for the gate alone.
+  - **S, route by section.** Send every passage of Items 1, 1A, 7 and the notes of Item 8. The parser's section keys or edgartools' items give the section, with no words. Those items are most of a 10-K, so the cost is near §10's whole-filing design (about 77,000 tokens a filing), not the keyword-filtered one.
+  - **J, a one-token cheap-model gate per passage** ("does this passage state a business relationship of the issuer?"), cached by passage digest. The judgement design costs about the whole-filing figure for the gate alone.
 - **What changes.** The hybrid rows, and §10's hybrid cost.
 
 ### A3. `measure_semis.py` patterns
@@ -380,7 +378,7 @@ Section H lists frozen records and anchors. Section I lists the stable semantics
 
 ---
 
-## D. Models, prompts and costs
+## D. Models and prompts
 
 ### D1. `PROMPT_VERSION` strings
 
@@ -388,7 +386,7 @@ Section H lists frozen records and anchors. Section I lists the stable semantics
 - **What it feeds.** Every cache key and run-file name.
 - **Why it needs upkeep.** It is bumped by hand. An edit to `SYSTEM` or `TOOL` without a bump reuses cached answers to a different prompt.
 - **Replacement.** The prompt's digest: `sha256(SYSTEM, TOOL)`, its first 12 hex digits.
-- **What changes.** It re-keys every cache and run name once, so the cached answers are paid for again on the next run. That is up to the runbook's ten times `--budget`. No recorded number moves.
+- **What changes.** It re-keys every cache and run name once, so the cached answers are asked for again on the next run. No recorded number moves.
 
 ### D2. `arm_tags.SOURCES`: `extract/arm_tags.py:15-24`
 
@@ -396,25 +394,6 @@ Section H lists frozen records and anchors. Section I lists the stable semantics
 - **Why it needs upkeep.** It already misses one: `llm_arm.py` imports `extract/rules.py` (`Candidate`), and `rules.py` is not in `_MODEL`. Since the branch, `measure_semis.py` also imports `pipeline` and `structured.facts`, and they are not listed.
 - **Replacement.** The import closure of each arm's module inside `linkgraph/`, computed with `ast` at tag time.
 - **What changes.** **Every existing run gets a new tag**, so `compare_arms.md` marks all model rows "(older code)". Do it once, at a moment chosen for it.
-
-### D3. Prices in `PROFILES`: `llm/model.py:180-196`
-
-- **What it is.** Input, cache-read, cache-write and output prices, long-prompt bands and multipliers for five models. They were read from the providers' pages on 14, 15 and 27 November 2026 and are "not yet checked against a bill".
-- **What it feeds.**
-  - Budget enforcement in every model run (`cost_usd` before each request).
-  - The dry runs, which since the uncommitted change cost every model in `PROFILES` (`priced_models()`).
-  - The §10 economics.
-- **Why it needs upkeep.** Prices change and models retire.
-- **How models are reached.** `llm_arm.client_for` has only the OpenAI-compatible adapter, so every model call goes through OpenRouter, OpenAI or a local server. The three Claude profiles are used only as `--price-as` stand-ins and in dry runs: a gpt-6-luna run through a router is budgeted at a Claude profile's prices.
-- **No first-party machine-readable price source was found.**
-  - Anthropic's Models API returns the window, the output limit and capabilities, but no prices. It would also need an Anthropic key, which this pipeline does not otherwise use.
-  - OpenAI's model list returns no prices. This is from recall and was not checked here.
-  - OpenRouter's model list publishes per-model prices. It is a router's list, not the first party's, but it is the route the pipeline actually uses. Its field names are from recall and were not checked here.
-- **Upkeep-free design.** Stop needing prices before the run.
-  1. **Set budgets in tokens.** `--max-input-tokens` and `--max-output-tokens`. The pre-flight check needs only token counts, which the code already estimates.
-  2. **Record dollars after the run, from what the provider reports.** `Tokens.cost` already holds OpenRouter's charge for each request, and `cost_usd` already prefers it.
-  3. **Optionally, D:** OpenRouter's model list, digest-pinned, to show an estimated dollar figure beside the token budget. Label it "router's list price".
-- **What changes.** §10's dollar figures ($37 and $740, $29 and $590, $9 and $180 per 4,000 filings) become a dated record. Their token columns stay valid.
 
 ### D4. Windows and output limits in `PROFILES`
 
@@ -764,11 +743,10 @@ These are said plainly. Each needs a decision between freezing it, with known de
 1. **The rules' prose patterns (A1).** No document structure states relationships in prose. Freezing is measured: 64% precision and 69% recall on unseen filings. A model replacement is not measured in the form it would run.
 2. **Block typing and page furniture in the parser (E1, E4).** Filings carry no structural heading signal, and edgartools' typing measured worse. One part is removable: dropping the heading filter in `corpus_links` (E1) is a one-line change with no re-key.
 3. **Data or layout table before Inline XBRL (E3).**
-4. **A first-party price feed (D3).** None was found for Anthropic or OpenAI. The upkeep-free route avoids needing prices before a run: budgets in tokens, and dollars from the provider's own report.
-5. **OpenAI's context window (D4).** It stays configured by environment variable.
-6. **Prose-only provider errors from local servers (D6).**
-7. **The last abbreviations in resolution (B3, layer 4).** Trade names and divisions (TowerJazz, Avnet Electronics) have no publisher-maintained alias source. GLEIF's `otherNames` may hold some; this was not checked. A judgement is the only option, and it is unscored.
-8. **The ELF list's US/foreign split (B2).** This is not yet known. It may not exist in the data.
+4. **OpenAI's context window (D4).** It stays configured by environment variable.
+5. **Prose-only provider errors from local servers (D6).**
+6. **The last abbreviations in resolution (B3, layer 4).** Trade names and divisions (TowerJazz, Avnet Electronics) have no publisher-maintained alias source. GLEIF's `otherNames` may hold some; this was not checked. A judgement is the only option, and it is unscored.
+7. **The ELF list's US/foreign split (B2).** This is not yet known. It may not exist in the data.
 
 ---
 
@@ -808,7 +786,6 @@ The order follows dependencies, so that no step silently changes a recorded numb
    - A2: route by section.
    - B3: layered resolution.
    - E1: drop the heading filter.
-   - D3: token budgets instead of prices.
 
 ---
 
@@ -816,7 +793,7 @@ The order follows dependencies, so that no step silently changes a recorded numb
 
 The owner asked for steps 1 to 6 of section K. On branch `chore/remove-hand-kept-constants`, cut from
 `feat/semantic-check-corpus-links` (`d584429`), the work is applied and committed, and nothing is pushed. In step 6 the owner
-chose A1/A2, B3 and E1, and kept D3 (typed prices) as it is. The full test suite passes.
+chose A1/A2, B3 and E1. The full test suite passes.
 
 **Nothing here has run on real data.** This session had no network, no `SEC_USER_AGENT` and no model key. So every
 publisher file (the ISO 20275 list, CLDR names, the French SIC definitions, label linkbases, succession filings) and every
@@ -846,7 +823,7 @@ the fetches and paid runs, and no figure can be scored again, because labelling 
 | B5 | Anchors are keyed by their pinned CIKs. `annotation/universe.py` proposes a grown universe (an SIC 3674 seed plus the registrants its links name); it is not wired into the fetch |
 | G1 | `research/industries.py` maps SEC SIC codes to French industries from the library's own definitions. The file name `Siccodes49.zip` is the one the library's 49-industry page links to (checked 1 December 2026) |
 | B6 | Facts are matched by namespace URI (this adds the IFRS major-customer facts), labels come from the label linkbase, and named or anonymous members are decided by cached judgement (`annotation/xbrl_members.py`). `measure_semis.ANONYMOUS_MEMBER` stays only for the Phase 0 record |
-| A1, A2, E1 (owner's choice) | `extract/model_arm.py` reads Items 1, 1A, 7 and 8, headings and table rows included, batched by tokens and cached per passage. `corpus_links` takes text and table links only from its cache. The rules, hybrid and LLM arms stay as frozen instruments. The dry run costs about $50 per 4,000 filings on Haiku 5.5, before the semantic check |
+| A1, A2, E1 (owner's choice) | `extract/model_arm.py` reads Items 1, 1A, 7 and 8, headings and table rows included, batched by tokens and cached per passage. `corpus_links` takes text and table links only from its cache. The rules, hybrid and LLM arms stay as frozen instruments. |
 | B3 (owner's choice) | `ALIASES` is gone. Mentions resolve through the short forms a filing defines (`annotation/short_forms.py`), a unique dated prefix, dated former names, or a cached judgement (`annotation/resolve_judge.py`). On the judged sheet, with a fixture standing in for the ISO list, layers 1–3 give 89 right and 1 wrong of 119 resolvable, against 99 with the old table under the same fixture. 9 of the 17 rows that used the table await the judgement. The prefix gates were fitted after seeing the sheet, so this is agreement, not precision |
 
 **Not done, or the owner's to decide:**
@@ -872,7 +849,7 @@ the fetches and paid runs, and no figure can be scored again, because labelling 
   calendar, and its equal-weighted mean return correlates 0.90 with the French market. 29 of its 30 split days move
   by their factor; the provider recorded IDT's Rafael spin-off (27 March 2018) as a 1-for-2 reverse split, so a factor
   its own prices contradict now leaves that day without a return.
-- D3, D4, D5 and D6, kept by the owner's choice or outside section K.
+- D4, D5 and D6, kept by the owner's choice or outside section K.
 - The FASB deprecation files for renamed concepts (B6).
 - F2, F3, F6, F7, G3 and G6, which are outside section K.
 

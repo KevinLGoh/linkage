@@ -1,7 +1,7 @@
 """Hybrid arm: the rules read every passage, and the model reads only those the rules leave unsettled, several to a request.
 
     python3 -m linkgraph.extract.hybrid --dry-run [SHEET]
-    python3 -m linkgraph.extract.hybrid --model SPEC [--price-as PROFILE] --budget USD [SHEET]
+    python3 -m linkgraph.extract.hybrid --model SPEC [SHEET]
 
 A passage goes to the model when it mentions a customer, distributor, supplier or foundry, gives a share or a status word,
 and either the rules found no name in it or it has a status word the rules may misread ("terminated", "previously",
@@ -9,7 +9,7 @@ and either the rules found no name in it or it has a status word the rules may m
 part) or in a sentence about foundries, wafers, subcontractors or purchases, or in a sentence about rivals or partners ("compete",
 "joint venture", "partnership") naming two firms the rules did not claim, or one with a legal suffix. A rival or partner the rules
 found does not count as settling a share passage. For such a passage the model's answer replaces the rules'; everywhere else the rules' answer stands. Routed
-passages are sent BATCH_SIZE at a time, so the fixed instructions are paid once per batch rather than once per passage.
+passages are sent BATCH_SIZE at a time, so the fixed instructions are sent once per batch rather than once per passage.
 Answers are cached per batch, and quotes are checked against their own passage, as in llm_arm."""
 
 from __future__ import annotations
@@ -26,8 +26,7 @@ from ..annotation.check_relations import DEFAULT_SHEET, read_sheet
 from ..annotation.measure_semis import PERCENT
 from ..annotation.score_relations import rules_predictor, same_firm
 from ..llm.judge import prompt_version
-from ..llm.model import (END, PROFILES, TOOL_CALLS, Callbacks, ModelClient, Profile, Tokens, TurnRequest, cost_usd, priced_models,
-                         user)
+from ..llm.model import END, TOOL_CALLS, Callbacks, ModelClient, Tokens, TurnRequest, user
 from . import arm_tags, llm_arm, rules
 
 BATCH_SIZE = 15
@@ -123,35 +122,27 @@ def request_tokens(batch: list[dict[str, str]]) -> Tokens:
     return Tokens(input=fixed_tokens() + llm_arm.estimate_tokens(batch_text(batch)), output=OUTPUT_PER_PASSAGE * len(batch))
 
 
-def dry_run(rows: list[dict[str, str]], models: tuple[str, ...] | None = None) -> dict[str, Any]:
+def dry_run(rows: list[dict[str, str]]) -> dict[str, Any]:
     to_model, _ = split(rows)
     requests = [request_tokens(b) for b in batches(to_model)]
     return {"passages": sum(1 for r in rows if r["frame"] != "ex21"), "routed": len(to_model), "requests": len(requests),
-            "input_tokens": sum(t.input for t in requests), "output_tokens": sum(t.output for t in requests),
-            "cost_usd": {m: round(sum(cost_usd(PROFILES[m], t) or 0.0 for t in requests), 4) for m in models or priced_models()}}
+            "input_tokens": sum(t.input for t in requests), "output_tokens": sum(t.output for t in requests)}
 
 
-def run(rows: list[dict[str, str]], client: ModelClient, model: str, price: Profile, budget: float,
+def run(rows: list[dict[str, str]], client: ModelClient, model: str,
         cache: Path = llm_arm.CACHE) -> dict[str, Any]:
-    if not price.priced:
-        raise SystemExit(f"{model}: no prices known, so --budget cannot be enforced. Pass --price-as with a profile in llm/model.py.")
     cache.mkdir(parents=True, exist_ok=True)
     to_model, rule_predictions = split(rows)
     predictions = {row_id: [vars(c) for c in found] for row_id, found in rule_predictions.items()}
-    spent, requests, failed, dropped = 0.0, 0, 0, 0
+    requests, failed, dropped = 0, 0, 0
     for batch in batches(to_model):
         key = hashlib.sha256(f"{PROMPT_VERSION}\0{model}\0{batch_text(batch)}".encode()).hexdigest()
         path = cache / f"{key}.json"
         if path.exists():
             answer = json.loads(path.read_text(encoding="utf-8"))
         else:
-            estimate = request_tokens(batch)
-            if spent + (cost_usd(price, Tokens(input=estimate.input, output=BATCH_MAX_OUTPUT)) or 0.0) > budget:
-                print(f"Stopped before the batch starting {batch[0]['row_id']}: it could pass the budget of ${budget:.2f}.")
-                break
             turn = client.turn(TurnRequest(model=model, system=SYSTEM, tools=[TOOL], history=[user(batch_text(batch))],
                                            max_output_tokens=BATCH_MAX_OUTPUT), Callbacks())
-            spent += cost_usd(price, turn.tokens) or 0.0
             requests += 1
             call = next((c for c in turn.tool_calls if c.name == TOOL["name"]), None)
             # The adapter reports a reply with a tool call as stopping for TOOL_CALLS; a reply cut off (LENGTH) is a failure.
@@ -167,7 +158,7 @@ def run(rows: list[dict[str, str]], client: ModelClient, model: str, price: Prof
             kept, lost = llm_arm.checked(mine, row["text"])
             dropped += lost
             predictions[row["row_id"]] = [vars(c) for c in kept]
-    return {"predictions": predictions, "routed": len(to_model), "requests": requests, "spent_usd": round(spent, 4),
+    return {"predictions": predictions, "routed": len(to_model), "requests": requests,
             "failed": failed, "dropped_quotes": dropped}
 
 
@@ -177,21 +168,16 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--model")
-    parser.add_argument("--budget", type=float, default=0.0)
-    parser.add_argument("--price-as", help="a model in llm/model.py whose prices cost the requests, for a model reached by a router")
     args = parser.parse_args(argv)
     rows = read_sheet(args.sheet)
     if args.dry_run:
         print(json.dumps(dry_run(rows), indent=1))
         return 0
-    client, model, profile = llm_arm.client_for(args.model)
-    price = PROFILES[args.price_as] if args.price_as else profile
-    if price is None:
-        raise SystemExit(f"{args.model}: no prices known; pass --price-as, such as claude-haiku-5-5")
-    result = run(rows, client, model, price, args.budget)
+    client, model, _ = llm_arm.client_for(args.model)
+    result = run(rows, client, model)
     out = llm_arm.run_path(args.sheet, f"hybrid_{PROMPT_VERSION}_{model}_{arm_tags.tag('hybrid')}")
     out.write_text(json.dumps(result["predictions"], indent=1) + "\n", encoding="utf-8")
-    print(f"{result['routed']} passage(s) routed, {result['requests']} request(s), ${result['spent_usd']}, {result['failed']} failed, "
+    print(f"{result['routed']} passage(s) routed, {result['requests']} request(s), {result['failed']} failed, "
           f"{result['dropped_quotes']} unsupported quote(s) dropped. Predictions: {out}\n"
           f"Score them with: python3 -m linkgraph.annotation.score_relations --predictions {out}")
     return 0

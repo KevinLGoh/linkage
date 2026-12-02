@@ -1,7 +1,6 @@
 """Model extraction in production: passages routed by section, tables read as rows, answers cached per passage by a paid
 run, and the offline corpus pass reading only that cache."""
 
-import json
 import re
 import tempfile
 import unittest
@@ -11,7 +10,7 @@ from unittest import mock
 
 from linkgraph.annotation import corpus_links, verify_corpus
 from linkgraph.extract import model_arm
-from linkgraph.llm.model import END, PROFILES, TOOL_CALLS, ModelTurn, Tokens, ToolCall
+from linkgraph.llm.model import END, TOOL_CALLS, ModelTurn, Tokens, ToolCall
 from linkgraph.parsing.document import NarrativeBlock
 
 ISSUER = "Example Corp"
@@ -95,7 +94,6 @@ class ExtractTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
         self.cache = model_arm.cache_folder(self.root)
-        self.price = PROFILES["claude-haiku-5-5"]
         found = model_arm.passages(narrative(block(0, "heading", "Customers"), block(1, "paragraph", APPLE),
                                              block(2, "table", "", start=100, end=200)), Read())
         self.passages = found
@@ -103,20 +101,20 @@ class ExtractTest(unittest.TestCase):
 
     def test_answers_are_cached_per_passage_and_quotes_not_in_the_passage_are_dropped(self):
         client = FakeClient(apple)
-        result = model_arm.extract(self.rows, client, "fake-model", self.price, 1.0, self.cache)
-        self.assertEqual((result["requests"], result["failed"], result["unasked"]), (1, 0, 0))
+        result = model_arm.extract(self.rows, client, "fake-model", self.cache)
+        self.assertEqual((result["requests"], result["failed"]), (1, 0))
         self.assertEqual(model_arm.extracting_model(self.root), "fake-model")
         heading, text, table = (model_arm.answer(self.cache, "fake-model", r) for r in self.rows)
         self.assertEqual(heading, ([], 0))
         self.assertEqual([c.counterparty for c in text[0]], ["Apple Inc."])
         self.assertEqual(([c.counterparty for c in table[0]], table[1]), (["Sony Group"], 1))
         again = FakeClient(apple)
-        model_arm.extract(self.rows, again, "fake-model", self.price, 1.0, self.cache)
+        model_arm.extract(self.rows, again, "fake-model", self.cache)
         self.assertEqual(again.requests, [])
 
     def test_a_reply_without_the_call_or_cut_off_caches_nothing(self):
         for client in (FakeClient(apple, call=False), FakeClient(apple, stop="length")):
-            result = model_arm.extract(self.rows, client, "fake-model", self.price, 1.0, self.cache)
+            result = model_arm.extract(self.rows, client, "fake-model", self.cache)
             self.assertEqual(result["failed"], 3)
             self.assertIsNone(model_arm.answer(self.cache, "fake-model", self.rows[1]))
 
@@ -131,25 +129,19 @@ class ExtractTest(unittest.TestCase):
                 for r in turn.tool_calls[0].input["relationships"]:
                     r["passage"] = self.shift(r["passage"])
                 return turn
-        result = model_arm.extract(self.rows, Numbered(lambda n: n + 1), "fake-model", self.price, 1.0, self.cache)
+        result = model_arm.extract(self.rows, Numbered(lambda n: n + 1), "fake-model", self.cache)
         self.assertEqual((result["failed"], model_arm.answer(self.cache, "fake-model", self.rows[1])), (3, None))
-        model_arm.extract(self.rows, Numbered(str), "fake-model", self.price, 1.0, self.cache)
+        model_arm.extract(self.rows, Numbered(str), "fake-model", self.cache)
         self.assertEqual([c.counterparty for c in model_arm.answer(self.cache, "fake-model", self.rows[1])[0]], ["Apple Inc."])
-
-    def test_the_budget_stops_before_a_request_that_could_pass_it(self):
-        client = FakeClient(apple)
-        result = model_arm.extract(self.rows, client, "fake-model", self.price, 0.0, self.cache)
-        self.assertEqual((client.requests, result["unasked"]), ([], 3))
 
     def test_a_passage_repeated_in_another_filing_is_asked_once(self):
         client = FakeClient(apple)
-        model_arm.extract(self.rows + self.rows, client, "fake-model", self.price, 1.0, self.cache)
+        model_arm.extract(self.rows + self.rows, client, "fake-model", self.cache)
         self.assertEqual(len(re.findall(r"(?m)^\[\d+\] ", client.requests[0])), 3)
 
-    def test_the_dry_run_costs_every_priced_model(self):
+    def test_the_dry_run_counts_passages_and_requests(self):
         estimate = model_arm.dry_run(self.rows)
         self.assertEqual((estimate["passages"], estimate["requests"]), (3, 1))
-        self.assertIn("claude-haiku-5-5", estimate["cost_usd"])
 
 
 class CorpusPassTest(unittest.TestCase):
@@ -182,7 +174,7 @@ class CorpusPassTest(unittest.TestCase):
 
     def test_after_it_the_links_carry_the_model_and_the_passage_the_check_reads(self):
         rows = [p.row(ISSUER) for p in model_arm.routed(model_arm.passages(self.narrative, Read()))[0]]
-        model_arm.extract(rows, FakeClient(apple), "fake-model", PROFILES["claude-haiku-5-5"], 1.0, model_arm.cache_folder(self.root))
+        model_arm.extract(rows, FakeClient(apple), "fake-model", model_arm.cache_folder(self.root))
         result = self.links()
         self.assertEqual(result["model_extraction"][corpus_links.AWAITING], 0)
         self.assertEqual(result["model_extraction"]["dropped_quotes"], 1)

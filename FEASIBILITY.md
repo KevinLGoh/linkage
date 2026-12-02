@@ -19,7 +19,7 @@ Status: **measured**, **in progress**, **not started**, or **needs a decision** 
 | 7 | Test entity resolution | Historical identities resolve reliably | Measured: 99.0% precision (100 of 101), 84% confirmed coverage of resolvable mentions (100 of 119); the initial unbiased score was 70 of 71 and 70 of 114 |
 | 8 | Build a temporal prototype | Critical point-in-time tests pass | Measured: 13 of 13 tests pass |
 | 9 | Measure graph coverage | Enough tradable relationships to justify expanding | Measured for links; tradability needs item 1 |
-| 10 | Measure extraction economics | The project fits the available budget | Measured, except cost per verified link |
+| 10 | Measure extraction economics | The project fits the available budget | Tokens measured |
 | 11 | Freeze the research specification | Research method defined | Drafted in RESEARCH.md; not frozen |
 | 12 | Make the feasibility decision | All | Decided: graph first; Phase 2 data later |
 
@@ -222,7 +222,7 @@ these figures; counted in, pooled recall is 28%, resting on a handful of partner
 
 **Hybrid routing, widened.** A passage now also goes to the model when a sentence names firms the rules did not claim, beside
 ones they did (a list read in part), or in a sentence about foundries, wafers, subcontractors or purchases. That routes about
-22 passages a filing (13 before), about $9 per 4,000 filings on Haiku 5.5, and 56 of the sheet's 157 rows.
+22 passages a filing (13 before), and 56 of the sheet's 157 rows.
 
 **Holdout sheet, drawn.** `labels/relations_holdout.csv` holds 103 rows from Amkor, Intel, KLA, Qorvo and Qualcomm, drawn after
 the rules were frozen, with nobody having read them. Its pool sizes and the frozen rules' hash are saved beside it, and the
@@ -272,23 +272,20 @@ two sheets never overwrite each other.
 - **Semantic check** (`linkgraph/extract/verify.py`), the plan's second check: a model reads each claim beside its passage
   and returns supported, wrong counterparty, wrong role, wrong status (with the right one) or not stated, from the passage
   alone. Only supported claims, and those with a corrected status, are kept. It never sees the labels, and its confidence is
-  never used. On the rules' claims it costs about 0.7 cents on the development sheet and 0.3 cents on the holdout with Haiku
-  5.5.
+  never used.
 - **Comparison report** (`python3 -m linkgraph.annotation.compare_arms`): one table per sheet with every arm, including any
   run under `labels/runs/`: precision and recall, unweighted and weighted, status, exposure, all-roles recall, and the EX-21
   counts. It reproduces the published holdout score of the frozen rules exactly.
 
 **Waiting on:** a model run of the hybrid, LLM and semantic-check arms on both sheets, then a fresh holdout from the
 prototype registrants.
-The model id is a placeholder; use the id the router lists.
-`--price-as` names the profile whose prices enforce the budget, and a charge the router reports itself is used where it
-gives one:
+The model id is a placeholder; use the id the router lists:
 
 ```bash
-python3 -m linkgraph.extract.hybrid linkgraph/annotation/labels/relations_holdout.csv --model openrouter:<model id> --price-as claude-haiku-5-5 --budget 1
-python3 -m linkgraph.extract.verify linkgraph/annotation/labels/relations_holdout.csv --rules --model openrouter:<model id> --price-as claude-haiku-5-5 --budget 1
+python3 -m linkgraph.extract.hybrid linkgraph/annotation/labels/relations_holdout.csv --model openrouter:<model id>
+python3 -m linkgraph.extract.verify linkgraph/annotation/labels/relations_holdout.csv --rules --model openrouter:<model id>
 python3 -m linkgraph.annotation.compare_arms
-python3 -m linkgraph.extract.llm_arm --model openrouter:<model id> --price-as claude-haiku-5-5 --budget 2
+python3 -m linkgraph.extract.llm_arm --model openrouter:<model id>
 ```
 
 ## 7. Entity resolution
@@ -401,21 +398,18 @@ also members.
 
 ## 10. Extraction economics
 
-Measured on the 69 filings (`corpus_links --summary`). LLM costs are estimates from token counts at about four characters a
-token, with assumed output lengths, at the prices `llm/model.py` holds (read from the providers' pages on 14 and 15 November
-2026, not yet checked against a bill). Each request is costed alone, since Haiku bills long prompts at a higher rate.
+Measured on the 69 filings (`corpus_links --summary`). Token counts are estimates at about four characters a
+token.
 
-| Design | Per filing | 4,000 filings, Haiku 5.5 | 4,000 filings, Sonnet 5.5 |
-| --- | --- | --- | --- |
-| Rules | 0.05 s of rules, 0.8 s with parsing; no fee | $0 | $0 |
-| LLM on the whole filing, in 8,000-token pieces | about 77,000 input tokens | about $37 | about $740 |
-| LLM on keyword-filtered passages, one request each | about 34,000 input tokens | about $29 | about $590 |
-| Hybrid: rules, then the model on about 22 unsettled passages, 15 to a request | about 5,600 input tokens | about $9 | about $180 |
+| Design | Per filing |
+| --- | --- |
+| Rules | 0.05 s of rules, 0.8 s with parsing |
+| LLM on the whole filing, in 8,000-token pieces | about 77,000 input tokens |
+| LLM on keyword-filtered passages, one request each | about 34,000 input tokens |
+| Hybrid: rules, then the model on about 22 unsettled passages, 15 to a request | about 5,600 input tokens |
 
-The filtered design sends the fixed prompt with every passage, which is about half its input; the hybrid pays it once per
+The filtered design sends the fixed prompt with every passage, which is about half its input; the hybrid sends it once per
 batch and reads a tenth as many passages.
-The plan's illustration was about $120 for 4,000 documents. That fits between the two models, so **cost is not a constraint at
-the pilot's scale**. **Not yet measured:** cost per verified link, which needs precision from the labels (item 6).
 
 ## 11. Research specification
 
@@ -439,11 +433,11 @@ evidence row by row:
 | --- | --- | --- |
 | Suitable data is actually accessible | No WRDS or terminal access. Free sources cover factors, industries, identities and fundamentals, but not delisted prices | **Not met** for Phase 2 as planned; not needed for Phase 1 |
 | Enough usable relationship disclosures exist | Every 10-K parses; at least 41 of 69 name a major customer; 24 of 26 registrants name one in some year; 57 of 69 subsidiary lists have 10 or more entities | **Met** |
-| Accuracy looks achievable at reasonable cost | Rules alone on the first holdout: 64% precision and 60% recall of customers and suppliers (99% and 96% on the development rows they were tuned on). On the fresh holdout, unseen firms scored once with the rules frozen: 64% precision and 69% recall (52% and 56% weighted); EX-21 counts within 6%. With gpt-6-luna (reasoning off) on the fresh holdout: hybrid 58% and 88%, model alone 45% and 92%, rules with the semantic check 93% and 65%; all three runs on all three sheets cost $0.066. A hybrid costs about $9 per 4,000 filings at these prices | **Not met**: no arm reaches both 90% and 75%, and the pre-registered check on the hybrid's output failed (75% precision, 87% recall) |
+| Accuracy looks achievable at reasonable cost | Rules alone on the first holdout: 64% precision and 60% recall of customers and suppliers (99% and 96% on the development rows they were tuned on). On the fresh holdout, unseen firms scored once with the rules frozen: 64% precision and 69% recall (52% and 56% weighted); EX-21 counts within 6%. With gpt-6-luna (reasoning off) on the fresh holdout: hybrid 58% and 88%, model alone 45% and 92%, rules with the semantic check 93% and 65% | **Not met**: no arm reaches both 90% and 75%, and the pre-registered check on the hybrid's output failed (75% precision, 87% recall) |
 | Historical identities resolve reliably | Initial unbiased result: 70 of 71 resolved mentions right (98.6%) and 70 of 114 resolvable mentions found (61%). After adjudicating improvements: 100 of 101 right (99.0%) and 100 of 119 confirmed (84%); registrant chains and name changes are dated | **Met on the development point estimate**, not independently established: the improved resolver needs a new sheet |
 | Critical point-in-time tests pass | 13 of 13, including the plan's example and every update rule | **Met** |
 | Enough tradable relationships to justify expanding | 86% of filings linked, median 3 counterparties; tradable share not yet known | **Partly met**: needs items 1 and 7 |
-| The project fits the available budget | Owner's budget (27 November 2026): $0 wherever possible, $10 at most, data subscriptions included. Rules are free; the hybrid on Haiku 5.5 costs about $9 per 4,000 filings; this round's model arms are capped at $9 (`--budget 1`, nine runs) and should cost cents; a model on every passage ($30–740) does not fit, and neither does a paid price source | **Met** for Phase 1 with rules or the hybrid on Haiku-class models. Phase 2 must use free price data, so it runs as an exploratory test with its survivorship bias stated |
+| The project fits the available budget | The owner set a budget. A model on every passage does not fit it, and neither does a paid price source | **Met** for Phase 1 with rules or the hybrid on Haiku-class models. Phase 2 must use free price data, so it runs as an exploratory test with its survivorship bias stated |
 | A credible experiment is possible with the data available | Specification drafted; power depends on linked stocks per month | **Open**: a price source and an E2 benchmark without premium data, then sign-off |
 
 Nothing found so far says the project cannot work, but extraction accuracy is the open risk. On unseen filings the rules
@@ -569,10 +563,9 @@ before it starts.
   have, the rules stay frozen: a rule fix would change the hybrid's tag and leave no unbiased hybrid run here. The frozen
   rules row and model runs under the recorded tags are the sheet's only unbiased figures. Testing improved rules without
   bias needs a new draw.
-- **The model arms, run once** (27 November 2026, `runbook models --model gpt-6-luna --budget 1`; files in
-  `labels/runs/`, report in `labels/runs/compare_arms.md`). The model is OpenAI's gpt-6-luna at its Standard rates,
-  with reasoning off: on Chat Completions it takes function tools only with `reasoning_effort` "none". All nine runs cost
-  $0.066. On the fresh holdout every run carries the code tags recorded before labelling, so all are unbiased.
+- **The model arms, run once** (27 November 2026, `runbook models --model gpt-6-luna`; files in
+  `labels/runs/`, report in `labels/runs/compare_arms.md`). The model is OpenAI's gpt-6-luna,
+  with reasoning off: on Chat Completions it takes function tools only with `reasoning_effort` "none". On the fresh holdout every run carries the code tags recorded before labelling, so all are unbiased.
 
   | Fresh holdout, named customers and suppliers | Precision | Recall | Weighted precision | Weighted recall | Status |
   | --- | --- | --- | --- | --- | --- |
@@ -739,7 +732,7 @@ before it starts.
     scored on the fresh holdout, because their results suggest the combination. Its fresh score is therefore
     provisional, and only a new draw can confirm it.
   - *What runs:* `verify` with `--predictions` set to each sheet's hybrid run above, gpt-6-luna, reasoning off,
-    `--budget 1`, on all three sheets, under the code tags already recorded (`verify` code-ec04f5aff621). Nothing else
+    on all three sheets, under the code tags already recorded (`verify` code-ec04f5aff621). Nothing else
     is changed or added, and no other combination is tried on the fresh holdout.
   - *Pass rule, decided now:* on the fresh holdout, unweighted precision at least 90%, unweighted recall at least 75%,
     and status accuracy no worse than the hybrid's 86% (63/73). All three must hold. The weighted figures and the other
@@ -799,19 +792,18 @@ before it starts.
    stands. On the first holdout it gives 69% precision (53/77), 88% recall (53/60) and 85% status, with 4 claims
    unverdicted; that row is not unbiased either, since the hybrid embeds rules changed after that sheet was scored. All
    three sheets miss 90% precision, so the fail is not a quirk of the fresh sample. The original instructions follow.
-   With a model id and key: `runbook models --model openrouter:<model id> --price-as claude-haiku-5-5 --budget 1`, then read
-   `labels/runs/compare_arms.md`. It runs the three arms on all three sheets, the fresh holdout included (up to nine times
-   the budget). The arms read only the rows' text, so they can run before the fresh sheet is labelled. Their scores on it
+   With a model id and key: `runbook models --model openrouter:<model id>`, then read
+   `labels/runs/compare_arms.md`. It runs the three arms on all three sheets, the fresh holdout included. The arms read only the rows' text, so they can run before the fresh sheet is labelled. Their scores on it
    appear once it is. The rules' predictions on the fresh sheet were frozen before any row was labelled
    (`labels/predictions_rules_fresh.json`, under the rules hash it was drawn with). The comparison shows them as
    "rules, frozen" beside the live rules. While `rules.py` is unchanged the two rows agree, and both are the unbiased
    score. Once it changes, the live row is marked "changed since the freeze", and only the frozen row stays unbiased.
    The model runs are kept the same way. Each run file is named with the model and a tag of the code it depends on
    (`extract/arm_tags.py`): the hybrid's tag covers `hybrid.py` and the rules, so a change to its routing alone counts.
-   A rerun on unchanged code completes its own file, as after a budget stop, and a run under changed code is a new file
+   A rerun on unchanged code completes its own file, as after an interruption, and a run under changed code is a new file
    beside the old. The tags recorded before labelling (`labels/relations_fresh_arm_tags.json`) mark which fresh-sheet
    runs are unbiased; later ones show as "code changed since the freeze". So step 5 can be rerun after a rule fix
-   without losing anything, but each code version costs a new hybrid and semantic-check run against the $10 ceiling.
+   without losing anything, but each code version needs a new hybrid and semantic-check run.
 6. Settled on 28 November 2026 by `PLAN.md`'s third amendment: the project uses no prices of single firms, so none is
    chosen, and Phase 2 tests the graph on the Kenneth French industry returns. There is no E2 benchmark: the comparison of
    extracted with conventional links cannot be made.

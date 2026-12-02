@@ -170,14 +170,10 @@ def coverage(filings: dict[str, Any]) -> dict[str, Any]:
 
 
 def economics(filings: dict[str, Any], output_per_request: int = model_arm.OUTPUT_PER_REQUEST) -> dict[str, Any]:
-    """Item 10: model tokens and cost per filing for the passages routed by section and for the whole filing, for every model
-    priced in llm/model.py. Each request is costed on its own, since a model with a long-prompt rate bills by the length of
-    each request."""
-    from ..llm.model import PROFILES, Tokens, cost_usd, priced_models
-    models = priced_models()
+    """Item 10: model tokens per filing for the passages routed by section and for the whole filing."""
     n = len(filings)
     designs = ("whole_filing", "routed")
-    totals = {design: {"input": 0, "output": 0, "requests": 0, **{m: 0.0 for m in models}} for design in designs}
+    totals = {design: {"input": 0, "output": 0, "requests": 0} for design in designs}
     for filing in filings.values():
         for design in designs:
             figures = filing["economics"][design]
@@ -185,12 +181,9 @@ def economics(filings: dict[str, Any], output_per_request: int = model_arm.OUTPU
             if not requests:
                 continue
             # Each request as sent: the fixed prompt, and every passage with its issuer, section and heading lines.
-            each = Tokens(input=figures["input_tokens"] // requests, output=output_per_request)
-            totals[design]["input"] += each.input * requests
+            totals[design]["input"] += figures["input_tokens"] // requests * requests
             totals[design]["output"] += output_per_request * requests
             totals[design]["requests"] += requests
-            for m in models:
-                totals[design][m] += (cost_usd(PROFILES[m], each) or 0.0) * requests
     extraction = [f.get("model_extraction", {}) for f in filings.values()]
     out: dict[str, Any] = {"filings": n,
                            "seconds_per_filing": round(sum(f["economics"]["total_seconds"] for f in filings.values()) / n, 2),
@@ -202,9 +195,7 @@ def economics(filings: dict[str, Any], output_per_request: int = model_arm.OUTPU
                            "passages_awaiting_extraction": sum(e.get(AWAITING, 0) for e in extraction)}
     for design, t in totals.items():
         out[design] = {"requests_per_filing": round(t["requests"] / n, 1), "input_tokens_per_filing": t["input"] // n,
-                       "output_tokens_per_filing": t["output"] // n,
-                       **{f"usd_per_filing_{m}": round(t[m] / n, 4) for m in models},
-                       **{f"usd_per_4000_filings_{m}": round(t[m] / n * 4000) for m in models}}
+                       "output_tokens_per_filing": t["output"] // n}
     return out
 
 
