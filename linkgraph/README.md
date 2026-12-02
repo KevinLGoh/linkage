@@ -1,9 +1,10 @@
 # linkgraph
 
-The code for the company linkage network in [`../PLAN.md`](../PLAN.md). At this stage it holds the first "Build the
-graph" steps: fetching SEC filings, parsing them into passages that can be traced to the source, searching them, and
-checking that a quoted passage is in the filing. Extraction, entity resolution, the bitemporal store
-and everything in "Use the graph" are still to be written.
+The code for the company linkage network. It fetches SEC filings, parses them into passages that can be traced to the
+source, extracts links between companies, checks them, resolves company names and stores the links in a bitemporal graph,
+which it exports to Gephi and to an interactive page. The research and validation code is written but has run on made-up
+data only. What is missing is under Gaps for Phase 0, and [`../README.md`](../README.md) has the install steps and current
+status. The plan steps below are those of `PLAN.md`, which is not in Git.
 
 Run from `linkage/`, because the package is imported by name. It needs Python 3.12, and the filing pipeline needs lxml and
 edgartools at exactly the versions in `requirements-structured.txt`: lxml builds the source index, and edgartools names
