@@ -431,7 +431,9 @@ def resolve(found: dict[tuple[str, ...], dict[str, Any]], names: dict[tuple[str,
     return rows
 
 
-def fetch() -> int:
+def fetch(refresh: bool = False) -> int:
+    """Save SEC's name lists afresh and each wanted registrant's submission history. A saved history is kept unless
+    `refresh`, so rebuilding the graph later reads the same histories the last build did."""
     (NAMES / "submissions").mkdir(parents=True, exist_ok=True)
     for url, name in ((TICKERS_URL, "company_tickers.json"), (LOOKUP_URL, "cik-lookup-data.txt")):
         (NAMES / name).write_bytes(transport.http_get(url, use_cache=False))
@@ -449,11 +451,16 @@ def fetch() -> int:
     pool = _pool()
     outside = set().union(*_sec_names(lambda cik, key: key in keys and cik not in pool).values())
     wanted = sorted(matched | prefixed | corpus | outside)
+    kept = 0
     for cik in wanted:
-        (NAMES / "submissions" / f"CIK{cik}.json").write_bytes(transport.http_get(SUBMISSIONS_URL.format(cik=cik)))
+        path = NAMES / "submissions" / f"CIK{cik}.json"
+        if path.exists() and not refresh:
+            kept += 1
+            continue
+        path.write_bytes(transport.http_get(SUBMISSIONS_URL.format(cik=cik)))
     print(f"saved the submission histories of {len(matched)} matched, {len(prefixed)} matched by first words, "
           f"{len(corpus - matched - prefixed)} other corpus and {len(outside - matched - prefixed - corpus)} outside "
-          f"registrant(s) with a mentioned name")
+          f"registrant(s) with a mentioned name" + (f", keeping {kept} already saved (--refresh fetches them again)" if kept else ""))
     return 0
 
 
@@ -538,11 +545,14 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fetch", action="store_true")
     mode.add_argument("--score", action="store_true")
+    parser.add_argument("--refresh", action="store_true", help="with --fetch, fetch saved submission histories again")
     parser.add_argument("--no-past-registrants", action="store_false", dest="past_registrants",
                         help="exclude registrants outside today's tickers and the corpus")
     args = parser.parse_args(argv)
+    if args.refresh and not args.fetch:
+        parser.error("--refresh needs --fetch")
     if args.fetch:
-        return fetch()
+        return fetch(args.refresh)
     if args.score:
         return score(args.past_registrants)
     if not (NAMES / "cik-lookup-data.txt").exists():

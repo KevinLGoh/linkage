@@ -161,7 +161,8 @@ class PastRegistrantsTest(Fixture):
             return {resolve_semis.LOOKUP_URL: lookup, resolve_semis.TICKERS_URL: tickers}.get(url, b"{}")
         with mock.patch.object(resolve_semis.transport, "http_get", http_get), \
                 mock.patch.object(resolve_semis, "mentions", lambda: {("google",): {}, ("acme",): {}}):
-            self.assertEqual(resolve_semis.fetch(), 0)
+            # The fixture has saved this registrant's history already; refresh so the request shows it is wanted.
+            self.assertEqual(resolve_semis.fetch(refresh=True), 0)
         self.assertIn(resolve_semis.SUBMISSIONS_URL.format(cik="0001288776"), fetched)
         self.assertNotIn(resolve_semis.SUBMISSIONS_URL.format(cik="0001649633"), fetched)
 

@@ -418,6 +418,33 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(saved, ["CIK0000000003.json", "CIK0000000010.json", "CIK0000000011.json"])
         self.assertEqual(len(fetched), 2 + 3)
 
+    def test_fetch_keeps_saved_histories_unless_asked_to_refresh(self):
+        import io
+        import json
+        from contextlib import redirect_stdout
+        from unittest import mock
+        from linkgraph.annotation import resolve_semis
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        (root / resolve_semis.MANIFEST_NAME).write_text(json.dumps({"slots": {"s": {"cik": "0000000010"}}}))
+        saved = root / "names" / "submissions" / "CIK0000000010.json"
+        saved.parent.mkdir(parents=True)
+        saved.write_bytes(b'{"saved": true}')
+        fetched = []
+
+        def http_get(url, use_cache=True):
+            fetched.append(url)
+            return b"{}"
+        with mock.patch.object(resolve_semis, "ROOT", root), mock.patch.object(resolve_semis, "NAMES", root / "names"), \
+                mock.patch.object(resolve_semis.transport, "http_get", http_get), \
+                mock.patch.object(resolve_semis, "_candidate_names", lambda: {}), \
+                mock.patch.object(resolve_semis, "mentions", lambda: {}), redirect_stdout(io.StringIO()):
+            self.assertEqual(resolve_semis.fetch(), 0)
+            self.assertEqual((saved.read_bytes(), len(fetched)), (b'{"saved": true}', 2))
+            self.assertEqual(resolve_semis.main(["--fetch", "--refresh"]), 0)
+        self.assertEqual((saved.read_bytes(), len(fetched)), (b"{}", 2 + 3))
+
 
 class SupplyScoresTest(unittest.TestCase):
     def test_named_customers_and_suppliers_only(self):
