@@ -26,10 +26,21 @@ def _refuse_network() -> None:
     socket.getaddrinfo = refused                # type: ignore[assignment]
 
 
+def _in_package(path: Path, package_dir: Path) -> bool:
+    """Every folder from the file up to the package holds an __init__.py. Folders without one hold data and local scripts
+    (annotation/graph/, research/data/), which are not part of the package."""
+    folder = path.parent
+    while folder != package_dir.parent:
+        if not (folder / "__init__.py").is_file():
+            return False
+        folder = folder.parent
+    return True
+
+
 def module_names(package_dir: Path) -> list[str]:
     names = []
     for path in sorted(package_dir.rglob("*.py")):
-        if "__pycache__" in path.parts:
+        if "__pycache__" in path.parts or not _in_package(path, package_dir):
             continue
         parts = path.relative_to(package_dir.parent).with_suffix("").parts
         names.append(".".join(parts[:-1] if parts[-1] == "__init__" else parts))
