@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import re
 import hashlib
 import json
 import math
@@ -57,6 +58,7 @@ CONTROLS = ("reversal", "momentum", "volatility")
 
 CUSTOMER, SUPPLIER = "customer", "supplier"
 BY_CUSTOMER, BY_INDUSTRY = "customers", "industries"    # primary: each customer counts; secondary: each industry once
+BY_EXPOSURE = "exposures"                               # secondary 3: each customer weighted by its disclosed share
 SHUFFLE_DRAWS, SHUFFLE_SEED = 99, 0                     # RESEARCH.md, Negative controls
 
 
@@ -66,31 +68,51 @@ class Firms:
     formations: tuple[date, ...]
     industry: Mapping[str, str]                                 # corpus security id to its industry label
     neighbours: tuple[Mapping[str, tuple[str, ...]], ...]       # per formation
+    # Per formation, each neighbour's disclosed weight in the order of `neighbours`, NaN where none; only for BY_EXPOSURE.
+    weights: tuple[Mapping[str, tuple[float, ...]], ...] | None = None
+
+
+_PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s*%")
+
+
+def exposure_weight(exposure: str | None) -> float | None:
+    """The share of revenue an exposure states, in percent, or None. "more than 10% revenue" counts as 10. A text with no
+    number, or one that is not a share of revenue or sales, has no weight: a missing exposure is unknown, not zero."""
+    if not exposure or not re.search(r"revenue|sales", exposure, re.IGNORECASE):
+        return None
+    found = _PERCENT.search(exposure)
+    return float(found.group(1)) if found and float(found.group(1)) > 0 else None
 
 
 def neighbour_industries(links_on: Callable[[date], Iterable[Link]], security_of: Callable[[str, date], str | None],
                          industry_of_security: Mapping[str, str], corpus: Iterable[str], formations: Sequence[date],
-                         role: str = CUSTOMER) -> Firms:
+                         role: str = CUSTOMER, *, same_industry: bool = False, exposures: bool = False) -> Firms:
     """For each formation, the industries of each corpus registrant's customers (`role` CUSTOMER) or suppliers.
 
-    A neighbour without a registrant, without a known industry, the same registrant, or in the firm's own industry is
-    left out, and each neighbour counts once."""
+    A neighbour without a registrant, without a known industry, or the same registrant is left out, and so is one in the
+    firm's own industry unless `same_industry`. Each neighbour counts once. With `exposures`, each neighbour also carries
+    the largest weight its links disclose (`exposure_weight`)."""
     if role not in (CUSTOMER, SUPPLIER):
         raise LinkgraphError(f"industry test: role must be {CUSTOMER} or {SUPPLIER}, not {role!r}")
     corpus_industry = {s: industry_of_security[s] for s in corpus if s in industry_of_security}
-    out = []
+    out, weights = [], []
     for day in formations:
-        found: dict[str, set[str]] = {}
+        found: dict[str, dict[str, float]] = {}
         for link in links_on(day):
             supplier, customer = security_of(link.source, day), security_of(link.target, day)
             firm, other = (supplier, customer) if role == CUSTOMER else (customer, supplier)
             if firm not in corpus_industry or other is None or other == firm:
                 continue
             label = industry_of_security.get(other)
-            if label is not None and label != corpus_industry[firm]:
-                found.setdefault(firm, set()).add(other)
-        out.append({firm: tuple(sorted(industry_of_security[o] for o in others)) for firm, others in found.items()})
-    return Firms(tuple(formations), corpus_industry, tuple(out))
+            if label is not None and (same_industry or label != corpus_industry[firm]):
+                weight = exposure_weight(link.exposure) if exposures else None
+                held = found.setdefault(firm, {}).get(other, math.nan)
+                found[firm][other] = weight if weight is not None and not weight <= held else held
+        ordered = {firm: sorted(others.items(), key=lambda item: (industry_of_security[item[0]], item[0]))
+                   for firm, others in found.items()}
+        out.append({firm: tuple(industry_of_security[o] for o, _ in pairs) for firm, pairs in ordered.items()})
+        weights.append({firm: tuple(w for _, w in pairs) for firm, pairs in ordered.items()})
+    return Firms(tuple(formations), corpus_industry, tuple(out), tuple(weights) if exposures else None)
 
 
 def _compound(returns: np.ndarray) -> float:
@@ -111,14 +133,19 @@ class Series:
 def industry_series(benchmark: BenchmarkReturns, firms: Firms, industry: str, *, weighting: str = BY_CUSTOMER,
                     lookback: int = spec.LOOKBACK_DAYS, horizon: int = spec.HORIZON_DAYS) -> Series:
     """The monthly series of `industry`, at every formation `firms` holds that has a full target period. With
-    `weighting` BY_INDUSTRY a firm's signal counts each of its customers' industries once, not each customer.
+    `weighting` BY_INDUSTRY a firm's signal counts each of its customers' industries once, not each customer. With
+    BY_EXPOSURE it weights each customer by its disclosed share, over the customers that disclose one; a firm with none
+    has no signal.
 
     Raises:
         LinkgraphError: the industry or a neighbour's industry has no column in the returns, or a formation is not a
             month-end trading day of the returns.
     """
-    if weighting not in (BY_CUSTOMER, BY_INDUSTRY):
-        raise LinkgraphError(f"industry test: weighting must be {BY_CUSTOMER} or {BY_INDUSTRY}, not {weighting!r}")
+    if weighting not in (BY_CUSTOMER, BY_INDUSTRY, BY_EXPOSURE):
+        raise LinkgraphError(f"industry test: weighting must be {BY_CUSTOMER}, {BY_INDUSTRY} or {BY_EXPOSURE}, "
+                             f"not {weighting!r}")
+    if weighting == BY_EXPOSURE and firms.weights is None:
+        raise LinkgraphError("industry test: exposure weights need firms read with their exposures")
     column = {label: i for i, label in enumerate(benchmark.industries)}
     for label in {industry, *(l for month in firms.neighbours for ls in month.values() for l in ls)}:
         if label not in column:
@@ -136,7 +163,7 @@ def industry_series(benchmark: BenchmarkReturns, firms: Firms, industry: str, *,
 
     rows = []
     own = column[industry]
-    for day, neighbours in zip(firms.formations, firms.neighbours):
+    for month, (day, neighbours) in enumerate(zip(firms.formations, firms.neighbours)):
         if day not in end_of:
             raise LinkgraphError(f"industry test: {day} is not a month-end trading day of the returns")
         k = end_of[day]
@@ -148,9 +175,16 @@ def industry_series(benchmark: BenchmarkReturns, firms: Firms, industry: str, *,
         lookback_first = f - lookback + 1
         per_firm = []
         for firm, labels in neighbours.items():
-            if firms.industry[firm] == industry and labels:
-                labels = sorted(set(labels)) if weighting == BY_INDUSTRY else labels
-                per_firm.append(np.mean([window(column[label], lookback_first, f) for label in labels]))
+            if firms.industry[firm] != industry or not labels:
+                continue
+            if weighting == BY_EXPOSURE:
+                pairs = [(l, w) for l, w in zip(labels, firms.weights[month][firm]) if math.isfinite(w)]
+                if pairs:
+                    excess = [window(column[l], lookback_first, f) for l, _ in pairs]
+                    per_firm.append(float(np.average(excess, weights=[w for _, w in pairs])))
+                continue
+            labels = sorted(set(labels)) if weighting == BY_INDUSTRY else labels
+            per_firm.append(np.mean([window(column[label], lookback_first, f) for label in labels]))
         signal = float(np.mean(per_firm)) if per_firm else math.nan
         reversal = window(own, lookback_first, f)
         back, near = MOMENTUM_MONTHS
@@ -212,7 +246,8 @@ def verdict(test: SlopeTest) -> str:
     return "inconclusive" if test.slope > 0 else "no-go"
 
 
-def days_read(benchmark: BenchmarkReturns, series: Series, *, lookback: int = spec.LOOKBACK_DAYS) -> tuple[date, date]:
+def days_read(benchmark: BenchmarkReturns, series: Series, *, lookback: int = spec.LOOKBACK_DAYS,
+              horizon: int = spec.HORIZON_DAYS) -> tuple[date, date]:
     """The first and last trading day the series reads: the earliest of the lookback, momentum and volatility windows of
     its first formation through the target exit of its last."""
     if not series.formations:
@@ -223,7 +258,7 @@ def days_read(benchmark: BenchmarkReturns, series: Series, *, lookback: int = sp
     k = ends.index(first_row)
     earliest = min(first_row - max(lookback, VOLATILITY_DAYS) + 1,
                    ends[k - MOMENTUM_MONTHS[0]] + 1 if k >= MOMENTUM_MONTHS[0] else first_row)
-    exit_of = {p.formation: p.exit for p in holding_periods(dates)}
+    exit_of = {p.formation: p.exit for p in holding_periods(dates, horizon)}
     return dates[max(earliest, 0)], dates[exit_of[dates.index(series.formations[-1])]]
 
 
@@ -252,25 +287,37 @@ class Result:
     graph: str
     semantic: str | None
     statements: tuple[str, ...]
+    horizon: int = spec.HORIZON_DAYS
 
 
 def primary(benchmark: BenchmarkReturns, firms: Firms, industry: str, *, synthetic: bool, graph: str,
             semantic: str | None, period: tuple[date, date] = spec.PRIMARY_PERIOD, question: str = "primary",
-            weighting: str = BY_CUSTOMER, statements: Sequence[str] = ()) -> Result:
-    """The primary test on `period`, refused for real returns until RESEARCH.md is frozen.
+            weighting: str = BY_CUSTOMER, statements: Sequence[str] = (), horizon: int = spec.HORIZON_DAYS,
+            phase_3: bool = False) -> Result:
+    """The primary test on `period`, refused for real returns until RESEARCH.md is frozen, and on the Phase 3 period
+    unless `phase_3` says this is the final test.
 
     Raises:
         LinkgraphError: the guard refuses the days the test would read.
     """
-    series = within(industry_series(benchmark, firms, industry, weighting=weighting), benchmark, period)
-    reads = days_read(benchmark, series) if series.formations else None
+    series = primary_series(benchmark, firms, industry, period=period, weighting=weighting, horizon=horizon)
+    reads = days_read(benchmark, series, horizon=horizon) if series.formations else None
     if reads is not None:
-        spec.require_days_allowed(reads, synthetic=synthetic, phase_3=False)
+        spec.require_days_allowed(reads, synthetic=synthetic, phase_3=phase_3)
     test = slope_test(series.target, series.signal, series.controls)
     return Result(question, industry, weighting, series.formations[0].isoformat() if series.formations else None,
                   series.formations[-1].isoformat() if series.formations else None,
                   tuple(d.isoformat() for d in reads) if reads else None, len(series.formations),
-                  int(np.isfinite(series.signal).sum()), test, verdict(test), synthetic, graph, semantic, tuple(statements))
+                  int(np.isfinite(series.signal).sum()), test, verdict(test), synthetic, graph, semantic, tuple(statements),
+                  horizon)
+
+
+def primary_series(benchmark: BenchmarkReturns, firms: Firms, industry: str, *, period: tuple[date, date],
+                   weighting: str = BY_CUSTOMER, horizon: int = spec.HORIZON_DAYS) -> Series:
+    """The months of `industry` that the test on `period` uses. It reads returns but is not guarded: callers check
+    `days_read` of the result before they use it."""
+    return within(industry_series(benchmark, firms, industry, weighting=weighting, horizon=horizon), benchmark, period,
+                  horizon)
 
 
 def shuffled(firms: Firms, rng: np.random.Generator) -> Firms:
@@ -319,13 +366,14 @@ def _finite(value):
     return value
 
 
-def log_result(result: Result | ShuffleControl, log: Path, provenance: Mapping[str, str] | None = None) -> None:
-    """Append the result to the variant log, as RESEARCH.md asks of every variant tried."""
+def log_result(result, log: Path, provenance: Mapping[str, str] | None = None,
+               period: tuple[date, date] = spec.PRIMARY_PERIOD) -> None:
+    """Append the result to the variant log, as RESEARCH.md asks of every variant tried, with the horizon it used."""
     record = {"recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "kind": type(result).__name__,
               "result": _finite(asdict(result)),
-              "spec": {"frozen": spec.FROZEN, "horizon": spec.HORIZON_DAYS, "lookback": spec.LOOKBACK_DAYS,
-                       "lags": spec.NEWEY_WEST_LAGS, "level": spec.SIGNIFICANCE,
-                       "period": [d.isoformat() for d in spec.PRIMARY_PERIOD]}, "provenance": dict(provenance or {})}
+              "spec": {"frozen": spec.FROZEN, "horizon": getattr(result, "horizon", spec.HORIZON_DAYS),
+                       "lookback": spec.LOOKBACK_DAYS, "lags": spec.NEWEY_WEST_LAGS, "level": spec.SIGNIFICANCE,
+                       "period": [d.isoformat() for d in period]}, "provenance": dict(provenance or {})}
     with log.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(record, allow_nan=False) + "\n")
 
@@ -346,7 +394,7 @@ def sic_of_ciks(submissions: Path) -> dict[str, str]:
 
 
 def real_firms(db: Path, semantic: str | None, formations: Sequence[date], definitions: Sequence[Industry],
-               role: str = CUSTOMER) -> tuple[Firms, str]:
+               role: str = CUSTOMER, *, same_industry: bool = False, exposures: bool = False) -> tuple[Firms, str]:
     """The firms of the real graph, and the primary industry's label."""
     from . import securities          # imported here: it reads the annotation files on import of the resolver
     from ..annotation import resolve_semis
@@ -363,7 +411,8 @@ def real_firms(db: Path, semantic: str | None, formations: Sequence[date], defin
     def links_on(day: date) -> tuple[Link, ...]:
         return links_as_of(store, formation_cutoff(day), types=("supplies_to",), statuses=LINK_STATUSES, semantic=semantic)
 
-    return neighbour_industries(links_on, registrants.security_of, industry, corpus, formations, role), primary_label
+    return (neighbour_industries(links_on, registrants.security_of, industry, corpus, formations, role,
+                                 same_industry=same_industry, exposures=exposures), primary_label)
 
 
 def _coverage(args: argparse.Namespace) -> int:
