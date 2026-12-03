@@ -145,3 +145,6 @@ python -m unittest discover -s tests -t .
 ```
 
 Run `npm run typecheck` in `frontend/` to check the viewer's types.
+
+GitHub Actions runs the tests, the viewer build and an import check of every module on each pull request
+([checks.yml](.github/workflows/checks.yml)).
