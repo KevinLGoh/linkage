@@ -300,13 +300,13 @@ def semantic_runs(db: sqlite3.Connection) -> list[Semantic]:
 
 def chosen_run(db: sqlite3.Connection, wanted: str | None = None) -> Semantic | None:
     """The stored semantic check run to filter by: the only one, or the only one matching `wanted`, a model or
-    `model@prompt_version`. None only for a graph with no run and no link the check covers, where the filter could hide
-    nothing.
+    `model@prompt_version`. None only when no run is named and the graph has no run and no link the check covers, where the
+    filter could hide nothing.
 
     Raises:
         LinkgraphError: no run, or more than one, matches."""
     stored = semantic_runs(db)
-    if not stored and db.execute(f"SELECT 1 FROM assertions WHERE method IN ({', '.join('?' * len(SEMANTIC_SOURCES))}) LIMIT 1",
+    if not stored and not wanted and db.execute(f"SELECT 1 FROM assertions WHERE method IN ({', '.join('?' * len(SEMANTIC_SOURCES))}) LIMIT 1",
                                  SEMANTIC_SOURCES).fetchone() is None:
         return None
     model, _, prompt = (wanted or "").partition("@")

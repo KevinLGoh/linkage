@@ -102,6 +102,8 @@ def issuer_names(slots: Mapping[str, Mapping[str, Any]], acceptance: Mapping[str
     for anchor, dates in (filed_elsewhere or {}).items():
         if anchor in filed:
             filed[anchor] = sorted({*filed[anchor], *(d[:10] for d in dates)})
+    if not filed:
+        return []
     newest = date.fromisoformat(max(d for dates in filed.values() for d in dates))
     by_business: dict[str, list[str]] = defaultdict(list)
     for anchor in current:

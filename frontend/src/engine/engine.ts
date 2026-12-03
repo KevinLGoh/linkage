@@ -510,7 +510,8 @@ export class GraphEngine {
     }, options);
     const release = (event: PointerEvent) => {
       if (!pointer.down) return;
-      if (!pointer.moved) this.events.pick(this.hitTest(event.clientX, event.clientY));
+      // A cancelled pointer was taken over by the browser, so it is no click.
+      if (!pointer.moved && event.type === "pointerup") this.events.pick(this.hitTest(event.clientX, event.clientY));
       pointer.down = null; pointer.origin = null; pointer.candidate = null; pointer.dragging = null; pointer.panning = false;
       canvas.classList.remove("dragging");
     };

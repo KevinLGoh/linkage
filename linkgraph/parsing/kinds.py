@@ -95,7 +95,7 @@ def body_size(items: list) -> float | None:
     return weights.most_common(1)[0][0] if weights else None
 
 
-def kind_of(line: Line, body_size: float | None = None) -> str:
+def kind_of(line: Line, body_points: float | None = None) -> str:
     text = line.text
     if line.artifact:
         return "page_artifact"
@@ -122,7 +122,7 @@ def kind_of(line: Line, body_size: float | None = None) -> str:
     # Title case alone is weak evidence, and in a layout table it is usually a name or a job title, unless it is also
     # set larger than the body text.
     points = _points(line.size)
-    larger = points is not None and body_size is not None and points > body_size
+    larger = points is not None and body_points is not None and points > body_points
     if len(text) <= 80 and text[-1] not in ".;:," and (not line.layout or larger):
         words = [w for w in text.split() if w[0].isalpha() and len(w) > 3]
         if words and sum(w[0].isupper() for w in words) / len(words) >= 0.6:
