@@ -71,7 +71,9 @@ def get(route: str, params: Mapping[str, Any], *, retries: int = 5) -> tuple[byt
     request = urllib.request.Request(address, headers={"X-API-Key": key(), "User-Agent": USER_AGENT, "Accept": "*/*"})
     for attempt in range(retries + 1):
         try:
-            with urllib.request.build_opener(_NoRedirect).open(request, timeout=TIMEOUT_SECONDS) as response:
+            # An explicit ProxyHandler({}) replaces the default one, so the API key never passes through a configured proxy.
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
+            with opener.open(request, timeout=TIMEOUT_SECONDS) as response:
                 raw = response.read(MAX_BYTES + 1)
                 headers = {name.lower(): value for name, value in response.headers.items()}
             break

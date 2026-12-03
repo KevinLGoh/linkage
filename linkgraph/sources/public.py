@@ -45,7 +45,9 @@ class _SameHostsRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 def _open(request: urllib.request.Request) -> bytes:
-    with urllib.request.build_opener(_SameHostsRedirectHandler).open(request, timeout=TIMEOUT_SECONDS) as response:
+    # An explicit ProxyHandler({}) replaces the default one, which would route requests through any configured proxy.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _SameHostsRedirectHandler)
+    with opener.open(request, timeout=TIMEOUT_SECONDS) as response:
         raw = response.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise LinkgraphError(f"{request.full_url} sent more than {MAX_BYTES:,} bytes, so it is not read")

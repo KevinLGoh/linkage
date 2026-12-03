@@ -5,6 +5,7 @@ import json
 import tempfile
 import unittest
 import urllib.error
+import urllib.request
 import zipfile
 from datetime import date
 from pathlib import Path
@@ -80,6 +81,16 @@ class French(Directory):
 
 
 class Client(unittest.TestCase):
+    def test_no_proxy_is_used_even_when_one_is_configured(self):
+        opener = mock.Mock()
+        opener.open.side_effect = urllib.error.URLError("stopped")
+        request = urllib.request.Request("https://www.gleif.org/x")
+        with mock.patch.dict("os.environ", {"https_proxy": "http://proxy.example:8080"}), \
+                mock.patch("urllib.request.build_opener", return_value=opener) as build, self.assertRaises(urllib.error.URLError):
+            public._open(request)
+        proxies = [h for h in build.call_args.args if isinstance(h, urllib.request.ProxyHandler)]
+        self.assertEqual([h.proxies for h in proxies], [{}])
+
     def test_only_the_french_library_over_https_is_fetched(self):
         for url in ("https://example.com/x", "http://mba.tuck.dartmouth.edu/x", "https://user@mba.tuck.dartmouth.edu/x",
                     "https://fred.stlouisfed.org/x", "https://api.openfigi.com/x", "https://www.sec.gov/x"):

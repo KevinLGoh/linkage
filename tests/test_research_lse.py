@@ -7,6 +7,7 @@ import json
 import tempfile
 import unittest
 import urllib.error
+import urllib.request
 from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
@@ -140,6 +141,18 @@ class Client(unittest.TestCase):
         with mock.patch.dict("os.environ", {"LSE_KEY": "k"}), mock.patch("urllib.request.build_opener", return_value=opener):
             with self.assertRaisesRegex(LinkgraphError, "rows-exhausted"):
                 lse.get("export", {})
+
+
+    def test_no_proxy_is_used_even_when_one_is_configured(self):
+        error = urllib.error.HTTPError(lse.BASE, 404, "Not Found", {}, io.BytesIO(b"gone"))
+        opener = mock.Mock()
+        opener.open.side_effect = error
+        with mock.patch.dict("os.environ", {"LSE_KEY": "k", "https_proxy": "http://proxy.example:8080"}), \
+                mock.patch("urllib.request.build_opener", return_value=opener) as build:
+            with self.assertRaises(LinkgraphError):
+                lse.get("export", {})
+        proxies = [h for h in build.call_args.args if isinstance(h, urllib.request.ProxyHandler)]
+        self.assertEqual([h.proxies for h in proxies], [{}])
 
 
 class Listings(unittest.TestCase):
