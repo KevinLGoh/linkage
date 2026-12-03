@@ -89,6 +89,7 @@ class FinalTest(unittest.TestCase):
         with self.assertRaisesRegex(LinkgraphError, "not this manifest's Phase 3 run"):
             final_test(self.study, self.case.manifest)
 
+    @mock.patch.object(spec, "FROZEN", False)      # the draft state, before the sign-off of 3 December 2026
     def test_a_real_panel_is_refused_while_the_specification_is_not_frozen(self):
         real = replace(self.study, panel=replace(self.study.panel, synthetic=False))
         before = self.case.log.read_bytes()

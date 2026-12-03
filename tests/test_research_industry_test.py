@@ -151,6 +151,7 @@ class Slope(unittest.TestCase):
 
 @unittest.skipIf(np is None, "needs numpy")
 class Guard(unittest.TestCase):
+    @mock.patch.object(spec, "FROZEN", False)      # the draft state, before the sign-off of 3 December 2026
     def test_real_returns_are_refused_before_the_freeze(self):
         benchmark, firms = made_up(0.0)
         with self.assertRaisesRegex(LinkgraphError, "until RESEARCH.md is frozen"):
@@ -233,6 +234,7 @@ class Shuffle(unittest.TestCase):
         self.assertTrue(any(t < observed.test.t - 1 for t in control.t_values))
         self.assertLess(control.p_value, 0.8)
 
+    @mock.patch.object(spec, "FROZEN", False)      # the draft state, before the sign-off of 3 December 2026
     def test_the_control_is_guarded_like_the_primary(self):
         benchmark, firms = made_up(0.0)
         observed = primary(benchmark, firms, "Chips", synthetic=True, graph="made up", semantic=None, period=self.PERIOD)

@@ -113,11 +113,12 @@ class ReservedPeriods(unittest.TestCase):
     TEST_DAYS = (date(2021, 6, 1), date(2021, 6, 2), date(2021, 6, 3))
     FINAL_DAYS = (date(2024, 6, 3), date(2024, 6, 4), date(2024, 6, 5))
 
-    def test_the_specification_is_not_frozen(self):
-        self.assertFalse(spec.FROZEN)
+    def test_the_specification_is_frozen(self):
+        self.assertTrue(spec.FROZEN)
         self.assertEqual([spec.period_of(day) for day in (date(2009, 12, 31), date(2010, 1, 1), date(2021, 1, 1), date(2025, 12, 31))],
                          ["outside", "train", "phase_2_test", "phase_3_test"])
 
+    @mock.patch.object(spec, "FROZEN", False)      # the draft state, before the sign-off of 3 December 2026
     def test_no_real_day_can_be_evaluated_before_the_freeze(self):
         real = panel(self.TEST_DAYS, synthetic=False)
         with self.assertRaisesRegex(LinkgraphError, "until RESEARCH.md is frozen"):

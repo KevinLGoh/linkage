@@ -288,6 +288,7 @@ class VariantLog(Logged):
 
 
 @unittest.skipIf(np is None, "needs numpy")
+@mock.patch.object(spec, "FROZEN", False)          # the draft state, before the sign-off of 3 December 2026
 class ReservedPeriods(Logged):
     """The last formation, 31 December 2020, holds into January 2021: the Phase 2 test period."""
 

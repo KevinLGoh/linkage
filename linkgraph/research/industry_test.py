@@ -30,8 +30,10 @@ from __future__ import annotations
 
 import argparse
 import glob
+import hashlib
 import json
 import math
+import subprocess
 import sys
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timezone
@@ -317,13 +319,13 @@ def _finite(value):
     return value
 
 
-def log_result(result: Result | ShuffleControl, log: Path) -> None:
+def log_result(result: Result | ShuffleControl, log: Path, provenance: Mapping[str, str] | None = None) -> None:
     """Append the result to the variant log, as RESEARCH.md asks of every variant tried."""
     record = {"recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "kind": type(result).__name__,
               "result": _finite(asdict(result)),
               "spec": {"frozen": spec.FROZEN, "horizon": spec.HORIZON_DAYS, "lookback": spec.LOOKBACK_DAYS,
                        "lags": spec.NEWEY_WEST_LAGS, "level": spec.SIGNIFICANCE,
-                       "period": [d.isoformat() for d in spec.PRIMARY_PERIOD]}}
+                       "period": [d.isoformat() for d in spec.PRIMARY_PERIOD]}, "provenance": dict(provenance or {})}
     with log.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(record, allow_nan=False) + "\n")
 
@@ -396,6 +398,23 @@ def _count(values: Iterable[str]) -> dict[str, int]:
     return dict(sorted(out.items()))
 
 
+def _provenance(db: Path) -> dict[str, str]:
+    """The commit the run is made from and the graph's digest. A tree with changes to tracked files is refused, so the
+    commit names the code that ran.
+
+    Raises:
+        LinkgraphError: the tree has uncommitted changes to tracked files.
+    """
+    root = Path(__file__).resolve().parents[2]
+    changed = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--untracked-files=no"],
+                             capture_output=True, text=True, check=True).stdout.strip()
+    if changed:
+        raise LinkgraphError(f"industry test: the tree has uncommitted changes, so no commit names the code:\n{changed}")
+    commit = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True,
+                            check=True).stdout.strip()
+    return {"commit": commit, "graph_sha256": hashlib.sha256(db.read_bytes()).hexdigest(), "graph": str(db.resolve())}
+
+
 def _primary(args: argparse.Namespace) -> int:
     if not spec.FROZEN:
         print("error: RESEARCH.md is not frozen, so no real return may be read", file=sys.stderr)
@@ -405,12 +424,13 @@ def _primary(args: argparse.Namespace) -> int:
     formations = [benchmark.dates[row] for row in month_ends(benchmark.dates)
                   if spec.PRIMARY_PERIOD[0] <= benchmark.dates[row] <= spec.PRIMARY_PERIOD[1]]
     firms, label = real_firms(args.db, args.semantic, formations, definitions)
+    provenance = _provenance(args.db)
     statements = ("Industries are today's SIC codes from SEC, placed in the French 49 by the library's definitions.",
                   "The semantic check's model is a present-day one and may know what happened after a filing.",
                   "Firm-level customer-signal results for 2017 to 2020 were seen on 1 December 2026, before the freeze.")
     result = primary(benchmark, firms, label, synthetic=False, graph=args.db.name, semantic=args.semantic,
                      statements=statements)
-    log_result(result, args.log)
+    log_result(result, args.log, provenance)
     test = result.test
     print(f"primary, {label}: {result.months_with_signal} months, slope {test.slope:.4f}, Newey-West error "
           f"{test.standard_error:.4f}, t {test.t:.2f} on {test.degrees_of_freedom} df, one-sided p {test.p_value:.4f}: "
@@ -418,11 +438,11 @@ def _primary(args: argparse.Namespace) -> int:
     # Pre-specified and logged with the primary, but never used to change its verdict.
     by_industry = primary(benchmark, firms, label, synthetic=False, graph=args.db.name, semantic=args.semantic,
                           question="secondary: each customer industry once", weighting=BY_INDUSTRY, statements=statements)
-    log_result(by_industry, args.log)
+    log_result(by_industry, args.log, provenance)
     print(f"secondary, each industry once: slope {by_industry.test.slope:.4f}, t {by_industry.test.t:.2f}, "
           f"one-sided p {by_industry.test.p_value:.4f} before Holm's adjustment")
     control = shuffle_control(benchmark, firms, label, result, synthetic=False)
-    log_result(control, args.log)
+    log_result(control, args.log, provenance)
     print(f"negative control, shuffled industries: {control.draws} draws, seed {control.seed}, p {control.p_value:.3f}")
     return 0
 

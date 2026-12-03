@@ -1,6 +1,7 @@
 """The days a holding period reads, the guard on them, the training periods and the execution delay."""
 
 import unittest
+from unittest import mock
 from dataclasses import replace
 from datetime import date
 
@@ -12,6 +13,7 @@ except ImportError:      # the research code needs numpy; the rest of the suite 
 from linkgraph.core.errors import LinkgraphError
 
 if np is not None:
+    from linkgraph.research import spec
     from linkgraph.research.calendar import HoldingPeriod, holding_periods
     from linkgraph.research.periods import (days_read, delayed, in_training, require_periods_allowed,
                                             require_training)
@@ -32,6 +34,7 @@ class Periods(unittest.TestCase):
         self.assertEqual(days_read(self.panel, (second, first)), self.panel.dates[2:9])
         self.assertEqual(days_read(self.panel, (self.december,))[-1].year, 2021)
 
+    @mock.patch.object(spec, "FROZEN", False)      # the draft state, before the sign-off of 3 December 2026
     def test_the_guard_sees_the_exit_days(self):
         real = replace(self.panel, synthetic=False)
         with self.assertRaisesRegex(LinkgraphError, "to 2021-01-"):

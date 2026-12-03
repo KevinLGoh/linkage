@@ -1,7 +1,7 @@
 """The choices of RESEARCH.md as values, and the guard on real returns.
 
-RESEARCH.md is a draft. Until its owner signs it off, `FROZEN` stays False and no real returns may be evaluated on any
-date. The redraft of 28 November tests 2010 to 2023 in Phase 2, so every real month before 2024 is now reserved, not only
+RESEARCH.md was frozen on 3 December 2026 by its owner's sign-off. Before that `FROZEN` was False and no real returns
+could be evaluated on any date. The redraft of 28 November tests 2010 to 2023 in Phase 2, so every real month before 2024 is now reserved, not only
 the old test years: a result seen before the freeze would make the later test worthless. Building and testing the code on
 made-up data needs no freeze. Postponing the project's gates does not change this rule."""
 
@@ -13,8 +13,8 @@ from typing import Sequence
 from ..core.errors import LinkgraphError
 from .contracts import Panel
 
-# Set True only by the owner's sign-off of RESEARCH.md, in the same change that removes "not frozen" from its first line.
-FROZEN = False
+# Set True by the owner's sign-off of RESEARCH.md on 3 December 2026, with "not frozen" removed from its first line.
+FROZEN = True
 
 HORIZON_DAYS = 20               # primary horizon, trading days
 SECONDARY_HORIZONS = (1, 5)

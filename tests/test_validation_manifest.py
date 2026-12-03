@@ -62,7 +62,7 @@ class Synthetic(unittest.TestCase):
         record = read_manifest(self.case.manifest).record
         self.assertTrue(record["synthetic"])
         self.assertIn("synthetic", record["statements"][0].lower())
-        self.assertFalse(record["spec_frozen"])
+        self.assertEqual(record["spec_frozen"], spec.FROZEN)
         self.assertEqual(list(record["sources"]), ["__init__.py", "a.py", "sub/__init__.py", "sub/b.py", "unused.py"])
         self.assertEqual(record["declared"], {"a.py": {"RULESET": "made_up_v1"}, "sub/b.py": {"METHOD": "made_up_method_v1"},
                                               "unused.py": {"SCHEMES": ["unused_v1"]}})
@@ -232,6 +232,7 @@ class Real(unittest.TestCase):
     def create(self, study, name="manifest.json"):
         return create_manifest(self.folder / name, study, self.selection, criteria=self.criteria, root=self.tree)
 
+    @mock.patch.object(spec, "FROZEN", False)      # the draft state, before the sign-off of 3 December 2026
     def test_refused_while_the_specification_is_not_frozen(self):
         self.assertFalse(spec.FROZEN)
         with self.assertRaisesRegex(LinkgraphError, "not frozen"):
@@ -247,7 +248,8 @@ class Real(unittest.TestCase):
             self.assertFalse(made.synthetic)
             self.assertTrue(made.record["spec_frozen"])
             self.assertEqual(manifest_problems(made.path, study=self.study)[1], [])
-        self.assertIn("the manifest is not synthetic and RESEARCH.md is not frozen", manifest_problems(made.path)[1])
+        with mock.patch.object(spec, "FROZEN", False):
+            self.assertIn("the manifest is not synthetic and RESEARCH.md is not frozen", manifest_problems(made.path)[1])
 
 
 @unittest.skipIf(np is None, "needs numpy")
