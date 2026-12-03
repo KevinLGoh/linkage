@@ -26,13 +26,14 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from ..core.errors import LinkgraphError
+from ..core.files import write_atomically
 from ..llm import judge
 from ..sources.sec import filings as index, transport
 from ..sources.sec.delivery import content_sha256
 from ..structured import member_labels
 from ..structured.facts import customer_members
 from .fetch_corpus import parse_index_page
-from .fetch_semis import ALL_MANIFEST_NAME, MANIFEST_NAME, _load_manifest, _save_manifest, _write_atomically, exclusive
+from .fetch_semis import ALL_MANIFEST_NAME, MANIFEST_NAME, _load_manifest, _save_manifest, exclusive
 
 LABEL_LINKBASE = "EX-101.LAB"
 CACHE = Path("llm_cache") / "xbrl_members"
@@ -109,7 +110,7 @@ def fetch_label_linkbase(root: Path, entry: dict[str, Any], http_get: Callable[.
     if pinned and pinned["content_sha256"] != digest:
         raise LinkgraphError(f"{entry['slot']} {name}: SHA-256 {digest} differs from the pinned {pinned['content_sha256']}")
     path = _primary_folder(entry) / name
-    _write_atomically(root / path, raw)
+    write_atomically(root / path, raw)
     entry["label_linkbase"] = {"name": name, "type": LABEL_LINKBASE, "url": f"{base}/{name}", "path": path.as_posix(),
                                "content_sha256": digest, "size": len(raw)}
     return "saved"

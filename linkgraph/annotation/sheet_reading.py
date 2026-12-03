@@ -30,7 +30,6 @@ labelled."""
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import sys
@@ -40,6 +39,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from ..core.files import file_sha256
 from ..benchmarks.parsing import passage_map
 from ..benchmarks.parsing.link_report import _key
 from ..benchmarks.parsing.workers import run
@@ -208,10 +208,6 @@ def scores(rows: Sequence[dict[str, str]], record: Mapping[str, Any], saved: Map
     return out
 
 
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def _score(sheet: Path, out: Path | None) -> int:
     reading_path, predictions_path = reading_paths(sheet, out)
     if not (reading_path.exists() and predictions_path.exists()):
@@ -286,11 +282,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.counts_only:
         print(json.dumps(counts, indent=1))
         return 0
-    record = {"sheet": args.sheet.name, "sheet_sha256": _sha256(args.sheet), "recorded": date.today().isoformat(),
+    record = {"sheet": args.sheet.name, "sheet_sha256": file_sha256(args.sheet), "recorded": date.today().isoformat(),
               "rows_labelled_when_read": sum(parse(row.get("relationships", "")) is not None for row in rows),
               "index": INDEX, "passages": RULESET, "edgartools": PINNED_VERSION, "rules_sha256": rules_sha256(),
-              "older_map": {"file": args.older_map.name, "sha256": _sha256(args.older_map)},
-              "frozen_predictions": {"file": frozen_path.name, "sha256": _sha256(frozen_path)} if frozen is not None else None,
+              "older_map": {"file": args.older_map.name, "sha256": file_sha256(args.older_map)},
+              "frozen_predictions": {"file": frozen_path.name, "sha256": file_sha256(frozen_path)} if frozen is not None else None,
               "summary": counts,
               "documents": {r["slot"]: {key: r[key] for key in ("document", "content_sha256", "older_map_of_these_bytes")} for r in results},
               "rows": {row["row_id"]: reading[row["row_id"]] for row in rows},

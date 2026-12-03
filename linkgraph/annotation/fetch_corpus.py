@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import random
 import re
 import sys
@@ -23,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from ..core.errors import LinkgraphError
+from ..core.files import write_atomically
 from ..sources.sec import filings as index, transport
 from ..sources.sec.delivery import content_sha256
 from ..core.refs import sha256
@@ -241,15 +241,8 @@ def resolve_slot(slot: Slot) -> dict[str, Any]:
 
 # ---------------------------------------------------------------- bytes on disk
 
-def _write_atomically(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".tmp")
-    temporary.write_bytes(data)
-    os.replace(temporary, path)
-
-
 def _save_manifest(root: Path, manifest: dict[str, Any]) -> None:
-    _write_atomically(root / MANIFEST_NAME, (json.dumps(manifest, indent=1, sort_keys=True) + "\n").encode())
+    write_atomically(root / MANIFEST_NAME, (json.dumps(manifest, indent=1, sort_keys=True) + "\n").encode())
 
 
 def _load_manifest(root: Path) -> dict[str, Any]:
@@ -276,7 +269,7 @@ def _fetch_documents(root: Path, entry: dict[str, Any]) -> None:
         if pinned and digest != pinned:
             raise LinkgraphError(f"{document['name']}: SHA-256 {digest} differs from the pinned {pinned}")
         if not path.exists():
-            _write_atomically(path, raw)
+            write_atomically(path, raw)
         # The first response's raw hash and size stay as the record; content_sha256 is the identity.
         document.update(sha256=document.get("sha256") or sha256(raw), size=document.get("size") or len(raw),
                         content_sha256=digest, url=f"{base}/{document['name']}", path=path.relative_to(root).as_posix())

@@ -26,7 +26,6 @@ denies, so it is written only with exactly one run; without one, the build warns
 from __future__ import annotations
 
 import argparse
-import csv
 import hashlib
 import json
 import os
@@ -39,6 +38,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..core.env import PROJECT_ROOT
+from ..core.files import read_sheet
 from ..llm.model import ModelConfigError, resolve
 from .fetch_semis import ALL_MANIFEST_NAME, PROTOTYPE_SURVEY_NAME, STUDY_START, all_years
 
@@ -110,12 +110,6 @@ def run_subprocess(argv: list[str], cwd: Path) -> tuple[int, str]:
             print(line, end="", flush=True)
             lines.append(line)
     return process.returncode, "".join(lines)
-
-
-def _sheet_rows(path: Path) -> list[dict[str, str]]:
-    # utf-8-sig: a sheet saved by Excel starts with a byte-order mark.
-    with path.open(encoding="utf-8-sig", newline="") as handle:
-        return list(csv.DictReader(handle))
 
 
 def survey_problems(row: dict) -> list[str]:
@@ -290,7 +284,7 @@ class Runbook:
         if not sheet.exists():
             self.command(RESOLVE, outputs=(RESOLUTION,))
             return
-        old = _sheet_rows(sheet)
+        old = read_sheet(sheet)
         if any((row.get("verdict") or "").strip() or (row.get("notes") or "").strip() for row in old):
             print(f"{RESOLUTION} already holds verdicts or notes; left as it is.")
             return
@@ -301,7 +295,7 @@ class Runbook:
         except BaseException:       # Ctrl-C included, so the sheet is never left moved aside
             aside.replace(sheet)
             raise
-        new = _sheet_rows(sheet)
+        new = read_sheet(sheet)
         aside.unlink()      # unjudged and generated, so nothing is lost; the committed copy is in git
         resolved = lambda rows: sum(1 for row in rows if (row.get("cik") or "").strip())
         changed = sum(a != b for a, b in zip(old, new)) + abs(len(old) - len(new))

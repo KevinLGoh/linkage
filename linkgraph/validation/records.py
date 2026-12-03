@@ -2,26 +2,18 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from ..core.errors import LinkgraphError
+from ..core.refs import sha256
 
 
 def canonical(value: Any) -> bytes:
     """One byte string per value: sorted keys, no spaces, ASCII, and no NaN, which JSON cannot hold."""
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")
-
-
-def sha256(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def file_sha256(path: str | Path) -> str:
-    return sha256(Path(path).read_bytes())
 
 
 def digest_of(value: Any) -> str:

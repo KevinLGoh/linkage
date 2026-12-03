@@ -21,7 +21,7 @@ from typing import Any, Mapping, Sequence
 
 from ..parsing.document import Section, block_text
 from ..parsing.model import SourceIndex
-from .edgartools import SectionHints
+from .edgartools import SectionHints, alnum
 
 MAPPER = "section_join_v3"      # a change to the matching below is a new mapper, since it changes sections for the same inputs
 HEAD = 24                       # letters and digits of a section's opening text that must match a block's
@@ -37,10 +37,6 @@ CURRENT_REPORTS = frozenset({"8-K", "8-K/A"})
 SIGNATURES = "signatures"
 # Placed with less evidence than an anchor confirmed by text or a text found once.
 WEAK = frozenset({"anchor_only", "duplicate_anchor_only", "text_ambiguous"})
-
-
-def alnum(text: str) -> str:
-    return "".join(c for c in text if c.isalnum())
 
 
 def item_of(name: str, form: str) -> str | None:

@@ -9,7 +9,6 @@ check_truth does, so no parser under benchmark decides whether it is in the fili
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import re
 import sys
@@ -17,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from ..core.files import read_sheet
 from .check_truth import document_text, squeeze
 from .fetch_semis import ALL_MANIFEST_NAME, MANIFEST_NAME
 
@@ -71,12 +71,6 @@ def parse(cell: str) -> list[Relation] | None:
             raise ValueError("quote is empty")
         out.append(Relation(counterparty, role, status, exposure, quote))
     return out
-
-
-def read_sheet(path: Path) -> list[dict[str, str]]:
-    # utf-8-sig: a sheet saved by Excel starts with a byte-order mark.
-    with path.open(encoding="utf-8-sig", newline="") as handle:
-        return list(csv.DictReader(handle))
 
 
 def pinned_slots(root: Path) -> dict[str, dict]:

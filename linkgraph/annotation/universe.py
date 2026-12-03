@@ -22,7 +22,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
-from .fetch_semis import _write_atomically
+from ..core.files import write_atomically
 from .score_relations import words
 from .successions import SUBMISSIONS, read_histories
 
@@ -117,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"No saved histories in {args.submissions}: run resolve_semis --fetch first")
     links = json.loads(args.links.read_text(encoding="utf-8"))
     universe = candidate_universe(histories, links, sec_resolver())
-    _write_atomically(args.out, (json.dumps(universe, indent=1) + "\n").encode())
+    write_atomically(args.out, (json.dumps(universe, indent=1) + "\n").encode())
     print(f"{universe['seed']} seed registrant(s) with SIC {universe['seed_sic']}, {universe['added']} added from their "
           f"links, {universe['unresolved_names']} name(s) not resolved to one CIK. For review: {args.out}")
     return 0

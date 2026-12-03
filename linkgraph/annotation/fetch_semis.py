@@ -27,8 +27,9 @@ from pathlib import Path
 from typing import Any
 
 from ..core.errors import LinkgraphError
+from ..core.files import write_atomically
 from ..sources.sec import filings as index
-from .fetch_corpus import HTML_NAME, SAFE_NAME, _fetch_documents, _listed_documents, _write_atomically
+from .fetch_corpus import HTML_NAME, SAFE_NAME, _fetch_documents, _listed_documents
 
 MANIFEST_NAME = "semis_manifest.json"
 ALL_MANIFEST_NAME = "semis_all_manifest.json"
@@ -181,7 +182,7 @@ def survey(root: Path, anchors: tuple[Anchor, ...] = ANCHORS, name: str = SURVEY
             print(f"ok      {anchor.key:18} {row['cik']} {row['ten_k_count']:3} 10-Ks "
                   f"{row['first_year']}-{row['last_year']} {row['edgar_name']}{flag}", flush=True)
         rows.append(row)
-    _write_atomically(root / name, (json.dumps(rows, indent=1) + "\n").encode())
+    write_atomically(root / name, (json.dumps(rows, indent=1) + "\n").encode())
     print(f"\n{len(rows) - failed} of {len(rows)} anchors surveyed. Survey: {root / name}")
     return 1 if failed else 0
 
@@ -260,7 +261,7 @@ def _load_manifest(root: Path, name: str = MANIFEST_NAME) -> dict[str, Any]:
 
 
 def _save_manifest(root: Path, manifest: dict[str, Any], name: str = MANIFEST_NAME) -> None:
-    _write_atomically(root / name, (json.dumps(manifest, indent=1, sort_keys=True) + "\n").encode())
+    write_atomically(root / name, (json.dumps(manifest, indent=1, sort_keys=True) + "\n").encode())
 
 
 def _fetch_entry(root: Path, entry: dict[str, Any]) -> bool:

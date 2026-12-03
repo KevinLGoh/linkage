@@ -32,10 +32,11 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from ..core.errors import LinkgraphError
+from ..core.files import file_sha256
 from ..research import spec
 from ..research.evaluate import Evaluation
 from ..research.relations import EXPERIMENTS
-from .records import canonical, digest_of, file_sha256, parse_stamp, sha256, stamp, utc_now, write_new
+from .records import canonical, digest_of, parse_stamp, sha256, stamp, utc_now, write_new
 
 CANDIDATES = ("B1", "B2", "B3", "B5")       # simplest first
 GRAPHLESS = ("B1", "B2")

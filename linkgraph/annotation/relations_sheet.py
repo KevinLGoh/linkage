@@ -21,6 +21,7 @@ import sys
 from pathlib import Path
 from typing import Any, Iterable
 
+from ..core.files import read_sheet
 from .. import pipeline
 from ..extract import rules
 from ..extract.tables import customer_tables
@@ -279,8 +280,7 @@ def draw_holdout(root: Path, sheet: Path = HOLDOUT_SHEET, manifest_name: str = M
 
 def add_tables_frame(root: Path) -> int:
     path = root / SHEET
-    with path.open(encoding="utf-8-sig", newline="") as handle:
-        rows = list(csv.DictReader(handle))
+    rows = read_sheet(path)
     if any(r["frame"] == TABLES_FRAME for r in rows):
         raise SystemExit(f"{path} already has the {TABLES_FRAME} frame")
     pools = strata(root)
@@ -294,8 +294,7 @@ def add_tables_frame(root: Path) -> int:
 
 def add_rules_frame(root: Path) -> int:
     path = root / SHEET
-    with path.open(encoding="utf-8-sig", newline="") as handle:
-        rows = list(csv.DictReader(handle))
+    rows = read_sheet(path)
     if any(r["frame"] == RULES_FRAME for r in rows):
         raise SystemExit(f"{path} already has the {RULES_FRAME} frame")
     pools = strata(root)

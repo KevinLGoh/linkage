@@ -35,10 +35,11 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from ..core.errors import LinkgraphError
+from ..core.files import file_sha256
 from ..research import spec
 from ..research.relations import Study
 from ..store.temporal import Store, extraction_identity
-from .records import digest_of, file_sha256, sha256, stamp, utc_now, write_new
+from .records import digest_of, sha256, stamp, utc_now, write_new
 from .selection import MARKER, Selection, load_criteria, log_lines, reads
 
 PACKAGE = Path(__file__).resolve().parent.parent

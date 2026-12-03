@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from ..parsing.model import SourceIndex, SourceTable
-from .edgartools import TableHint, TableHints
+from .edgartools import TableHint, TableHints, alnum
 
 MAPPER = "table_join_v1"        # a change to the matching below is a new mapper, since it changes rows for the same inputs
 
@@ -40,10 +40,6 @@ MINIMUM_HIDDEN_MATCH = 12
 SHORT_TABLE = 20                # letters and digits; a report counts unpaired tables shorter than this apart, as page furniture
 
 HEADER, BODY, FOOTER, EMPTY, UNMATCHED = "header", "body", "footer", "empty", "unmatched"
-
-
-def alnum(text: str) -> str:
-    return "".join(c for c in text if c.isalnum())
 
 
 def _runs_through(inner: str, outer: str) -> bool:

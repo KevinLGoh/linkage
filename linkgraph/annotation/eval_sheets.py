@@ -80,6 +80,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
 from .. import pipeline
+from ..core.files import file_sha256
 from ..extract import arm_tags
 from ..reference.names import words
 from ..structured import table_view
@@ -404,10 +405,6 @@ def draw_mentions(found: Mapping[tuple[str, ...], dict[str, Any]], judged: set[t
     return {k: new[k] for k in sorted(chosen)}
 
 
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def resolve_with_current_code(found: Mapping[tuple[str, ...], dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The sheet rows as resolve_semis writes them, with past registrants, and what the answers depend on."""
     past = resolve_semis.past_registrants(resolve_semis._pool())
@@ -420,13 +417,13 @@ def resolve_with_current_code(found: Mapping[tuple[str, ...], dict[str, Any]]) -
     digest = hashlib.sha256()
     for path in sorted(history.glob("CIK*.json")):
         digest.update(path.name.encode() + b"\0" + path.read_bytes() + b"\0")
-    inputs = {name: _sha256(resolve_semis.NAMES / name) for name in ("cik-lookup-data.txt", "company_tickers.json")}
+    inputs = {name: file_sha256(resolve_semis.NAMES / name) for name in ("cik-lookup-data.txt", "company_tickers.json")}
     return rows, {"inputs_sha256": {**inputs, "submissions": digest.hexdigest()},
                   "candidates_without_history": {m: c for m, c in sorted(missing.items()) if c}}
 
 
 def resolver_hashes(package: Path = arm_tags.PACKAGE) -> dict[str, str]:
-    return {name: _sha256(package / name) for name in RESOLVER_SOURCES}
+    return {name: file_sha256(package / name) for name in RESOLVER_SOURCES}
 
 
 def tags_record(sheet_name: str, recorded: str) -> dict[str, Any]:
@@ -478,7 +475,7 @@ def write_recall(out: Path, name: str, draw: RecallDraw, recorded: str, links_pa
     if links_path is not None and links_path.exists():
         links = json.loads(links_path.read_text(encoding="utf-8"))
         slots = [d["slot"] for d in record["documents"]]
-        record["links_sha256"] = _sha256(links_path)
+        record["links_sha256"] = file_sha256(links_path)
         record["pipeline_links"] = {slot: links.get(slot, {}).get("links", []) for slot in slots}
     out.mkdir(parents=True, exist_ok=True)
     _write(sheet, draw.rows)
@@ -594,7 +591,7 @@ def main(argv: list[str] | None = None) -> int:
     if unsaved and not args.allow_missing_histories:
         raise SystemExit(f"{len(unsaved)} mention(s) have a candidate whose SEC history is not saved, so their answers would not "
                          "test the dated-name rules; save those histories first, or pass --allow-missing-histories. Nothing written.")
-    record ={"links_sha256": _sha256(links_path), "mentions_in_links": len(found), **record}
+    record ={"links_sha256": file_sha256(links_path), "mentions_in_links": len(found), **record}
     written = write_resolution(args.out, args.name, rows, record, recorded)
     print(f"{len(rows)} of {len(found)} mentions to {written[0]}: {dict(Counter(r['basis'] for r in rows))}; "
           f"{len(record['candidates_without_history'])} with a candidate whose SEC history is not saved")

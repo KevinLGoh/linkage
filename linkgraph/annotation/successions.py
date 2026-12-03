@@ -35,7 +35,8 @@ from ..core.errors import LinkgraphError
 from ..llm import judge
 from ..sources.sec import filings as index
 from ..sources.sec import transport
-from .fetch_semis import ANCHORS, PROTOTYPE_ANCHORS, _write_atomically
+from ..core.files import write_atomically
+from .fetch_semis import ANCHORS, PROTOTYPE_ANCHORS
 
 ROOT = Path(__file__).resolve().parent
 SUCCESSIONS = ROOT / "successions.json"
@@ -268,7 +269,7 @@ def main(argv: list[str] | None = None) -> int:
         answers = ask_ambiguous(derived.ambiguous, lambda texts: judge.ask(PREDECESSOR, texts, client, model, llm_arm.CACHE))
         derived = derive(histories, answers, recorded)
     written = document(derived, anchor_keys(), len(histories))
-    _write_atomically(args.out, (json.dumps(written, indent=1) + "\n").encode())
+    write_atomically(args.out, (json.dumps(written, indent=1) + "\n").encode())
     for s in derived.successions:
         print(f"{s.filing_date} {s.form:7} {s.predecessor} -> {s.successor} ({s.basis})")
     for entry in derived.ambiguous:

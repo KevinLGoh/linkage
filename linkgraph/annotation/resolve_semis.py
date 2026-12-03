@@ -38,6 +38,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
+from ..core.files import read_sheet
 from ..llm import judge
 from ..parsing.tree import decode
 from ..sources.sec import transport
@@ -489,11 +490,6 @@ def sheet_entry(row: Mapping[str, str], context: Mapping[tuple[str, ...], Mappin
     key = words(row["mention"])
     return key, {**context.get(key, {}), "variants": Counter({row["mention"]: int(row["mentions"] or 1)}),
                  "roles": set(row["roles"].split("/")), "first_filing": row["first_filing"]}
-
-
-def read_sheet(sheet: Path) -> list[dict[str, str]]:
-    with sheet.open(encoding="utf-8-sig", newline="") as handle:
-        return list(csv.DictReader(handle))
 
 
 def score(with_past: bool = False) -> int:

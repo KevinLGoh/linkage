@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from ..core.errors import LinkgraphError
+from ..core.files import write_atomically
 
 MANIFEST = "manifest.json"
 
@@ -23,12 +23,6 @@ MANIFEST = "manifest.json"
 def _manifest(folder: Path) -> dict[str, Any]:
     path = folder / MANIFEST
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-
-
-def _write_atomically(path: Path, data: bytes) -> None:
-    partial = path.with_name(f".{path.name}.partial")
-    partial.write_bytes(data)
-    os.replace(partial, path)
 
 
 def record(folder: Path, name: str, raw: bytes, url: str, *, repin: bool = False) -> dict[str, Any]:
@@ -44,13 +38,13 @@ def record(folder: Path, name: str, raw: bytes, url: str, *, repin: bool = False
     if pinned and pinned != digest and not repin:
         raise LinkgraphError(f"{name} is pinned as {pinned[:16]}, and the download is {digest[:16]}: the publisher has changed "
                              "it. Re-pin it to take the new version, knowing that results read from it may change.")
-    _write_atomically(folder / name, raw)
+    write_atomically(folder / name, raw)
     entry = {"url": url, "sha256": digest, "bytes": len(raw),
              "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     if pinned == digest:
         entry["fetched_at"] = manifest[name].get("fetched_at", entry["fetched_at"])
     manifest[name] = entry
-    _write_atomically(folder / MANIFEST, json.dumps(manifest, indent=1, sort_keys=True).encode("utf-8"))
+    write_atomically(folder / MANIFEST, json.dumps(manifest, indent=1, sort_keys=True).encode("utf-8"))
     return entry
 
 

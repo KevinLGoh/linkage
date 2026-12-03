@@ -35,7 +35,6 @@ applied. Offline: it reads only files under `linkgraph/annotation/`, the graph t
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import sqlite3
 import statistics
@@ -49,6 +48,7 @@ from typing import Iterable, Mapping, Sequence
 
 from ..annotation import resolve_semis
 from ..core.errors import LinkgraphError
+from ..core.files import read_sheet
 from ..reference.names import words
 from ..store.master import STILL_FILING_WITHIN, Master
 from ..store.master import load as load_master
@@ -209,10 +209,8 @@ def filing_lives() -> dict[str, tuple[str | None, str | None]]:
 
 def judged_wrong(sheet: Path = resolve_semis.SHEET) -> frozenset[tuple[str, str]]:
     """(name node, CIK) for every mention the owner judged resolved to the wrong registrant."""
-    with sheet.open(encoding="utf-8-sig", newline="") as handle:
-        return frozenset(("name:" + "-".join(words(row["mention"])), row["cik"].strip().zfill(10))
-                         for row in csv.DictReader(handle)
-                         if row["verdict"].strip() == "wrong" and row["cik"].strip())
+    return frozenset(("name:" + "-".join(words(row["mention"])), row["cik"].strip().zfill(10))
+                     for row in read_sheet(sheet) if row["verdict"].strip() == "wrong" and row["cik"].strip())
 
 
 def load(db: Path, *, drop_judged_wrong: bool = False) -> tuple[Store, RegistrantMap]:

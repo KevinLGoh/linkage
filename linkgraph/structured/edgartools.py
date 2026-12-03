@@ -111,7 +111,7 @@ def dependency_versions() -> tuple[tuple[str, str | None], ...]:
     return tuple((name, installed(name)) for name in PINNED_DEPENDENCIES)
 
 
-def _alnum(text: str) -> str:
+def alnum(text: str) -> str:
     return "".join(c for c in text if c.isalnum())
 
 
@@ -152,7 +152,7 @@ def _anchor(section: Any, name: str) -> str | None:
 
 def _opening(section: Any) -> str:
     try:
-        return _alnum(section.text() or "")[:OPENING_CHARACTERS]
+        return alnum(section.text() or "")[:OPENING_CHARACTERS]
     except Exception:       # edgartools raises several of its own types here; a section with no readable text has no opening
         return ""
 
