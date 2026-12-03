@@ -34,9 +34,10 @@ class Periods(unittest.TestCase):
 
     def test_the_guard_sees_the_exit_days(self):
         real = replace(self.panel, synthetic=False)
-        with self.assertRaisesRegex(LinkgraphError, "phase_2_test"):
+        with self.assertRaisesRegex(LinkgraphError, "to 2021-01-"):
             require_periods_allowed(real, (self.december,))
-        require_periods_allowed(real, self.periods[:-1])
+        with self.assertRaisesRegex(LinkgraphError, "to 2020-12-"):
+            require_periods_allowed(real, self.periods[:-1])
         require_periods_allowed(self.panel, self.periods)
 
     def test_the_december_period_is_not_training(self):

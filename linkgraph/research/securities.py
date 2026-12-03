@@ -270,8 +270,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--db", type=Path, required=True, help="a built graph, opened read-only")
     parser.add_argument("--out", type=Path, help="write every count as JSON here; nothing is written without it")
-    parser.add_argument("--ciks-out", type=Path, help="write every registrant a node maps to on some formation, one a line, "
-                        "as lse_prices and shares read them")
+    parser.add_argument("--ciks-out", type=Path, help="write every registrant a node maps to on some formation, one a line")
     parser.add_argument("--semantic", metavar="MODEL", help="the semantic check run to filter by, as MODEL or MODEL@PROMPT; needed only "
                         "if the graph stores several")
     args = parser.parse_args(argv)

@@ -5,6 +5,7 @@ import json
 import math
 import tempfile
 import unittest
+from unittest import mock
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -318,14 +319,20 @@ class ReservedPeriods(Logged):
             "holding return": lambda: holding_return(panel, self.december),
         }
         for name, attempt in refused.items():
-            with self.assertRaisesRegex(LinkgraphError, "phase_2_test", msg=name):
+            with self.assertRaisesRegex(LinkgraphError, "until RESEARCH.md is frozen", msg=name):
                 attempt()
         with self.assertRaisesRegex(LinkgraphError, "spec.TRAIN"):
             fit_relation_model(panel, [self.december], [None], [universes[-1]])
         self.assertFalse(self.log.exists())
 
-    def test_the_same_panel_on_training_days_is_allowed(self):
+    def test_the_same_panel_on_training_days_is_allowed_only_after_the_freeze(self):
         november = date(2020, 11, 30)
+        with self.assertRaisesRegex(LinkgraphError, "until RESEARCH.md is frozen"):
+            evaluate(self.real, Variant(), log=self.log, end=november)
+        with mock.patch.object(spec, "FROZEN", True):
+            self.evaluate_training_days(november)
+
+    def evaluate_training_days(self, november):
         result = evaluate(self.real, Variant(), log=self.log, end=november)
         self.assertEqual(result.formations[-1], november)
         self.assertLessEqual(result.last_exit, date(2020, 12, 31))
@@ -336,14 +343,13 @@ class ReservedPeriods(Logged):
                  [universe(self.real.panel, p.formation) for p in self.periods[:-1]])
         self.assertEqual(self.lines(), 2)
 
-    def test_a_delay_that_pushes_the_november_exit_into_january_is_refused(self):
+    def test_the_guard_sees_the_days_a_delay_adds(self):
         november = date(2020, 11, 30)
-        allowed = evaluate(self.real, Variant(ablation="execution_delay", ablation_parameter=3), log=self.log,
-                           end=november)
-        self.assertEqual(allowed.last_exit, date(2020, 12, 31))
-        with self.assertRaisesRegex(LinkgraphError, "phase_2_test"):
+        with self.assertRaisesRegex(LinkgraphError, "to 2020-12-31,"):
+            evaluate(self.real, Variant(ablation="execution_delay", ablation_parameter=3), log=self.log, end=november)
+        with self.assertRaisesRegex(LinkgraphError, "to 2021-01-"):
             evaluate(self.real, Variant(ablation="execution_delay", ablation_parameter=4), log=self.log, end=november)
-        self.assertEqual(self.lines(), 1)
+        self.assertFalse(self.log.exists())
 
     def test_a_synthetic_panel_is_never_refused(self):
         result = evaluate(self.fake, Variant(), log=self.log)

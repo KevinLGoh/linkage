@@ -105,7 +105,6 @@ Settings can be exported in the shell or added as `NAME=value` entries to `.env`
 | `OPENAI_API_KEY` | API key for OpenAI models |
 | `DEEPSEEK_API_KEY` | API key for DeepSeek models |
 | `DASHSCOPE_API_KEY` | API key for DashScope models |
-| `LSE_KEY` | LSE Data key used only by `research/lse_prices.py` |
 
 When the `edgartools` directories are not set, they use `edgartools/data` and `edgartools/cache` inside the Linkgraph cache. Both directories must be writable. The pipeline stops if `edgartools` cannot write its cache because that can silently change the sections it returns.
 
@@ -127,4 +126,3 @@ Current `narrative_id` values identify `passages_v1` passages on `source_index_v
 - Facts include Inline XBRL facts from the filing. Facts stored only in a separate instance document are not loaded.
 - Table headers follow the rows identified by `edgartools`. `read_table` does not infer scales, currency, or a second set of column labels.
 - The question layer returns supporting evidence. It does not calculate answers from XBRL facts.
-- LSE Data is the only price source used by the research package. It is not survivorship-free, and its licence limits downloaded data to personal research.

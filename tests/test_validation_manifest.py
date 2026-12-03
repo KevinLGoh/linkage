@@ -207,8 +207,7 @@ class Synthetic(unittest.TestCase):
 
 @unittest.skipIf(np is None, "needs numpy")
 class Real(unittest.TestCase):
-    """A synthetic market relabelled as real, evaluated on training days only, which the guard allows before the
-    freeze."""
+    """A synthetic market relabelled as real, evaluated as if frozen, since the guard refuses real days before it."""
 
     @classmethod
     def setUpClass(cls):
@@ -223,7 +222,9 @@ class Real(unittest.TestCase):
         self.criteria = self.folder / "criteria.json"
         save_criteria(Criteria("E3", "rank_ic.mean", "train"), self.criteria)
         self.log = self.folder / "variants.jsonl"
-        self.selection = select([evaluate(self.study, Variant(), log=self.log)], self.criteria, log=self.log)
+        # Real returns are read only after the freeze, so the evaluation that makes the selection runs as if frozen.
+        with mock.patch.object(spec, "FROZEN", True):
+            self.selection = select([evaluate(self.study, Variant(), log=self.log)], self.criteria, log=self.log)
 
     def tearDown(self):
         self.held.cleanup()

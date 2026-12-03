@@ -115,15 +115,18 @@ class ReservedPeriods(unittest.TestCase):
 
     def test_the_specification_is_not_frozen(self):
         self.assertFalse(spec.FROZEN)
-        self.assertEqual([spec.period_of(day) for day in (date(2013, 12, 31), date(2014, 1, 1), date(2021, 1, 1), date(2025, 12, 31))],
+        self.assertEqual([spec.period_of(day) for day in (date(2009, 12, 31), date(2010, 1, 1), date(2021, 1, 1), date(2025, 12, 31))],
                          ["outside", "train", "phase_2_test", "phase_3_test"])
 
-    def test_a_real_panel_cannot_be_evaluated_on_a_test_period_before_the_freeze(self):
+    def test_no_real_day_can_be_evaluated_before_the_freeze(self):
         real = panel(self.TEST_DAYS, synthetic=False)
-        with self.assertRaisesRegex(LinkgraphError, "phase_2_test"):
+        with self.assertRaisesRegex(LinkgraphError, "until RESEARCH.md is frozen"):
             spec.require_allowed(real, real.dates)
-        spec.require_allowed(panel(synthetic=False), panel().dates)
+        for days in ((date(2009, 6, 1),), (date(2017, 6, 1),), (date(2026, 6, 1),)):
+            with self.assertRaisesRegex(LinkgraphError, "until RESEARCH.md is frozen"):
+                spec.require_days_allowed(days, synthetic=False)
         spec.require_allowed(panel(self.TEST_DAYS), self.TEST_DAYS)
+        spec.require_days_allowed((date(2017, 6, 1),), synthetic=True)
 
     def test_after_the_freeze_the_final_period_still_needs_the_phase_3_run(self):
         final = panel(self.FINAL_DAYS, synthetic=False)
