@@ -33,9 +33,9 @@ export interface FilingDocument {
 }
 
 export interface Payload {
-  types: string[]; prose_types: string[]; community_types: string[]; include_owns: boolean; snapshots: Snapshot[];
-  claims: Record<string, Claim>; documents: Record<string, FilingDocument>; failures: string[]; semantic: unknown[] | null;
-  stale_after_days: number; unnamed?: Unnamed[]; title?: string; generated_at?: string;
+  types: string[]; community_types: string[]; snapshots: Snapshot[]; claims: Record<string, Claim>;
+  documents: Record<string, FilingDocument>; failures: string[]; stale_after_days: number; unnamed?: Unnamed[];
+  generated_at?: string;
 }
 
 export interface SceneNode extends PayloadNode { x: number; y: number; vx: number; vy: number; degree: number; radius: number }

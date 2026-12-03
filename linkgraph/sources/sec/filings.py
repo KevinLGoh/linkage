@@ -233,22 +233,6 @@ def resolve_filing(
     return chosen
 
 
-def filing_directory(cik: str, accession: str) -> list[dict[str, Any]]:
-    """List the files inside a filing folder, via the folder's index.json."""
-    base = filing_base_url(cik, accession)
-    data = _transport.http_get_json(f"{base}/index.json")
-    items = data.get("directory", {}).get("item", [])
-    return [
-        {
-            "name": it.get("name", ""),
-            "type": it.get("type", ""),
-            "size": it.get("size", ""),
-            "url": f"{base}/{it.get('name', '')}",
-        }
-        for it in items
-    ]
-
-
 def lookup_filing(entity: dict[str, str], accession: str | None, form: str,
                   report_date: str | None, include_amendments: bool) -> dict[str, Any]:
     if accession:

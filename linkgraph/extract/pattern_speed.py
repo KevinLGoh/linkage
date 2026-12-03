@@ -162,7 +162,7 @@ class Slow:
     growth: float | None        # times slower on text SCALE times longer; None when it did not finish
 
     def __str__(self) -> str:
-        how = (f"did not finish in the timeout (catastrophic backtracking?)" if self.growth is None
+        how = ("did not finish in the timeout (catastrophic backtracking?)" if self.growth is None
                else f"{self.growth:.0f} times slower on text {SCALE} times longer")
         return f"{self.pattern.where}: {how}, on repeated {self.unit!r}: {self.pattern.source[:100]!r}"
 

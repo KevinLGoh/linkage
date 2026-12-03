@@ -154,9 +154,9 @@ def coverage(filings: dict[str, Any]) -> dict[str, Any]:
         for link in (l for l in filing["links"] if l["role"] in ("customer", "supplier")):
             total += 1
             quantified += "%" in link["exposure"]
-            for business, issuer in issuers.items():
-                if business != link["business"] and same_firm(link["counterparty"], issuer):
-                    inside.add((link["business"], business, link["role"]))
+            for other, issuer in issuers.items():
+                if other != link["business"] and same_firm(link["counterparty"], issuer):
+                    inside.add((link["business"], other, link["role"]))
     degrees = sorted(by_filing.values())
     years = defaultdict(list)
     for slot, degree in by_filing.items():

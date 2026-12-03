@@ -2,7 +2,7 @@
 
 import unittest
 
-from tests.test_8k_sections import COVER, LONG, TEN_K, all_problems, keys, narrative, needs_edgartools, passage_keys, unsectioned
+from tests.test_8k_sections import COVER, LONG, TEN_K, keys, narrative, needs_edgartools, passage_keys
 
 setUpModule = needs_edgartools
 

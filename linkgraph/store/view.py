@@ -38,7 +38,7 @@ from typing import Any, Callable, Iterable, Mapping
 from . import fragments
 from . import master as company_master
 from .communities import PRESENT_STATUSES, SUPPLY_TYPES, describe, present_supply_pairs, supply_communities
-from .export import PROSE_TYPES, Edge, add_semantic_options, chosen_semantic, edges, industries, labels, parse_cutoff
+from .export import Edge, add_semantic_options, chosen_semantic, edges, industries, labels, parse_cutoff
 from .load import ANNOTATION, DEFAULT_DB
 from .temporal import STALE_AFTER, Semantic, Store, read_unnamed
 
@@ -262,9 +262,9 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
                 filing["files"] = [{"type": f["type"], "url": f["url"]} for f in known[row["id"]]["files"]]
             docs[row["id"]] = {"published_at": row["published_at"], "available_at": row["available_at"], **filing}
     return {"types": sorted(t for t in types if include_owns or t != "owns"),
-            "prose_types": list(PROSE_TYPES), "community_types": list(COMMUNITY_TYPES), "include_owns": include_owns,
-            "snapshots": snapshots, "claims": {str(k): v for k, v in sorted(claims.items())}, "documents": docs,
-            "failures": failures, "semantic": list(semantic) if semantic else None, "unnamed": unnamed, "stale_after_days": STALE_AFTER.days}
+            "community_types": list(COMMUNITY_TYPES), "snapshots": snapshots,
+            "claims": {str(k): v for k, v in sorted(claims.items())}, "documents": docs, "failures": failures, "unnamed": unnamed,
+            "stale_after_days": STALE_AFTER.days}
 
 
 def _chunks(items: list[int], size: int) -> Iterable[list[int]]:
@@ -303,7 +303,6 @@ def write(store: Store, cutoffs: list[datetime], out: Path, include_owns: bool =
           semantic: Semantic | None = None, industry: Callable[[datetime], Mapping[str, tuple[str, str]]] | None = None,
           peel: bool = True, template: Path = BUILT) -> dict[str, Any]:
     data = payload(store, cutoffs, include_owns, method, documents, jobs, semantic, industry, peel)
-    data["title"] = title
     data["generated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     out.write_text(page(data, title, template), encoding="utf-8")
     return data

@@ -6,7 +6,6 @@ import { readPayload } from "./data";
 import "./styles.css";
 
 const data = readPayload();
-if (data?.title) document.title = data.title;
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     {/* Rendered here, because the build only inlines assets that the code imports. */}

@@ -67,7 +67,6 @@ import argparse
 import contextlib
 import csv
 import hashlib
-import html
 import io
 import json
 import math
@@ -88,7 +87,7 @@ from . import resolve_semis, score_relations
 from .check_relations import ROOT, pinned_slots, read_sheet
 from .check_truth import squeeze
 from .fetch_semis import ALL_MANIFEST_NAME, ANCHORS
-from .relations_sheet import (COLUMNS, HOLDOUT_FRAME_SIZES, RANDOM_SECTIONS, ROW_SEPARATOR, TABLES_FRAME, _flat, _write, business,
+from .relations_sheet import (HOLDOUT_FRAME_SIZES, RANDOM_SECTIONS, ROW_SEPARATOR, TABLES_FRAME, _flat, _write, business,
                               ex21_row, filing_passages, rules_sha256, stratum, table_rows)
 
 RELATIONS_SEED = 20261210

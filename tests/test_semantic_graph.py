@@ -10,7 +10,6 @@ from contextlib import redirect_stdout
 from datetime import datetime, timezone
 from importlib.util import find_spec
 from pathlib import Path
-from types import SimpleNamespace
 
 from linkgraph.annotation import corpus_links, runbook, verify_corpus
 from linkgraph.core.errors import LinkgraphError

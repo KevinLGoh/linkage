@@ -3,7 +3,7 @@
 import unittest
 
 from tests.test_8k_items_before_2004 import OLD_EXHIBITS
-from tests.test_8k_sections import COVER, LONG, SIGNATURE, all_problems, keys, narrative, needs_edgartools, unsectioned
+from tests.test_8k_sections import COVER, LONG, SIGNATURE, keys, narrative, needs_edgartools
 
 setUpModule = needs_edgartools
 

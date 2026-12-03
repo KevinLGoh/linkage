@@ -124,7 +124,7 @@ COMPETITOR_PATTERNS = (
                rf"(?:include|includes|included){_NOT_LIMITED}\s+({LIST})"),
 )
 # "We" or "the Company" before an article, or "our", so that "a joint venture with" belongs to the issuer.
-_OWN_ARTICLE = rf"(?:(?:\b[Ww]e\b|\b[Tt]he Company\b)[^.;]{{0,80}}?\b(?:an?|the|two)|\b[Oo]ur)\s+(?:[A-Za-z][\w&-]*\s+){{0,3}}?"
+_OWN_ARTICLE = r"(?:(?:\b[Ww]e\b|\b[Tt]he Company\b)[^.;]{0,80}?\b(?:an?|the|two)|\b[Oo]ur)\s+(?:[A-Za-z][\w&-]*\s+){0,3}?"
 # A merger or definitive agreement the issuer signed: the counterparty is a proposed partner until the deal completes.
 AGREEMENT = re.compile(rf"\b(?:[Ww]e|[Tt]he Company)\s+(?:\w+\s+){{0,2}}?(?:entered into|signed|executed)\s+(?:a|an|the)\s+"
                        rf"(?i:merger agreement|agreement and plan of merger|definitive agreement)(?:\s+(?:to acquire|with))?\s+({NAME})")

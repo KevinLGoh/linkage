@@ -84,7 +84,7 @@ def _points(size: str) -> float | None:
     return float(match.group(1)) * (0.75 if match.group(2) == "px" else 1)
 
 
-def _body_size(items: list) -> float | None:
+def body_size(items: list) -> float | None:
     """The size most of the document's text is set in."""
     weights: Counter = Counter()
     for item in items:
@@ -95,7 +95,7 @@ def _body_size(items: list) -> float | None:
     return weights.most_common(1)[0][0] if weights else None
 
 
-def _classify(line: Line, body_size: float | None = None) -> str:
+def kind_of(line: Line, body_size: float | None = None) -> str:
     text = line.text
     if line.artifact:
         return "page_artifact"
@@ -132,7 +132,7 @@ def _classify(line: Line, body_size: float | None = None) -> str:
     return "text"
 
 
-def _signals(line: Line) -> dict:
+def signals_of(line: Line) -> dict:
     signals: dict = {}
     for name in ("bold", "italic", "underline", "centred"):
         if getattr(line, name):
@@ -160,15 +160,3 @@ def read(root: Element) -> tuple[list, list[Excluded]]:
     items = _merge_markers(items)
     _mark_artifacts(items)
     return _merge_printed_lines(items), collector.excluded
-
-
-def kind_of(line: Line, body_size: float | None) -> str:
-    return _classify(line, body_size)
-
-
-def body_size(items: list) -> float | None:
-    return _body_size(items)
-
-
-def signals_of(line: Line) -> dict:
-    return _signals(line)
