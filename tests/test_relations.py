@@ -174,6 +174,30 @@ class LlmArmTest(unittest.TestCase):
         result = llm_arm.run([row()], CutOff([]), "m", cache=self.cache)
         self.assertEqual(result["failed"], 1)
 
+    def test_a_tool_call_cut_off_at_the_length_limit_is_a_failure_and_not_cached(self):
+        class CutOffCall(FakeClient):
+            def turn(self, request, callbacks):
+                self.calls += 1
+                return ModelTurn("", [ToolCall("1", "record_relationships", {"relationships": []})], TOOL_CALLS,
+                                 Tokens(input=500, output=80), notes={"finish_reason": "length"})
+        client = CutOffCall([])
+        for _ in range(2):
+            self.assertEqual(llm_arm.run([row()], client, "m", cache=self.cache)["failed"], 1)
+        self.assertEqual((client.calls, list(self.cache.iterdir())), (2, []))
+
+    def test_hybrid_treats_a_tool_call_cut_off_at_the_length_limit_as_a_failure(self):
+        from linkgraph.extract import hybrid
+
+        class CutOffCall(FakeClient):
+            def turn(self, request, callbacks):
+                self.calls += 1
+                return ModelTurn("", [ToolCall("1", "record_relationships", {"relationships": []})], TOOL_CALLS,
+                                 Tokens(input=500, output=80), notes={"finish_reason": "length"})
+        routed = row(text="One customer accounted for 17% of revenue.")
+        result = hybrid.run([routed], CutOffCall([]), "m", cache=self.cache)
+        self.assertEqual((result["routed"], result["failed"], result["requests"]), (1, 1, 1))
+        self.assertEqual(list(self.cache.iterdir()), [])
+
     def test_failed_replies_are_not_cached(self):
         client = FakeClient(None)
         for _ in range(2):

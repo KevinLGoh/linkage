@@ -145,8 +145,8 @@ def run(rows: list[dict[str, str]], client: ModelClient, model: str,
                                            max_output_tokens=BATCH_MAX_OUTPUT), Callbacks())
             requests += 1
             call = next((c for c in turn.tool_calls if c.name == TOOL["name"]), None)
-            # The adapter reports a reply with a tool call as stopping for TOOL_CALLS; a reply cut off (LENGTH) is a failure.
-            if call is None or call.input is None or turn.stop not in (END, TOOL_CALLS):
+            # A reply with a tool call stops for TOOL_CALLS even when it was cut off, so the finish reason is checked too.
+            if call is None or call.input is None or turn.stop not in (END, TOOL_CALLS) or turn.notes.get("finish_reason") == "length":
                 failed += 1
                 continue        # the rules' answers stand for this batch, and the batch is asked again next run
             answer = {"prompt_version": PROMPT_VERSION, "model": model, "relationships": call.input.get("relationships"),

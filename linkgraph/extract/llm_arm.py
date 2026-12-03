@@ -130,8 +130,8 @@ def run(rows: list[dict[str, str]], client: ModelClient, model: str, cache: Path
             requests += 1
             # The adapter does not force the tool, so a reply without the call is a failure, not "no relationships". A
             # failure is not cached, so a later run asks again.
-            # The adapter reports a reply with a tool call as stopping for TOOL_CALLS; a reply cut off (LENGTH) is a failure.
-            if call is None or call.input is None or turn.stop not in (END, TOOL_CALLS):
+            # A reply with a tool call stops for TOOL_CALLS even when it was cut off, so the finish reason is checked too.
+            if call is None or call.input is None or turn.stop not in (END, TOOL_CALLS) or turn.notes.get("finish_reason") == "length":
                 failed += 1
                 predictions[row["row_id"]] = []
                 continue
