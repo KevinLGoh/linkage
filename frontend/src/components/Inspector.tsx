@@ -20,6 +20,7 @@ function Guide() {
     ["01", "Choose a period", "Use the timeline to select a year or range."],
     ["02", "Inspect the graph", "Hover to preview. Click to keep the details open."],
     ["03", "Read the evidence", "Select a link to see its filing quote."],
+    ["04", "Use the keyboard", "Focus the graph, then use the arrow keys to browse companies and Enter to pin one."],
   ];
   return (
     <>
@@ -126,6 +127,9 @@ function NodePanel({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
         <span className="meta-text">{`${plural(node.degree, "link")} shown`}</span>
         <span className="meta-text">{node.id}</span>
       </div>
+      <div className="note-actions"><Button variant="outline" size="sm"
+        onClick={() => viewer.focusNode(viewer.ui.focusedNode === node.id ? null : node)}>
+        {viewer.ui.focusedNode === node.id ? "Return to full graph" : "Focus on this company"}</Button></div>
       <div className="note-body">
         {sections.length ? sections : <p>No matching links are shown.</p>}
         <CommunitySection viewer={viewer} node={node} />
@@ -133,6 +137,32 @@ function NodePanel({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
       </div>
     </>
   );
+}
+
+function GraphBrowser({ viewer }: { viewer: Viewer }) {
+  const [open, setOpen] = useState(false);
+  const nodes = open ? [...viewer.scene.nodes].sort((a, b) => Number(b.kind === "issuer") - Number(a.kind === "issuer")
+    || b.degree - a.degree || a.label.localeCompare(b.label)) : [];
+  const edges = open ? [...viewer.scene.edges].sort((a, b) => nodeName(viewer, a.source).localeCompare(nodeName(viewer, b.source))
+    || nodeName(viewer, a.target).localeCompare(nodeName(viewer, b.target))) : [];
+  const pinnedNode = viewer.ui.pinned?.kind === "node" ? viewer.ui.pinned.data.id : "";
+  const pinnedEdge = viewer.ui.pinned?.kind === "edge" ? String(viewer.ui.pinned.data.id) : "";
+  return <details className="graph-browser" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary><span>Browse graph as lists</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg></summary>
+    {open && <div className="graph-browser-body">
+      <p>These controls provide a keyboard-accessible alternative to selecting items on the canvas.</p>
+      <label><span>{`Companies (${nodes.length})`}</span><select size={Math.min(7, Math.max(2, nodes.length))} value={pinnedNode}
+        onChange={(event) => { const node = viewer.scene.byId.get(event.currentTarget.value); if (node) viewer.pin({ kind: "node", data: node }); }}>
+        <option value="" disabled>Select a company</option>
+        {nodes.map((node) => <option key={node.id} value={node.id}>{`${node.label} · ${plural(node.degree, "link")}`}</option>)}
+      </select></label>
+      <label><span>{`Relationships (${edges.length})`}</span><select size={Math.min(7, Math.max(2, edges.length))} value={pinnedEdge}
+        onChange={(event) => { const edge = viewer.scene.edgeById.get(Number(event.currentTarget.value)); if (edge) viewer.pin({ kind: "edge", data: edge }); }}>
+        <option value="" disabled>Select a relationship</option>
+        {edges.map((edge) => <option key={edge.id} value={edge.id}>{`${nodeName(viewer, edge.source)} ${DIRECTED.has(edge.type) ? "to" : "and"} ${nodeName(viewer, edge.target)} · ${TYPE_LABEL[edge.type] || edge.type} · ${edge.status}`}</option>)}
+      </select></label>
+    </div>}
+  </details>;
 }
 
 function ClaimCard({ viewer, id }: { viewer: Viewer; id: number }) {
@@ -222,6 +252,8 @@ export function Inspector({ viewer, collapsed, onCollapsedChange }: {
   const eyebrow = !active ? "Graph guide" : active.kind === "node" ? (active.data.kind === "issuer" ? "Filer" : "Counterparty")
     : (TYPE_LABEL[active.data.type] || active.data.type);
   const shownClaims = scene.edges.reduce((sum, edge) => sum + edge.range.length, 0);
+  const shownTypes = [...ui.types].map((type) => TYPE_LABEL[type] || type).join(", ");
+  const shownStatuses = ui.statuses ? [...ui.statuses].join(" and ") : "all";
   const toggleSheet = () => {
     if (!expanded) { setSheetOpen(true); return; }
     viewer.pin(null);
@@ -259,7 +291,9 @@ export function Inspector({ viewer, collapsed, onCollapsedChange }: {
             <span><b>{String(scene.edges.length)}</b><small>Links</small></span>
             <span><b>{String(shownClaims)}</b><small>Filing statements</small></span>
           </div>
+          <p className="stats-copy">{`Showing ${shownStatuses} links for ${shownTypes || "no relationship types"}.`}</p>
         </details>
+        <GraphBrowser viewer={viewer} />
       </footer>
     </aside>
   );

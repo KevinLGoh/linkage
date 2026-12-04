@@ -5,10 +5,10 @@ import type { Item, Payload, SceneNode } from "./types";
 export const PALETTE = ["#9b87f5", "#62c5c3", "#db819f", "#77bd86", "#d19a65", "#7898d5", "#b987d8", "#c9c46a", "#5fa8d3",
   "#e07a5f", "#8ab17d", "#c77dff"];
 export const NO_COMMUNITY = "#5d5a63";
-export const STATUS_STROKE: Record<string, string> = { active: "rgba(160,155,175,.42)", stale: "rgba(150,146,158,.26)",
-  ended: "rgba(224,133,124,.62)", conflicted: "rgba(227,185,96,.7)", proposed: "rgba(127,167,224,.5)" };
-export const TYPE_STROKE: Record<string, string> = { competes_with: "rgba(219,129,159,.36)", partners_with: "rgba(119,189,134,.4)",
-  owns: "rgba(120,152,213,.34)" };
+export const STATUS_STROKE: Record<string, string> = { active: "rgba(190,185,205,.68)", stale: "rgba(170,166,180,.48)",
+  ended: "rgba(224,133,124,.78)", conflicted: "rgba(227,185,96,.82)", proposed: "rgba(127,167,224,.72)" };
+export const TYPE_STROKE: Record<string, string> = { competes_with: "rgba(219,129,159,.66)", partners_with: "rgba(119,189,134,.68)",
+  owns: "rgba(120,152,213,.64)" };
 export const TYPE_LABEL: Record<string, string> = { supplies_to: "Supplies to", owns: "Owns", competes_with: "Competes with",
   partners_with: "Partners with" };
 export const DIRECTED = new Set(["supplies_to", "owns"]);

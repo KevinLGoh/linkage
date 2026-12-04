@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { GraphEngine } from "../engine/engine";
 import { NO_COMMUNITY, STATUS_STROKE, swatchColour, TYPE_LABEL, TYPE_STROKE } from "../data";
 import { useViewer, type Viewer } from "../viewer";
@@ -35,19 +35,45 @@ export function GraphCanvas({ viewer }: { viewer: Viewer }) {
     viewer.attach(engine);
     return () => { insets.disconnect(); window.clearTimeout(hoverTimer); viewer.detach(engine); engine.destroy(); };
   }, [viewer]);
-  return <canvas id="graph" ref={canvas} className="graph-canvas"
-    aria-label="Company link network. Hover a company or link to read it; click to pin." />;
+  return <><canvas id="graph" ref={canvas} className="graph-canvas" tabIndex={0} aria-describedby="graph-help"
+    aria-label="Company link network. Use arrow keys to browse companies and Enter to pin one." />
+    <span className="visually-hidden" id="graph-help">Drag to pan and use the mouse wheel to zoom. Hover to preview. Click or press Enter to keep details open.</span></>;
 }
 
 export function Toolbar({ viewer }: { viewer: Viewer }) {
+  const { ui } = useViewer(viewer);
+  const canFocus = ui.pinned?.kind === "node" || Boolean(ui.focusedNode);
   return (
     <div className="graph-toolbar" aria-label="Graph controls">
       <Button variant="ghost" size="icon" id="zoom-in" title="Zoom in" aria-label="Zoom in" onClick={() => viewer.zoomBy(1.25)}>+</Button>
       <Button variant="ghost" size="icon" id="zoom-out" title="Zoom out" aria-label="Zoom out" onClick={() => viewer.zoomBy(0.8)}>−</Button>
       <Button variant="ghost" size="icon" id="fit" title="Fit graph" aria-label="Fit graph" onClick={() => viewer.fit()}>
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" /></svg></Button>
+      <Button variant="ghost" size="icon" className="toolbar-group" title={ui.labelDensity === "key" ? "Show more labels" : "Show key labels only"}
+        aria-label={ui.labelDensity === "key" ? "Show more labels" : "Show key labels only"} aria-pressed={ui.labelDensity === "more"}
+        onClick={() => viewer.toggleLabelDensity()}><span className="label-icon" aria-hidden="true">Aa</span></Button>
+      <Button variant="ghost" size="icon" title={ui.focusedNode ? "Return to full graph" : "Focus on selected company"}
+        aria-label={ui.focusedNode ? "Return to full graph" : "Focus on selected company"} aria-pressed={Boolean(ui.focusedNode)}
+        disabled={!canFocus} onClick={() => viewer.toggleFocus()}>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3"/><path d="M10 2v3M10 15v3M2 10h3M15 10h3" /></svg></Button>
     </div>
   );
+}
+
+const savedHintState = () => {
+  try { return localStorage.getItem("linkage:readability-hint") === "dismissed"; } catch { return false; }
+};
+
+export function GraphHint() {
+  const [dismissed, setDismissed] = useState(savedHintState);
+  if (dismissed) return null;
+  const dismiss = () => {
+    setDismissed(true);
+    try { localStorage.setItem("linkage:readability-hint", "dismissed"); } catch { /* File URLs may deny storage. */ }
+  };
+  return <aside className="graph-hint" aria-label="Graph instructions"><div><b>Select a company to explore its links</b>
+    <span>Search by name, or hover a node and click to keep its details open.</span></div>
+    <Button variant="ghost" size="icon" aria-label="Dismiss graph instructions" onClick={dismiss}>×</Button></aside>;
 }
 
 export function Legend({ viewer }: { viewer: Viewer }) {
@@ -56,7 +82,7 @@ export function Legend({ viewer }: { viewer: Viewer }) {
   useCloseOnOutside(legend);
   const snap = viewer.snapshot();
   const shownColours = new Set(scene.nodes.map((node) => node.colour));
-  const top = (snap.communities || []).filter((group) => shownColours.has(group.colour)).slice(0, 6);
+  const visible = (snap.communities || []).filter((group) => shownColours.has(group.colour)).sort((a, b) => b.size - a.size);
   const statuses = ["active", "stale", "ended", "conflicted", "proposed"];
   const statusLabel: Record<string, string> = { active: "Active supply link", stale: "Stale supply link", ended: "Ended link",
     conflicted: "Conflicting evidence", proposed: "Proposed link" };
@@ -66,11 +92,17 @@ export function Legend({ viewer }: { viewer: Viewer }) {
       <summary>Legend</summary>
       <div className="legend-panel">
         <section className="legend-section">
+          <h3>Company shapes</h3>
+          <p><i className="node-shape issuer" /> Square companies file with the SEC. <i className="node-shape counterparty" /> Circular companies are named in filings.</p>
+        </section>
+        <section className="legend-section">
           <h3>Node colours</h3>
-          <p>Companies with the same colour belong to the same network community.</p>
-          <div className="legend-list">{top.map((group) => <span key={group.colour}>
+          <p>Companies with the same colour belong to the same network community. Select one to isolate it.</p>
+          <div className="legend-list">{visible.map((group) => <button type="button" key={group.colour}
+            className={viewer.ui.community === group.colour ? "active" : undefined} aria-pressed={viewer.ui.community === group.colour}
+            onClick={() => viewer.setCommunity(group.colour)}>
             <i className="legend-swatch" style={{ background: swatchColour(group.colour) }} />
-            <b>{groupTitle(snap, group)}</b><small>{`${group.size} companies`}</small></span>)}
+            <b>{groupTitle(snap, group)}</b><small>{`${group.size} companies`}</small></button>)}
             {shownColours.has(null) && <span><i className="legend-swatch" style={{ background: NO_COMMUNITY }} />
               <b>No community</b><small>Not assigned</small></span>}
           </div>
@@ -97,6 +129,7 @@ export function EmptyState({ viewer }: { viewer: Viewer }) {
   return (
     <div className="empty-state" id="empty" hidden={scene.nodes.length > 0}><h2>Nothing to show.</h2>
       <p id="empty-text">{ui.from !== null ? "No link of the chosen types and statuses has a claim filed in these years."
-        : "No link of the chosen types and statuses was public by this cutoff."}</p></div>
+        : "No link of the chosen types and statuses was public by this cutoff."}</p>
+      <Button variant="outline" size="sm" onClick={() => viewer.resetFilters()}>Reset graph filters</Button></div>
   );
 }

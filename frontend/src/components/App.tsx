@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { keyOf } from "../data";
 import type { Payload } from "../types";
 import { Viewer } from "../viewer";
-import { EmptyState, GraphCanvas, Legend, Toolbar } from "./GraphPane";
+import { EmptyState, GraphCanvas, GraphHint, Legend, Toolbar } from "./GraphPane";
 import { Inspector } from "./Inspector";
 import { Timeline } from "./Timeline";
 import { Topbar } from "./Topbar";
@@ -48,6 +48,7 @@ export function App({ data }: { data: Payload }) {
       <section className="graph-shell" aria-label="Company link network">
         <Topbar viewer={viewer} search={search} />
         <GraphCanvas viewer={viewer} />
+        <GraphHint />
         <Toolbar viewer={viewer} />
         <Legend viewer={viewer} />
         <Timeline viewer={viewer} />

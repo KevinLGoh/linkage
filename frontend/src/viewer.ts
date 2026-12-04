@@ -8,6 +8,7 @@ export interface UI extends Highlight {
   index: number; from: number | null; statuses: Set<string> | null; types: Set<string>;
   playing: number | null; replay: { first: number; end: number } | null; replayLabel: string;
   single: boolean; lastRange: { index: number; from: number } | null;
+  focusedNode: string | null; community: number | null;
 }
 
 /**
@@ -38,9 +39,10 @@ export class Viewer {
     this.claimTime = claimTimes(data);
     this.yearly = data.snapshots.every((snap) => isNewYear(snap.cutoff));
     this.yearIndex = new Map(data.snapshots.slice(0, -1).map((snap, i) => [Number(snap.cutoff.slice(0, 4)), i]));
-    this.ui = { index: data.snapshots.length - 1, from: data.snapshots.length > 1 ? 0 : null, query: "", statuses: null,
+    this.ui = { index: data.snapshots.length - 1, from: data.snapshots.length > 1 ? 0 : null, query: "",
+      statuses: new Set(["active", "stale"]),
       types: new Set(data.community_types), hover: null, pinned: null, playing: null, replay: null, replayLabel: "",
-      single: false, lastRange: null };
+      single: false, lastRange: null, focusedNode: null, community: null, labelDensity: "key" };
     this.buildScene();
   }
 
@@ -128,7 +130,9 @@ export class Viewer {
     // A range keeps the view knowable at its end and shows only evidence that became public on or after its start, so
     // every claim it can show was already in the end cutoff's snapshot.
     const start = ui.from === null ? null : Date.parse(data.snapshots[ui.from].cutoff);
-    const built = buildScene(this.snapshot(), { types: ui.types, statuses: ui.statuses, start }, this.claimTime, this.nodeCache);
+    const built = buildScene(this.snapshot(), {
+      types: ui.types, statuses: ui.statuses, start, focusedNode: ui.focusedNode, community: ui.community,
+    }, this.claimTime, this.nodeCache);
     this.scene = built.scene;
     this.placed = built.placed;
     this.version += 1;
@@ -207,6 +211,46 @@ export class Viewer {
     this.emit();
   }
 
+  setCommunity(colour: number | null) {
+    this.ui.community = this.ui.community === colour ? null : colour;
+    this.buildScene();
+    this.emit();
+    this.engine?.fitSoon();
+  }
+
+  toggleFocus() {
+    const pinned = this.ui.pinned;
+    if (this.ui.focusedNode) this.ui.focusedNode = null;
+    else if (pinned?.kind === "node") this.ui.focusedNode = pinned.data.id;
+    else return;
+    this.buildScene();
+    this.emit();
+    this.engine?.fitSoon();
+  }
+
+  focusNode(node: SceneNode | null) {
+    this.ui.focusedNode = node?.id ?? null;
+    if (node) { this.ui.pinned = { kind: "node", data: node }; this.ui.hover = null; }
+    this.buildScene();
+    this.emit();
+    this.engine?.fitSoon();
+  }
+
+  toggleLabelDensity() {
+    this.ui.labelDensity = this.ui.labelDensity === "key" ? "more" : "key";
+    this.emit();
+  }
+
+  resetFilters() {
+    this.ui.statuses = new Set(["active", "stale"]);
+    this.ui.types = new Set(this.data.community_types);
+    this.ui.community = null;
+    this.ui.focusedNode = null;
+    this.buildScene();
+    this.emit();
+    this.engine?.fitSoon();
+  }
+
   setQuery(query: string) {
     this.ui.query = query;
     this.emit();
@@ -236,13 +280,25 @@ export class Viewer {
 
   /** Pins an item, or unpins it when it is the one already pinned. */
   togglePin(item: Item | null) {
+    const wasFocused = Boolean(this.ui.focusedNode);
     this.ui.pinned = item && keyOf(item) === keyOf(this.ui.pinned) ? null : item;
+    if (!this.ui.pinned) this.ui.focusedNode = null;
+    if (wasFocused && !this.ui.focusedNode) { this.buildScene(); this.engine?.fitSoon(); }
     this.emit();
   }
 
   /** Pins an item from the inspector, which ends any preview the pointer was giving and brings the item into view. */
   pin(item: Item | null) {
+    const wasFocused = Boolean(this.ui.focusedNode);
     this.ui.pinned = item;
+    if (!item) {
+      this.ui.focusedNode = null;
+      if (wasFocused) { this.buildScene(); this.engine?.fitSoon(); }
+    }
+    else if (this.ui.focusedNode && item.kind === "node") {
+      this.ui.focusedNode = item.data.id;
+      this.buildScene();
+    }
     if (item) { this.ui.hover = null; this.engine?.reveal(item); }
     this.emit();
   }

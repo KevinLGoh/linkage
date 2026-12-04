@@ -53,4 +53,9 @@ export interface Scene {
 }
 
 /** What the canvas reads on every frame; the viewer store owns it. */
-export interface Highlight { hover: Item | null; pinned: Item | null; query: string }
+export interface Highlight {
+  hover: Item | null;
+  pinned: Item | null;
+  query: string;
+  labelDensity: "key" | "more";
+}

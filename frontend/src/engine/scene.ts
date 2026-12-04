@@ -5,6 +5,8 @@ export interface SceneFilter {
   types: Set<string>; statuses: Set<string> | null;
   /** The view's range start in milliseconds, or null for a single cutoff. */
   start: number | null;
+  focusedNode: string | null;
+  community: number | null;
 }
 
 export const EMPTY_SCENE: Scene = { nodes: [], edges: [], byId: new Map(), edgeById: new Map(), adjacency: new Map() };
@@ -19,7 +21,10 @@ export function buildScene(snap: Snapshot, filter: SceneFilter, claimTime: Map<n
   const { start } = filter;
   const rows: RangedEdge[] = snap.edges.filter((edge) => filter.types.has(edge.type) && (!filter.statuses || filter.statuses.has(edge.status)))
     .map((edge) => ({ ...edge, range: start === null ? edge.claims : edge.claims.filter((id) => (claimTime.get(id) ?? NaN) >= start) }))
-    .filter((edge) => start === null || edge.range.length);
+    .filter((edge) => start === null || edge.range.length)
+    .filter((edge) => !filter.focusedNode || edge.source === filter.focusedNode || edge.target === filter.focusedNode)
+    .filter((edge) => filter.community === null
+      || (meta.get(edge.source)?.colour === filter.community && meta.get(edge.target)?.colour === filter.community));
   const ids = new Set(rows.flatMap((edge) => [edge.source, edge.target]));
   const adjacency = new Map<string, RangedEdge[]>([...ids].map((id) => [id, []]));
   for (const edge of rows) { adjacency.get(edge.source)!.push(edge); adjacency.get(edge.target)!.push(edge); }

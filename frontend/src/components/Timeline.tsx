@@ -5,7 +5,10 @@ import { Button } from "./ui/button";
 
 const fitBox = (box: HTMLInputElement) => { box.style.width = `${Math.max(4, box.value.length) + 0.6}ch`; };
 const savedTimelineState = () => {
-  try { return localStorage.getItem("linkage:timeline-collapsed") === "1"; } catch { return false; }
+  try {
+    const saved = localStorage.getItem("linkage:timeline-collapsed");
+    return saved === null ? window.matchMedia("(max-width: 760px)").matches : saved === "1";
+  } catch { return false; }
 };
 
 /**
@@ -101,14 +104,22 @@ export function Timeline({ viewer }: { viewer: Viewer }) {
     : !viewer.yearly ? "Drag the handles: these cutoffs are not yearly." : "Type four-digit years, then press Enter";
   const play = viewer.playLabel();
   const period = ranged ? viewer.rangeLabel() : day(viewer.snapshot().cutoff);
+  const atStart = ui.from === null ? ui.index === 0 : ui.from === 0;
+  const atEnd = ui.index === viewer.lastIndex();
   return (
     <div className={collapsed ? "timeline collapsed" : "timeline"}>
       <div className="timeline-summary" hidden={!collapsed}>
         <span>{ranged ? "Filed in" : "Knowable at"}</span><b>{period}</b>
         <small>{`${scene.nodes.length} companies · ${scene.edges.length} links`}</small>
       </div>
-      <Button variant="outline" size="icon" id="play" className={ui.playing ? "play playing" : "play"} aria-label={play} title={play}
-        onClick={() => viewer.togglePlay()}><span></span></Button>
+      <div className="timeline-nav" aria-label="Timeline playback controls">
+        <Button variant="ghost" size="icon" aria-label="Previous period" title="Previous period" disabled={atStart}
+          onClick={() => { viewer.stopPlay(); viewer.step(-1); }}>‹</Button>
+        <Button variant="outline" size="icon" id="play" className={ui.playing ? "play playing" : "play"} aria-label={play} title={play}
+          onClick={() => viewer.togglePlay()}><span></span></Button>
+        <Button variant="ghost" size="icon" aria-label="Next period" title="Next period" disabled={atEnd}
+          onClick={() => { viewer.stopPlay(); viewer.step(1); }}>›</Button>
+      </div>
       <div className="timeline-track">
         <div className="timeline-head">
           <label className="eyebrow" id="cutoff-eyebrow" htmlFor={ui.single ? "years-to" : "years-from"}>{ranged ? "Filed in" : "Knowable at"}</label>

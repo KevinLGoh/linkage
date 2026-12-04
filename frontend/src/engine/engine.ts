@@ -7,9 +7,9 @@ import { EMPTY_SCENE } from "./scene";
 const SETTLE = 0.3;
 const CLUSTER_GAP = 72;
 // The best-linked filers keep their names at any zoom, so the opening view has places to start from.
-const LANDMARKS = 10;
+const LANDMARKS = 14;
 // With nothing hovered, pinned or searched, links sit back so the companies read first.
-const RESTING_LINK_ALPHA = 0.45;
+const RESTING_LINK_ALPHA = 0.62;
 
 interface Camera { x: number; y: number; scale: number }
 interface Pointer {
@@ -275,7 +275,7 @@ export class GraphEngine {
       ctx.beginPath(); ctx.moveTo(edge.a.x, edge.a.y); ctx.quadraticCurveTo(c.x, c.y, edge.b.x, edge.b.y);
       const base = edge.type === "supplies_to" || edge.status !== "active" ? STATUS_STROKE[edge.status] : TYPE_STROKE[edge.type];
       ctx.strokeStyle = selected ? "rgba(190,172,255,.95)" : dimmed ? "rgba(131,127,143,.14)" : (base || STATUS_STROKE.active);
-      ctx.lineWidth = (selected ? 2 : 0.6 + Math.min(1.6, Math.log2(1 + edge.evidence_count) * 0.35)) / scale;
+      ctx.lineWidth = (selected ? 2.6 : 0.85 + Math.min(1.6, Math.log2(1 + edge.evidence_count) * 0.35)) / scale;
       ctx.setLineDash(edge.type === "competes_with" ? [5 / scale, 4 / scale] : edge.type === "partners_with" ? [1.5 / scale, 3 / scale]
         : edge.status === "stale" ? [3 / scale, 3 / scale] : []);
       ctx.stroke();
@@ -284,7 +284,7 @@ export class GraphEngine {
         // The arrowhead sits where the curve meets the target's rim, pointing along the curve.
         const end = curvePoint(edge, c, 1 - Math.min(0.45, (edge.b.radius + 2) / Math.max(1, Math.hypot(edge.b.x - edge.a.x, edge.b.y - edge.a.y))));
         const angle = Math.atan2(edge.b.y - c.y, edge.b.x - c.x);
-        const size = (selected ? 7 : 5) / scale;
+        const size = (selected ? 8 : 6) / scale;
         ctx.beginPath(); ctx.moveTo(end.x, end.y);
         ctx.lineTo(end.x - Math.cos(angle - 0.42) * size, end.y - Math.sin(angle - 0.42) * size);
         ctx.lineTo(end.x - Math.cos(angle + 0.42) * size, end.y - Math.sin(angle + 0.42) * size);
@@ -306,12 +306,18 @@ export class GraphEngine {
         glow.addColorStop(0, "rgba(155,135,245,.2)"); glow.addColorStop(1, "rgba(155,135,245,0)");
         ctx.beginPath(); ctx.arc(node.x, node.y, radius + 8, 0, Math.PI * 2); ctx.fillStyle = glow; ctx.fill();
       }
-      ctx.beginPath(); ctx.arc(node.x, node.y, radius + (selected ? 2 : 0), 0, Math.PI * 2);
+      ctx.beginPath();
+      if (node.kind === "issuer") {
+        const outer = radius + (selected ? 2 : 0);
+        ctx.roundRect(node.x - outer, node.y - outer, outer * 2, outer * 2, Math.max(2, outer * 0.36));
+      } else ctx.arc(node.x, node.y, radius + (selected ? 2 : 0), 0, Math.PI * 2);
       ctx.fillStyle = colourOf(node); ctx.fill();
       ctx.strokeStyle = selected ? "#f4f1ff" : node.kind === "issuer" ? "rgba(255,255,255,.75)" : "rgba(255,255,255,.22)";
       ctx.lineWidth = (selected ? 2 : node.kind === "issuer" ? 1.3 : 0.6) / scale; ctx.stroke();
+      const moreLabels = this.highlight.labelDensity === "more";
       const showLabel = selected || isNear || (searching && match) || this.landmarks.has(node.id)
-        || (node.kind === "issuer" && scale > 0.75) || scale > 1.7;
+        || (node.kind === "issuer" && scale > (moreLabels ? 0.5 : 0.75))
+        || (moreLabels && (node.degree > 1 || scale > 1.05)) || scale > 1.7;
       if (showLabel && !dimmed && appear > 0.25) labels.push({ node, selected: Boolean(selected), near: isNear, match, alpha: appear,
         priority: selected ? 10000 : searching && match ? 9000 : isNear ? 8000 : node.kind === "issuer" ? 1000 + node.degree : node.degree });
     }
@@ -321,7 +327,7 @@ export class GraphEngine {
     for (const label of labels) {
       const { node, selected } = label;
       const weight = selected || node.kind === "issuer" ? 500 : 400;
-      ctx.font = `${weight} ${11 / scale}px "Saira", ui-sans-serif, system-ui, sans-serif`;
+      ctx.font = `${weight} ${12.5 / scale}px "Saira", ui-sans-serif, system-ui, sans-serif`;
       const textWidth = ctx.measureText(node.label).width;
       const baseline = node.y + node.radius + 14 / scale;
       const box = { left: node.x - textWidth / 2 - 4 / scale, right: node.x + textWidth / 2 + 4 / scale,
@@ -532,5 +538,32 @@ export class GraphEngine {
       const delta = clamp(event.deltaY * unit, -100, 100);
       this.zoomBy(Math.exp(-delta * 0.0015), event.clientX - rect.left, event.clientY - rect.top);
     }, { passive: false, signal: this.listeners.signal });
+    canvas.addEventListener("keydown", (event) => {
+      const navigation = ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"];
+      if (navigation.includes(event.key)) {
+        event.preventDefault(); event.stopPropagation();
+        const ordered = [...this.scene.nodes].sort((a, b) => Number(b.kind === "issuer") - Number(a.kind === "issuer")
+          || b.degree - a.degree || a.label.localeCompare(b.label));
+        if (!ordered.length) return;
+        const current = this.hovered?.kind === "node" ? ordered.findIndex((node) => node.id === this.hovered!.data.id) : -1;
+        const backwards = event.key === "ArrowLeft" || event.key === "ArrowUp";
+        const index = event.key === "Home" ? 0 : event.key === "End" ? ordered.length - 1
+          : backwards ? (current <= 0 ? ordered.length - 1 : current - 1) : (current + 1) % ordered.length;
+        const node = ordered[index];
+        this.hovered = { kind: "node", data: node };
+        canvas.classList.add("hovering");
+        canvas.setAttribute("aria-label", `Company link network. ${node.label}, ${node.degree} links. Press Enter to pin.`);
+        this.centreOn(node); this.events.hover(this.hovered); this.invalidate();
+        return;
+      }
+      if ((event.key === "Enter" || event.key === " ") && this.hovered) {
+        event.preventDefault(); event.stopPropagation(); this.events.pick(this.hovered);
+      } else if (event.key === "Escape") {
+        event.preventDefault(); event.stopPropagation(); this.events.pick(null);
+      }
+    }, options);
+    canvas.addEventListener("blur", () => {
+      canvas.setAttribute("aria-label", "Company link network. Use arrow keys to browse companies and Enter to pin one.");
+    }, options);
   }
 }
