@@ -35,8 +35,7 @@ export function App({ data }: { data: Payload }) {
     const onKey = (event: KeyboardEvent) => {
       const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName ?? "");
       if (typing) return;
-      if (event.key === "/") { event.preventDefault(); search.current?.focus(); }
-      else if (event.key === "Escape") viewer.pin(null);
+      if (event.key === "Escape") viewer.pin(null);
       else if (event.key === "ArrowLeft" || event.key === "ArrowRight") { viewer.stopPlay(); viewer.step(event.key === "ArrowLeft" ? -1 : 1); }
     };
     window.addEventListener("keydown", onKey);

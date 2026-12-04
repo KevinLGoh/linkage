@@ -5,10 +5,7 @@ import { Button } from "./ui/button";
 
 const fitBox = (box: HTMLInputElement) => { box.style.width = `${Math.max(4, box.value.length) + 0.6}ch`; };
 const savedTimelineState = () => {
-  try {
-    const saved = localStorage.getItem("linkage:timeline-collapsed");
-    return saved === null ? window.matchMedia("(max-width: 760px)").matches : saved === "1";
-  } catch { return false; }
+  try { return localStorage.getItem("linkage:timeline-collapsed") === "1"; } catch { return false; }
 };
 
 /**
@@ -16,7 +13,7 @@ const savedTimelineState = () => {
  * someone is typing in them, so a move made while typing never overwrites what was typed.
  */
 export function Timeline({ viewer }: { viewer: Viewer }) {
-  const { ui, scene, data } = useViewer(viewer);
+  const { ui, data } = useViewer(viewer);
   const fromBox = useRef<HTMLInputElement>(null), toBox = useRef<HTMLInputElement>(null), fill = useRef<HTMLDivElement>(null);
   const [error, setError] = useState("");
   const [collapsed, setCollapsed] = useState(savedTimelineState);
@@ -97,6 +94,7 @@ export function Timeline({ viewer }: { viewer: Viewer }) {
   // A point's fill runs from the first cutoff to it; a range's covers its filing years, from the first to the last.
   const last = Math.max(1, max);
   const start = ranged ? ui.from! / last : 0, end = (ranged ? ui.index - 1 : ui.index) / last;
+  const playhead = ranged && ui.playhead !== null ? (ui.playhead - 1) / last : null;
   const every = Math.ceil((max + 1) / 9);
   // One cutoff opens no year, and cutoffs off 1 January have no year to type; the handles still work.
   const typeable = ranged && viewer.yearly;
@@ -104,22 +102,13 @@ export function Timeline({ viewer }: { viewer: Viewer }) {
     : !viewer.yearly ? "Drag the handles: these cutoffs are not yearly." : "Type four-digit years, then press Enter";
   const play = viewer.playLabel();
   const period = ranged ? viewer.rangeLabel() : day(viewer.snapshot().cutoff);
-  const atStart = ui.from === null ? ui.index === 0 : ui.from === 0;
-  const atEnd = ui.index === viewer.lastIndex();
   return (
     <div className={collapsed ? "timeline collapsed" : "timeline"}>
       <div className="timeline-summary" hidden={!collapsed}>
         <span>{ranged ? "Filed in" : "Knowable at"}</span><b>{period}</b>
-        <small>{`${scene.nodes.length} companies · ${scene.edges.length} links`}</small>
       </div>
-      <div className="timeline-nav" aria-label="Timeline playback controls">
-        <Button variant="ghost" size="icon" aria-label="Previous period" title="Previous period" disabled={atStart}
-          onClick={() => { viewer.stopPlay(); viewer.step(-1); }}>‹</Button>
-        <Button variant="outline" size="icon" id="play" className={ui.playing ? "play playing" : "play"} aria-label={play} title={play}
-          onClick={() => viewer.togglePlay()}><span></span></Button>
-        <Button variant="ghost" size="icon" aria-label="Next period" title="Next period" disabled={atEnd}
-          onClick={() => { viewer.stopPlay(); viewer.step(1); }}>›</Button>
-      </div>
+      <Button variant="outline" size="icon" id="play" className={ui.playing ? "play playing" : "play"} aria-label={play} title={play}
+        onClick={() => viewer.togglePlay()}><span></span></Button>
       <div className="timeline-track">
         <div className="timeline-head">
           <label className="eyebrow" id="cutoff-eyebrow" htmlFor={ui.single ? "years-to" : "years-from"}>{ranged ? "Filed in" : "Knowable at"}</label>
@@ -134,8 +123,6 @@ export function Timeline({ viewer }: { viewer: Viewer }) {
               spellCheck={false} aria-label={ui.single ? "Filing year" : "Last filing year"} aria-invalid={Boolean(error)} disabled={!typeable}
               onKeyDown={onKeyDown} onInput={(event) => onInput(event.currentTarget)} onFocus={(event) => event.currentTarget.select()} />
           </span>
-          <span id="cutoff-counts" className="cutoff-counts">{`${scene.nodes.length} companies · ${scene.edges.length} links shown`
-            + (ranged ? ` · as knowable at ${day(viewer.snapshot().cutoff)}` : "")}</span>
           <div className="mode" role="group" aria-label="Choose by">
             <Button variant="ghost" size="sm" id="mode-single" aria-pressed={ui.single} disabled={!ranged}
               onClick={() => viewer.setSingle(true)}>Single year</Button>
@@ -145,9 +132,14 @@ export function Timeline({ viewer }: { viewer: Viewer }) {
           <span id="years-error" className="years-error" role="alert" hidden={!error}>{error}</span>
           <span id="years-help" className="visually-hidden">Type four-digit years, then press Enter.</span>
         </div>
-        <div className="slider" id="slider" onPointerDown={onTrack}>
+        <div className={playhead === null ? "slider" : "slider replaying"} id="slider" onPointerDown={onTrack}>
           <div className="slider-fill" id="slider-fill" ref={fill}
             style={{ left: `calc(var(--thumb) / 2 + (100% - var(--thumb)) * ${start})`, width: `calc((100% - var(--thumb)) * ${end - start})` }} />
+          {playhead !== null && <><div className="slider-played"
+            style={{ left: `calc(var(--thumb) / 2 + (100% - var(--thumb)) * ${start})`,
+              width: `calc((100% - var(--thumb)) * ${Math.max(0, playhead - start)})` }} />
+            <div className="slider-playhead" aria-hidden="true"
+              style={{ left: `calc(var(--thumb) / 2 + (100% - var(--thumb)) * ${playhead})` }} /></>}
           {/* Handles on one year overlap; the start's goes on top there, except at the first year, where only the end can move. */}
           <input id="cutoff-from" type="range" min={0} max={max} step={1} value={ranged ? ui.from! : 0} aria-label="First filing year"
             className={ranged && ui.index - 1 === ui.from && ui.from > 0 ? "on-top" : undefined} hidden={!ranged || ui.single}

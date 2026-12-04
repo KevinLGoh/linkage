@@ -128,8 +128,8 @@ export function EmptyState({ viewer }: { viewer: Viewer }) {
   const { ui, scene } = useViewer(viewer);
   return (
     <div className="empty-state" id="empty" hidden={scene.nodes.length > 0}><h2>Nothing to show.</h2>
-      <p id="empty-text">{ui.from !== null ? "No link of the chosen types and statuses has a claim filed in these years."
-        : "No link of the chosen types and statuses was public by this cutoff."}</p>
+      <p id="empty-text">{ui.from !== null ? "No link matching the chosen filters has a claim filed in these years."
+        : "No link matching the chosen filters was public by this cutoff."}</p>
       <Button variant="outline" size="sm" onClick={() => viewer.resetFilters()}>Reset graph filters</Button></div>
   );
 }

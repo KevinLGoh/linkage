@@ -3,6 +3,8 @@ import type { RangedEdge, Scene, SceneEdge, SceneNode, Snapshot } from "../types
 
 export interface SceneFilter {
   types: Set<string>; statuses: Set<string> | null;
+  minimumEvidence: number; scope: "all" | "within" | "between";
+  changedEdges: Set<number> | null;
   /** The view's range start in milliseconds, or null for a single cutoff. */
   start: number | null;
   focusedNode: string | null;
@@ -20,6 +22,14 @@ export function buildScene(snap: Snapshot, filter: SceneFilter, claimTime: Map<n
   const meta = new Map(snap.nodes.map((node) => [node.id, node]));
   const { start } = filter;
   const rows: RangedEdge[] = snap.edges.filter((edge) => filter.types.has(edge.type) && (!filter.statuses || filter.statuses.has(edge.status)))
+    .filter((edge) => !filter.changedEdges || filter.changedEdges.has(edge.id))
+    .filter((edge) => edge.evidence_count >= filter.minimumEvidence)
+    .filter((edge) => {
+      if (filter.scope === "all") return true;
+      const source = meta.get(edge.source)?.colour, target = meta.get(edge.target)?.colour;
+      return filter.scope === "within" ? source !== null && source !== undefined && source === target
+        : source !== null && source !== undefined && target !== null && target !== undefined && source !== target;
+    })
     .map((edge) => ({ ...edge, range: start === null ? edge.claims : edge.claims.filter((id) => (claimTime.get(id) ?? NaN) >= start) }))
     .filter((edge) => start === null || edge.range.length)
     .filter((edge) => !filter.focusedNode || edge.source === filter.focusedNode || edge.target === filter.focusedNode)

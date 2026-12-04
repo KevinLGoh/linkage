@@ -58,4 +58,5 @@ export interface Highlight {
   pinned: Item | null;
   query: string;
   labelDensity: "key" | "more";
+  community: number | null;
 }

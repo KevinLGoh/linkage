@@ -15,7 +15,36 @@ const groupOf = (snap: Snapshot, colour: number | null) => (snap.communities || 
 const labelIn = (snap: Snapshot, id: string) => snap.nodes.find((node) => node.id === id)?.label || id.split(":").slice(1).join(":");
 export const groupTitle = (snap: Snapshot, group: Community) => labelIn(snap, group.central[0]);
 
-function Guide() {
+function Guide({ viewer }: { viewer: Viewer }) {
+  const snap = viewer.snapshot();
+  const selected = viewer.ui.community === null ? undefined : groupOf(snap, viewer.ui.community);
+  if (selected) {
+    const meta = new Map(snap.nodes.map((node) => [node.id, node]));
+    const external = snap.edges.filter((edge) => {
+      const source = meta.get(edge.source)?.colour, target = meta.get(edge.target)?.colour;
+      return (source === selected.colour || target === selected.colour) && source !== target;
+    }).length;
+    const central = selected.central.flatMap((id) => {
+      const node = viewer.scene.byId.get(id);
+      return node ? [node] : [];
+    });
+    return <>
+      <div className="note-heading"><h1>{groupTitle(snap, selected)}</h1>
+        <p>A network community grouped from the currently selected relationship types.</p></div>
+      <div className="note-actions"><Button variant="outline" size="sm" onClick={() => viewer.setCommunity(selected.colour)}>
+        Return to full graph</Button></div>
+      <div className="note-body">
+        <dl className="facts"><dt>Companies</dt><dd>{selected.size}</dd><dt>External links</dt><dd>{external}</dd>
+          <dt>Industry coverage</dt><dd>{`${selected.with_industry} of ${selected.size}`}</dd></dl>
+        {selected.industries.length > 0 && <><h2>Common industries</h2><p>{selected.industries.slice(0, 4)
+          .map(([industry, count]) => `${industry} (${count})`).join(", ")}.</p></>}
+        {central.length > 0 && <><h2>Leading companies</h2><ul className="link-list">{central.map((node) =>
+          <li key={node.id}><button type="button" onClick={() => viewer.pin({ kind: "node", data: node })}>
+            <span className="name">{node.label}</span><span className="count">{plural(node.degree, "link")}</span>
+          </button></li>)}</ul></>}
+      </div>
+    </>;
+  }
   const cards = [
     ["01", "Choose a period", "Use the timeline to select a year or range."],
     ["02", "Inspect the graph", "Hover to preview. Click to keep the details open."],
@@ -49,7 +78,7 @@ function CommunitySection({ viewer, node }: { viewer: Viewer; node: SceneNode })
   const snap = viewer.snapshot();
   const group = node.colour === null || node.colour === undefined ? undefined : groupOf(snap, node.colour);
   if (!group) return null;
-  const { index } = viewer.ui;
+  const index = viewer.snapshotIndex();
   const before = index > 0 ? viewer.data.snapshots[index - 1] : null;
   const earlier = (colour: number) => { const old = before && groupOf(before, colour); return old ? groupTitle(before, old) : "an earlier community"; };
   const industries = group.industries.length
@@ -139,17 +168,15 @@ function NodePanel({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
   );
 }
 
-function GraphBrowser({ viewer }: { viewer: Viewer }) {
-  const [open, setOpen] = useState(false);
-  const nodes = open ? [...viewer.scene.nodes].sort((a, b) => Number(b.kind === "issuer") - Number(a.kind === "issuer")
-    || b.degree - a.degree || a.label.localeCompare(b.label)) : [];
-  const edges = open ? [...viewer.scene.edges].sort((a, b) => nodeName(viewer, a.source).localeCompare(nodeName(viewer, b.source))
-    || nodeName(viewer, a.target).localeCompare(nodeName(viewer, b.target))) : [];
+function GraphBrowser({ viewer, hidden }: { viewer: Viewer; hidden: boolean }) {
+  const nodes = [...viewer.scene.nodes].sort((a, b) => Number(b.kind === "issuer") - Number(a.kind === "issuer")
+    || b.degree - a.degree || a.label.localeCompare(b.label));
+  const edges = [...viewer.scene.edges].sort((a, b) => nodeName(viewer, a.source).localeCompare(nodeName(viewer, b.source))
+    || nodeName(viewer, a.target).localeCompare(nodeName(viewer, b.target)));
   const pinnedNode = viewer.ui.pinned?.kind === "node" ? viewer.ui.pinned.data.id : "";
   const pinnedEdge = viewer.ui.pinned?.kind === "edge" ? String(viewer.ui.pinned.data.id) : "";
-  return <details className="graph-browser" onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary><span>Browse graph as lists</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg></summary>
-    {open && <div className="graph-browser-body">
+  return <section id="utility-browse" className="utility-pane graph-browser-body" role="tabpanel"
+    aria-labelledby="utility-browse-tab" hidden={hidden}>
       <p>These controls provide a keyboard-accessible alternative to selecting items on the canvas.</p>
       <label><span>{`Companies (${nodes.length})`}</span><select size={Math.min(7, Math.max(2, nodes.length))} value={pinnedNode}
         onChange={(event) => { const node = viewer.scene.byId.get(event.currentTarget.value); if (node) viewer.pin({ kind: "node", data: node }); }}>
@@ -161,8 +188,7 @@ function GraphBrowser({ viewer }: { viewer: Viewer }) {
         <option value="" disabled>Select a relationship</option>
         {edges.map((edge) => <option key={edge.id} value={edge.id}>{`${nodeName(viewer, edge.source)} ${DIRECTED.has(edge.type) ? "to" : "and"} ${nodeName(viewer, edge.target)} · ${TYPE_LABEL[edge.type] || edge.type} · ${edge.status}`}</option>)}
       </select></label>
-    </div>}
-  </details>;
+  </section>;
 }
 
 function ClaimCard({ viewer, id }: { viewer: Viewer; id: number }) {
@@ -246,6 +272,8 @@ export function Inspector({ viewer, collapsed, onCollapsedChange }: {
 }) {
   const { ui, scene, version } = useViewer(viewer);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [utilityOpen, setUtilityOpen] = useState(false);
+  const [utilityTab, setUtilityTab] = useState<"summary" | "browse">("summary");
   const active = ui.pinned || ui.hover;
   const expanded = Boolean(active) || sheetOpen;
   const pinnedShown = Boolean(ui.pinned && keyOf(active) === keyOf(ui.pinned));
@@ -259,6 +287,10 @@ export function Inspector({ viewer, collapsed, onCollapsedChange }: {
     viewer.pin(null);
     viewer.setHover(null);
     setSheetOpen(false);
+  };
+  const showUtility = (tab: "summary" | "browse") => {
+    setUtilityTab(tab);
+    setUtilityOpen(true);
   };
   return (
     <aside className={`${expanded ? "inspector active" : "inspector"}${collapsed ? " collapsed" : ""}`}
@@ -279,21 +311,35 @@ export function Inspector({ viewer, collapsed, onCollapsedChange }: {
       <div id="panel" className="panel">
         {/* Rebuilt only when the item shown or the scene changes, so a search or play keeps an open <details> and the scroll. */}
         <Fragment key={`${keyOf(active)}@${version}`}>
-          {!active ? <Guide /> : active.kind === "node" ? <NodePanel viewer={viewer} node={active.data} />
+          {!active ? <Guide viewer={viewer} /> : active.kind === "node" ? <NodePanel viewer={viewer} node={active.data} />
             : <EdgePanel viewer={viewer} edge={active.data} />}
         </Fragment>
       </div>
-      <footer className="stats" id="stats">
-        <details className="graph-summary">
-          <summary><span>Graph summary</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg></summary>
+      <footer className={`stats${utilityOpen ? " is-open" : ""}`} id="stats">
+        <div className="utility-tabs" role="tablist" aria-label="Graph information">
+          <button type="button" id="utility-summary-tab" role="tab" aria-selected={utilityTab === "summary"}
+            aria-controls="utility-summary" onClick={() => showUtility("summary")}>Graph summary</button>
+          <button type="button" id="utility-browse-tab" role="tab" aria-selected={utilityTab === "browse"}
+            aria-controls="utility-browse" onClick={() => showUtility("browse")}>Browse graph as lists</button>
+          <button type="button" className="utility-toggle" aria-label={utilityOpen ? "Collapse graph information" : "Expand graph information"}
+            aria-expanded={utilityOpen} aria-controls="utility-content" onClick={() => setUtilityOpen((open) => !open)}>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg>
+          </button>
+        </div>
+        <div className="utility-content" id="utility-content" hidden={!utilityOpen}>
+          <section id="utility-summary" className="utility-pane graph-summary-body" role="tabpanel"
+            aria-labelledby="utility-summary-tab" hidden={utilityTab !== "summary"}>
           <div className="stats-grid">
             <span><b>{String(scene.nodes.length)}</b><small>Companies</small></span>
-            <span><b>{String(scene.edges.length)}</b><small>Links</small></span>
+            <span><b>{String(scene.edges.length)}</b><small>Links shown</small></span>
             <span><b>{String(shownClaims)}</b><small>Filing statements</small></span>
           </div>
+          <p className="stats-cutoff"><span>Knowable at</span><time dateTime={viewer.snapshot().cutoff}>
+            {day(viewer.snapshot().cutoff)}</time></p>
           <p className="stats-copy">{`Showing ${shownStatuses} links for ${shownTypes || "no relationship types"}.`}</p>
-        </details>
-        <GraphBrowser viewer={viewer} />
+          </section>
+          <GraphBrowser viewer={viewer} hidden={utilityTab !== "browse"} />
+        </div>
       </footer>
     </aside>
   );

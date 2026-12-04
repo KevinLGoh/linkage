@@ -17,7 +17,9 @@ export function Topbar({ viewer, search }: { viewer: Viewer; search: RefObject<H
   const typesChanged = ui.types.size !== defaultTypes.size || [...ui.types].some((type) => !defaultTypes.has(type));
   const status = ui.statuses ? [...ui.statuses].join(" ") : "";
   const statusChanged = status !== "active stale";
-  const filterCount = Number(statusChanged) + Number(typesChanged) + Number(ui.community !== null) + Number(Boolean(ui.focusedNode));
+  const filterCount = Number(statusChanged) + Number(typesChanged) + Number(ui.minimumEvidence > 1) + Number(ui.scope !== "all")
+    + Number(ui.changesOnly)
+    + Number(ui.community !== null) + Number(Boolean(ui.focusedNode));
   const found = ui.query.trim() ? viewer.found() : [];
   const choose = (node: (typeof found)[number]) => {
     viewer.pin({ kind: "node", data: node });
@@ -25,7 +27,7 @@ export function Topbar({ viewer, search }: { viewer: Viewer; search: RefObject<H
     search.current?.blur();
   };
   return (
-    <header className="topbar">
+    <nav className="topbar" aria-label="Graph navigation">
       <img className="brand" src={logo} alt="Linkage" width={132} height={33} />
       <div className="controls">
         <div className="search-wrapper">
@@ -40,28 +42,52 @@ export function Topbar({ viewer, search }: { viewer: Viewer; search: RefObject<H
                 if (event.key === "Escape") { event.stopPropagation(); onQuery(""); event.currentTarget.blur(); }
               }} />
             <span id="search-count" className="search-count" role="status">{ui.query.trim() ? `${found.length} found` : ""}</span>
-            <kbd id="search-key" hidden={Boolean(ui.query)}>/</kbd>
           </div>
           {ui.query.trim() && <div className="search-results" id="search-results" role="group" aria-label="Company search results">
-            {found.length ? found.slice(0, 8).map((node) => <button type="button" key={node.id}
+            {found.length ? found.map((node) => <button type="button" key={node.id}
               onMouseDown={(event) => event.preventDefault()} onClick={() => choose(node)}>
               <span><b>{node.label}</b><small>{node.kind === "issuer" ? "SEC filer" : "Named company"}</small></span>
               <small>{`${node.degree} links`}</small></button>) : <p>No companies found in the current view.</p>}
-            {found.length > 8 && <p>{`${found.length - 8} more matches. Refine the name to narrow the list.`}</p>}
           </div>}
         </div>
         <details className="filter-menu" ref={filters}>
           <summary><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M6 10h8M8 15h4" /></svg>
             Filters{filterCount > 0 && <span>{filterCount}</span>}</summary>
           <div className="filter-popover">
-            <label className="filter-status"><span>Status</span>
-              <Select id="status" aria-label="Filter by status" value={status}
-                onChange={(event) => viewer.setStatuses(event.currentTarget.value)}>
-                <option value="">All statuses</option>
-                <option value="active">Active only</option>
-                <option value="active stale">Current links</option>
-                <option value="ended conflicted">Ended or conflicted</option>
-              </Select></label>
+            <div className="filter-fields">
+              <label className="filter-field"><span>Status</span><span className="filter-select">
+                  <Select id="status" aria-label="Filter by status" value={status}
+                    onChange={(event) => viewer.setStatuses(event.currentTarget.value)}>
+                    <option value="">All statuses</option>
+                    <option value="active">Active only</option>
+                    <option value="active stale">Current links</option>
+                    <option value="ended conflicted">Ended or conflicted</option>
+                  </Select>
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg>
+                </span></label>
+              <label className="filter-field"><span>Evidence</span><span className="filter-select">
+                  <Select aria-label="Minimum filing statements" value={String(ui.minimumEvidence)}
+                    onChange={(event) => viewer.setMinimumEvidence(Number(event.currentTarget.value))}>
+                    <option value="1">One or more statements</option>
+                    <option value="2">Two or more statements</option>
+                    <option value="3">Three or more statements</option>
+                    <option value="5">Five or more statements</option>
+                  </Select>
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg>
+                </span></label>
+              <label className="filter-field"><span>Network scope</span><span className="filter-select">
+                  <Select aria-label="Filter by network scope" value={ui.scope}
+                    onChange={(event) => viewer.setScope(event.currentTarget.value as typeof ui.scope)}>
+                    <option value="all">All links</option>
+                    <option value="within">Within communities</option>
+                    <option value="between">Between communities</option>
+                  </Select>
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg>
+                </span></label>
+              <button type="button" className="filter-change" aria-pressed={ui.changesOnly} onClick={() => viewer.toggleChangesOnly()}>
+                <span aria-hidden="true">✓</span><span>Changes since previous cutoff</span>
+              </button>
+            </div>
             {ui.community !== null && <div className="filter-active"><span>One community isolated</span>
               <Button variant="ghost" size="sm" onClick={() => viewer.setCommunity(null)}>Show all</Button></div>}
             {ui.focusedNode && <div className="filter-active"><span>Selected company focused</span>
@@ -85,6 +111,6 @@ export function Topbar({ viewer, search }: { viewer: Viewer; search: RefObject<H
           </div>
         </details>
       </div>
-    </header>
+    </nav>
   );
 }

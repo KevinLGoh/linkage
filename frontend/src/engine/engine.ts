@@ -5,7 +5,7 @@ import type { Highlight, Item, Scene, SceneEdge, SceneNode } from "../types";
 import { EMPTY_SCENE } from "./scene";
 
 const SETTLE = 0.3;
-const CLUSTER_GAP = 72;
+const CLUSTER_GAP = 86;
 // The best-linked filers keep their names at any zoom, so the opening view has places to start from.
 const LANDMARKS = 14;
 // With nothing hovered, pinned or searched, links sit back so the companies read first.
@@ -19,7 +19,11 @@ interface Pointer {
 
 interface SceneTransition {
   started: number; duration: number; leavingNodes: SceneNode[]; leavingEdges: SceneEdge[];
-  enteringNodes: Set<string>; enteringEdges: Set<number>;
+  enteringNodes: Set<string>; enteringEdges: Set<number>; changedNodes: Set<string>; changedEdges: Set<number>;
+}
+
+interface CommunityGeometry {
+  colour: number; nodes: SceneNode[]; x: number; y: number; radius: number; layoutRadius: number;
 }
 
 export interface EngineEvents {
@@ -86,7 +90,7 @@ export class GraphEngine {
   }
 
   /** Shows a new scene while keeping established nodes still and briefly blending topology changes. */
-  setScene(scene: Scene, placed: number) {
+  setScene(scene: Scene, placed: number, freeze = false) {
     const previous = this.scene;
     const oldNodes = new Set(previous.nodes.map((node) => node.id));
     const oldEdges = new Set(previous.edges.map((edge) => edge.id));
@@ -94,13 +98,21 @@ export class GraphEngine {
     const enteringEdges = new Set(scene.edges.filter((edge) => !oldEdges.has(edge.id)).map((edge) => edge.id));
     const leavingNodes = previous.nodes.filter((node) => !scene.byId.has(node.id));
     const leavingEdges = previous.edges.filter((edge) => !scene.edgeById.has(edge.id));
+    const changedNodes = new Set(scene.nodes.filter((node) => this.communities.has(node.id)
+      && this.communities.get(node.id) !== node.colour).map((node) => node.id));
+    const changedEdges = new Set(scene.edges.filter((edge) => {
+      const old = previous.edgeById.get(edge.id);
+      return old && (old.status !== edge.status || old.range.length !== edge.range.length || old.evidence_count !== edge.evidence_count);
+    }).map((edge) => edge.id));
     const communityChanges = scene.nodes.filter((node) => this.communities.has(node.id) && this.communities.get(node.id) !== node.colour).length;
     this.scene = scene;
     this.communities = new Map(scene.nodes.map((node) => [node.id, node.colour]));
     this.landmarks = new Set(scene.nodes.filter((node) => node.kind === "issuer")
       .sort((a, b) => b.degree - a.degree).slice(0, LANDMARKS).map((node) => node.id));
-    if (previous.nodes.length && (enteringNodes.size || enteringEdges.size || leavingNodes.length || leavingEdges.length)) {
-      this.transition = { started: performance.now(), duration: 190, leavingNodes, leavingEdges, enteringNodes, enteringEdges };
+    if (previous.nodes.length && (enteringNodes.size || enteringEdges.size || leavingNodes.length || leavingEdges.length
+      || changedNodes.size || changedEdges.size)) {
+      this.transition = { started: performance.now(), duration: 320, leavingNodes, leavingEdges, enteringNodes, enteringEdges,
+        changedNodes, changedEdges };
     }
     if (this.hovered?.kind === "node") {
       const node = scene.byId.get(this.hovered.data.id);
@@ -112,7 +124,7 @@ export class GraphEngine {
     const topologyChanges = enteringEdges.size + leavingEdges.length;
     const warm = enteringNodes.size ? Math.min(180, 80 + enteringNodes.size * 4 + placed * 2)
       : communityChanges ? Math.min(120, 50 + communityChanges * 2) : topologyChanges ? 36 : 0;
-    this.warmLayout(warm);
+    if (freeze) this.finishLayout(); else this.warmLayout(warm);
     this.invalidate();
   }
 
@@ -146,34 +158,41 @@ export class GraphEngine {
 
   // ---- layout and drawing --------------------------------------------------------------------------------------------
 
-  private separateCommunities(live: SceneNode[]) {
-    const groups = new Map<number, { nodes: SceneNode[]; x: number; y: number; radius: number }>();
+  private communityGeometry(live: SceneNode[]) {
+    const groups = new Map<number, CommunityGeometry>();
     for (const node of live) {
       if (node.colour === null || node.colour === undefined) continue;
-      const group = groups.get(node.colour) || { nodes: [], x: 0, y: 0, radius: 0 };
+      const group = groups.get(node.colour) || { colour: node.colour, nodes: [], x: 0, y: 0, radius: 0, layoutRadius: 0 };
       group.nodes.push(node); group.x += node.x; group.y += node.y;
       groups.set(node.colour, group);
     }
     for (const group of groups.values()) {
       group.x /= group.nodes.length; group.y /= group.nodes.length;
-      group.radius = Math.min(150, Math.max(45, ...group.nodes.map((node) => Math.hypot(node.x - group.x, node.y - group.y) + node.radius)));
+      group.radius = Math.max(...group.nodes.map((node) => Math.hypot(node.x - group.x, node.y - group.y) + node.radius));
+      group.layoutRadius = Math.min(150, Math.max(45, group.radius));
+    }
+    return [...groups.values()];
+  }
+
+  private separateCommunities(live: SceneNode[]) {
+    const groups = this.communityGeometry(live);
+    for (const group of groups) {
       for (const node of group.nodes) {
         node.vx += (group.x - node.x) * 0.0007;
         node.vy += (group.y - node.y) * 0.0007;
       }
     }
-    const entries = [...groups.entries()];
-    for (let i = 0; i < entries.length; i += 1) {
-      const [aColour, a] = entries[i];
-      for (let j = i + 1; j < entries.length; j += 1) {
-        const [bColour, b] = entries[j];
+    for (let i = 0; i < groups.length; i += 1) {
+      const a = groups[i];
+      for (let j = i + 1; j < groups.length; j += 1) {
+        const b = groups[j];
         let dx = b.x - a.x, dy = b.y - a.y;
         let distance = Math.hypot(dx, dy);
         if (distance < 1) {
-          const angle = ((aColour * 37 + bColour * 61) % 360) * Math.PI / 180;
+          const angle = ((a.colour * 37 + b.colour * 61) % 360) * Math.PI / 180;
           dx = Math.cos(angle); dy = Math.sin(angle); distance = 1;
         }
-        const wanted = a.radius + b.radius + CLUSTER_GAP;
+        const wanted = a.layoutRadius + b.layoutRadius + CLUSTER_GAP;
         if (distance >= wanted) continue;
         const force = Math.min(0.38, (wanted - distance) * 0.003);
         const fx = dx / distance * force, fy = dy / distance * force;
@@ -269,18 +288,24 @@ export class GraphEngine {
     const resting = !active && !searching;
     for (const edge of this.scene.edges) {
       const selected = near.edges.has(edge.id);
+      const changed = Boolean(transition?.changedEdges.has(edge.id));
       const dimmed = (active && !selected) || (searching && !matches(edge.a, query) && !matches(edge.b, query));
-      ctx.globalAlpha = (transition?.enteringEdges.has(edge.id) ? progress : 1) * (resting ? RESTING_LINK_ALPHA : 1);
+      const crossCommunity = edge.a.colour !== null && edge.b.colour !== null && edge.a.colour !== edge.b.colour;
+      const restingAlpha = crossCommunity ? 0.24 : RESTING_LINK_ALPHA;
+      const zoomAlpha = scale < 0.55 && !selected ? (crossCommunity ? 0.55 : 0.82) : 1;
+      ctx.globalAlpha = (transition?.enteringEdges.has(edge.id) ? progress : 1) * (resting ? restingAlpha : 1) * zoomAlpha;
       const c = control(edge);
       ctx.beginPath(); ctx.moveTo(edge.a.x, edge.a.y); ctx.quadraticCurveTo(c.x, c.y, edge.b.x, edge.b.y);
       const base = edge.type === "supplies_to" || edge.status !== "active" ? STATUS_STROKE[edge.status] : TYPE_STROKE[edge.type];
-      ctx.strokeStyle = selected ? "rgba(190,172,255,.95)" : dimmed ? "rgba(131,127,143,.14)" : (base || STATUS_STROKE.active);
-      ctx.lineWidth = (selected ? 2.6 : 0.85 + Math.min(1.6, Math.log2(1 + edge.evidence_count) * 0.35)) / scale;
+      ctx.strokeStyle = selected ? "rgba(190,172,255,.95)" : changed ? `rgba(202,190,255,${0.96 - progress * 0.28})`
+        : dimmed ? "rgba(131,127,143,.07)" : (base || STATUS_STROKE.active);
+      const baseWidth = 0.85 + Math.min(1.6, Math.log2(1 + edge.evidence_count) * 0.35);
+      ctx.lineWidth = (selected ? 2.6 : changed ? baseWidth + (1 - progress) * 1.4 : baseWidth * (crossCommunity ? 0.72 : 1)) / scale;
       ctx.setLineDash(edge.type === "competes_with" ? [5 / scale, 4 / scale] : edge.type === "partners_with" ? [1.5 / scale, 3 / scale]
         : edge.status === "stale" ? [3 / scale, 3 / scale] : []);
       ctx.stroke();
       ctx.setLineDash([]);
-      if (DIRECTED.has(edge.type) && !dimmed && scale > 0.45) {
+      if (DIRECTED.has(edge.type) && !dimmed && (selected || scale > (crossCommunity ? 1.05 : 0.75))) {
         // The arrowhead sits where the curve meets the target's rim, pointing along the curve.
         const end = curvePoint(edge, c, 1 - Math.min(0.45, (edge.b.radius + 2) / Math.max(1, Math.hypot(edge.b.x - edge.a.x, edge.b.y - edge.a.y))));
         const angle = Math.atan2(edge.b.y - c.y, edge.b.x - c.x);
@@ -299,11 +324,13 @@ export class GraphEngine {
       const selected = active && active.kind === "node" && active.data.id === node.id;
       const dimmed = (active && !isNear) || (searching && !match);
       const appear = transition?.enteringNodes.has(node.id) ? progress : 1;
+      const changed = Boolean(transition?.changedNodes.has(node.id));
       const radius = node.radius * (0.84 + appear * 0.16);
-      ctx.globalAlpha = (dimmed ? 0.3 : 1) * appear;
-      if (isNear || (searching && match)) {
+      ctx.globalAlpha = (dimmed ? 0.16 : 1) * appear;
+      if (isNear || changed || (searching && match)) {
         const glow = ctx.createRadialGradient(node.x, node.y, radius, node.x, node.y, radius + 8);
-        glow.addColorStop(0, "rgba(155,135,245,.2)"); glow.addColorStop(1, "rgba(155,135,245,0)");
+        glow.addColorStop(0, changed ? `rgba(182,164,255,${0.32 * (1 - progress)})` : "rgba(155,135,245,.2)");
+        glow.addColorStop(1, "rgba(155,135,245,0)");
         ctx.beginPath(); ctx.arc(node.x, node.y, radius + 8, 0, Math.PI * 2); ctx.fillStyle = glow; ctx.fill();
       }
       ctx.beginPath();

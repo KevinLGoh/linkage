@@ -6,7 +6,9 @@ import type { Highlight, Item, Payload, Scene, SceneNode, Snapshot } from "./typ
 
 export interface UI extends Highlight {
   index: number; from: number | null; statuses: Set<string> | null; types: Set<string>;
+  minimumEvidence: number; scope: "all" | "within" | "between"; changesOnly: boolean;
   playing: number | null; replay: { first: number; end: number } | null; replayLabel: string;
+  playhead: number | null;
   single: boolean; lastRange: { index: number; from: number } | null;
   focusedNode: string | null; community: number | null;
 }
@@ -41,8 +43,9 @@ export class Viewer {
     this.yearIndex = new Map(data.snapshots.slice(0, -1).map((snap, i) => [Number(snap.cutoff.slice(0, 4)), i]));
     this.ui = { index: data.snapshots.length - 1, from: data.snapshots.length > 1 ? 0 : null, query: "",
       statuses: new Set(["active", "stale"]),
-      types: new Set(data.community_types), hover: null, pinned: null, playing: null, replay: null, replayLabel: "",
-      single: false, lastRange: null, focusedNode: null, community: null, labelDensity: "key" };
+      types: new Set(data.community_types), minimumEvidence: 1, scope: "all", changesOnly: false,
+      hover: null, pinned: null, playing: null, replay: null, replayLabel: "",
+      playhead: null, single: false, lastRange: null, focusedNode: null, community: null, labelDensity: "key" };
     this.buildScene();
   }
 
@@ -83,14 +86,15 @@ export class Viewer {
 
   // ---- reading the view ---------------------------------------------------------------------------------------------
 
-  snapshot(): Snapshot { return this.data.snapshots[this.ui.index]; }
+  snapshotIndex() { return this.ui.playhead ?? this.ui.index; }
+  snapshot(): Snapshot { return this.data.snapshots[this.snapshotIndex()]; }
   lastIndex() { return this.data.snapshots.length - 1; }
   firstYear() { return Number(this.data.snapshots[0].cutoff.slice(0, 4)); }
   lastYear() { return Number(this.data.snapshots[this.lastIndex() - 1].cutoff.slice(0, 4)); }
 
   rangeLabel() {
     const { ui, data } = this;
-    const start = data.snapshots[ui.from!].cutoff, end = this.snapshot().cutoff;
+    const start = data.snapshots[ui.from!].cutoff, end = data.snapshots[ui.index].cutoff;
     if (!isNewYear(start) || !isNewYear(end)) return `${day(start)} – ${day(end)}`;
     const first = Number(start.slice(0, 4)), last = Number(end.slice(0, 4)) - 1;
     return first === last ? String(first) : `${first}–${last}`;
@@ -99,8 +103,8 @@ export class Viewer {
   /** What each year box shows: the first and last filing year, or, off yearly cutoffs, the dates the years run between. */
   yearTexts(): [string, string] {
     const { ui, data } = this;
-    if (ui.from === null) return ["", day(this.snapshot().cutoff)];
-    if (!this.yearly) return [day(data.snapshots[ui.from].cutoff), day(this.snapshot().cutoff)];
+    if (ui.from === null) return ["", day(data.snapshots[ui.index].cutoff)];
+    if (!this.yearly) return [day(data.snapshots[ui.from].cutoff), day(data.snapshots[ui.index].cutoff)];
     return [data.snapshots[ui.from].cutoff.slice(0, 4), data.snapshots[ui.index - 1].cutoff.slice(0, 4)];
   }
 
@@ -130,8 +134,16 @@ export class Viewer {
     // A range keeps the view knowable at its end and shows only evidence that became public on or after its start, so
     // every claim it can show was already in the end cutoff's snapshot.
     const start = ui.from === null ? null : Date.parse(data.snapshots[ui.from].cutoff);
-    const built = buildScene(this.snapshot(), {
-      types: ui.types, statuses: ui.statuses, start, focusedNode: ui.focusedNode, community: ui.community,
+    const snap = this.snapshot();
+    const previous = data.snapshots[this.snapshotIndex() - 1];
+    const before = new Map((previous?.edges || []).map((edge) => [edge.id, edge]));
+    const changedEdges = ui.changesOnly ? new Set(snap.edges.filter((edge) => {
+      const old = before.get(edge.id);
+      return !old || old.status !== edge.status || old.evidence_count !== edge.evidence_count || old.claims.length !== edge.claims.length;
+    }).map((edge) => edge.id)) : null;
+    const built = buildScene(snap, {
+      types: ui.types, statuses: ui.statuses, minimumEvidence: ui.minimumEvidence, scope: ui.scope,
+      changedEdges, start, focusedNode: ui.focusedNode, community: ui.community,
     }, this.claimTime, this.nodeCache);
     this.scene = built.scene;
     this.placed = built.placed;
@@ -144,7 +156,7 @@ export class Viewer {
     };
     ui.hover = resolve(ui.hover);
     ui.pinned = resolve(ui.pinned);
-    this.engine?.setScene(this.scene, this.placed);
+    this.engine?.setScene(this.scene, this.placed, ui.playhead !== null);
   }
 
   /**
@@ -211,6 +223,21 @@ export class Viewer {
     this.emit();
   }
 
+  setMinimumEvidence(value: number) {
+    this.ui.minimumEvidence = Math.max(1, value);
+    this.buildScene(); this.emit(); this.engine?.fitSoon();
+  }
+
+  setScope(scope: UI["scope"]) {
+    this.ui.scope = scope;
+    this.buildScene(); this.emit(); this.engine?.fitSoon();
+  }
+
+  toggleChangesOnly() {
+    this.ui.changesOnly = !this.ui.changesOnly;
+    this.buildScene(); this.emit(); this.engine?.fitSoon();
+  }
+
   setCommunity(colour: number | null) {
     this.ui.community = this.ui.community === colour ? null : colour;
     this.buildScene();
@@ -244,6 +271,9 @@ export class Viewer {
   resetFilters() {
     this.ui.statuses = new Set(["active", "stale"]);
     this.ui.types = new Set(this.data.community_types);
+    this.ui.minimumEvidence = 1;
+    this.ui.scope = "all";
+    this.ui.changesOnly = false;
     this.ui.community = null;
     this.ui.focusedNode = null;
     this.buildScene();
@@ -308,7 +338,7 @@ export class Viewer {
   /** Stops play. A paused replay remembers where it was going, so the button resumes it; any other move forgets it. */
   stopPlay(pause = false) {
     const { ui } = this;
-    if (!pause) ui.replay = null;
+    if (!pause) { ui.replay = null; ui.playhead = null; }
     if (!ui.playing) return;
     clearInterval(ui.playing);
     ui.playing = null;
@@ -324,12 +354,15 @@ export class Viewer {
       if (!ui.replay) {
         ui.replay = { first: ui.from!, end: ui.index };
         ui.replayLabel = this.rangeLabel();
-        this.setView(ui.from! + 1, ui.from, false);
+        ui.playhead = ui.from! + 1;
+        this.buildScene();
       }
       const { first, end } = ui.replay;
       ui.playing = window.setInterval(() => {
-        this.setView(ui.index + 1, first, false);
-        if (ui.index >= end) this.stopPlay();
+        ui.playhead = Math.min(end, (ui.playhead ?? first) + 1);
+        this.buildScene();
+        this.emit();
+        if (ui.playhead >= end) this.stopPlay();
       }, 1500);
       this.emit();
       return;
