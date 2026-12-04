@@ -38,7 +38,8 @@ from typing import Any, Callable, Iterable, Mapping
 from . import fragments
 from . import master as company_master
 from .communities import PRESENT_STATUSES, SUPPLY_TYPES, describe, present_supply_pairs, supply_communities
-from .export import Edge, add_semantic_options, chosen_semantic, edges, industries, known_as, names, parse_cutoff
+from .export import (Edge, add_semantic_options, chosen_semantic, edges, industries, known_as, names, parse_cutoff,
+                     registrant_known)
 from .load import ANNOTATION, DEFAULT_DB
 from .temporal import STALE_AFTER, Semantic, Store, read_unnamed
 
@@ -48,6 +49,8 @@ DEFAULT_MANIFESTS = (ANNOTATION / "semis_manifest.json", ANNOTATION / "semis_all
 COMMUNITY_TYPES = SUPPLY_TYPES
 # A few other names are enough to find a company by; the label is always searched.
 MAX_ALIASES = 5
+# The files `resolve_semis.fetch` saves, without which no name resolves to a registrant.
+SEC_NAME_LISTS = ("company_tickers.json", "cik-lookup-data.txt")
 # Reading each filing's HTML is the slow part; it is CPU-bound, so it runs in processes.
 DEFAULT_JOBS = min(8, os.cpu_count() or 1)
 
@@ -225,13 +228,16 @@ def _lineage(members: dict[int, list[str]], colours: dict[int, int], previous: d
 def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, method: str = "auto",
             documents: dict[str, dict[str, Any]] | None = None, jobs: int = 1, semantic: Semantic | None = None,
             industry: Callable[[datetime], Mapping[str, tuple[str, str]]] | None = None, peel: bool = True,
-            known: Callable[[datetime], Mapping[str, tuple[list[str], list[str]]]] | None = None) -> dict[str, Any]:
+            known: Callable[[datetime], Mapping[str, tuple[list[str], list[str]]]] | None = None,
+            registrants: Callable[[datetime], Mapping[str, str]] | None = None) -> dict[str, Any]:
     """Everything the page shows; with `semantic`, from only the assertions that semantic check run does not deny. Snapshots hold, per cutoff, the nodes and edges visible then; every quote, document and
     claim is stored once and named by id, and only those some snapshot cites are included. `failures` names each filing
     whose quotes could not be placed. `industry` gives each filer's SIC code and description at a cutoff (`industries`)
     to describe communities with; without it they are described by their members alone. `peel` is as in
     `supply_communities`. Each node's `aliases`, left out when it has none, are the other names it can be searched by at
-    that cutoff: `known` gives tickers and EDGAR names (`known_as`), and the evidence visible then gives the rest."""
+    that cutoff: `known` gives tickers and EDGAR names (`known_as`), and the evidence visible then gives the rest. `registrants`
+    maps a counterparty node to the SEC registrant it is at a cutoff (`cik:` id), written as its `cik`, so the page can tell a
+    registrant whose filings are not loaded from a company that is not one."""
     types = {row[0] for row in store.db.execute("SELECT DISTINCT type FROM relationships")}
     snapshots, cited = [], set()
     previous: dict[str, int] = {}
@@ -242,6 +248,7 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
         nodes = sorted({n for link in links for n in (link.source, link.target)})
         label, spelled = names(store, cutoff, set(nodes))
         other_names = known(cutoff) if known else {}
+        cik_of = registrants(cutoff) if registrants else {}
         community, found_by = supply_communities(links, method, peel)
         colours, next_colour = _carry_colours(community, previous, next_colour)
         colour_of = {node: colours[index] for node, index in community.items()}
@@ -270,7 +277,8 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
         snapshots.append({
             "cutoff": cutoff.astimezone(timezone.utc).isoformat(timespec="seconds"), "communities_by": found_by,
             "communities": groups, "nodes": [_node(node, label[node], community.get(node), colour_of.get(node),
-                                                    _aliases(label[node], other_names.get(node), spelled[node])) for node in nodes],
+                                                    _aliases(label[node], other_names.get(node), spelled[node]), cik_of.get(node))
+                                              for node in nodes],
             "edges": rows})
     claims, used_documents = {}, set()
     for chunk in _chunks(sorted(cited), 500):
@@ -300,16 +308,42 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
             "stale_after_days": STALE_AFTER.days}
 
 
+def registrants_of(store: Store) -> Callable[[datetime], dict[str, str]] | None:
+    """Each name node's SEC registrant at a cutoff, from the research SecurityMap (`research/securities.py`), which reads
+    only files under `linkgraph/annotation/`; None when SEC's name lists are not saved there, as in a fresh checkout. A
+    cutoff's answer is kept, as `known` and the payload both ask for it."""
+    # Imported here: the research package imports the store, so a module-level import would be circular.
+    from ..annotation import resolve_semis
+    from ..research import securities
+
+    if not all((resolve_semis.NAMES / name).is_file() for name in SEC_NAME_LISTS):
+        return None
+
+    found = securities.resolved_mentions(securities.name_nodes(store))
+    registrant_map = securities.RegistrantMap({}, found, securities.filing_lives())
+    cache: dict[datetime, dict[str, str]] = {}
+
+    def at(cutoff: datetime) -> dict[str, str]:
+        if cutoff not in cache:
+            cache[cutoff] = {node: cik for node in registrant_map.name_nodes()
+                             if (cik := registrant_map.name_security_at(node, cutoff))}
+        return cache[cutoff]
+    return at
+
+
 def _aliases(label: str, known: tuple[list[str], list[str]] | None, spelled: list[str]) -> list[str]:
     tickers, named = known or ([], [])
     return aliases_of(label, tickers, [*named, *spelled])
 
 
-def _node(node: str, label: str, community: int | None, colour: int | None, aliases: list[str]) -> dict[str, Any]:
-    out = {"id": node, "label": label, "kind": "issuer" if node.startswith("business:") else "counterparty",
-           "community": community, "colour": colour}
+def _node(node: str, label: str, community: int | None, colour: int | None, aliases: list[str],
+          cik: str | None = None) -> dict[str, Any]:
+    issuer = node.startswith("business:")
+    out = {"id": node, "label": label, "kind": "issuer" if issuer else "counterparty", "community": community, "colour": colour}
     if aliases:
         out["aliases"] = aliases
+    if cik and not issuer:
+        out["cik"] = cik.removeprefix("cik:")
     return out
 
 
@@ -348,9 +382,9 @@ def write(store: Store, cutoffs: list[datetime], out: Path, include_owns: bool =
           documents: dict[str, dict[str, Any]] | None = None, title: str = "Company links", jobs: int = 1,
           semantic: Semantic | None = None, industry: Callable[[datetime], Mapping[str, tuple[str, str]]] | None = None,
           peel: bool = True, template: Path = BUILT,
-          known: Callable[[datetime], Mapping[str, tuple[list[str], list[str]]]] | None = None
-          ) -> dict[str, Any]:
-    data = payload(store, cutoffs, include_owns, method, documents, jobs, semantic, industry, peel, known)
+          known: Callable[[datetime], Mapping[str, tuple[list[str], list[str]]]] | None = None,
+          registrants: Callable[[datetime], Mapping[str, str]] | None = None) -> dict[str, Any]:
+    data = payload(store, cutoffs, include_owns, method, documents, jobs, semantic, industry, peel, known, registrants)
     data["generated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     out.write_text(page(data, title, template), encoding="utf-8")
     return data
@@ -388,9 +422,18 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     out = args.out or args.db.with_name(f"{args.db.stem}{'_semantic' if semantic else ''}_view.html")
     master, submissions = company_master.load(), company_master.submission_histories()
+    registrants = registrants_of(store)
+    if registrants is None:
+        print("warning: SEC's name lists are not saved, so no counterparty is marked as a registrant; save them with "
+              "python -m linkgraph.annotation.resolve_semis --fetch", file=sys.stderr)
+
+    def known(at: datetime) -> dict[str, tuple[list[str], list[str]]]:
+        found = registrant_known(registrants(at), submissions, at) if registrants else {}
+        return {**found, **known_as(master, submissions, at)}
+
     data = write(store, cutoffs, out, args.include_owns, args.communities, filings(args.manifest),
                  f"Company links · {args.db.stem}", args.jobs, semantic, lambda at: industries(master, submissions, at),
-                 not args.whole_graph, BUILT, lambda at: known_as(master, submissions, at))
+                 not args.whole_graph, BUILT, known, registrants)
     for snapshot in data["snapshots"]:
         print(f"{snapshot['cutoff'][:10]}: {len(snapshot['nodes'])} nodes, {len(snapshot['edges'])} edges, "
               f"communities by {snapshot['communities_by']}")

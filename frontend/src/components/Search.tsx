@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { kindLabel } from "../data";
 import type { SearchEntry } from "../search";
 import { useViewer, type Reach, type Viewer } from "../viewer";
 
@@ -75,7 +76,7 @@ export function SearchBox({ viewer, input }: { viewer: Viewer; input: RefObject<
           onMouseDown={(event) => event.preventDefault()} onMouseMove={() => { if (i !== current) setActive(i); }}
           onClick={() => choose(option)}>
           <span><b>{option.entry.label}{option.alias && <span className="search-alias">{` · matched ${option.alias}`}</span>}</b>
-            <small>{option.entry.kind === "issuer" ? "SEC filer" : "Named company"}{option.reach !== "shown" && <em>{` · ${REACH_NOTE[option.reach]}`}</em>}</small></span>
+            <small>{kindLabel(option.entry)}{option.reach !== "shown" && <em>{` · ${REACH_NOTE[option.reach]}`}</em>}</small></span>
           <small>{`${option.entry.degree} links`}</small></li>])
           : <li className="search-empty" role="presentation">No company matches “{query}”.</li>}
       </ul>}

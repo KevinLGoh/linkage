@@ -42,7 +42,7 @@ import sys
 from bisect import bisect_right
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable, Mapping, Sequence
 
@@ -106,8 +106,23 @@ class RegistrantMap:
 
     def name_cik(self, node: str, on: date) -> str | None:
         """The CIK a name node's mentions available by `on`'s formation cutoff agree on, before any other check."""
-        k = bisect_right(self._times.get(node, []), formation_cutoff(on)) - 1
+        return self._agreed_by(node, formation_cutoff(on))
+
+    def _agreed_by(self, node: str, cutoff: datetime) -> str | None:
+        k = bisect_right(self._times.get(node, []), cutoff) - 1
         return (self._agreed[node][k] or None) if k >= 0 else None
+
+    def name_nodes(self) -> list[str]:
+        return sorted(self._times)
+
+    def name_security_at(self, node: str, cutoff: datetime) -> str | None:
+        """A name node's `cik:` id from the mentions available by `cutoff` itself, for a cutoff that is not a formation,
+        with the same checks as `security_of`. The filing life is checked on the cutoff's UTC date."""
+        cik = self._agreed_by(node, cutoff)
+        day = cutoff.astimezone(timezone.utc).date().isoformat()
+        if cik is None or (node, cik) in self.wrong or cik not in self.lives or not _within(day, *self.lives[cik]):
+            return None
+        return security_id(cik)
 
     def security_of(self, node: str, on: date) -> str | None:
         """The node's `cik:` id on the date, or None.

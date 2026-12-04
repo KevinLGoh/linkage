@@ -13,6 +13,12 @@ export const TYPE_LABEL: Record<string, string> = { supplies_to: "Supplies to", 
   partners_with: "Partners with" };
 export const DIRECTED = new Set(["supplies_to", "owns"]);
 
+/** Filers' own reports are loaded; a registrant files with the SEC but only others' reports name it. */
+export const kindOf = (node: { kind: string; cik?: string }) =>
+  node.kind === "issuer" ? "issuer" : node.cik ? "registrant" : "counterparty";
+const KIND_LABEL = { issuer: "SEC filer", registrant: "SEC registrant", counterparty: "Named company" };
+export const kindLabel = (node: { kind: string; cik?: string }) => KIND_LABEL[kindOf(node)];
+
 /**
  * The payload `page()` in view.py writes into the `graph-data` script, or null on a page that was never filled, whose
  * script still holds the build's placeholder comment.

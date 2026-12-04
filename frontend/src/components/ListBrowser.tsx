@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { DIRECTED, keyOf, TYPE_LABEL } from "../data";
+import { DIRECTED, keyOf, kindLabel, kindOf, TYPE_LABEL } from "../data";
 import type { Item } from "../types";
 import { useViewer, type Viewer } from "../viewer";
 import { Button } from "./ui/button";
@@ -47,12 +47,12 @@ export function ListBrowser({ viewer, onClose }: { viewer: Viewer; onClose(): vo
     const needle = text.trim().toLocaleLowerCase();
     const name = (id: string) => scene.byId.get(id)?.label ?? id;
     if (tab === "companies") {
-      return scene.nodes.filter((node) => (kind === "all" || node.kind === kind) && (!needle || node.label.toLocaleLowerCase().includes(needle)))
+      return scene.nodes.filter((node) => (kind === "all" || kindOf(node) === kind) && (!needle || node.label.toLocaleLowerCase().includes(needle)))
         .sort((a, b) => sort === "name" ? a.label.localeCompare(b.label)
           : sort === "kind" ? Number(b.kind === "issuer") - Number(a.kind === "issuer") || b.degree - a.degree
           : b.degree - a.degree || a.label.localeCompare(b.label))
         .map((node) => ({ key: `node:${node.id}`, item: { kind: "node", data: node }, name: node.label,
-          detail: node.kind === "issuer" ? "SEC filer" : "Named company", count: `${node.degree} links` }));
+          detail: kindLabel(node), count: `${node.degree} links` }));
     }
     return scene.edges.filter((edge) => (type === "all" || edge.type === type) && (status === "all" || edge.status === status)
       && (!needle || `${name(edge.source)} ${name(edge.target)}`.toLocaleLowerCase().includes(needle)))
@@ -134,7 +134,8 @@ export function ListBrowser({ viewer, onClose }: { viewer: Viewer; onClose(): vo
           <select className="ui-select" aria-label="Sort by" value={sort} onChange={(event) => setSort(event.currentTarget.value)}>
             {SORTS[tab].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
           {tab === "companies" ? <select className="ui-select" aria-label="Company kind" value={kind} onChange={(event) => setKind(event.currentTarget.value)}>
-            <option value="all">All companies</option><option value="issuer">SEC filers</option><option value="counterparty">Named companies</option></select>
+            <option value="all">All companies</option><option value="issuer">SEC filers</option><option value="registrant">SEC registrants</option>
+            <option value="counterparty">Named companies</option></select>
             : <>
               <select className="ui-select" aria-label="Relationship type" value={type} onChange={(event) => setType(event.currentTarget.value)}>
                 <option value="all">All types</option>{[...ui.types].map((t) => <option key={t} value={t}>{TYPE_LABEL[t] || t}</option>)}</select>

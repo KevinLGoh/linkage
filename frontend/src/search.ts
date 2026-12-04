@@ -7,7 +7,7 @@ export const Tier = { Exact: 0, Prefix: 1, Words: 2, Initials: 3, Contains: 4, N
 export type Tier = (typeof Tier)[keyof typeof Tier];
 
 export interface SearchEntry {
-  id: string; label: string; kind: NodeKind; degree: number;
+  id: string; label: string; kind: NodeKind; cik?: string; degree: number;
   name: string; words: string[]; slug: string; compact: string; initials: string[];
   /** Each other name as typed and as searched, without legal forms. */
   aliases: { name: string; text: string; compact: string }[];
@@ -38,7 +38,7 @@ export function searchIndex(snap: Snapshot): SearchEntry[] {
     const all = words(node.label);
     const kept = core(all);
     const initials = [...new Set([all.map((word) => word[0]).join(""), kept.map((word) => word[0]).join("")])];
-    return { id: node.id, label: node.label, kind: node.kind, degree: degree.get(node.id) || 0, name: kept.join(" "),
+    return { id: node.id, label: node.label, kind: node.kind, cik: node.cik, degree: degree.get(node.id) || 0, name: kept.join(" "),
       words: kept, slug: words(node.id.split(":").slice(1).join(":")).join(" "), compact: kept.join(""), initials,
       aliases: (node.aliases ?? []).map((name) => { const text = core(words(name)); return { name, text: text.join(" "), compact: text.join("") }; }) };
   });

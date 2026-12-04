@@ -2,9 +2,12 @@
 
 export type NodeKind = "issuer" | "counterparty";
 
-/** `aliases`, left out when empty, are the other names the company can be searched by at that cutoff, tickers first. */
+/**
+ * `aliases`, left out when empty, are the other names the company can be searched by at that cutoff, tickers first. `cik`,
+ * only on a counterparty, is the SEC registrant it was at that cutoff, whose own filings the graph does not load.
+ */
 export interface PayloadNode {
-  id: string; label: string; kind: NodeKind; community: number | null; colour: number | null; aliases?: string[];
+  id: string; label: string; kind: NodeKind; community: number | null; colour: number | null; aliases?: string[]; cik?: string;
 }
 
 export interface PayloadEdge {

@@ -13,7 +13,7 @@ from unittest import mock
 
 from linkgraph.store import Store
 from linkgraph.store.temporal import STALE_AFTER, Provenance
-from linkgraph.store.export import known_as
+from linkgraph.store.export import known_as, registrant_known
 from linkgraph.store.master import build as build_master
 from linkgraph.store.view import BUILT, _carry_colours, _lineage, aliases_of, default_cutoffs, filings, main, page, payload
 
@@ -253,6 +253,26 @@ class AliasTest(Built):
         # The current EDGAR name is the label, so only the former one is added.
         self.assertEqual(late["business:nvidia"]["aliases"], ["NVDA", "GRAPHICS HOLDINGS INC"])
 
+    def test_a_registrant_outside_the_corpus_is_searched_by_its_ticker_and_edgar_names_from_their_start(self):
+        submissions = {"0000320193": {"name": "Apple Inc.", "tickers": ["aapl"], "formerNames": [
+            {"name": "APPLE INC", "from": "2007-01-10T00:00:00.000Z", "to": "2019-08-05T00:00:00.000Z"},
+            {"name": "APPLE COMPUTER INC", "from": "1994-01-26T00:00:00.000Z", "to": "2007-01-04T00:00:00.000Z"}]}}
+        apple = {"name:apple": "cik:0000320193"}
+        self.assertEqual(registrant_known(apple, submissions, cutoff(2005)), {"name:apple": (["AAPL"], ["APPLE COMPUTER INC"])})
+        self.assertEqual(registrant_known(apple, submissions, cutoff(2020)),
+                         {"name:apple": (["AAPL"], ["Apple Inc.", "APPLE INC", "APPLE COMPUTER INC"])})
+        self.assertEqual(registrant_known({"name:gone": "cik:0000000001"}, submissions, cutoff(2020)), {})
+
+    def test_a_counterparty_that_is_a_registrant_carries_its_cik_and_a_filer_never_does(self):
+        registrants = {cutoff(2015): {"name:tsmc": "cik:0001046179"},
+                       cutoff(2017): {"name:tsmc": "cik:0001046179", "business:nvidia": "cik:0001045810"}}
+        early, late = ({node["id"]: node for node in snapshot["nodes"]}
+                       for snapshot in self.build(registrants=registrants.__getitem__)["snapshots"])
+        self.assertEqual(early["name:tsmc"]["cik"], "0001046179")
+        self.assertNotIn("cik", late["name:amkor"])
+        self.assertNotIn("cik", late["business:nvidia"])
+        self.assertNotIn("cik", self.build()["snapshots"][0]["nodes"][0])
+
     def test_a_name_the_label_already_finds_is_left_out(self):
         self.assertEqual(aliases_of("Broadcom Inc.", ["AVGO"], ["Broadcom Ltd", "BROADCOM CORP /CA/", "Broadcom", "Avago Technologies"]),
                          ["AVGO", "Avago Technologies"])
@@ -345,13 +365,17 @@ class CommandTest(Built):
             on_disk = sqlite3.connect(db)
             self.store.db.backup(on_disk)
             on_disk.close()
-            with redirect_stdout(io.StringIO()) as printed, mock.patch("linkgraph.store.view.BUILT", TEMPLATE):
+            # As in a fresh checkout, SEC's name lists are not saved, so the page is written without registrants.
+            with redirect_stdout(io.StringIO()) as printed, redirect_stderr(io.StringIO()) as warned, \
+                    mock.patch("linkgraph.store.view.BUILT", TEMPLATE), \
+                    mock.patch("linkgraph.annotation.resolve_semis.NAMES", Path(folder) / "sec_names"):
                 with self.assertRaises(SystemExit):      # passage links and no semantic check
                     main(["--db", str(db), "--communities", "louvain", "--manifest"])
                 self.assertEqual(main(["--db", str(db), "--communities", "louvain", "--no-semantic", "--manifest"]), 0)
             out = Path(folder) / "graph_view.html"
             self.assertTrue(out.exists())
             self.assertIn("2017-01-01: 4 nodes, 3 edges", printed.getvalue())
+            self.assertIn("no counterparty is marked as a registrant", warned.getvalue())
             with redirect_stderr(io.StringIO()):
                 self.assertEqual(main(["--db", str(Path(folder) / "none.sqlite")]), 1)
 

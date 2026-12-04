@@ -97,7 +97,7 @@ export function Legend({ viewer }: { viewer: Viewer }) {
       <div className="legend-panel">
         <section className="legend-section">
           <h3>Company shapes</h3>
-          <p><i className="node-shape issuer" /> Square companies file with the SEC. <i className="node-shape counterparty" /> Circular companies are named in filings.</p>
+          <p><i className="node-shape issuer" /> Square companies are filers whose own reports are loaded. <i className="node-shape counterparty" /> Circular companies are named in those reports, and some of them also file with the SEC.</p>
         </section>
         <section className="legend-section">
           <h3>Node colours</h3>

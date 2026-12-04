@@ -138,6 +138,26 @@ def known_as(master: Master, submissions: Mapping[str, Mapping[str, Any]], cutof
     return out
 
 
+def registrant_known(registrants: Mapping[str, str], submissions: Mapping[str, Mapping[str, Any]], cutoff: datetime
+                     ) -> dict[str, tuple[list[str], list[str]]]:
+    """`known_as` for nodes outside the corpus: each node's tickers and EDGAR names from the saved submission history of
+    the registrant it maps to (`registrants`, node to `cik:` id). As there, tickers are today's, and a name counts once
+    its known start is on or before the cutoff. The current name starts when the last former name ends, and with none it always counts."""
+    on = cutoff.astimezone(timezone.utc).date().isoformat()
+    out = {}
+    for node, security in registrants.items():
+        history = submissions.get(security.removeprefix("cik:")) or {}
+        former = history.get("formerNames") or []
+        named = [f["name"] for f in former if (f.get("from") or "9")[:10] <= on]
+        current_from = max((f.get("to") or "" for f in former), default="")[:10]
+        if history.get("name") and current_from <= on:
+            named.insert(0, history["name"])
+        tickers = [str(t).upper() for t in history.get("tickers") or []][:2]
+        if tickers or named:
+            out[node] = (tickers, list(dict.fromkeys(STATE_SUFFIX.sub("", n) for n in named)))
+    return out
+
+
 def industries(master: Master, submissions: Mapping[str, Mapping[str, Any]], cutoff: datetime) -> dict[str, tuple[str, str]]:
     """Each corpus business node's SIC code and description, from the saved submission history of one of its registrants:
     the one whose CIK held at the cutoff, else the latest to start before it, else the first; past one with no saved SIC, the

@@ -86,6 +86,15 @@ class MapRules(unittest.TestCase):
         self.assertIsNone(found.security_of("name:acme", date(2015, 3, 31)))
         self.assertEqual(found.security_of("name:acme", date(2015, 4, 1)), "cik:0000000007")
 
+    def test_a_view_cutoff_counts_a_mention_from_its_availability_itself(self):
+        mention = Mention(datetime(2015, 3, 31, 20, 30, tzinfo=timezone.utc), "2015-03-31", "0000000007")
+        found = RegistrantMap({}, {"name:acme": [mention]}, {"0000000007": (None, "2020-12-31")})
+        self.assertEqual(found.name_nodes(), ["name:acme"])
+        self.assertIsNone(found.name_security_at("name:acme", datetime(2015, 3, 31, 20, tzinfo=timezone.utc)))
+        self.assertEqual(found.name_security_at("name:acme", datetime(2015, 3, 31, 21, tzinfo=timezone.utc)), "cik:0000000007")
+        self.assertIsNone(found.name_security_at("name:acme", datetime(2021, 1, 1, tzinfo=timezone.utc)))
+        self.assertIsNone(found.name_security_at("business:acme", datetime(2016, 1, 1, tzinfo=timezone.utc)))
+
     def test_an_unsaved_registrant_and_one_outside_its_filing_life_are_no_identity(self):
         mentions = {"name:new": [said("2017-05-02", "0000000007")], "name:early": [said("2014-03-01", "0000000007"),
                                                                                     said("2017-05-02", "0000000007")],

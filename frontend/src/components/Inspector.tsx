@@ -154,6 +154,7 @@ function NodePanel({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
     <>
       <div className="note-heading"><h1>{node.label}</h1>
         <p>{node.kind === "issuer" ? "This company files with the SEC. Its links come from its own annual reports."
+          : node.cik ? `This company files with the SEC (CIK ${Number(node.cik)}), but its own reports are not loaded. Its links come from other companies' annual reports.`
           : "This company is named in another company's annual report. Similar spellings may appear as separate nodes."}</p></div>
       <div className="note-meta">
         <span className="meta-primary">{group ? groupTitle(snap, group) : "No current supply links"}</span>
