@@ -1,8 +1,36 @@
 import { useSyncExternalStore } from "react";
-import { clamp, claimTimes, day, isNewYear, keyOf, matches } from "./data";
-import type { GraphEngine } from "./engine/engine";
+import { clamp, claimTimes, day, isNewYear, keyOf } from "./data";
+import type { Camera, GraphEngine } from "./engine/engine";
 import { buildScene, EMPTY_SCENE } from "./engine/scene";
+import { combinedSearchIndex, search, type SearchEntry, type SearchHit } from "./search";
 import type { Highlight, Item, Payload, Scene, SceneNode, Snapshot } from "./types";
+
+/** What is selected, by id, so a selection outlives a filter or a period that hides it. */
+export type Selection = { kind: "node"; id: string } | { kind: "edge"; id: number };
+export interface Focus { id: string; hops: number }
+/** Where a company search result stands in the current view. */
+export type Reach = "shown" | "filters" | "period";
+
+/** One step of navigation: what was selected and explored, and where the camera was when it was left. */
+interface Entry { selection: Selection | null; focus: Focus | null; origin: string | null; camera: Camera | null }
+
+const DEFAULT_STATUSES = "active stale";
+const MAX_HOPS = 3;
+const RECENT_KEY = "linkage:recent-companies";
+const sameSelection = (a: Selection | null, b: Selection | null) => a?.kind === b?.kind && a?.id === b?.id;
+const sameFocus = (a: Focus | null, b: Focus | null) => a?.id === b?.id && a?.hops === b?.hops;
+const selectionOf = (item: Item | null): Selection | null => !item ? null
+  : item.kind === "node" ? { kind: "node", id: item.data.id } : { kind: "edge", id: item.data.id };
+
+function readRecent(): string[] {
+  try { const saved: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"); return Array.isArray(saved) ? saved.filter((id) => typeof id === "string") : []; }
+  catch { return []; }
+}
+
+function rememberRecent(id: string) {
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...readRecent().filter((other) => other !== id)].slice(0, 5))); }
+  catch { /* File URLs may deny storage. */ }
+}
 
 export interface UI extends Highlight {
   index: number; from: number | null; statuses: Set<string> | null; types: Set<string>;
@@ -10,7 +38,16 @@ export interface UI extends Highlight {
   playing: number | null; replay: { first: number; end: number } | null; replayLabel: string;
   playhead: number | null;
   single: boolean; lastRange: { index: number; from: number } | null;
-  focusedNode: string | null; community: number | null;
+  community: number | null;
+  selection: Selection | null;
+  /** The company being explored, whose neighbourhood alone is drawn. */
+  focus: Focus | null;
+  /** The company a selected relationship was reached from, so the trail and the relationship keys can lead back to it. */
+  origin: string | null;
+  /** The last change worth telling a screen reader about. Hovers never set it. */
+  announcement: string;
+  /** A visible note on what the view changed by itself to show what was asked for, until the next step. */
+  notice: string;
 }
 
 /**
@@ -32,12 +69,23 @@ export class Viewer {
   private placed = 0;
   private revision = 0;
   private readonly nodeCache = new Map<string, SceneNode>();
+  private entries: Entry[] = [{ selection: null, focus: null, origin: null, camera: null }];
+  private cursor = 0;
+  /** Whether the browser keeps the navigation steps; a page that refuses `pushState` keeps them itself. */
+  private browserHistory = true;
+  /** Marks this page load's history entries, since entries from before a reload carry step numbers this load never made. */
+  private readonly load = Math.random().toString(36).slice(2);
+  private inRange: { key: string; ids: Set<string> } | null = null;
+  /** Set while a search brings a company back, so the steps on the way do not each move the camera. */
+  private holdCamera = false;
   private readonly listeners = new Set<() => void>();
+  private readonly companies: SearchEntry[];
   private engine: GraphEngine | null = null;
   private insets = { top: 150, bottom: 120 };
 
   constructor(data: Payload) {
     this.data = data;
+    this.companies = combinedSearchIndex(data.snapshots);
     this.claimTime = claimTimes(data);
     this.yearly = data.snapshots.every((snap) => isNewYear(snap.cutoff));
     this.yearIndex = new Map(data.snapshots.slice(0, -1).map((snap, i) => [Number(snap.cutoff.slice(0, 4)), i]));
@@ -45,7 +93,10 @@ export class Viewer {
       statuses: new Set(["active", "stale"]),
       types: new Set(data.community_types), minimumEvidence: 1, scope: "all", changesOnly: false,
       hover: null, pinned: null, playing: null, replay: null, replayLabel: "",
-      playhead: null, single: false, lastRange: null, focusedNode: null, community: null, labelDensity: "key" };
+      playhead: null, single: false, lastRange: null, community: null, labelDensity: "key", found: null,
+      selection: null, focus: null, origin: null, announcement: "", notice: "" };
+    this.readHash(location.hash);
+    this.entries[0] = this.entry();
     this.buildScene();
   }
 
@@ -61,6 +112,7 @@ export class Viewer {
   private emit() {
     this.revision += 1;
     this.engine?.invalidate();
+    this.syncHash();
     for (const listener of this.listeners) listener();
   }
 
@@ -69,6 +121,7 @@ export class Viewer {
     engine.setInsets(this.insets.top, this.insets.bottom, false);
     engine.setScene(this.scene, this.placed);
     engine.settle();
+    if (this.ui.pinned) engine.reveal(this.ui.pinned);
   }
 
   detach(engine: GraphEngine) {
@@ -77,6 +130,8 @@ export class Viewer {
 
   zoomBy(factor: number) { this.engine?.zoomBy(factor, undefined, undefined, true); }
   fit() { this.engine?.fit(true); }
+  /** After the view changes, a selected item stays where it is, brought into view if need be; otherwise the graph is refitted. */
+  private refit() { if (this.holdCamera) return; if (this.ui.pinned) this.engine?.revealSoon(this.ui.pinned); else this.engine?.fitSoon(); }
   /** How much of the canvas the header and the timeline cover; a change refits the graph into what is left. */
   setInsets(top: number, bottom: number) {
     if (top === this.insets.top && bottom === this.insets.bottom) return;
@@ -143,20 +198,22 @@ export class Viewer {
     }).map((edge) => edge.id)) : null;
     const built = buildScene(snap, {
       types: ui.types, statuses: ui.statuses, minimumEvidence: ui.minimumEvidence, scope: ui.scope,
-      changedEdges, start, focusedNode: ui.focusedNode, community: ui.community,
+      changedEdges, start, focus: ui.focus, community: ui.community,
     }, this.claimTime, this.nodeCache);
     this.scene = built.scene;
     this.placed = built.placed;
     this.version += 1;
-    const resolve = (item: Item | null): Item | null => {
-      if (!item) return null;
-      if (item.kind === "node") { const node = this.scene.byId.get(item.data.id); return node ? { kind: "node", data: node } : null; }
-      const edge = this.scene.edgeById.get(item.data.id);
-      return edge ? { kind: "edge", data: edge } : null;
-    };
-    ui.hover = resolve(ui.hover);
-    ui.pinned = resolve(ui.pinned);
+    ui.hover = this.resolve(selectionOf(ui.hover));
+    ui.pinned = this.resolve(ui.selection);
+    if (ui.found) ui.found = new Set(this.search(ui.query, 500).map((hit) => hit.entry.id));
     this.engine?.setScene(this.scene, this.placed, ui.playhead !== null);
+  }
+
+  private resolve(selection: Selection | null): Item | null {
+    if (!selection) return null;
+    if (selection.kind === "node") { const node = this.scene.byId.get(selection.id); return node ? { kind: "node", data: node } : null; }
+    const edge = this.scene.edgeById.get(selection.id);
+    return edge ? { kind: "edge", data: edge } : null;
   }
 
   /**
@@ -172,7 +229,7 @@ export class Viewer {
     }
     this.buildScene();
     this.emit();
-    if (refit) this.engine?.fitSoon();
+    if (refit) this.refit();
   }
 
   setIndex(index: number, refit: boolean) { this.setView(index, this.ui.from, refit); }
@@ -183,6 +240,13 @@ export class Viewer {
     if (ui.from === null) { this.setIndex(ui.index + by, false); return; }
     const shift = clamp(by, -ui.from, this.lastIndex() - ui.index);
     if (shift) this.setView(ui.index + shift, ui.from + shift, false);
+  }
+
+  /** Whether the current point or range has another period in this direction. */
+  canStep(by: number) {
+    const { ui } = this;
+    return by < 0 ? (ui.from === null ? ui.index > 0 : ui.from > 0)
+      : by > 0 && (ui.from === null ? ui.index < this.lastIndex() : ui.index < this.lastIndex());
   }
 
   /**
@@ -225,42 +289,24 @@ export class Viewer {
 
   setMinimumEvidence(value: number) {
     this.ui.minimumEvidence = Math.max(1, value);
-    this.buildScene(); this.emit(); this.engine?.fitSoon();
+    this.buildScene(); this.emit(); this.refit();
   }
 
   setScope(scope: UI["scope"]) {
     this.ui.scope = scope;
-    this.buildScene(); this.emit(); this.engine?.fitSoon();
+    this.buildScene(); this.emit(); this.refit();
   }
 
   toggleChangesOnly() {
     this.ui.changesOnly = !this.ui.changesOnly;
-    this.buildScene(); this.emit(); this.engine?.fitSoon();
+    this.buildScene(); this.emit(); this.refit();
   }
 
   setCommunity(colour: number | null) {
     this.ui.community = this.ui.community === colour ? null : colour;
     this.buildScene();
     this.emit();
-    this.engine?.fitSoon();
-  }
-
-  toggleFocus() {
-    const pinned = this.ui.pinned;
-    if (this.ui.focusedNode) this.ui.focusedNode = null;
-    else if (pinned?.kind === "node") this.ui.focusedNode = pinned.data.id;
-    else return;
-    this.buildScene();
-    this.emit();
-    this.engine?.fitSoon();
-  }
-
-  focusNode(node: SceneNode | null) {
-    this.ui.focusedNode = node?.id ?? null;
-    if (node) { this.ui.pinned = { kind: "node", data: node }; this.ui.hover = null; }
-    this.buildScene();
-    this.emit();
-    this.engine?.fitSoon();
+    this.refit();
   }
 
   toggleLabelDensity() {
@@ -268,39 +314,32 @@ export class Viewer {
     this.emit();
   }
 
+  /** Resets the data filters. Navigation (what is selected or explored) and the period stay as they are. */
   resetFilters() {
-    this.ui.statuses = new Set(["active", "stale"]);
+    this.ui.statuses = new Set(DEFAULT_STATUSES.split(" "));
     this.ui.types = new Set(this.data.community_types);
     this.ui.minimumEvidence = 1;
     this.ui.scope = "all";
     this.ui.changesOnly = false;
     this.ui.community = null;
-    this.ui.focusedNode = null;
     this.buildScene();
     this.emit();
-    this.engine?.fitSoon();
+    this.refit();
+  }
+
+  /** Whether any data filter differs from how the page opens. */
+  filtered() {
+    const { ui } = this;
+    const types = new Set(this.data.community_types);
+    return (ui.statuses ? [...ui.statuses].sort().join(" ") : "") !== DEFAULT_STATUSES || ui.minimumEvidence > 1
+      || ui.scope !== "all" || ui.changesOnly || ui.community !== null
+      || ui.types.size !== types.size || [...ui.types].some((type) => !types.has(type));
   }
 
   setQuery(query: string) {
     this.ui.query = query;
+    this.ui.found = query.trim() ? new Set(this.search(query, 500).map((hit) => hit.entry.id)) : null;
     this.emit();
-  }
-
-  /** The companies a search finds, filers first, then by links shown. */
-  found() {
-    const { query } = this.ui;
-    return this.scene.nodes.filter((node) => matches(node, query))
-      .sort((a, b) => Number(b.kind === "issuer") - Number(a.kind === "issuer") || b.degree - a.degree);
-  }
-
-  /** Pins the first company the search finds and moves the camera to it. Returns whether there was one. */
-  pinFound() {
-    const [first] = this.found();
-    if (!first) return false;
-    this.ui.pinned = { kind: "node", data: first };
-    this.engine?.centreOn(first);
-    this.emit();
-    return true;
   }
 
   setHover(item: Item | null) {
@@ -308,29 +347,339 @@ export class Viewer {
     this.emit();
   }
 
-  /** Pins an item, or unpins it when it is the one already pinned. */
-  togglePin(item: Item | null) {
-    const wasFocused = Boolean(this.ui.focusedNode);
-    this.ui.pinned = item && keyOf(item) === keyOf(this.ui.pinned) ? null : item;
-    if (!this.ui.pinned) this.ui.focusedNode = null;
-    if (wasFocused && !this.ui.focusedNode) { this.buildScene(); this.engine?.fitSoon(); }
+  // ---- search -------------------------------------------------------------------------------------------------------
+
+  /** Searches every company on the page, including companies outside the current period or filters. */
+  search(query: string, limit = 30): SearchHit[] {
+    return search(this.companies, query, (id) => this.scene.byId.has(id), limit);
+  }
+
+  /** Why a company in this cutoff's snapshot is or is not drawn. */
+  reach(id: string): Reach {
+    if (this.scene.byId.has(id)) return "shown";
+    const { ui } = this;
+    if (!this.snapshot().nodes.some((node) => node.id === id)) return "period";
+    if (ui.from === null) return "filters";
+    const key = `${this.snapshotIndex()}:${ui.from}`;
+    if (this.inRange?.key !== key) {
+      const start = Date.parse(this.data.snapshots[ui.from].cutoff);
+      const ids = new Set<string>();
+      for (const edge of this.snapshot().edges) {
+        if (edge.claims.some((claim) => (this.claimTime.get(claim) ?? NaN) >= start)) { ids.add(edge.source); ids.add(edge.target); }
+      }
+      this.inRange = { key, ids };
+    }
+    return this.inRange.ids.has(id) ? "filters" : "period";
+  }
+
+  /** Companies picked before, newest first, including ones outside the current period. */
+  recentCompanies() {
+    const known = new Map(this.companies.map((entry) => [entry.id, entry]));
+    return readRecent().flatMap((id) => known.get(id) ?? []);
+  }
+
+  /** The best-linked filers on the canvas, for an empty search box. */
+  suggestedCompanies() {
+    const recent = new Set(readRecent());
+    const index = new Map(this.companies.map((entry) => [entry.id, entry]));
+    return this.scene.nodes.filter((node) => node.kind === "issuer" && !recent.has(node.id))
+      .sort((a, b) => b.degree - a.degree).slice(0, 5).flatMap((node) => index.get(node.id) ?? []);
+  }
+
+  /**
+   * Selects a company from search, centres the camera on it and rings it. A company the view hides is first brought
+   * back: by widening the period to every year, then resetting the filters, then showing every status and type.
+   */
+  findCompany(id: string) {
+    const { ui } = this;
+    const changes: string[] = [];
+    this.holdCamera = true;
+    if (!this.scene.byId.has(id) && this.reach(id) === "period") {
+      this.stopPlay();
+      ui.single = false;
+      this.setView(this.lastIndex(), 0, false);
+      changes.push("widened the period to every year");
+    }
+    if (!this.scene.byId.has(id) && this.filtered()) {
+      this.resetFilters();
+      changes.push("reset the filters");
+    }
+    if (!this.scene.byId.has(id) && ui.focus) {
+      ui.focus = null;
+      this.buildScene();
+      changes.push("returned to the full graph");
+    }
+    if (!this.scene.byId.has(id)) {
+      ui.statuses = null; ui.types = new Set(this.data.types);
+      this.buildScene();
+      changes.push("showed every status and relationship type");
+    }
+    this.holdCamera = false;
+    if (!this.scene.byId.has(id)) return;
+    rememberRecent(id);
+    this.navigate({ selection: { kind: "node", id }, focus: ui.focus, origin: null }, "centre");
+    ui.announcement = this.describe();
+    if (changes.length) {
+      ui.notice = `To show ${this.label(id)}, the view ${changes.join(", then ")}.`;
+      ui.announcement = `${ui.announcement} ${ui.notice}`;
+    }
     this.emit();
   }
 
-  /** Pins an item from the inspector, which ends any preview the pointer was giving and brings the item into view. */
-  pin(item: Item | null) {
-    const wasFocused = Boolean(this.ui.focusedNode);
-    this.ui.pinned = item;
-    if (!item) {
-      this.ui.focusedNode = null;
-      if (wasFocused) { this.buildScene(); this.engine?.fitSoon(); }
+  // ---- navigation ---------------------------------------------------------------------------------------------------
+
+  private entry(): Entry {
+    const { selection, focus, origin } = this.ui;
+    return { selection, focus, origin, camera: null };
+  }
+
+  canGoBack() { return this.cursor > 0; }
+  canGoForward() { return this.cursor < this.entries.length - 1; }
+
+  /**
+   * Moves to a new selection or exploration and records it as a step that Back returns from, along with the camera as it
+   * was. `move` says where the camera goes when the scene stays the same.
+   */
+  private navigate(next: Omit<Entry, "camera">, move: "reveal" | "centre" = "reveal") {
+    const { ui } = this;
+    const current = this.entries[this.cursor];
+    if (sameSelection(current.selection, next.selection) && sameFocus(current.focus, next.focus) && current.origin === next.origin) {
+      if (ui.pinned && move === "centre" && ui.pinned.kind === "node") { this.engine?.centreOn(ui.pinned.data); this.engine?.flash(ui.pinned.data.id); }
+      return;
     }
-    else if (this.ui.focusedNode && item.kind === "node") {
-      this.ui.focusedNode = item.data.id;
-      this.buildScene();
-    }
-    if (item) { this.ui.hover = null; this.engine?.reveal(item); }
+    current.camera = this.engine?.camera() ?? null;
+    this.apply(next);
+    this.entries.splice(this.cursor + 1);
+    this.entries.push(this.entry());
+    this.cursor = this.entries.length - 1;
+    try { history.pushState({ linkage: this.cursor, load: this.load }, "", this.hash() || location.pathname + location.search); }
+    catch { this.browserHistory = false; }
+    this.moveTo(move, current.focus);
     this.emit();
+  }
+
+  private apply(next: Omit<Entry, "camera">) {
+    const { ui } = this;
+    const rebuild = !sameFocus(ui.focus, next.focus);
+    ui.selection = next.selection; ui.focus = next.focus; ui.origin = next.origin; ui.hover = null; ui.notice = "";
+    if (rebuild) this.buildScene(); else ui.pinned = this.resolve(ui.selection);
+    ui.announcement = this.describe();
+  }
+
+  private moveTo(move: "reveal" | "centre", previousFocus: Focus | null) {
+    const { ui } = this;
+    if (!sameFocus(previousFocus, ui.focus)) { this.engine?.fitSoon(); return; }
+    if (!ui.pinned) return;
+    if (move === "centre" && ui.pinned.kind === "node") { this.engine?.centreOn(ui.pinned.data); this.engine?.flash(ui.pinned.data.id); }
+    else this.engine?.reveal(ui.pinned);
+  }
+
+  /** A short sentence on what is now selected and explored, for screen readers. */
+  private describe() {
+    const { ui } = this;
+    const parts: string[] = [];
+    if (ui.pinned?.kind === "node") parts.push(`Selected ${ui.pinned.data.label}, ${ui.pinned.data.degree} links shown.`);
+    else if (ui.pinned?.kind === "edge") parts.push(`Selected the link from ${this.label(ui.pinned.data.source)} to ${this.label(ui.pinned.data.target)}.`);
+    else if (ui.selection) parts.push("The selection is not shown in this view.");
+    else parts.push("Selection cleared.");
+    if (ui.focus) parts.push(`Exploring ${ui.focus.hops === 1 ? "the direct links" : `${ui.focus.hops} links out`} from ${this.label(ui.focus.id)}.`);
+    return parts.join(" ");
+  }
+
+  /** A company's name in this cutoff's snapshot, or what its id says when the snapshot does not have it. */
+  label(id: string) {
+    return this.scene.byId.get(id)?.label ?? this.snapshot().nodes.find((node) => node.id === id)?.label ?? id.split(":").slice(1).join(":");
+  }
+
+  /** Selects an item, or clears the selection with null. Exploration stays as it is. */
+  select(item: Item | null, origin: string | null = null) {
+    this.navigate({ selection: selectionOf(item), focus: this.ui.focus, origin: item?.kind === "edge" ? origin : null });
+  }
+
+  /** A click on the canvas: selects an item, or clears the selection when it is the one already selected. */
+  togglePin(item: Item | null) {
+    this.select(item && keyOf(item) === keyOf(this.ui.pinned) ? null : item);
+  }
+
+  /** Selects an item from a list or the inspector. */
+  pin(item: Item | null, origin: string | null = null) { this.select(item, origin); }
+
+  /** Selects a company by id, keeping any exploration. */
+  selectCompany(id: string) { this.navigate({ selection: { kind: "node", id }, focus: this.ui.focus, origin: null }); }
+
+  /** The trail's first step: nothing selected or explored. */
+  showFullGraph() { this.navigate({ selection: null, focus: null, origin: null }); }
+
+  /** Draws only a company and its links, out to `hops` steps, and selects it. */
+  explore(id: string, hops = 1) {
+    this.navigate({ selection: { kind: "node", id }, focus: { id, hops: clamp(hops, 1, MAX_HOPS) }, origin: null });
+  }
+
+  /** Reaches one link further out from the company being explored. */
+  expand() {
+    const { focus } = this.ui;
+    if (focus && focus.hops < MAX_HOPS) this.navigate({ selection: this.ui.selection, focus: { ...focus, hops: focus.hops + 1 }, origin: this.ui.origin });
+  }
+
+  canExpand() { return Boolean(this.ui.focus && this.ui.focus.hops < MAX_HOPS); }
+
+  returnToFullGraph() {
+    if (this.ui.focus) this.navigate({ selection: this.ui.selection, focus: null, origin: this.ui.origin });
+  }
+
+  /** The toolbar's focus button: explores the selected company, or returns to the full graph. */
+  toggleFocus() {
+    if (this.ui.focus) this.returnToFullGraph();
+    else if (this.ui.pinned?.kind === "node") this.explore(this.ui.pinned.data.id);
+  }
+
+  /**
+   * Steps through the selected company's relationships, or those of the company the selected relationship was reached
+   * from, strongest evidence first.
+   */
+  stepRelationship(by: number) {
+    const { ui } = this;
+    const origin = ui.pinned?.kind === "node" ? ui.pinned.data.id : ui.origin;
+    if (!origin) return;
+    const links = [...(this.scene.adjacency.get(origin) || [])].sort((a, b) => b.evidence_count - a.evidence_count || a.id - b.id);
+    if (!links.length) return;
+    const at = ui.pinned?.kind === "edge" ? links.findIndex((edge) => edge.id === ui.pinned!.data.id) : -1;
+    const next = at < 0 ? (by > 0 ? 0 : links.length - 1) : (at + by + links.length) % links.length;
+    const edge = this.scene.edgeById.get(links[next].id);
+    if (edge) this.select({ kind: "edge", data: edge }, origin);
+  }
+
+  /** Clears the selection, the exploration, the search, the filters and the period, and fits the whole graph. */
+  startOver() {
+    const { ui } = this;
+    this.stopPlay();
+    ui.query = ""; ui.single = false; ui.lastRange = null;
+    ui.statuses = new Set(DEFAULT_STATUSES.split(" ")); ui.types = new Set(this.data.community_types);
+    ui.minimumEvidence = 1; ui.scope = "all"; ui.changesOnly = false; ui.community = null;
+    ui.index = this.lastIndex(); ui.from = this.data.snapshots.length > 1 ? 0 : null;
+    ui.focus = null;
+    this.buildScene();
+    this.navigate({ selection: null, focus: null, origin: null });
+    ui.announcement = "Started over with the full graph.";
+    this.emit();
+    this.engine?.fitSoon();
+  }
+
+  back() { this.go(-1); }
+  forward() { this.go(1); }
+
+  private go(by: number) {
+    const target = this.cursor + by;
+    if (!this.entries[target]) return;
+    if (this.browserHistory) history.go(by); else this.restore(target);
+  }
+
+  /** Returns to a recorded step and to the camera it was left with. */
+  private restore(index: number) {
+    const entry = this.entries[index];
+    this.entries[this.cursor].camera = this.engine?.camera() ?? null;
+    const previousFocus = this.ui.focus;
+    this.cursor = index;
+    this.apply(entry);
+    if (entry.camera) this.engine?.setCamera(entry.camera, sameFocus(previousFocus, entry.focus));
+    else this.moveTo("reveal", previousFocus);
+    this.emit();
+  }
+
+  /** Follows the browser's Back and Forward, and links edited or pasted into the address bar. */
+  listenHistory() {
+    try { history.replaceState({ linkage: this.cursor, load: this.load }, "", location.href); } catch { this.browserHistory = false; }
+    const onPop = (event: PopStateEvent) => {
+      const state = event.state as { linkage?: unknown; load?: unknown } | null;
+      if (state?.load === this.load && typeof state.linkage === "number" && this.entries[state.linkage]) { this.restore(state.linkage); return; }
+      // A link pasted or edited in the address bar starts a fresh trail.
+      this.readHash(location.hash);
+      this.entries = [this.entry()];
+      this.cursor = 0;
+      try { history.replaceState({ linkage: 0, load: this.load }, "", location.href); } catch { /* File pages may refuse. */ }
+      this.buildScene();
+      this.emit();
+      this.refit();
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }
+
+  // ---- the address ----------------------------------------------------------------------------------------------------
+
+  /** The view as a link: selection, exploration, period and any filter that differs from how the page opens. */
+  hash() {
+    const { ui, data } = this;
+    const params = new URLSearchParams();
+    if (ui.selection) params.set(ui.selection.kind === "node" ? "company" : "link", String(ui.selection.id));
+    if (ui.selection?.kind === "edge" && ui.origin) params.set("via", ui.origin);
+    if (ui.focus) { params.set("explore", ui.focus.id); if (ui.focus.hops > 1) params.set("hops", String(ui.focus.hops)); }
+    if (ui.from === null) { if (ui.index !== this.lastIndex()) params.set("cutoff", data.snapshots[ui.index].cutoff.slice(0, 10)); }
+    else if (ui.from !== 0 || ui.index !== this.lastIndex() || ui.single) {
+      params.set("years", this.yearly ? this.yearTexts().join("-") : `${ui.from}-${ui.index}`);
+      if (ui.single) params.set("single", "1");
+    }
+    const statuses = ui.statuses ? [...ui.statuses].sort().join(" ") : "all";
+    if (statuses !== DEFAULT_STATUSES) params.set("status", statuses);
+    const types = [...ui.types].sort().join(" ");
+    if (types !== [...data.community_types].sort().join(" ")) params.set("types", types || "none");
+    if (ui.minimumEvidence > 1) params.set("evidence", String(ui.minimumEvidence));
+    if (ui.scope !== "all") params.set("scope", ui.scope);
+    if (ui.changesOnly) params.set("changes", "1");
+    if (ui.community !== null) params.set("community", String(ui.community));
+    const text = params.toString();
+    return text ? `#${text}` : "";
+  }
+
+  private syncHash() {
+    const hash = this.hash();
+    if (hash === location.hash || (!hash && !location.hash)) return;
+    try { history.replaceState(history.state, "", hash || location.pathname + location.search); } catch { /* File pages may refuse. */ }
+  }
+
+  /** Reads a link made by `hash`, ignoring anything it cannot use. What the link leaves out takes its default. */
+  private readHash(hash: string) {
+    const { ui, data } = this;
+    const params = new URLSearchParams(hash.replace(/^#/, ""));
+    this.stopPlay();
+    ui.index = this.lastIndex(); ui.from = data.snapshots.length > 1 ? 0 : null; ui.single = false; ui.lastRange = null;
+    ui.statuses = new Set(DEFAULT_STATUSES.split(" ")); ui.types = new Set(data.community_types);
+    ui.minimumEvidence = 1; ui.scope = "all"; ui.changesOnly = false; ui.community = null;
+    ui.query = ""; ui.found = null; ui.hover = null; ui.notice = "";
+    const years = params.get("years")?.match(/^(\d+)-(\d+)$/);
+    if (years && ui.from !== null) {
+      const [first, last] = this.yearly ? [this.yearIndex.get(Number(years[1])), this.yearIndex.get(Number(years[2]))]
+        : [Number(years[1]), Number(years[2]) - 1];
+      if (first !== undefined && last !== undefined && first <= last && last + 1 <= this.lastIndex()) {
+        ui.from = first; ui.index = last + 1;
+        ui.single = params.get("single") === "1" && first === last;
+      }
+    }
+    const cutoff = params.get("cutoff");
+    if (cutoff && ui.from === null) {
+      const index = data.snapshots.findIndex((snap) => snap.cutoff.startsWith(cutoff));
+      if (index >= 0) ui.index = index;
+    }
+    const status = params.get("status");
+    if (status) ui.statuses = status === "all" ? null : new Set(status.split(" ").filter((value) => value));
+    const types = params.get("types");
+    if (types) ui.types = new Set(types === "none" ? [] : types.split(" ").filter((type) => data.types.includes(type)));
+    const evidence = Number(params.get("evidence"));
+    if (evidence > 1) ui.minimumEvidence = evidence;
+    const scope = params.get("scope");
+    if (scope === "within" || scope === "between") ui.scope = scope;
+    ui.changesOnly = params.get("changes") === "1";
+    const community = params.get("community");
+    ui.community = community !== null && /^\d+$/.test(community) ? Number(community) : null;
+    const snap = this.snapshot();
+    const known = (id: string | null) => Boolean(id && snap.nodes.some((node) => node.id === id));
+    const explore = params.get("explore");
+    ui.focus = known(explore) ? { id: explore!, hops: clamp(Number(params.get("hops")) || 1, 1, MAX_HOPS) } : null;
+    const company = params.get("company"), link = Number(params.get("link"));
+    ui.selection = known(company) ? { kind: "node", id: company! }
+      : link && snap.edges.some((edge) => edge.id === link) ? { kind: "edge", id: link } : null;
+    const via = params.get("via");
+    ui.origin = ui.selection?.kind === "edge" && known(via) ? via : null;
   }
 
   // ---- play ---------------------------------------------------------------------------------------------------------

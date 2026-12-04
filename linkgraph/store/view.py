@@ -38,7 +38,7 @@ from typing import Any, Callable, Iterable, Mapping
 from . import fragments
 from . import master as company_master
 from .communities import PRESENT_STATUSES, SUPPLY_TYPES, describe, present_supply_pairs, supply_communities
-from .export import Edge, add_semantic_options, chosen_semantic, edges, industries, labels, parse_cutoff
+from .export import Edge, add_semantic_options, chosen_semantic, edges, industries, known_as, names, parse_cutoff
 from .load import ANNOTATION, DEFAULT_DB
 from .temporal import STALE_AFTER, Semantic, Store, read_unnamed
 
@@ -46,6 +46,8 @@ FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 BUILT = FRONTEND / "dist" / "index.html"
 DEFAULT_MANIFESTS = (ANNOTATION / "semis_manifest.json", ANNOTATION / "semis_all_manifest.json")
 COMMUNITY_TYPES = SUPPLY_TYPES
+# A few other names are enough to find a company by; the label is always searched.
+MAX_ALIASES = 5
 # Reading each filing's HTML is the slow part; it is CPU-bound, so it runs in processes.
 DEFAULT_JOBS = min(8, os.cpu_count() or 1)
 
@@ -158,6 +160,34 @@ def place_claims(claims: dict[int, dict[str, Any]], known: dict[str, dict[str, A
     return failures
 
 
+# Legal forms say nothing about which company is meant, and the page's search ignores them too.
+LEGAL_FORMS = frozenset({"inc", "incorporated", "corp", "corporation", "co", "company", "ltd", "limited", "llc", "plc", "sa",
+                         "ag", "nv", "bv", "the"})
+
+
+def _fold(name: str) -> str:
+    words = "".join(c if c.isalnum() else " " for c in name.casefold()).split()
+    return "".join([w for w in words if w not in LEGAL_FORMS] or words)
+
+
+def aliases_of(label: str, tickers: Iterable[str], named: Iterable[str]) -> list[str]:
+    """Up to `MAX_ALIASES` other names to search a company by, tickers first. A name that adds nothing to its label or to
+    one already kept, by letters and digits alone, without legal forms, or as a prefix either way, is dropped, since
+    searching the label already finds it. A ticker is dropped only when it is the same, since an exact ticker match
+    ("ON") ranks above the many names it begins."""
+    kept: list[str] = []
+    folded = [_fold(label)]
+    for ticker, name in (*((True, t) for t in tickers), *((False, n) for n in named)):
+        key = _fold(name)
+        if key and not any(key == other or not ticker and (key.startswith(other) or other.startswith(key))
+                           for other in folded if other):
+            kept.append(name)
+            folded.append(key)
+        if len(kept) == MAX_ALIASES:
+            break
+    return kept
+
+
 def _carry_colours(community: dict[str, int], previous: dict[str, int], next_colour: int) -> tuple[dict[int, int], int]:
     """A colour for each community: the colour of the earlier community it shares most nodes with, if no larger community
     took that colour first, else a new one. Communities are visited by size, so the largest keeps its colour."""
@@ -194,12 +224,14 @@ def _lineage(members: dict[int, list[str]], colours: dict[int, int], previous: d
 
 def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, method: str = "auto",
             documents: dict[str, dict[str, Any]] | None = None, jobs: int = 1, semantic: Semantic | None = None,
-            industry: Callable[[datetime], Mapping[str, tuple[str, str]]] | None = None, peel: bool = True) -> dict[str, Any]:
+            industry: Callable[[datetime], Mapping[str, tuple[str, str]]] | None = None, peel: bool = True,
+            known: Callable[[datetime], Mapping[str, tuple[list[str], list[str]]]] | None = None) -> dict[str, Any]:
     """Everything the page shows; with `semantic`, from only the assertions that semantic check run does not deny. Snapshots hold, per cutoff, the nodes and edges visible then; every quote, document and
     claim is stored once and named by id, and only those some snapshot cites are included. `failures` names each filing
     whose quotes could not be placed. `industry` gives each filer's SIC code and description at a cutoff (`industries`)
     to describe communities with; without it they are described by their members alone. `peel` is as in
-    `supply_communities`."""
+    `supply_communities`. Each node's `aliases`, left out when it has none, are the other names it can be searched by at
+    that cutoff: `known` gives tickers and EDGAR names (`known_as`), and the evidence visible then gives the rest."""
     types = {row[0] for row in store.db.execute("SELECT DISTINCT type FROM relationships")}
     snapshots, cited = [], set()
     previous: dict[str, int] = {}
@@ -208,7 +240,8 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
         states = {state.relationship_id: state for state in store.snapshot(cutoff, semantic)}
         links: list[Edge] = edges(store, cutoff, include_owns, include_prose=True, semantic=semantic)
         nodes = sorted({n for link in links for n in (link.source, link.target)})
-        names = labels(store, cutoff, set(nodes))
+        label, spelled = names(store, cutoff, set(nodes))
+        other_names = known(cutoff) if known else {}
         community, found_by = supply_communities(links, method, peel)
         colours, next_colour = _carry_colours(community, previous, next_colour)
         colour_of = {node: colours[index] for node, index in community.items()}
@@ -236,8 +269,8 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
                          "last_confirmed_at": link.last_confirmed_at, "claims": list(state.claims)})
         snapshots.append({
             "cutoff": cutoff.astimezone(timezone.utc).isoformat(timespec="seconds"), "communities_by": found_by,
-            "communities": groups, "nodes": [{"id": node, "label": names[node], "kind": "issuer" if node.startswith("business:") else "counterparty",
-                       "community": community.get(node), "colour": colour_of.get(node)} for node in nodes],
+            "communities": groups, "nodes": [_node(node, label[node], community.get(node), colour_of.get(node),
+                                                    _aliases(label[node], other_names.get(node), spelled[node])) for node in nodes],
             "edges": rows})
     claims, used_documents = {}, set()
     for chunk in _chunks(sorted(cited), 500):
@@ -265,6 +298,19 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
             "community_types": list(COMMUNITY_TYPES), "snapshots": snapshots,
             "claims": {str(k): v for k, v in sorted(claims.items())}, "documents": docs, "failures": failures, "unnamed": unnamed,
             "stale_after_days": STALE_AFTER.days}
+
+
+def _aliases(label: str, known: tuple[list[str], list[str]] | None, spelled: list[str]) -> list[str]:
+    tickers, named = known or ([], [])
+    return aliases_of(label, tickers, [*named, *spelled])
+
+
+def _node(node: str, label: str, community: int | None, colour: int | None, aliases: list[str]) -> dict[str, Any]:
+    out = {"id": node, "label": label, "kind": "issuer" if node.startswith("business:") else "counterparty",
+           "community": community, "colour": colour}
+    if aliases:
+        out["aliases"] = aliases
+    return out
 
 
 def _chunks(items: list[int], size: int) -> Iterable[list[int]]:
@@ -301,8 +347,10 @@ def page(data: dict[str, Any], title: str, template: Path = BUILT) -> str:
 def write(store: Store, cutoffs: list[datetime], out: Path, include_owns: bool = False, method: str = "auto",
           documents: dict[str, dict[str, Any]] | None = None, title: str = "Company links", jobs: int = 1,
           semantic: Semantic | None = None, industry: Callable[[datetime], Mapping[str, tuple[str, str]]] | None = None,
-          peel: bool = True, template: Path = BUILT) -> dict[str, Any]:
-    data = payload(store, cutoffs, include_owns, method, documents, jobs, semantic, industry, peel)
+          peel: bool = True, template: Path = BUILT,
+          known: Callable[[datetime], Mapping[str, tuple[list[str], list[str]]]] | None = None
+          ) -> dict[str, Any]:
+    data = payload(store, cutoffs, include_owns, method, documents, jobs, semantic, industry, peel, known)
     data["generated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     out.write_text(page(data, title, template), encoding="utf-8")
     return data
@@ -342,7 +390,7 @@ def main(argv: list[str] | None = None) -> int:
     master, submissions = company_master.load(), company_master.submission_histories()
     data = write(store, cutoffs, out, args.include_owns, args.communities, filings(args.manifest),
                  f"Company links · {args.db.stem}", args.jobs, semantic, lambda at: industries(master, submissions, at),
-                 not args.whole_graph, BUILT)
+                 not args.whole_graph, BUILT, lambda at: known_as(master, submissions, at))
     for snapshot in data["snapshots"]:
         print(f"{snapshot['cutoff'][:10]}: {len(snapshot['nodes'])} nodes, {len(snapshot['edges'])} edges, "
               f"communities by {snapshot['communities_by']}")

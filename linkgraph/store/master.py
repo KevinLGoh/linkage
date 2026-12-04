@@ -203,8 +203,11 @@ def build(manifests: Iterable[Mapping[str, Any]], surveys: Iterable[Iterable[Map
         for reg in regs:
             master.identifiers.append(Identifier(entity_id, "cik", reg.cik, *intervals[reg.key]))
             if reg.identifier and not reg.identifier.isdigit():
-                master.identifiers.append(Identifier(entity_id, "ticker", reg.identifier.upper(), None, None,
-                                                     "today's ticker from SEC's ticker file; listing history deferred"))
+                # Today's ticker, held only while its own registrant files, so a ticker another company held before
+                # never names this one. Within that span it may still be newer than a date asked about.
+                master.identifiers.append(Identifier(entity_id, "ticker", reg.identifier.upper(), *intervals[reg.key][:2],
+                                                     "today's ticker from SEC's ticker file, dated by its registrant's 10-Ks; "
+                                                     "listing history deferred"))
             master.aliases.extend(_registrant_aliases(entity_id, reg, submissions.get(reg.cik)))
     _fold_resolutions(master, resolutions, submissions)
     master.aliases = list(dict.fromkeys(master.aliases))

@@ -1,6 +1,6 @@
 // The canvas half: layout, drawing, camera and pointer. It keeps its state outside React and reads what to highlight
 // from the viewer store on each frame.
-import { clamp, colourOf, DIRECTED, keyOf, matches, STATUS_STROKE, TYPE_STROKE } from "../data";
+import { clamp, colourOf, DIRECTED, keyOf, STATUS_STROKE, TYPE_LABEL, TYPE_STROKE } from "../data";
 import type { Highlight, Item, Scene, SceneEdge, SceneNode } from "../types";
 import { EMPTY_SCENE } from "./scene";
 
@@ -11,7 +11,9 @@ const LANDMARKS = 14;
 // With nothing hovered, pinned or searched, links sit back so the companies read first.
 const RESTING_LINK_ALPHA = 0.62;
 
-interface Camera { x: number; y: number; scale: number }
+export interface Camera { x: number; y: number; scale: number }
+// How long a company found by search keeps its ring.
+const FLASH_MS = 1400;
 interface Pointer {
   down: { x: number; y: number } | null; origin: { x: number; y: number } | null; moved: boolean;
   candidate: SceneNode | null; dragging: SceneNode | null; panning: boolean;
@@ -66,6 +68,8 @@ export class GraphEngine {
   private loop = 0;
   private cameraMove = 0;
   private insets = { top: 150, bottom: 120 };
+  private flashing: { id: string; started: number } | null = null;
+  private pointerType = "mouse";
   private readonly canvas: HTMLCanvasElement;
   private readonly highlight: Highlight;
   private readonly events: EngineEvents;
@@ -273,7 +277,8 @@ export class GraphEngine {
   private draw() {
     const { ctx, view } = this;
     const { width, height, dpr, scale } = view;
-    const { query } = this.highlight;
+    const { found } = this.highlight;
+    const matches = (node: SceneNode) => !found || found.has(node.id);
     const transition = this.transition;
     const progress = transition ? clamp((performance.now() - transition.started) / transition.duration, 0, 1) : 1;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -284,12 +289,18 @@ export class GraphEngine {
     this.drawLeaving(progress, scale);
     const active = this.highlight.pinned || this.hovered || this.highlight.hover;
     const near = this.related(active);
-    const searching = Boolean(query.trim());
+    const pointed = this.hovered && keyOf(this.hovered) !== keyOf(active) ? this.hovered : null;
+    if (pointed) {
+      const extra = this.related(pointed);
+      for (const id of extra.nodes) near.nodes.add(id);
+      for (const id of extra.edges) near.edges.add(id);
+    }
+    const searching = found !== null;
     const resting = !active && !searching;
     for (const edge of this.scene.edges) {
       const selected = near.edges.has(edge.id);
       const changed = Boolean(transition?.changedEdges.has(edge.id));
-      const dimmed = (active && !selected) || (searching && !matches(edge.a, query) && !matches(edge.b, query));
+      const dimmed = (active && !selected) || (searching && !matches(edge.a) && !matches(edge.b));
       const crossCommunity = edge.a.colour !== null && edge.b.colour !== null && edge.a.colour !== edge.b.colour;
       const restingAlpha = crossCommunity ? 0.24 : RESTING_LINK_ALPHA;
       const zoomAlpha = scale < 0.55 && !selected ? (crossCommunity ? 0.55 : 0.82) : 1;
@@ -319,7 +330,7 @@ export class GraphEngine {
     ctx.globalAlpha = 1;
     const labels: { node: SceneNode; selected: boolean; near: boolean; match: boolean; alpha: number; priority: number }[] = [];
     for (const node of this.scene.nodes) {
-      const match = matches(node, query);
+      const match = matches(node);
       const isNear = near.nodes.has(node.id);
       const selected = active && active.kind === "node" && active.data.id === node.id;
       const dimmed = (active && !isNear) || (searching && !match);
@@ -370,9 +381,45 @@ export class GraphEngine {
       ctx.fillText(node.label, node.x, baseline);
     }
     ctx.globalAlpha = 1;
+    for (const item of [active, pointed]) {
+      const edge = item?.kind === "edge" ? this.scene.edgeById.get(item.data.id) : undefined;
+      if (edge) this.drawEdgeLabel(edge, scale);
+    }
+    this.drawFlash(scale);
     ctx.restore();
     if (transition && progress >= 1) this.transition = null;
   }
+
+  /** Names the relationship beside the middle of its curve, so a selected link reads without the inspector. */
+  private drawEdgeLabel(edge: SceneEdge, scale: number) {
+    const { ctx } = this;
+    const mid = curvePoint(edge, control(edge), 0.5);
+    const text = `${TYPE_LABEL[edge.type] || edge.type} · ${edge.status}`;
+    ctx.font = `500 ${11.5 / scale}px "Saira", ui-sans-serif, system-ui, sans-serif`;
+    const width = ctx.measureText(text).width + 14 / scale, height = 20 / scale;
+    ctx.beginPath(); ctx.roundRect(mid.x - width / 2, mid.y - height / 2, width, height, 10 / scale);
+    ctx.fillStyle = "rgba(31,28,39,.95)"; ctx.fill();
+    ctx.strokeStyle = "rgba(190,172,255,.7)"; ctx.lineWidth = 1 / scale; ctx.stroke();
+    ctx.fillStyle = "#f3f0fa"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(text, mid.x, mid.y + 0.5 / scale);
+  }
+
+  private drawFlash(scale: number) {
+    if (!this.flashing) return;
+    const node = this.scene.byId.get(this.flashing.id);
+    const age = (performance.now() - this.flashing.started) / FLASH_MS;
+    if (!node || age >= 1) { this.flashing = null; return; }
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const { ctx } = this;
+    const grow = reduced ? 0.5 : age;
+    ctx.globalAlpha = reduced ? 0.9 * (1 - age) : 1 - age;
+    ctx.beginPath(); ctx.arc(node.x, node.y, node.radius + (6 + grow * 22) / scale, 0, Math.PI * 2);
+    ctx.strokeStyle = "#d6ccff"; ctx.lineWidth = 2.5 / scale; ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  /** Rings a company for a moment, so the eye finds it after the camera moves. */
+  flash(id: string) { this.flashing = { id, started: performance.now() }; this.invalidate(); }
 
   private readonly frame = () => {
     this.loop = 0;
@@ -388,9 +435,9 @@ export class GraphEngine {
       }
       this.dirty = true;
     }
-    if (this.transition) this.dirty = true;
+    if (this.transition || this.flashing) this.dirty = true;
     if (this.dirty) { this.draw(); this.dirty = false; }
-    if (this.pointer.dragging || this.heat > 0 || this.transition) this.wake();
+    if (this.pointer.dragging || this.heat > 0 || this.transition || this.flashing) this.wake();
   };
 
   // ---- camera --------------------------------------------------------------------------------------------------------
@@ -447,6 +494,13 @@ export class GraphEngine {
     requestAnimationFrame(tick);
   }
 
+  camera(): Camera { const { x, y, scale } = this.view; return { x, y, scale }; }
+
+  setCamera(camera: Camera, animate = true) { this.moveCamera(camera, animate); }
+
+  /** Reveals an item on the next frame, once the scene just set has been laid out at least once. */
+  revealSoon(item: Item) { requestAnimationFrame(() => { if (this.alive) this.reveal(item); }); }
+
   centreOn(node: SceneNode) {
     const { view } = this, area = this.area();
     const scale = Math.max(view.scale, 1.1);
@@ -496,11 +550,11 @@ export class GraphEngine {
       if (d <= node.radius + 7 / view.scale && d < distance) { best = { kind: "node", data: node }; distance = d; }
     }
     if (best) return best;
-    const threshold = 6 / view.scale;
+    const threshold = (this.pointerType === "mouse" ? 9 : 16) / view.scale;
     for (const edge of this.scene.edges) {
       const c = control(edge);
-      for (let i = 0; i <= 16; i += 1) {
-        const p = curvePoint(edge, c, i / 16);
+      for (let i = 0; i <= 24; i += 1) {
+        const p = curvePoint(edge, c, i / 24);
         const d = Math.hypot(x - p.x, y - p.y);
         if (d < threshold && d < distance) { best = { kind: "edge", data: edge }; distance = d; }
       }
@@ -508,10 +562,45 @@ export class GraphEngine {
     return best;
   }
 
+  /**
+   * The company an arrow key moves to: the nearest in that direction, weighing how far it strays from the arrow's line.
+   * With none current it starts from the one nearest the middle of the view. Home and End go to the best and least linked.
+   */
+  private nextNode(key: string): SceneNode | null {
+    const { nodes } = this.scene;
+    if (!nodes.length) return null;
+    if (key === "Home" || key === "End") {
+      const ordered = [...nodes].sort((a, b) => Number(b.kind === "issuer") - Number(a.kind === "issuer") || b.degree - a.degree);
+      return key === "Home" ? ordered[0] : ordered[ordered.length - 1];
+    }
+    const pinned = this.highlight.pinned;
+    const from = this.hovered?.kind === "node" ? this.scene.byId.get(this.hovered.data.id)
+      : pinned?.kind === "node" ? this.scene.byId.get(pinned.data.id) : undefined;
+    if (!from) {
+      const area = this.area(), { view } = this;
+      const cx = ((area.left + area.right) / 2 - view.x) / view.scale, cy = ((area.top + area.bottom) / 2 - view.y) / view.scale;
+      return nodes.reduce((best, node) => Math.hypot(node.x - cx, node.y - cy) < Math.hypot(best.x - cx, best.y - cy) ? node : best);
+    }
+    const [ax, ay] = ({ ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, number[]>)[key];
+    let best: SceneNode | null = null, bestScore = Infinity;
+    for (const node of nodes) {
+      if (node === from) continue;
+      const dx = node.x - from.x, dy = node.y - from.y, along = dx * ax + dy * ay;
+      if (along <= 0) continue;
+      const across = Math.abs(dx * ay - dy * ax);
+      // Within about 60 degrees of the arrow, nearer and straighter wins.
+      if (across > along * 1.8) continue;
+      const score = along + across * 2.2;
+      if (score < bestScore) { best = node; bestScore = score; }
+    }
+    return best ?? from;
+  }
+
   private listen() {
     const { canvas, pointer, view } = this;
     const options = { signal: this.listeners.signal };
     canvas.addEventListener("pointerdown", (event) => {
+      this.pointerType = event.pointerType || "mouse";
       this.cameraMove += 1;
       canvas.setPointerCapture(event.pointerId);
       pointer.down = { x: event.clientX, y: event.clientY };
@@ -522,6 +611,7 @@ export class GraphEngine {
       canvas.classList.add("dragging");
     }, options);
     canvas.addEventListener("pointermove", (event) => {
+      this.pointerType = event.pointerType || "mouse";
       if (pointer.down) {
         const dx = event.clientX - pointer.down.x, dy = event.clientY - pointer.down.y;
         const travelled = pointer.origin ? Math.hypot(event.clientX - pointer.origin.x, event.clientY - pointer.origin.y) : 0;
@@ -569,17 +659,11 @@ export class GraphEngine {
       const navigation = ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"];
       if (navigation.includes(event.key)) {
         event.preventDefault(); event.stopPropagation();
-        const ordered = [...this.scene.nodes].sort((a, b) => Number(b.kind === "issuer") - Number(a.kind === "issuer")
-          || b.degree - a.degree || a.label.localeCompare(b.label));
-        if (!ordered.length) return;
-        const current = this.hovered?.kind === "node" ? ordered.findIndex((node) => node.id === this.hovered!.data.id) : -1;
-        const backwards = event.key === "ArrowLeft" || event.key === "ArrowUp";
-        const index = event.key === "Home" ? 0 : event.key === "End" ? ordered.length - 1
-          : backwards ? (current <= 0 ? ordered.length - 1 : current - 1) : (current + 1) % ordered.length;
-        const node = ordered[index];
+        const node = this.nextNode(event.key);
+        if (!node) return;
         this.hovered = { kind: "node", data: node };
         canvas.classList.add("hovering");
-        canvas.setAttribute("aria-label", `Company link network. ${node.label}, ${node.degree} links. Press Enter to pin.`);
+        canvas.setAttribute("aria-label", `Company link network. ${node.label}, ${node.degree} links. Press Enter to select.`);
         this.centreOn(node); this.events.hover(this.hovered); this.invalidate();
         return;
       }
@@ -590,7 +674,7 @@ export class GraphEngine {
       }
     }, options);
     canvas.addEventListener("blur", () => {
-      canvas.setAttribute("aria-label", "Company link network. Use arrow keys to browse companies and Enter to pin one.");
+      canvas.setAttribute("aria-label", "Company link network. Arrow keys move to the nearest company in that direction and Enter selects it.");
     }, options);
   }
 }

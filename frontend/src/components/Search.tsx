@@ -1,0 +1,84 @@
+import { useEffect, useRef, useState, type RefObject } from "react";
+import type { SearchEntry } from "../search";
+import { useViewer, type Reach, type Viewer } from "../viewer";
+
+interface Option { entry: SearchEntry; reach: Reach; group?: string; alias?: string }
+
+const REACH_NOTE: Record<Reach, string> = { shown: "", filters: "Hidden by filters", period: "Not filed in this period" };
+
+/**
+ * A combobox over every company in the page. Up and Down move through the results, Enter picks one and Escape
+ * closes the list, then clears the box. With nothing typed it offers recent and suggested companies.
+ */
+export function SearchBox({ viewer, input }: { viewer: Viewer; input: RefObject<HTMLInputElement | null> }) {
+  const { ui } = useViewer(viewer);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const list = useRef<HTMLUListElement>(null);
+  const query = ui.query.trim();
+
+  const options: Option[] = !open ? [] : query
+    ? viewer.search(query).map((hit) => ({ entry: hit.entry, reach: viewer.reach(hit.entry.id), alias: hit.alias }))
+    : [...viewer.recentCompanies().map((entry, i) => ({ entry, reach: viewer.reach(entry.id), group: i ? undefined : "Recent" })),
+      ...viewer.suggestedCompanies().map((entry, i) => ({ entry, reach: "shown" as Reach, group: i ? undefined : "Most linked filers" }))];
+  const expanded = open && (options.length > 0 || Boolean(query));
+  // `options` is empty while the list is closed, so a key that opens it reads the fresh list on the next render.
+  const current = Math.min(active, Math.max(0, options.length - 1));
+
+  useEffect(() => { setActive(0); }, [query]);
+  useEffect(() => {
+    if (expanded) list.current?.querySelector(`#search-option-${current}`)?.scrollIntoView({ block: "nearest" });
+  }, [current, expanded]);
+
+  const choose = (option: Option | undefined) => {
+    if (!option) return;
+    viewer.setQuery("");
+    setOpen(false);
+    viewer.findCompany(option.entry.id);
+    // The canvas takes focus, so the arrow and relationship keys carry on from the company just found.
+    document.getElementById("graph")?.focus({ preventScroll: true });
+  };
+
+  return (
+    <div className="search-wrapper">
+      <div className="search-control">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.35-4.35m2.35-5.65a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z" /></svg>
+        <input id="search" ref={input} className="ui-input" type="text" placeholder="Find a company…" autoComplete="off" spellCheck={false}
+          role="combobox" aria-label="Find a company" aria-autocomplete="list" aria-expanded={expanded} aria-controls="search-results"
+          aria-activedescendant={expanded && options.length ? `search-option-${current}` : undefined}
+          value={ui.query} onChange={(event) => { viewer.setQuery(event.currentTarget.value); setOpen(true); }}
+          onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              event.preventDefault();
+              if (!expanded) { setOpen(true); return; }
+              const by = event.key === "ArrowDown" ? 1 : -1;
+              setActive((current + by + options.length) % Math.max(1, options.length));
+            } else if (event.key === "Enter") {
+              event.preventDefault();
+              if (expanded) choose(options[current]);
+            } else if (event.key === "Escape") {
+              // Escape here belongs to the search; the page-wide Escape, which clears the selection, must not see it.
+              event.stopPropagation();
+              if (expanded && query) { setOpen(false); return; }
+              viewer.setQuery("");
+              event.currentTarget.blur();
+            }
+          }} />
+        <kbd className="search-key" aria-hidden="true">/</kbd>
+      </div>
+      {expanded && <ul className="search-results" id="search-results" role="listbox" ref={list} aria-label="Companies">
+        {options.length ? options.flatMap((option, i) => [
+          ...(option.group ? [<li key={option.group} className="search-group" role="presentation">{option.group}</li>] : []),
+          <li key={option.entry.id} id={`search-option-${i}`} role="option"
+          aria-selected={i === current} className={i === current ? "active" : undefined}
+          onMouseDown={(event) => event.preventDefault()} onMouseMove={() => { if (i !== current) setActive(i); }}
+          onClick={() => choose(option)}>
+          <span><b>{option.entry.label}{option.alias && <span className="search-alias">{` · matched ${option.alias}`}</span>}</b>
+            <small>{option.entry.kind === "issuer" ? "SEC filer" : "Named company"}{option.reach !== "shown" && <em>{` · ${REACH_NOTE[option.reach]}`}</em>}</small></span>
+          <small>{`${option.entry.degree} links`}</small></li>])
+          : <li className="search-empty" role="presentation">No company matches “{query}”.</li>}
+      </ul>}
+    </div>
+  );
+}

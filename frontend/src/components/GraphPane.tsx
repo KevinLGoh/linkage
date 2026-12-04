@@ -36,26 +36,30 @@ export function GraphCanvas({ viewer }: { viewer: Viewer }) {
     return () => { insets.disconnect(); window.clearTimeout(hoverTimer); viewer.detach(engine); engine.destroy(); };
   }, [viewer]);
   return <><canvas id="graph" ref={canvas} className="graph-canvas" tabIndex={0} aria-describedby="graph-help"
-    aria-label="Company link network. Use arrow keys to browse companies and Enter to pin one." />
-    <span className="visually-hidden" id="graph-help">Drag to pan and use the mouse wheel to zoom. Hover to preview. Click or press Enter to keep details open.</span></>;
+    aria-label="Company link network. Arrow keys move to the nearest company in that direction and Enter selects it." />
+    <span className="visually-hidden" id="graph-help">Drag to pan and use the mouse wheel to zoom. Hover to preview, and click to select.
+      Press question mark for keyboard shortcuts, or use Browse as lists to reach every company and relationship without the canvas.</span></>;
 }
 
-export function Toolbar({ viewer }: { viewer: Viewer }) {
+export function Toolbar({ viewer, onShortcuts }: { viewer: Viewer; onShortcuts(): void }) {
   const { ui } = useViewer(viewer);
-  const canFocus = ui.pinned?.kind === "node" || Boolean(ui.focusedNode);
+  const canFocus = ui.pinned?.kind === "node" || Boolean(ui.focus);
+  const focusLabel = ui.focus ? "Return to full graph (E)" : canFocus ? "Explore the selected company's connections (E)"
+    : "Explore connections: select a company first";
   return (
     <div className="graph-toolbar" aria-label="Graph controls">
-      <Button variant="ghost" size="icon" id="zoom-in" title="Zoom in" aria-label="Zoom in" onClick={() => viewer.zoomBy(1.25)}>+</Button>
-      <Button variant="ghost" size="icon" id="zoom-out" title="Zoom out" aria-label="Zoom out" onClick={() => viewer.zoomBy(0.8)}>−</Button>
-      <Button variant="ghost" size="icon" id="fit" title="Fit graph" aria-label="Fit graph" onClick={() => viewer.fit()}>
+      <Button variant="ghost" size="icon" id="zoom-in" title="Zoom in (+)" aria-label="Zoom in" onClick={() => viewer.zoomBy(1.25)}>+</Button>
+      <Button variant="ghost" size="icon" id="zoom-out" title="Zoom out (−)" aria-label="Zoom out" onClick={() => viewer.zoomBy(0.8)}>−</Button>
+      <Button variant="ghost" size="icon" id="fit" title="Fit graph (0)" aria-label="Fit graph" onClick={() => viewer.fit()}>
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" /></svg></Button>
       <Button variant="ghost" size="icon" className="toolbar-group" title={ui.labelDensity === "key" ? "Show more labels" : "Show key labels only"}
         aria-label={ui.labelDensity === "key" ? "Show more labels" : "Show key labels only"} aria-pressed={ui.labelDensity === "more"}
         onClick={() => viewer.toggleLabelDensity()}><span className="label-icon" aria-hidden="true">Aa</span></Button>
-      <Button variant="ghost" size="icon" title={ui.focusedNode ? "Return to full graph" : "Focus on selected company"}
-        aria-label={ui.focusedNode ? "Return to full graph" : "Focus on selected company"} aria-pressed={Boolean(ui.focusedNode)}
-        disabled={!canFocus} onClick={() => viewer.toggleFocus()}>
+      <Button variant="ghost" size="icon" title={focusLabel} aria-label={focusLabel} aria-pressed={Boolean(ui.focus)}
+        aria-disabled={!canFocus} onClick={() => viewer.toggleFocus()}>
         <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3"/><path d="M10 2v3M10 15v3M2 10h3M15 10h3" /></svg></Button>
+      <Button variant="ghost" size="icon" className="toolbar-group" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"
+        onClick={onShortcuts}><span className="label-icon" aria-hidden="true">?</span></Button>
     </div>
   );
 }
@@ -72,7 +76,7 @@ export function GraphHint() {
     try { localStorage.setItem("linkage:readability-hint", "dismissed"); } catch { /* File URLs may deny storage. */ }
   };
   return <aside className="graph-hint" aria-label="Graph instructions"><div><b>Select a company to explore its links</b>
-    <span>Search by name, or hover a node and click to keep its details open.</span></div>
+    <span>Search by name, browse the lists, or click a node. Press ? for keyboard shortcuts.</span></div>
     <Button variant="ghost" size="icon" aria-label="Dismiss graph instructions" onClick={dismiss}>×</Button></aside>;
 }
 
@@ -130,6 +134,9 @@ export function EmptyState({ viewer }: { viewer: Viewer }) {
     <div className="empty-state" id="empty" hidden={scene.nodes.length > 0}><h2>Nothing to show.</h2>
       <p id="empty-text">{ui.from !== null ? "No link matching the chosen filters has a claim filed in these years."
         : "No link matching the chosen filters was public by this cutoff."}</p>
-      <Button variant="outline" size="sm" onClick={() => viewer.resetFilters()}>Reset graph filters</Button></div>
+      <span className="empty-actions">
+        <Button variant="outline" size="sm" onClick={() => viewer.resetFilters()}>Reset graph filters</Button>
+        {ui.focus && <Button variant="ghost" size="sm" onClick={() => viewer.returnToFullGraph()}>Return to full graph</Button>}
+      </span></div>
   );
 }

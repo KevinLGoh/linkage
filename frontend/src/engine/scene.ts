@@ -7,7 +7,8 @@ export interface SceneFilter {
   changedEdges: Set<number> | null;
   /** The view's range start in milliseconds, or null for a single cutoff. */
   start: number | null;
-  focusedNode: string | null;
+  /** The company being explored and how many links away from it the view reaches. */
+  focus: { id: string; hops: number } | null;
   community: number | null;
 }
 
@@ -21,7 +22,7 @@ export function buildScene(snap: Snapshot, filter: SceneFilter, claimTime: Map<n
   cache: Map<string, SceneNode>): { scene: Scene; placed: number } {
   const meta = new Map(snap.nodes.map((node) => [node.id, node]));
   const { start } = filter;
-  const rows: RangedEdge[] = snap.edges.filter((edge) => filter.types.has(edge.type) && (!filter.statuses || filter.statuses.has(edge.status)))
+  let rows: RangedEdge[] = snap.edges.filter((edge) => filter.types.has(edge.type) && (!filter.statuses || filter.statuses.has(edge.status)))
     .filter((edge) => !filter.changedEdges || filter.changedEdges.has(edge.id))
     .filter((edge) => edge.evidence_count >= filter.minimumEvidence)
     .filter((edge) => {
@@ -32,9 +33,9 @@ export function buildScene(snap: Snapshot, filter: SceneFilter, claimTime: Map<n
     })
     .map((edge) => ({ ...edge, range: start === null ? edge.claims : edge.claims.filter((id) => (claimTime.get(id) ?? NaN) >= start) }))
     .filter((edge) => start === null || edge.range.length)
-    .filter((edge) => !filter.focusedNode || edge.source === filter.focusedNode || edge.target === filter.focusedNode)
     .filter((edge) => filter.community === null
       || (meta.get(edge.source)?.colour === filter.community && meta.get(edge.target)?.colour === filter.community));
+  if (filter.focus) rows = withinHops(rows, filter.focus);
   const ids = new Set(rows.flatMap((edge) => [edge.source, edge.target]));
   const adjacency = new Map<string, RangedEdge[]>([...ids].map((id) => [id, []]));
   for (const edge of rows) { adjacency.get(edge.source)!.push(edge); adjacency.get(edge.target)!.push(edge); }
@@ -76,4 +77,25 @@ export function buildScene(snap: Snapshot, filter: SceneFilter, claimTime: Map<n
     edge.bend = group.length === 1 ? 0 : (i - (group.length - 1) / 2) * 16 * side;
   });
   return { scene: { nodes, edges, byId, edgeById: new Map(edges.map((edge) => [edge.id, edge])), adjacency }, placed: placed.length };
+}
+
+/** The links among companies at most `hops` links from `focus.id`, leaving out those between two at the outer edge. */
+function withinHops(rows: RangedEdge[], focus: { id: string; hops: number }) {
+  const neighbours = new Map<string, string[]>();
+  for (const edge of rows) {
+    if (!neighbours.has(edge.source)) neighbours.set(edge.source, []);
+    if (!neighbours.has(edge.target)) neighbours.set(edge.target, []);
+    neighbours.get(edge.source)!.push(edge.target); neighbours.get(edge.target)!.push(edge.source);
+  }
+  const distance = new Map([[focus.id, 0]]);
+  let frontier = [focus.id];
+  for (let hop = 1; hop <= focus.hops && frontier.length; hop += 1) {
+    const next: string[] = [];
+    for (const id of frontier) for (const other of neighbours.get(id) || []) {
+      if (!distance.has(other)) { distance.set(other, hop); next.push(other); }
+    }
+    frontier = next;
+  }
+  return rows.filter((edge) => distance.has(edge.source) && distance.has(edge.target)
+    && Math.min(distance.get(edge.source)!, distance.get(edge.target)!) < focus.hops);
 }

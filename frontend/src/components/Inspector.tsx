@@ -47,9 +47,9 @@ function Guide({ viewer }: { viewer: Viewer }) {
   }
   const cards = [
     ["01", "Choose a period", "Use the timeline to select a year or range."],
-    ["02", "Inspect the graph", "Hover to preview. Click to keep the details open."],
+    ["02", "Explore a company", "Select one, then choose Explore connections to see only its neighbours."],
     ["03", "Read the evidence", "Select a link to see its filing quote."],
-    ["04", "Use the keyboard", "Focus the graph, then use the arrow keys to browse companies and Enter to pin one."],
+    ["04", "Use the keyboard", "Press / to search and ? for every shortcut. On the graph, arrow keys move to the nearest company."],
   ];
   return (
     <>
@@ -63,12 +63,16 @@ function Guide({ viewer }: { viewer: Viewer }) {
   );
 }
 
-function LinkRow({ viewer, edge, otherId }: { viewer: Viewer; edge: RangedEdge; otherId: string }) {
+/** A company the selected one links to: its name opens the company, the rest opens the relationship and its evidence. */
+function LinkRow({ viewer, edge, otherId, originId }: { viewer: Viewer; edge: RangedEdge; otherId: string; originId: string }) {
   const count = viewer.ui.from === null ? plural(edge.evidence_count, "claim") : `${edge.range.length} in range`;
+  const name = nodeName(viewer, otherId);
   return (
-    <li><button type="button" onClick={() => viewer.pin({ kind: "edge", data: edge })}>
-      <span className="name">{nodeName(viewer, otherId)}</span><StatusBadge status={edge.status} /><span className="count">{count}</span>
-    </button></li>
+    <li className="link-row"><button type="button" className="company-link" title={`Select ${name}`} onClick={() => viewer.selectCompany(otherId)}>
+      <span className="name">{name}</span></button>
+      <button type="button" className="evidence-link" aria-label={`Relationship with ${name}: ${edge.status}, ${count}`}
+        onClick={() => viewer.pin({ kind: "edge", data: edge }, originId)}>
+        <StatusBadge status={edge.status} /><span className="count">{count}</span><span aria-hidden="true">›</span></button></li>
   );
 }
 
@@ -143,7 +147,7 @@ function NodePanel({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
     const list = mine.filter(test)
       .sort((x, y) => y.evidence_count - x.evidence_count || nodeName(viewer, other(x)).localeCompare(nodeName(viewer, other(y))));
     return list.length ? [<Fragment key={title}><h2>{title}<small>{String(list.length)}</small></h2>
-      <ul className="link-list">{list.map((e) => <LinkRow key={e.id} viewer={viewer} edge={e} otherId={other(e)} />)}</ul></Fragment>] : [];
+      <ul className="link-list">{list.map((e) => <LinkRow key={e.id} viewer={viewer} edge={e} otherId={other(e)} originId={node.id} />)}</ul></Fragment>] : [];
   });
   const snap = viewer.snapshot(), group = groupOf(snap, node.colour);
   return (
@@ -156,9 +160,15 @@ function NodePanel({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
         <span className="meta-text">{`${plural(node.degree, "link")} shown`}</span>
         <span className="meta-text">{node.id}</span>
       </div>
-      <div className="note-actions"><Button variant="outline" size="sm"
-        onClick={() => viewer.focusNode(viewer.ui.focusedNode === node.id ? null : node)}>
-        {viewer.ui.focusedNode === node.id ? "Return to full graph" : "Focus on this company"}</Button></div>
+      <div className="note-actions">
+        {viewer.ui.focus?.id === node.id ? <>
+          <Button variant="outline" size="sm" disabled={!viewer.canExpand()} onClick={() => viewer.expand()}
+            title={viewer.canExpand() ? "Reach one more link out (X)" : "Exploration reaches at most three links out"}>Expand neighbours</Button>
+          <Button variant="ghost" size="sm" onClick={() => viewer.returnToFullGraph()}>Return to full graph</Button>
+        </> : <Button variant="outline" size="sm" onClick={() => viewer.explore(node.id)} title="Show only this company and its links (E)">
+          Explore connections</Button>}
+        {sections.length > 0 && <span className="note-hint">Press <kbd>]</kbd> to step through its relationships.</span>}
+      </div>
       <div className="note-body">
         {sections.length ? sections : <p>No matching links are shown.</p>}
         <CommunitySection viewer={viewer} node={node} />
@@ -168,27 +178,21 @@ function NodePanel({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
   );
 }
 
-function GraphBrowser({ viewer, hidden }: { viewer: Viewer; hidden: boolean }) {
-  const nodes = [...viewer.scene.nodes].sort((a, b) => Number(b.kind === "issuer") - Number(a.kind === "issuer")
-    || b.degree - a.degree || a.label.localeCompare(b.label));
-  const edges = [...viewer.scene.edges].sort((a, b) => nodeName(viewer, a.source).localeCompare(nodeName(viewer, b.source))
-    || nodeName(viewer, a.target).localeCompare(nodeName(viewer, b.target)));
-  const pinnedNode = viewer.ui.pinned?.kind === "node" ? viewer.ui.pinned.data.id : "";
-  const pinnedEdge = viewer.ui.pinned?.kind === "edge" ? String(viewer.ui.pinned.data.id) : "";
-  return <section id="utility-browse" className="utility-pane graph-browser-body" role="tabpanel"
-    aria-labelledby="utility-browse-tab" hidden={hidden}>
-      <p>These controls provide a keyboard-accessible alternative to selecting items on the canvas.</p>
-      <label><span>{`Companies (${nodes.length})`}</span><select size={Math.min(7, Math.max(2, nodes.length))} value={pinnedNode}
-        onChange={(event) => { const node = viewer.scene.byId.get(event.currentTarget.value); if (node) viewer.pin({ kind: "node", data: node }); }}>
-        <option value="" disabled>Select a company</option>
-        {nodes.map((node) => <option key={node.id} value={node.id}>{`${node.label} · ${plural(node.degree, "link")}`}</option>)}
-      </select></label>
-      <label><span>{`Relationships (${edges.length})`}</span><select size={Math.min(7, Math.max(2, edges.length))} value={pinnedEdge}
-        onChange={(event) => { const edge = viewer.scene.edgeById.get(Number(event.currentTarget.value)); if (edge) viewer.pin({ kind: "edge", data: edge }); }}>
-        <option value="" disabled>Select a relationship</option>
-        {edges.map((edge) => <option key={edge.id} value={edge.id}>{`${nodeName(viewer, edge.source)} ${DIRECTED.has(edge.type) ? "to" : "and"} ${nodeName(viewer, edge.target)} · ${TYPE_LABEL[edge.type] || edge.type} · ${edge.status}`}</option>)}
-      </select></label>
-  </section>;
+/** Says why the selection is missing from this view, and offers to bring it back. */
+function HiddenPanel({ viewer }: { viewer: Viewer }) {
+  const selection = viewer.ui.selection!;
+  const id = selection.kind === "node" ? selection.id : null;
+  const company = id === null ? null : viewer.label(id);
+  const reason = id === null ? "The selected relationship has no evidence in this period, or the filters hide it."
+    : viewer.reach(id) === "period" ? `${company} has no filing evidence in ${viewer.rangeLabel()}.`
+    : `${company} has no links that the current filters or exploration show.`;
+  return <>
+    <div className="note-heading"><h1>{company ?? "Selected relationship"}</h1><p>{`Not shown in this view. ${reason}`}</p></div>
+    <div className="note-actions">
+      {id !== null && <Button variant="outline" size="sm" onClick={() => viewer.findCompany(id)}>Show {company}</Button>}
+      <Button variant="ghost" size="sm" onClick={() => viewer.select(null)}>Clear selection</Button>
+    </div>
+  </>;
 }
 
 function ClaimCard({ viewer, id }: { viewer: Viewer; id: number }) {
@@ -246,7 +250,9 @@ function EdgePanel({ viewer, edge }: { viewer: Viewer; edge: RangedEdge }) {
   return (
     <>
       <div className="note-heading">
-        <h1><span>{source}</span><span className="arrow">{directed ? "→" : "↔"}</span><span>{target}</span></h1>
+        <h1><button type="button" className="endpoint" title={`Select ${source}`} onClick={() => viewer.selectCompany(edge.source)}>{source}</button>
+          <span className="arrow">{directed ? "→" : "↔"}</span>
+          <button type="button" className="endpoint" title={`Select ${target}`} onClick={() => viewer.selectCompany(edge.target)}>{target}</button></h1>
         <p>{edge.type === "supplies_to" ? `${source} supplies ${target}.`
           : edge.type === "owns" ? `${source} lists ${target} as a subsidiary in Exhibit 21.`
           : edge.type === "competes_with" ? `${source} names ${target} as a competitor. This is not a supply link.`
@@ -273,11 +279,10 @@ export function Inspector({ viewer, collapsed, onCollapsedChange }: {
   const { ui, scene, version } = useViewer(viewer);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [utilityOpen, setUtilityOpen] = useState(false);
-  const [utilityTab, setUtilityTab] = useState<"summary" | "browse">("summary");
   const active = ui.pinned || ui.hover;
   const expanded = Boolean(active) || sheetOpen;
   const pinnedShown = Boolean(ui.pinned && keyOf(active) === keyOf(ui.pinned));
-  const eyebrow = !active ? "Graph guide" : active.kind === "node" ? (active.data.kind === "issuer" ? "Filer" : "Counterparty")
+  const eyebrow = !active ? (ui.selection ? "Not shown" : "Graph guide") : active.kind === "node" ? (active.data.kind === "issuer" ? "Filer" : "Counterparty")
     : (TYPE_LABEL[active.data.type] || active.data.type);
   const shownClaims = scene.edges.reduce((sum, edge) => sum + edge.range.length, 0);
   const shownTypes = [...ui.types].map((type) => TYPE_LABEL[type] || type).join(", ");
@@ -288,13 +293,9 @@ export function Inspector({ viewer, collapsed, onCollapsedChange }: {
     viewer.setHover(null);
     setSheetOpen(false);
   };
-  const showUtility = (tab: "summary" | "browse") => {
-    setUtilityTab(tab);
-    setUtilityOpen(true);
-  };
   return (
     <aside className={`${expanded ? "inspector active" : "inspector"}${collapsed ? " collapsed" : ""}`}
-      id="inspector" aria-live="polite">
+      id="inspector" aria-label="Details">
       <Button variant="ghost" className="sheet-handle" aria-label={expanded ? "Close details" : "Open graph guide"}
         aria-expanded={expanded} onClick={toggleSheet}><span></span><b>{active ? eyebrow : "Graph guide"}</b></Button>
       <div className="inspector-top"><div><span className="eyebrow" id="eyebrow">{eyebrow}</span>
@@ -311,24 +312,20 @@ export function Inspector({ viewer, collapsed, onCollapsedChange }: {
       <div id="panel" className="panel">
         {/* Rebuilt only when the item shown or the scene changes, so a search or play keeps an open <details> and the scroll. */}
         <Fragment key={`${keyOf(active)}@${version}`}>
-          {!active ? <Guide viewer={viewer} /> : active.kind === "node" ? <NodePanel viewer={viewer} node={active.data} />
+          {!active ? (ui.selection ? <HiddenPanel viewer={viewer} /> : <Guide viewer={viewer} />) : active.kind === "node" ? <NodePanel viewer={viewer} node={active.data} />
             : <EdgePanel viewer={viewer} edge={active.data} />}
         </Fragment>
       </div>
       <footer className={`stats${utilityOpen ? " is-open" : ""}`} id="stats">
-        <div className="utility-tabs" role="tablist" aria-label="Graph information">
-          <button type="button" id="utility-summary-tab" role="tab" aria-selected={utilityTab === "summary"}
-            aria-controls="utility-summary" onClick={() => showUtility("summary")}>Graph summary</button>
-          <button type="button" id="utility-browse-tab" role="tab" aria-selected={utilityTab === "browse"}
-            aria-controls="utility-browse" onClick={() => showUtility("browse")}>Browse graph as lists</button>
-          <button type="button" className="utility-toggle" aria-label={utilityOpen ? "Collapse graph information" : "Expand graph information"}
-            aria-expanded={utilityOpen} aria-controls="utility-content" onClick={() => setUtilityOpen((open) => !open)}>
+        <div className="utility-tabs">
+          <button type="button" className="utility-summary-toggle" aria-expanded={utilityOpen} aria-controls="utility-content"
+            onClick={() => setUtilityOpen((open) => !open)}>
+            <span>Graph summary</span><small>{`${scene.nodes.length} of ${viewer.snapshot().nodes.length} companies shown`}</small>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg>
           </button>
         </div>
         <div className="utility-content" id="utility-content" hidden={!utilityOpen}>
-          <section id="utility-summary" className="utility-pane graph-summary-body" role="tabpanel"
-            aria-labelledby="utility-summary-tab" hidden={utilityTab !== "summary"}>
+          <section id="utility-summary" className="graph-summary-body">
           <div className="stats-grid">
             <span><b>{String(scene.nodes.length)}</b><small>Companies</small></span>
             <span><b>{String(scene.edges.length)}</b><small>Links shown</small></span>
@@ -338,7 +335,6 @@ export function Inspector({ viewer, collapsed, onCollapsedChange }: {
             {day(viewer.snapshot().cutoff)}</time></p>
           <p className="stats-copy">{`Showing ${shownStatuses} links for ${shownTypes || "no relationship types"}.`}</p>
           </section>
-          <GraphBrowser viewer={viewer} hidden={utilityTab !== "browse"} />
         </div>
       </footer>
     </aside>

@@ -102,10 +102,17 @@ export function Timeline({ viewer }: { viewer: Viewer }) {
     : !viewer.yearly ? "Drag the handles: these cutoffs are not yearly." : "Type four-digit years, then press Enter";
   const play = viewer.playLabel();
   const period = ranged ? viewer.rangeLabel() : day(viewer.snapshot().cutoff);
+  const step = (by: number) => { viewer.stopPlay(); viewer.step(by); };
   return (
     <div className={collapsed ? "timeline collapsed" : "timeline"}>
       <div className="timeline-summary" hidden={!collapsed}>
         <span>{ranged ? "Filed in" : "Knowable at"}</span><b>{period}</b>
+      </div>
+      <div className="timeline-steps" aria-label="Move the selected period">
+        <Button variant="ghost" size="icon" aria-label="Previous period" title="Previous period (, or ←)"
+          disabled={!viewer.canStep(-1)} onClick={() => step(-1)}>‹</Button>
+        <Button variant="ghost" size="icon" aria-label="Next period" title="Next period (. or →)"
+          disabled={!viewer.canStep(1)} onClick={() => step(1)}>›</Button>
       </div>
       <Button variant="outline" size="icon" id="play" className={ui.playing ? "play playing" : "play"} aria-label={play} title={play}
         onClick={() => viewer.togglePlay()}><span></span></Button>

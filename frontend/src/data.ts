@@ -33,11 +33,6 @@ export const swatchColour = (colour: number) => PALETTE[colour % PALETTE.length]
 export const isNewYear = (iso: string) => iso.slice(5, 19) === "01-01T00:00:00";
 export const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
-export const matches = (node: SceneNode, query: string) => {
-  const q = query.trim().toLocaleLowerCase();
-  return !q || node.label.toLocaleLowerCase().includes(q) || node.id.toLocaleLowerCase().includes(q);
-};
-
 /** When each claim became public: its document's `available_at`, in milliseconds. */
 export const claimTimes = (data: Payload) => new Map(Object.entries(data.claims).map(([id, claim]) =>
   [Number(id), Date.parse(data.documents[claim.document_id]?.available_at ?? "")]));

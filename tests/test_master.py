@@ -70,8 +70,8 @@ class BroadcomChainTest(unittest.TestCase):
         self.assertIn((AVAGO, "2015-12-17"), intervals)
 
     def test_ticker_and_security_placeholder(self):
-        tickers = {(i.entity_id, i.value, i.valid_from) for i in self.master.identifiers if i.scheme == "ticker"}
-        self.assertEqual(tickers, {("broadcom", "AVGO", None), ("nvidia", "NVDA", None)})
+        tickers = {(i.entity_id, i.value, i.valid_from, i.valid_to) for i in self.master.identifiers if i.scheme == "ticker"}
+        self.assertEqual(tickers, {("broadcom", "AVGO", "2018-12-21", None), ("nvidia", "NVDA", "2025-02-26", None)})
         [security] = [s for s in self.master.securities if s.entity_id == "broadcom"]
         self.assertEqual(security.ticker, "AVGO")
         self.assertIn("deferred", security.note)

@@ -13,7 +13,9 @@ from unittest import mock
 
 from linkgraph.store import Store
 from linkgraph.store.temporal import STALE_AFTER, Provenance
-from linkgraph.store.view import BUILT, _carry_colours, _lineage, default_cutoffs, filings, main, page, payload
+from linkgraph.store.export import known_as
+from linkgraph.store.master import build as build_master
+from linkgraph.store.view import BUILT, _carry_colours, _lineage, aliases_of, default_cutoffs, filings, main, page, payload
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 # The built viewer's shape, so these tests run without Node or a build.
@@ -200,6 +202,61 @@ class TypesTest(Built):
         self.assertEqual(self.edge(late, back)["status"], "ended")
         self.assertIn(self.tsmc, late["communities"][0]["links"])
         self.assertNotIn(back, late["communities"][0]["links"])
+
+
+def registrant(anchor: str, cik: str, filed: str, identifier: str, company: str) -> dict:
+    return {"anchor": anchor, "cik": cik, "identifier": identifier, "company": company, "accession": f"{cik}-{filed}",
+            "filing_date": filed}
+
+
+class AliasTest(Built):
+    """A ticker is searched only while its own registrant files, and a name only once the evidence or EDGAR has it."""
+
+    OLD_SANDISK, NEW_SANDISK, NVIDIA = "0001000180", "0002023554", "0001045810"
+
+    def master(self):
+        rows = [registrant("old_sandisk", self.OLD_SANDISK, "2010-02-20", "1000180", "SANDISK CORP"),
+                registrant("old_sandisk", self.OLD_SANDISK, "2015-02-20", "1000180", "SANDISK CORP"),
+                registrant("sandisk", self.NEW_SANDISK, "2025-08-20", "SNDK", "Sandisk Corp"),
+                registrant("sandisk", self.NEW_SANDISK, "2026-08-20", "SNDK", "Sandisk Corp"),
+                registrant("nvidia", self.NVIDIA, "2014-02-20", "NVDA", "NVIDIA CORP"),
+                registrant("nvidia", self.NVIDIA, "2026-02-20", "NVDA", "NVIDIA CORP")]
+        submissions = {self.OLD_SANDISK: {"name": "SANDISK CORP", "tickers": ["SNDK"]},
+                       self.NVIDIA: {"name": "NVIDIA CORP /DE/",
+                                     "formerNames": [{"name": "GRAPHICS HOLDINGS INC", "from": "2016-06-01", "to": "2016-12-01"}]}}
+        manifest = {"slots": {f"{row['anchor']}_{row['filing_date']}": row for row in rows}}
+        return build_master([manifest], submissions=submissions), submissions
+
+    def test_a_ticker_two_companies_held_goes_to_the_one_filing_at_the_cutoff(self):
+        master, submissions = self.master()
+        early, late = (known_as(master, submissions, cutoff(year)) for year in (2013, 2027))
+        self.assertEqual(early.get("business:old_sandisk"), (["SNDK"], []))
+        self.assertNotIn("business:sandisk", early)
+        self.assertEqual(late.get("business:sandisk"), (["SNDK"], []))
+        self.assertNotIn("business:old_sandisk", late)
+
+    def test_an_edgar_name_counts_only_from_its_start(self):
+        master, submissions = self.master()
+        self.assertEqual(known_as(master, submissions, cutoff(2015))["business:nvidia"], (["NVDA"], []))
+        self.assertEqual(known_as(master, submissions, cutoff(2017))["business:nvidia"],
+                         (["NVDA"], ["NVIDIA CORP", "GRAPHICS HOLDINGS INC"]))
+
+    def test_each_cutoff_searches_only_the_names_filed_by_then(self):
+        renamed = self.store.relationship("name:tsmc", "business:nvidia", "supplies_to")
+        self.claim(renamed, "nvidia_2016", "Taiwan Semiconductor makes our wafers.", "supplier", "Taiwan Semiconductor Manufacturing")
+        master, submissions = self.master()
+        early, late = ({node["id"]: node for node in snapshot["nodes"]}
+                       for snapshot in self.build(known=lambda at: known_as(master, submissions, at))["snapshots"])
+        self.assertNotIn("aliases", early["name:tsmc"])
+        self.assertEqual(late["name:tsmc"]["aliases"], ["Taiwan Semiconductor Manufacturing"])
+        self.assertEqual(early["business:nvidia"]["aliases"], ["NVDA"])
+        # The current EDGAR name is the label, so only the former one is added.
+        self.assertEqual(late["business:nvidia"]["aliases"], ["NVDA", "GRAPHICS HOLDINGS INC"])
+
+    def test_a_name_the_label_already_finds_is_left_out(self):
+        self.assertEqual(aliases_of("Broadcom Inc.", ["AVGO"], ["Broadcom Ltd", "BROADCOM CORP /CA/", "Broadcom", "Avago Technologies"]),
+                         ["AVGO", "Avago Technologies"])
+        self.assertEqual(aliases_of("ON SEMICONDUCTOR CORP", ["ON"], ["ON Semi"]), ["ON"])
 
 
 class ColourTest(unittest.TestCase):

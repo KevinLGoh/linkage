@@ -79,6 +79,12 @@ def edges(store: Store, cutoff: datetime, include_owns: bool = False, include_pr
 def labels(store: Store, cutoff: datetime, nodes: set[str]) -> dict[str, str]:
     """A display name per node from evidence visible at the cutoff: a business's latest issuer name, otherwise the most
     common spelling of the counterparty. Falls back to the node id when no visible assertion records the raw names."""
+    return names(store, cutoff, nodes)[0]
+
+
+def names(store: Store, cutoff: datetime, nodes: set[str]) -> tuple[dict[str, str], dict[str, list[str]]]:
+    """`labels`, and every other name the evidence visible at the cutoff gives each node, its issuer names and others'
+    spellings of it, most used first."""
     issuer: dict[str, str] = {}
     spelled: dict[str, Counter[str]] = defaultdict(Counter)
     rows = store.db.execute(
@@ -90,15 +96,45 @@ def labels(store: Store, cutoff: datetime, nodes: set[str]) -> dict[str, str]:
         # A supplier supplies the issuer and a parent owns it, so on those edges the issuer is the target.
         issuer_node, other = (row["target"], row["source"]) if row["role"] in ("supplier", "parent") else (row["source"], row["target"])
         issuer[issuer_node] = STATE_SUFFIX.sub("", row["raw_issuer"])
+        spelled[issuer_node][issuer[issuer_node]] += 1
         spelled[other][row["raw_counterparty"]] += 1
-    out = {}
+    out, others = {}, {}
     for node in nodes:
+        ranked = [name for name, _ in sorted(spelled[node].items(), key=lambda item: (-item[1], item[0]))]
         if node in issuer:
             out[node] = issuer[node]
-        elif spelled[node]:
-            out[node] = min(spelled[node].items(), key=lambda item: (-item[1], item[0]))[0]
+        elif ranked:
+            out[node] = ranked[0]
         else:
             out[node] = node.split(":", 1)[1]
+        others[node] = [name for name in ranked if name != out[node]]
+    return out, others
+
+
+def known_as(master: Master, submissions: Mapping[str, Mapping[str, Any]], cutoff: datetime
+             ) -> dict[str, tuple[list[str], list[str]]]:
+    """Each corpus business node's tickers and EDGAR names usable at the cutoff. A ticker counts only while
+    its registrant's CIK holds, from the master or, when the master has none, from that registrant's saved submission
+    history. Both sources hold only today's tickers, so within that span a ticker may be newer than the cutoff. A name
+    counts once its known start is on or before the cutoff; a name with no known start is left out."""
+    on = cutoff.astimezone(timezone.utc).date().isoformat()
+
+    def holds(start: str | None, end: str | None) -> bool:
+        return start is not None and start <= on and (end is None or on <= end)
+
+    out = {}
+    for entity in master.entities:
+        if entity.kind != "anchor":
+            continue
+        mine = [i for i in master.identifiers if i.entity_id == entity.entity_id and holds(i.valid_from, i.valid_to)]
+        tickers = [i.value for i in mine if i.scheme == "ticker"]
+        if not tickers:
+            for span in (i for i in mine if i.scheme == "cik"):
+                tickers += [str(t).upper() for t in (submissions.get(span.value) or {}).get("tickers") or []][:2]
+        named = [STATE_SUFFIX.sub("", a.name) for a in master.aliases if a.entity_id == entity.entity_id
+                 and a.source.startswith("SEC submissions") and a.valid_from is not None and a.valid_from <= on]
+        if tickers or named:
+            out[f"business:{entity.entity_id}"] = (list(dict.fromkeys(tickers)), list(dict.fromkeys(named)))
     return out
 
 

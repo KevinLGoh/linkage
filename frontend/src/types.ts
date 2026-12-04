@@ -2,7 +2,10 @@
 
 export type NodeKind = "issuer" | "counterparty";
 
-export interface PayloadNode { id: string; label: string; kind: NodeKind; community: number | null; colour: number | null }
+/** `aliases`, left out when empty, are the other names the company can be searched by at that cutoff, tickers first. */
+export interface PayloadNode {
+  id: string; label: string; kind: NodeKind; community: number | null; colour: number | null; aliases?: string[];
+}
 
 export interface PayloadEdge {
   id: number; source: string; target: string; type: string; status: string; evidence_count: number; exposure: string | null;
@@ -57,6 +60,8 @@ export interface Highlight {
   hover: Item | null;
   pinned: Item | null;
   query: string;
+  /** The companies the search finds, which stay lit while the rest dim; null when nothing is typed. */
+  found: Set<string> | null;
   labelDensity: "key" | "more";
   community: number | null;
 }

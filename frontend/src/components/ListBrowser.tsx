@@ -1,0 +1,166 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { DIRECTED, keyOf, TYPE_LABEL } from "../data";
+import type { Item } from "../types";
+import { useViewer, type Viewer } from "../viewer";
+import { Button } from "./ui/button";
+
+const ROW = 44;
+const OVERSCAN = 6;
+
+interface Row { key: string; item: Item; name: string; detail: string; count: string; status?: string }
+
+type Tab = "companies" | "relationships";
+const SORTS: Record<Tab, [string, string][]> = {
+  companies: [["links", "Most links"], ["name", "Name"], ["kind", "Filers first"]],
+  relationships: [["evidence", "Most evidence"], ["name", "Company name"], ["type", "Relationship type"], ["status", "Status"]],
+};
+
+/**
+ * The graph as two lists, companies and relationships, for reading and choosing without the canvas. Only the rows in view
+ * are rendered, so long lists stay quick. Choosing a row selects it on the canvas and in the inspector, and a selection
+ * made elsewhere is highlighted here.
+ */
+export function ListBrowser({ viewer, onClose }: { viewer: Viewer; onClose(): void }) {
+  const { ui, scene, version } = useViewer(viewer);
+  const [tab, setTab] = useState<Tab>("companies");
+  const [text, setText] = useState("");
+  const [sort, setSort] = useState("links");
+  const [kind, setKind] = useState("all");
+  const [type, setType] = useState("all");
+  const [status, setStatus] = useState("all");
+  const [active, setActive] = useState(0);
+  const [scroll, setScroll] = useState({ top: 0, height: 400 });
+  const box = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+
+  useEffect(() => { field.current?.focus(); }, []);
+  useEffect(() => { if (type !== "all" && !ui.types.has(type)) setType("all"); }, [type, ui.types]);
+  useEffect(() => { if (status !== "all" && !scene.edges.some((edge) => edge.status === status)) setStatus("all"); }, [status, scene]);
+  const changeTab = (next: Tab) => { setTab(next); setSort(SORTS[next][0][0]); setActive(0); if (box.current) box.current.scrollTop = 0; };
+  const moveTab = (event: KeyboardEvent<HTMLButtonElement>, next: Tab) => {
+    event.preventDefault();
+    changeTab(next);
+    requestAnimationFrame(() => document.getElementById(`lists-${next}-tab`)?.focus());
+  };
+
+  const rows: Row[] = useMemo(() => {
+    const needle = text.trim().toLocaleLowerCase();
+    const name = (id: string) => scene.byId.get(id)?.label ?? id;
+    if (tab === "companies") {
+      return scene.nodes.filter((node) => (kind === "all" || node.kind === kind) && (!needle || node.label.toLocaleLowerCase().includes(needle)))
+        .sort((a, b) => sort === "name" ? a.label.localeCompare(b.label)
+          : sort === "kind" ? Number(b.kind === "issuer") - Number(a.kind === "issuer") || b.degree - a.degree
+          : b.degree - a.degree || a.label.localeCompare(b.label))
+        .map((node) => ({ key: `node:${node.id}`, item: { kind: "node", data: node }, name: node.label,
+          detail: node.kind === "issuer" ? "SEC filer" : "Named company", count: `${node.degree} links` }));
+    }
+    return scene.edges.filter((edge) => (type === "all" || edge.type === type) && (status === "all" || edge.status === status)
+      && (!needle || `${name(edge.source)} ${name(edge.target)}`.toLocaleLowerCase().includes(needle)))
+      .sort((a, b) => sort === "name" ? name(a.source).localeCompare(name(b.source)) || name(a.target).localeCompare(name(b.target))
+        : sort === "type" ? a.type.localeCompare(b.type) || b.evidence_count - a.evidence_count
+        : sort === "status" ? a.status.localeCompare(b.status) || b.evidence_count - a.evidence_count
+        : b.evidence_count - a.evidence_count || a.id - b.id)
+      .map((edge) => ({ key: `edge:${edge.id}`, item: { kind: "edge", data: edge },
+        name: `${name(edge.source)} ${DIRECTED.has(edge.type) ? "→" : "↔"} ${name(edge.target)}`,
+        detail: TYPE_LABEL[edge.type] || edge.type, status: edge.status, count: `${edge.evidence_count} claims` }));
+    // `version` changes with every scene build, and `scene` with it.
+  }, [tab, text, sort, kind, type, status, version]);
+
+  const statuses = useMemo(() => [...new Set(scene.edges.map((edge) => edge.status))].sort(), [scene]);
+  const current = Math.min(active, Math.max(0, rows.length - 1));
+  const pinnedKey = keyOf(ui.pinned);
+
+  const show = (index: number) => {
+    const element = box.current;
+    if (!element) return;
+    const top = index * ROW;
+    if (top < element.scrollTop) element.scrollTop = top;
+    else if (top + ROW > element.scrollTop + element.clientHeight) element.scrollTop = top + ROW - element.clientHeight;
+  };
+  // A selection made elsewhere moves the highlight here. A filter that removes it returns to a remaining row,
+  // including when the list had been scrolled far enough that none of those rows would otherwise be rendered.
+  useLayoutEffect(() => {
+    const index = rows.findIndex((row) => row.key === pinnedKey);
+    const next = index >= 0 ? index : Math.min(active, Math.max(0, rows.length - 1));
+    if (next !== active) setActive(next);
+    show(next);
+  }, [pinnedKey, rows]);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    const measure = () => setScroll({ top: element.scrollTop, height: element.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const move = (index: number) => { const next = Math.max(0, Math.min(rows.length - 1, index)); setActive(next); show(next); };
+  const onListKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const page = Math.max(1, Math.floor(scroll.height / ROW) - 1);
+    const moves: Record<string, number> = { ArrowDown: current + 1, ArrowUp: current - 1, PageDown: current + page, PageUp: current - page,
+      Home: 0, End: rows.length - 1 };
+    if (event.key in moves) { event.preventDefault(); event.stopPropagation(); move(moves[event.key]); }
+    else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); if (rows[current]) viewer.pin(rows[current].item); }
+  };
+
+  const first = Math.max(0, Math.floor(scroll.top / ROW) - OVERSCAN);
+  const last = Math.min(rows.length, Math.ceil((scroll.top + scroll.height) / ROW) + OVERSCAN);
+  const total = tab === "companies" ? viewer.snapshot().nodes.length : viewer.snapshot().edges.length;
+  const shown = tab === "companies" ? scene.nodes.length : scene.edges.length;
+  const noun = tab === "companies" ? "companies" : "relationships";
+
+  return (
+    <aside className="lists" id="lists" aria-label="Browse as lists"
+      onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } }}>
+      <div className="lists-head"><h2>Browse as lists</h2>
+        <Button variant="ghost" size="icon" aria-label="Close lists" title="Close lists (Esc)" onClick={onClose}>×</Button></div>
+      <div className="lists-tabs" role="tablist" aria-label="List">
+        {(["companies", "relationships"] as Tab[]).map((name) => <button key={name} type="button" role="tab" id={`lists-${name}-tab`}
+          aria-selected={tab === name} aria-controls="lists-rows" tabIndex={tab === name ? 0 : -1} onClick={() => changeTab(name)}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowLeft" || event.key === "ArrowRight")
+              moveTab(event, name === "companies" ? "relationships" : "companies");
+            else if (event.key === "Home") moveTab(event, "companies");
+            else if (event.key === "End") moveTab(event, "relationships");
+          }}>
+          {name === "companies" ? `Companies (${scene.nodes.length})` : `Relationships (${scene.edges.length})`}</button>)}
+      </div>
+      <div className="lists-tools">
+        <input ref={field} className="ui-input" type="search" placeholder={`Filter ${noun}…`} aria-label={`Filter ${noun} by name`}
+          value={text} onChange={(event) => { setText(event.currentTarget.value); setActive(0); }}
+          onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); box.current?.focus(); } }} />
+        <div className="lists-selects">
+          <select className="ui-select" aria-label="Sort by" value={sort} onChange={(event) => setSort(event.currentTarget.value)}>
+            {SORTS[tab].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+          {tab === "companies" ? <select className="ui-select" aria-label="Company kind" value={kind} onChange={(event) => setKind(event.currentTarget.value)}>
+            <option value="all">All companies</option><option value="issuer">SEC filers</option><option value="counterparty">Named companies</option></select>
+            : <>
+              <select className="ui-select" aria-label="Relationship type" value={type} onChange={(event) => setType(event.currentTarget.value)}>
+                <option value="all">All types</option>{[...ui.types].map((t) => <option key={t} value={t}>{TYPE_LABEL[t] || t}</option>)}</select>
+              <select className="ui-select" aria-label="Status" value={status} onChange={(event) => setStatus(event.currentTarget.value)}>
+                <option value="all">All statuses</option>{statuses.map((s) => <option key={s} value={s}>{s}</option>)}</select>
+            </>}
+        </div>
+        <p className="lists-scope" role="status">{`${rows.length} listed · ${shown} of ${total} ${noun} at this cutoff are on the graph`}</p>
+      </div>
+      <div className="lists-rows" id="lists-rows" ref={box} role="listbox" tabIndex={0}
+        aria-labelledby={`lists-${tab}-tab`} aria-activedescendant={rows[current] ? `lists-row-${current}` : undefined}
+        onKeyDown={onListKey} onScroll={(event) => setScroll({ top: event.currentTarget.scrollTop, height: event.currentTarget.clientHeight })}>
+        <div style={{ height: rows.length * ROW, position: "relative" }}>
+          {rows.slice(first, last).map((row, offset) => {
+            const index = first + offset;
+            return <div key={row.key} id={`lists-row-${index}`} role="option" aria-selected={row.key === pinnedKey}
+              aria-setsize={rows.length} aria-posinset={index + 1}
+              className={`lists-row${index === current ? " active" : ""}${row.key === pinnedKey ? " selected" : ""}`}
+              style={{ top: index * ROW }} onMouseDown={(event) => event.preventDefault()}
+              onClick={() => { setActive(index); box.current?.focus(); viewer.pin(row.item); }}>
+              <span><b>{row.name}</b><small>{row.detail}{row.status && <i className={`s-${row.status}`}>{` · ${row.status}`}</i>}</small></span>
+              <small>{row.count}</small></div>;
+          })}
+        </div>
+        {!rows.length && <p className="lists-empty">{`No ${noun} match. Clear the filter above, or change the graph filters.`}</p>}
+      </div>
+    </aside>
+  );
+}
