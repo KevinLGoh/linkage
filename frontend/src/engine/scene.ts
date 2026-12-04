@@ -51,7 +51,7 @@ export function buildScene(snap: Snapshot, filter: SceneFilter, claimTime: Map<n
       if (anchor) { node.x = anchor.x + Math.cos(jitter) * 30; node.y = anchor.y + Math.sin(jitter) * 30; }
       else placed.push(node);
     }
-    Object.assign(node, meta.get(id));
+    Object.assign(node, { ticker: undefined, aliases: undefined, cik: undefined }, meta.get(id));
     node.degree = adjacency.get(id)!.length;
     node.radius = Math.min(15, (node.kind === "issuer" ? 5.5 : 3.4) + Math.sqrt(node.degree) * 1.3);
     return node;

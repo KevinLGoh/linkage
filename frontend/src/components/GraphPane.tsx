@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { GraphEngine } from "../engine/engine";
-import { NO_COMMUNITY, STATUS_STROKE, swatchColour, TYPE_LABEL, TYPE_STROKE } from "../data";
+import { keyOf, NO_COMMUNITY, STATUS_STROKE, swatchColour, TYPE_LABEL, TYPE_STROKE } from "../data";
 import { useViewer, type Viewer } from "../viewer";
 import { groupTitle } from "./Inspector";
 import { Button } from "./ui/button";
@@ -9,20 +9,23 @@ import { useCloseOnOutside } from "./ui/useCloseOnOutside";
 /** The canvas, with an engine that lives as long as it is mounted. */
 export function GraphCanvas({ viewer }: { viewer: Viewer }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const preview = useRef<HTMLDivElement>(null);
+  const { ui } = useViewer(viewer);
+  const hovered = keyOf(ui.hover) === keyOf(ui.pinned) ? null : ui.hover;
   useEffect(() => {
-    // The header and the timeline float over the canvas, so the graph is fitted into the band between them, measured
-    // rather than assumed since both wrap and the timeline collapses.
     const shell = canvas.current!.parentElement!;
+    const topbar = shell.querySelector(".topbar");
     const measure = () => {
-      const box = shell.getBoundingClientRect();
-      const topbar = shell.querySelector(".topbar"), timeline = shell.querySelector(".timeline");
-      const top = topbar ? Math.max(150, Math.round(topbar.getBoundingClientRect().bottom - box.top + 16)) : 150;
-      const bottom = timeline ? Math.round(box.bottom - timeline.getBoundingClientRect().top + 16) : 120;
-      viewer.setInsets(top, bottom);
+      const height = shell.clientHeight;
+      const headerHeight = topbar?.getBoundingClientRect().height ?? 64;
+      shell.style.setProperty("--graph-header-height", `${headerHeight}px`);
+      const top = Math.max(height >= 280 ? 126 : 0, headerHeight + 18);
+      viewer.setInsets(Math.max(0, Math.min(top, height - 48)), 16);
     };
     measure();
     const insets = new ResizeObserver(measure);
-    for (const element of [shell, shell.querySelector(".topbar"), shell.querySelector(".timeline")]) if (element) insets.observe(element);
+    insets.observe(shell);
+    if (topbar) insets.observe(topbar);
     let hoverTimer = 0;
     const engine = new GraphEngine(canvas.current!, viewer.ui, {
       hover: (item) => {
@@ -31,12 +34,22 @@ export function GraphCanvas({ viewer }: { viewer: Viewer }) {
         else hoverTimer = window.setTimeout(() => viewer.setHover(item), 120);
       },
       pick: (item) => viewer.togglePin(item),
-    });
+    }, viewer.data.company_logos);
     viewer.attach(engine);
     return () => { insets.disconnect(); window.clearTimeout(hoverTimer); viewer.detach(engine); engine.destroy(); };
   }, [viewer]);
   return <><canvas id="graph" ref={canvas} className="graph-canvas" tabIndex={0} aria-describedby="graph-help"
+    onPointerMove={(event) => {
+      const box = event.currentTarget.getBoundingClientRect();
+      preview.current?.style.setProperty("--pointer-x", `${event.clientX - box.left}px`);
+      preview.current?.style.setProperty("--pointer-y", `${event.clientY - box.top}px`);
+    }}
     aria-label="Company link network. Arrow keys move to the nearest company in that direction and Enter selects it." />
+    <div ref={preview} className="graph-preview" aria-hidden="true" hidden={!hovered}>
+      {hovered?.kind === "node" && <><b>{hovered.data.label}</b><span>{hovered.data.degree} links shown</span></>}
+      {hovered?.kind === "edge" && <><b>{viewer.label(hovered.data.source)} · {viewer.label(hovered.data.target)}</b>
+        <span>{TYPE_LABEL[hovered.data.type] || hovered.data.type} · {hovered.data.status}</span></>}
+    </div>
     <span className="visually-hidden" id="graph-help">Drag to pan and use the mouse wheel to zoom. Hover to preview, and click to select.
       Press question mark for keyboard shortcuts, or use Browse as lists to reach every company and relationship without the canvas.</span></>;
 }
@@ -92,7 +105,7 @@ export function Legend({ viewer }: { viewer: Viewer }) {
     conflicted: "Conflicting evidence", proposed: "Proposed link" };
   const relationshipTypes = ["competes_with", "partners_with", "owns"].filter((type) => viewer.data.types.includes(type));
   return (
-    <details className="legend" id="legend" ref={legend}>
+    <details className="legend" id="legend" ref={legend} data-dismiss-on-escape>
       <summary>Legend</summary>
       <div className="legend-panel">
         <section className="legend-section">

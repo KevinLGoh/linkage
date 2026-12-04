@@ -248,8 +248,10 @@ class AliasTest(Built):
         early, late = ({node["id"]: node for node in snapshot["nodes"]}
                        for snapshot in self.build(known=lambda at: known_as(master, submissions, at))["snapshots"])
         self.assertNotIn("aliases", early["name:tsmc"])
+        self.assertNotIn("ticker", late["name:tsmc"])
         self.assertEqual(late["name:tsmc"]["aliases"], ["Taiwan Semiconductor Manufacturing"])
         self.assertEqual(early["business:nvidia"]["aliases"], ["NVDA"])
+        self.assertEqual(early["business:nvidia"]["ticker"], "NVDA")
         # The current EDGAR name is the label, so only the former one is added.
         self.assertEqual(late["business:nvidia"]["aliases"], ["NVDA", "GRAPHICS HOLDINGS INC"])
 
@@ -263,14 +265,14 @@ class AliasTest(Built):
                          {"name:apple": (["AAPL"], ["Apple Inc.", "APPLE INC", "APPLE COMPUTER INC"])})
         self.assertEqual(registrant_known({"name:gone": "cik:0000000001"}, submissions, cutoff(2020)), {})
 
-    def test_a_counterparty_that_is_a_registrant_carries_its_cik_and_a_filer_never_does(self):
+    def test_a_node_that_is_a_registrant_carries_its_cik(self):
         registrants = {cutoff(2015): {"name:tsmc": "cik:0001046179"},
                        cutoff(2017): {"name:tsmc": "cik:0001046179", "business:nvidia": "cik:0001045810"}}
         early, late = ({node["id"]: node for node in snapshot["nodes"]}
                        for snapshot in self.build(registrants=registrants.__getitem__)["snapshots"])
         self.assertEqual(early["name:tsmc"]["cik"], "0001046179")
         self.assertNotIn("cik", late["name:amkor"])
-        self.assertNotIn("cik", late["business:nvidia"])
+        self.assertEqual(late["business:nvidia"]["cik"], "0001045810")
         self.assertNotIn("cik", self.build()["snapshots"][0]["nodes"][0])
 
     def test_a_name_the_label_already_finds_is_left_out(self):

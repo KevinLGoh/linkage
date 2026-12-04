@@ -3,7 +3,6 @@ import { clamp, day } from "../data";
 import { useViewer, type Viewer } from "../viewer";
 import { Button } from "./ui/button";
 
-const fitBox = (box: HTMLInputElement) => { box.style.width = `${Math.max(4, box.value.length) + 0.6}ch`; };
 const savedTimelineState = () => {
   try { return localStorage.getItem("linkage:timeline-collapsed") === "1"; } catch { return false; }
 };
@@ -18,6 +17,7 @@ export function Timeline({ viewer }: { viewer: Viewer }) {
   const [error, setError] = useState("");
   const [collapsed, setCollapsed] = useState(savedTimelineState);
   const ranged = ui.from !== null;
+  const hasStart = ranged && !ui.single;
   // The slider runs over filing years, one fewer than the cutoffs, since the last cutoff opens no year.
   const max = ranged ? viewer.lastIndex() - 1 : viewer.lastIndex();
 
@@ -26,7 +26,7 @@ export function Timeline({ viewer }: { viewer: Viewer }) {
   const showYears = useCallback((force = false) => {
     const all = [fromBox.current!, toBox.current!];
     if (all.includes(document.activeElement as HTMLInputElement) && !force) return;
-    viewer.yearTexts().forEach((text, i) => { all[i].value = text; fitBox(all[i]); });
+    viewer.yearTexts().forEach((text, i) => { all[i].value = text; });
   }, [viewer]);
   useEffect(() => { showYears(); });
   useEffect(() => {
@@ -51,12 +51,12 @@ export function Timeline({ viewer }: { viewer: Viewer }) {
     const pasted = box.value.match(/(\d{4})\D+(\d{4})/);
     if (pasted && !ui.single) {
       [fromBox.current!.value, toBox.current!.value] = [pasted[1], pasted[2]];
-      setError(""); boxes().forEach(fitBox);
+      setError("");
       return;
     }
     const digits = box.value.replace(/\D/g, "").slice(0, 4);
     if (digits !== box.value) box.value = digits;
-    setError(""); fitBox(box);
+    setError("");
   };
   // Leaving both boxes applies changed years that read well; otherwise the selection stays and the boxes show it.
   const onBlur = (event: FocusEvent<HTMLSpanElement>) => {
@@ -105,27 +105,21 @@ export function Timeline({ viewer }: { viewer: Viewer }) {
   const step = (by: number) => { viewer.stopPlay(); viewer.step(by); };
   return (
     <div className={collapsed ? "timeline collapsed" : "timeline"}>
-      <div className="timeline-summary" hidden={!collapsed}>
+      <div className="timeline-summary" data-period-format={typeable ? "year" : "date"} hidden={!collapsed}>
         <span>{ranged ? "Filed in" : "Knowable at"}</span><b>{period}</b>
-      </div>
-      <div className="timeline-steps" aria-label="Move the selected period">
-        <Button variant="ghost" size="icon" aria-label="Previous period" title="Previous period (, or ←)"
-          disabled={!viewer.canStep(-1)} onClick={() => step(-1)}>‹</Button>
-        <Button variant="ghost" size="icon" aria-label="Next period" title="Next period (. or →)"
-          disabled={!viewer.canStep(1)} onClick={() => step(1)}>›</Button>
       </div>
       <Button variant="outline" size="icon" id="play" className={ui.playing ? "play playing" : "play"} aria-label={play} title={play}
         onClick={() => viewer.togglePlay()}><span></span></Button>
       <div className="timeline-track">
         <div className="timeline-head">
-          <label className="eyebrow" id="cutoff-eyebrow" htmlFor={ui.single ? "years-to" : "years-from"}>{ranged ? "Filed in" : "Knowable at"}</label>
-          <span className="years" id="years" role="group" aria-label="Filing years" aria-describedby="years-help years-error"
+          <label className="eyebrow" id="cutoff-eyebrow" htmlFor={hasStart ? "years-from" : "years-to"}>{ranged ? "Filed in" : "Knowable at"}</label>
+          <span className={typeable ? "years" : ranged ? "years years-dates" : "years years-cutoff"}
+            id="years" role="group" aria-label="Filing years" aria-describedby="years-help years-error"
             title={groupTitle} onBlur={onBlur}>
-            {/* Single year keeps one box; the first box and the dash between them go with the start handle. */}
             <input id="years-from" ref={fromBox} className="year" type="text" inputMode="numeric" maxLength={4} autoComplete="off"
-              spellCheck={false} aria-label="First filing year" aria-invalid={Boolean(error)} disabled={!typeable} hidden={ui.single}
+              spellCheck={false} aria-label="First filing year" aria-invalid={Boolean(error)} disabled={!typeable} hidden={!hasStart}
               onKeyDown={onKeyDown} onInput={(event) => onInput(event.currentTarget)} onFocus={(event) => event.currentTarget.select()} />
-            <span className="dash" id="years-dash" aria-hidden="true" hidden={ui.single}>–</span>
+            <span className="dash" id="years-dash" aria-hidden="true" hidden={!hasStart}>–</span>
             <input id="years-to" ref={toBox} className="year" type="text" inputMode="numeric" maxLength={4} autoComplete="off"
               spellCheck={false} aria-label={ui.single ? "Filing year" : "Last filing year"} aria-invalid={Boolean(error)} disabled={!typeable}
               onKeyDown={onKeyDown} onInput={(event) => onInput(event.currentTarget)} onFocus={(event) => event.currentTarget.select()} />
@@ -149,7 +143,7 @@ export function Timeline({ viewer }: { viewer: Viewer }) {
               style={{ left: `calc(var(--thumb) / 2 + (100% - var(--thumb)) * ${playhead})` }} /></>}
           {/* Handles on one year overlap; the start's goes on top there, except at the first year, where only the end can move. */}
           <input id="cutoff-from" type="range" min={0} max={max} step={1} value={ranged ? ui.from! : 0} aria-label="First filing year"
-            className={ranged && ui.index - 1 === ui.from && ui.from > 0 ? "on-top" : undefined} hidden={!ranged || ui.single}
+            className={ranged && ui.index - 1 === ui.from && ui.from > 0 ? "on-top" : undefined} hidden={!hasStart}
             onChange={(event) => onStart(Number(event.currentTarget.value))} />
           <input id="cutoff" type="range" min={0} max={max} step={1} value={ranged ? ui.index - 1 : ui.index}
             aria-label={ui.single ? "Filing year" : "Last filing year"} onChange={(event) => onEnd(Number(event.currentTarget.value))} />
@@ -159,11 +153,23 @@ export function Timeline({ viewer }: { viewer: Viewer }) {
             : <span key={i} style={{ left: `${(i / Math.max(1, max)) * 100}%` }}>{snap.cutoff.slice(0, 4)}</span>)}
         </div>
       </div>
-      <Button variant="ghost" size="icon" className="timeline-toggle" title={collapsed ? "Expand timeline" : "Collapse timeline"}
-        aria-label={collapsed ? "Expand timeline" : "Collapse timeline"} aria-expanded={!collapsed}
-        onClick={() => setCollapsed(!collapsed)}>
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d={collapsed ? "M4 12.5 10 6.5l6 6" : "M4 7.5l6 6 6-6"} /></svg>
-      </Button>
+      <div className="timeline-controls">
+        <div className="timeline-steps" role="group" aria-label="Move the selected period">
+          <Button variant="ghost" size="icon" aria-label="Previous period" title="Previous period (, or ←)"
+            disabled={!viewer.canStep(-1)} onClick={() => step(-1)}>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 5-5 5 5 5" /></svg>
+          </Button>
+          <Button variant="ghost" size="icon" aria-label="Next period" title="Next period (. or →)"
+            disabled={!viewer.canStep(1)} onClick={() => step(1)}>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5" /></svg>
+          </Button>
+        </div>
+        <Button variant="ghost" size="icon" className="timeline-toggle" title={collapsed ? "Expand timeline" : "Collapse timeline"}
+          aria-label={collapsed ? "Expand timeline" : "Collapse timeline"} aria-expanded={!collapsed}
+          onClick={() => setCollapsed(!collapsed)}>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d={collapsed ? "M12.5 4l-6 6 6 6" : "M7.5 4l6 6-6 6"} /></svg>
+        </Button>
+      </div>
     </div>
   );
 }

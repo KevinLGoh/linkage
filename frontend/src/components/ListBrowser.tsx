@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import type { CompanyLibrary } from "../company-library";
 import { DIRECTED, keyOf, kindLabel, kindOf, TYPE_LABEL } from "../data";
 import type { Item } from "../types";
 import { useViewer, type Viewer } from "../viewer";
+import { CompanyLibraryPanel } from "./CompanyLibrary";
 import { Button } from "./ui/button";
 
 const ROW = 44;
@@ -9,8 +11,10 @@ const OVERSCAN = 6;
 
 interface Row { key: string; item: Item; name: string; detail: string; count: string; status?: string }
 
-type Tab = "companies" | "relationships";
-const SORTS: Record<Tab, [string, string][]> = {
+const TABS = ["companies", "relationships", "saved", "tracking"] as const;
+type Tab = typeof TABS[number];
+type BrowseTab = "companies" | "relationships";
+const SORTS: Record<BrowseTab, [string, string][]> = {
   companies: [["links", "Most links"], ["name", "Name"], ["kind", "Filers first"]],
   relationships: [["evidence", "Most evidence"], ["name", "Company name"], ["type", "Relationship type"], ["status", "Status"]],
 };
@@ -20,9 +24,10 @@ const SORTS: Record<Tab, [string, string][]> = {
  * are rendered, so long lists stay quick. Choosing a row selects it on the canvas and in the inspector, and a selection
  * made elsewhere is highlighted here.
  */
-export function ListBrowser({ viewer, onClose }: { viewer: Viewer; onClose(): void }) {
+export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; library: CompanyLibrary; onClose(): void }) {
   const { ui, scene, version } = useViewer(viewer);
   const [tab, setTab] = useState<Tab>("companies");
+  const browsing = tab === "companies" || tab === "relationships";
   const [text, setText] = useState("");
   const [sort, setSort] = useState("links");
   const [kind, setKind] = useState("all");
@@ -36,14 +41,21 @@ export function ListBrowser({ viewer, onClose }: { viewer: Viewer; onClose(): vo
   useEffect(() => { field.current?.focus(); }, []);
   useEffect(() => { if (type !== "all" && !ui.types.has(type)) setType("all"); }, [type, ui.types]);
   useEffect(() => { if (status !== "all" && !scene.edges.some((edge) => edge.status === status)) setStatus("all"); }, [status, scene]);
-  const changeTab = (next: Tab) => { setTab(next); setSort(SORTS[next][0][0]); setActive(0); if (box.current) box.current.scrollTop = 0; };
+  const changeTab = (next: Tab) => {
+    setTab(next);
+    if (next === "companies" || next === "relationships") setSort(SORTS[next][0][0]);
+    setActive(0);
+    if (box.current) box.current.scrollTop = 0;
+  };
   const moveTab = (event: KeyboardEvent<HTMLButtonElement>, next: Tab) => {
     event.preventDefault();
+    event.stopPropagation();
     changeTab(next);
     requestAnimationFrame(() => document.getElementById(`lists-${next}-tab`)?.focus());
   };
 
   const rows: Row[] = useMemo(() => {
+    if (!browsing) return [];
     const needle = text.trim().toLocaleLowerCase();
     const name = (id: string) => scene.byId.get(id)?.label ?? id;
     if (tab === "companies") {
@@ -93,7 +105,7 @@ export function ListBrowser({ viewer, onClose }: { viewer: Viewer; onClose(): vo
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [browsing]);
 
   const move = (index: number) => { const next = Math.max(0, Math.min(rows.length - 1, index)); setActive(next); show(next); };
   const onListKey = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -116,16 +128,18 @@ export function ListBrowser({ viewer, onClose }: { viewer: Viewer; onClose(): vo
       <div className="lists-head"><h2>Browse as lists</h2>
         <Button variant="ghost" size="icon" aria-label="Close lists" title="Close lists (Esc)" onClick={onClose}>×</Button></div>
       <div className="lists-tabs" role="tablist" aria-label="List">
-        {(["companies", "relationships"] as Tab[]).map((name) => <button key={name} type="button" role="tab" id={`lists-${name}-tab`}
-          aria-selected={tab === name} aria-controls="lists-rows" tabIndex={tab === name ? 0 : -1} onClick={() => changeTab(name)}
+        {TABS.map((name, index) => <button key={name} type="button" role="tab" id={`lists-${name}-tab`}
+          aria-selected={tab === name} aria-controls={name === "saved" || name === "tracking" ? "lists-library" : "lists-rows"}
+          tabIndex={tab === name ? 0 : -1} onClick={() => changeTab(name)}
           onKeyDown={(event) => {
-            if (event.key === "ArrowLeft" || event.key === "ArrowRight")
-              moveTab(event, name === "companies" ? "relationships" : "companies");
+            if (event.key === "ArrowLeft") moveTab(event, TABS[(index + TABS.length - 1) % TABS.length]);
+            else if (event.key === "ArrowRight") moveTab(event, TABS[(index + 1) % TABS.length]);
             else if (event.key === "Home") moveTab(event, "companies");
-            else if (event.key === "End") moveTab(event, "relationships");
+            else if (event.key === "End") moveTab(event, "tracking");
           }}>
-          {name === "companies" ? `Companies (${scene.nodes.length})` : `Relationships (${scene.edges.length})`}</button>)}
+          {{ companies: "Companies", relationships: "Relationships", saved: "Saved", tracking: "Tracking" }[name]}</button>)}
       </div>
+      {browsing ? <>
       <div className="lists-tools">
         <input ref={field} className="ui-input" type="search" placeholder={`Filter ${noun}…`} aria-label={`Filter ${noun} by name`}
           value={text} onChange={(event) => { setText(event.currentTarget.value); setActive(0); }}
@@ -162,6 +176,7 @@ export function ListBrowser({ viewer, onClose }: { viewer: Viewer; onClose(): vo
         </div>
         {!rows.length && <p className="lists-empty">{`No ${noun} match. Clear the filter above, or change the graph filters.`}</p>}
       </div>
+      </> : <CompanyLibraryPanel library={library} viewer={viewer} mode={tab} />}
     </aside>
   );
 }

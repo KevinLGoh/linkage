@@ -25,11 +25,11 @@ export function Topbar({ viewer, search, listsOpen, onLists }: {
       <img className="brand" src={logo} alt="Linkage" width={132} height={33} />
       <div className="controls">
         <SearchBox viewer={viewer} input={search} />
-        <Button variant="ghost" className="lists-button" id="lists-button" aria-expanded={listsOpen} aria-controls="lists"
+        <Button variant="ghost" className="lists-button" id="lists-button" aria-label="Browse as lists" aria-expanded={listsOpen} aria-controls="lists"
           onClick={onLists}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 5h10M7 10h10M7 15h10M3 5h.01M3 10h.01M3 15h.01" /></svg>
-          Browse as lists</Button>
-        <details className="filter-menu" ref={filters}>
+          Lists</Button>
+        <details className="filter-menu" ref={filters} data-dismiss-on-escape>
           <summary><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M6 10h8M8 15h4" /></svg>
             Filters{filterCount > 0 && <span>{filterCount}</span>}</summary>
           <div className="filter-popover">

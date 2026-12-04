@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { keyOf } from "../data";
+import { CompanyLibrary } from "../company-library";
 import type { Payload } from "../types";
 import { useViewer, Viewer } from "../viewer";
 import { EmptyState, GraphCanvas, GraphHint, Legend, Toolbar } from "./GraphPane";
 import { Inspector } from "./Inspector";
 import { ListBrowser } from "./ListBrowser";
 import { Shortcuts } from "./Shortcuts";
-import { Timeline } from "./Timeline";
 import { Topbar } from "./Topbar";
 import { Trail } from "./Trail";
 
@@ -14,13 +13,9 @@ import { Trail } from "./Trail";
 const ownsKeys = (element: Element | null) => Boolean(element && (["INPUT", "SELECT", "TEXTAREA"].includes(element.tagName)
   || (element as HTMLElement).isContentEditable || element.closest('[role="listbox"], dialog[open]')));
 
-const savedInspectorState = () => {
-  try { return localStorage.getItem("linkage:inspector-collapsed") === "1"; } catch { return false; }
-};
-
 export function App({ data }: { data: Payload }) {
   const [viewer] = useState(() => new Viewer(data));
-  const [inspectorCollapsed, setInspectorCollapsed] = useState(savedInspectorState);
+  const [library] = useState(() => new CompanyLibrary());
   const search = useRef<HTMLInputElement>(null);
   const [listsOpen, setListsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -28,21 +23,18 @@ export function App({ data }: { data: Payload }) {
 
   useEffect(() => () => viewer.stopPlay(), [viewer]);
   useEffect(() => viewer.listenHistory(), [viewer]);
-  // A newly pinned item opens a collapsed sidebar, since pinning asks to read it. Only a change of pin does, so collapsing
-  // the sidebar again while the item stays pinned is respected. Subscribed here rather than through `useViewer`, which
-  // would re-render the whole page on every hover.
   useEffect(() => {
-    let shown = keyOf(viewer.ui.pinned);
-    return viewer.subscribe(() => {
-      const pinned = keyOf(viewer.ui.pinned);
-      if (pinned && pinned !== shown) setInspectorCollapsed(false);
-      shown = pinned;
-    });
-  }, [viewer]);
-  useEffect(() => {
-    try { localStorage.setItem("linkage:inspector-collapsed", inspectorCollapsed ? "1" : "0"); } catch { /* File URLs may deny storage. */ }
-  }, [inspectorCollapsed]);
-  useEffect(() => {
+    const closePopover = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing || document.querySelector("dialog[open]")) return;
+      const openPopover = "details[data-dismiss-on-escape][open]";
+      const panel = document.activeElement?.closest<HTMLDetailsElement>(openPopover)
+        ?? Array.from(document.querySelectorAll<HTMLDetailsElement>(openPopover)).at(-1);
+      if (!panel) return;
+      event.preventDefault();
+      event.stopPropagation();
+      panel.open = false;
+      panel.querySelector<HTMLElement>(":scope > summary")?.focus();
+    };
     const onKey = (event: KeyboardEvent) => {
       const command = event.metaKey || event.ctrlKey;
       if (command && !event.altKey && event.key.toLowerCase() === "k") { event.preventDefault(); search.current?.focus(); return; }
@@ -76,24 +68,28 @@ export function App({ data }: { data: Payload }) {
       event.preventDefault();
       action();
     };
+    // Dismiss popovers before Escape can reach the canvas or the page shortcuts.
+    document.addEventListener("keydown", closePopover, true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", closePopover, true);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [viewer]);
 
   return (
-    <main className={inspectorCollapsed ? "app-shell inspector-collapsed" : "app-shell"}>
+    <main className="app-shell">
       <section className={listsOpen ? "graph-shell lists-open" : "graph-shell"} aria-label="Company link network">
         <Topbar viewer={viewer} search={search} listsOpen={listsOpen} onLists={() => (listsOpen ? closeLists() : setListsOpen(true))} />
         <GraphCanvas viewer={viewer} />
         <HintWhileIdle viewer={viewer} />
         <Trail viewer={viewer} />
-        {listsOpen && <ListBrowser viewer={viewer} onClose={closeLists} />}
+        {listsOpen && <ListBrowser viewer={viewer} library={library} onClose={closeLists} />}
         <Toolbar viewer={viewer} onShortcuts={() => setShortcutsOpen(true)} />
         <Legend viewer={viewer} />
-        <Timeline viewer={viewer} />
         <EmptyState viewer={viewer} />
       </section>
-      <Inspector viewer={viewer} collapsed={inspectorCollapsed} onCollapsedChange={setInspectorCollapsed} />
+      <Inspector viewer={viewer} library={library} />
       <Announcer viewer={viewer} />
       <Shortcuts open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </main>

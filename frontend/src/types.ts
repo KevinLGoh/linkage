@@ -3,11 +3,11 @@
 export type NodeKind = "issuer" | "counterparty";
 
 /**
- * `aliases`, left out when empty, are the other names the company can be searched by at that cutoff, tickers first. `cik`,
- * only on a counterparty, is the SEC registrant it was at that cutoff, whose own filings the graph does not load.
+ * `aliases` are search names available at the cutoff, tickers first. `cik` identifies the SEC registrant at that cutoff.
  */
 export interface PayloadNode {
   id: string; label: string; kind: NodeKind; community: number | null; colour: number | null; aliases?: string[]; cik?: string;
+  ticker?: string;
 }
 
 export interface PayloadEdge {
@@ -36,12 +36,21 @@ export interface Unnamed { document_id: string; issuer: string; role: string; la
 export interface FilingDocument {
   published_at: string; available_at: string; company?: string; accession?: string; url?: string; form?: string;
   files?: { type: string; url: string }[];
+  profile?: CompanyProfile & { cik: string };
+}
+
+export interface CompanyProfile { office?: string; listings?: [string, string][]; industry?: string }
+export interface CompanyLogo {
+  filing: string; filing_website: string; official_site: string; brand_page: string; logo_url: string; company_domain: string;
+  image?: string;
 }
 
 export interface Payload {
   types: string[]; community_types: string[]; snapshots: Snapshot[]; claims: Record<string, Claim>;
   documents: Record<string, FilingDocument>; failures: string[]; stale_after_days: number; unnamed?: Unnamed[];
   generated_at?: string;
+  company_reference?: Record<string, CompanyProfile>;
+  company_logos?: Record<string, CompanyLogo>;
 }
 
 export interface SceneNode extends PayloadNode { x: number; y: number; vx: number; vy: number; degree: number; radius: number }

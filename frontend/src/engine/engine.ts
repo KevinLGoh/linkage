@@ -1,7 +1,7 @@
 // The canvas half: layout, drawing, camera and pointer. It keeps its state outside React and reads what to highlight
 // from the viewer store on each frame.
-import { clamp, colourOf, DIRECTED, keyOf, STATUS_STROKE, TYPE_LABEL, TYPE_STROKE } from "../data";
-import type { Highlight, Item, Scene, SceneEdge, SceneNode } from "../types";
+import { clamp, colourOf, companyInitials, companyLogo, DIRECTED, keyOf, kindLabel, STATUS_STROKE, TYPE_LABEL, TYPE_STROKE } from "../data";
+import type { Highlight, Item, Payload, Scene, SceneEdge, SceneNode } from "../types";
 import { EMPTY_SCENE } from "./scene";
 
 const SETTLE = 0.3;
@@ -28,6 +28,11 @@ interface CommunityGeometry {
   colour: number; nodes: SceneNode[]; x: number; y: number; radius: number; layoutRadius: number;
 }
 
+interface Box { left: number; right: number; top: number; bottom: number }
+interface CompanyCard { box: Box; node: SceneNode; highlighted: boolean }
+const overlaps = (a: Box, b: Box) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+const contains = (box: Box, x: number, y: number) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+
 export interface EngineEvents {
   /** The pointer moved onto another node or edge, or off them. */
   hover(item: Item | null): void;
@@ -48,6 +53,19 @@ function curvePoint(edge: SceneEdge, c: { x: number; y: number }, t: number) {
   return { x: u * u * edge.a.x + 2 * u * t * c.x + t * t * edge.b.x, y: u * u * edge.a.y + 2 * u * t * c.y + t * t * edge.b.y };
 }
 
+function arrowEnd(edge: SceneEdge, c: { x: number; y: number }, target: Box | undefined) {
+  const distance = Math.max(1, Math.hypot(edge.b.x - edge.a.x, edge.b.y - edge.a.y));
+  if (!target) return curvePoint(edge, c, 1 - Math.min(0.45, (edge.b.radius + 2) / distance));
+  let outside = 0, inside = 1;
+  for (let i = 0; i < 10; i++) {
+    const mid = (outside + inside) / 2;
+    const point = curvePoint(edge, c, mid);
+    if (contains(target, point.x, point.y)) inside = mid;
+    else outside = mid;
+  }
+  return curvePoint(edge, c, outside);
+}
+
 /** Draws a scene on a canvas and runs its layout, camera and pointer until `destroy`. */
 export class GraphEngine {
   private readonly ctx: CanvasRenderingContext2D;
@@ -58,6 +76,8 @@ export class GraphEngine {
   private scene: Scene = EMPTY_SCENE;
   private communities = new Map<string, number | null>();
   private landmarks = new Set<string>();
+  private cards = new Map<string, CompanyCard>();
+  private readonly logoImages = new Map<string, HTMLImageElement>();
   private hovered: Item | null = null;
   private transition: SceneTransition | null = null;
   private heat = 0;
@@ -74,7 +94,8 @@ export class GraphEngine {
   private readonly highlight: Highlight;
   private readonly events: EngineEvents;
 
-  constructor(canvas: HTMLCanvasElement, highlight: Highlight, events: EngineEvents) {
+  constructor(canvas: HTMLCanvasElement, highlight: Highlight, events: EngineEvents,
+    private readonly logos?: Payload["company_logos"]) {
     this.canvas = canvas;
     this.highlight = highlight;
     this.events = events;
@@ -254,6 +275,93 @@ export class GraphEngine {
     return { nodes, edges };
   }
 
+  private selectionNodes(item: Item | null) {
+    if (!item) return [];
+    if (item.kind === "edge") {
+      const edge = this.scene.edgeById.get(item.data.id);
+      return edge ? [...new Set([edge.a, edge.b])] : [];
+    }
+    const node = this.scene.byId.get(item.data.id);
+    if (!node) return [];
+    const links = [...(this.scene.adjacency.get(node.id) || [])].sort((a, b) => b.evidence_count - a.evidence_count || a.id - b.id);
+    const neighbours = new Set([node]);
+    for (const edge of links) {
+      const neighbour = this.scene.byId.get(edge.source === node.id ? edge.target : edge.source);
+      if (neighbour) neighbours.add(neighbour);
+      if (neighbours.size >= 8) break;
+    }
+    return [...neighbours];
+  }
+
+  private placeCards(scale: number) {
+    const { ctx, highlight } = this;
+    const cards = new Map<string, CompanyCard>();
+    const nodes = this.selectionNodes(highlight.pinned);
+    const dimensions = this.view.width < 760 ? { width: 104, height: 37 } : { width: 174, height: 46 };
+    ctx.font = `600 ${13 / scale}px system-ui, sans-serif`;
+    for (const [index, node] of nodes.entries()) {
+      const highlighted = index === 0 || highlight.pinned?.kind === "edge";
+      const width = clamp(ctx.measureText(node.label).width * scale + 50, 80, dimensions.width) / scale;
+      const height = dimensions.height / scale;
+      const box = { left: node.x - width / 2, right: node.x + width / 2, top: node.y - height / 2, bottom: node.y + height / 2 };
+      if ([...cards.values()].some((card) => overlaps(box, card.box))) continue;
+      cards.set(node.id, { box, node, highlighted });
+    }
+    return cards;
+  }
+
+  private drawLogo(id: string, height: number) {
+    const url = companyLogo(this.logos, id);
+    if (!url) return false;
+    let image = this.logoImages.get(url);
+    if (!image) {
+      image = new Image();
+      image.onload = () => this.invalidate();
+      image.src = url;
+      this.logoImages.set(url, image);
+    }
+    if (!image.complete || !image.naturalWidth || !image.naturalHeight) return false;
+    const scale = 24 / Math.max(image.naturalWidth, image.naturalHeight);
+    const width = image.naturalWidth * scale, logoHeight = image.naturalHeight * scale;
+    this.ctx.drawImage(image, 20 - width / 2, (height - logoHeight) / 2, width, logoHeight);
+    return true;
+  }
+
+  private drawCard({ box, node, highlighted }: CompanyCard, scale: number) {
+    const { ctx } = this;
+    ctx.save();
+    ctx.translate(box.left, box.top);
+    ctx.scale(1 / scale, 1 / scale);
+    const width = (box.right - box.left) * scale, height = (box.bottom - box.top) * scale;
+    ctx.beginPath(); ctx.roundRect(0, 0, width, height, 9);
+    ctx.fillStyle = highlighted ? "#17243b" : "#151d29";
+    ctx.strokeStyle = highlighted ? "#91b2ff" : "#5d6e87";
+    ctx.lineWidth = highlighted ? 2 : 1;
+    if (highlighted) { ctx.shadowColor = "#5b8cff80"; ctx.shadowBlur = 14; }
+    ctx.fill(); ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.textBaseline = "middle";
+    if (!this.drawLogo(node.id, height)) {
+      ctx.beginPath(); ctx.roundRect(8, height / 2 - 12, 24, 24, node.kind === "issuer" ? 5 : 12);
+      ctx.fillStyle = colourOf(node); ctx.fill();
+      ctx.textAlign = "center";
+      ctx.font = "700 10px system-ui, sans-serif"; ctx.fillStyle = "#17131e";
+      ctx.fillText(companyInitials(node.label), 20, height / 2);
+    }
+    const max = width - 48;
+    ctx.textAlign = "left"; ctx.font = "600 13px system-ui, sans-serif"; ctx.fillStyle = "#f4f7ff";
+    const chars = Array.from(node.label);
+    let label = node.label;
+    if (ctx.measureText(label).width > max) {
+      while (chars.length && ctx.measureText(chars.join("") + "…").width > max) chars.pop();
+      label = chars.join("") + "…";
+    }
+    ctx.fillText(label, 40, height / 2 - 7);
+    ctx.fillStyle = "#aab7ca"; ctx.font = "500 10px system-ui, sans-serif";
+    ctx.fillText(node.ticker || kindLabel(node), 40, height / 2 + 8, max);
+    ctx.restore();
+  }
+
   private drawLeaving(progress: number, scale: number) {
     const transition = this.transition;
     if (!transition || progress >= 1) return;
@@ -288,6 +396,7 @@ export class GraphEngine {
     ctx.scale(scale, scale);
     this.drawLeaving(progress, scale);
     const active = this.highlight.pinned || this.hovered || this.highlight.hover;
+    this.cards = this.placeCards(scale);
     const near = this.related(active);
     const pointed = this.hovered && keyOf(this.hovered) !== keyOf(active) ? this.hovered : null;
     if (pointed) {
@@ -308,7 +417,8 @@ export class GraphEngine {
       const c = control(edge);
       ctx.beginPath(); ctx.moveTo(edge.a.x, edge.a.y); ctx.quadraticCurveTo(c.x, c.y, edge.b.x, edge.b.y);
       const base = edge.type === "supplies_to" || edge.status !== "active" ? STATUS_STROKE[edge.status] : TYPE_STROKE[edge.type];
-      ctx.strokeStyle = selected ? "rgba(190,172,255,.95)" : changed ? `rgba(202,190,255,${0.96 - progress * 0.28})`
+      ctx.strokeStyle = selected ? (edge.type === "supplies_to" && edge.status === "active" ? STATUS_STROKE.active : "rgba(145,178,255,.95)")
+        : changed ? `rgba(174,197,255,${0.96 - progress * 0.28})`
         : dimmed ? "rgba(131,127,143,.07)" : (base || STATUS_STROKE.active);
       const baseWidth = 0.85 + Math.min(1.6, Math.log2(1 + edge.evidence_count) * 0.35);
       ctx.lineWidth = (selected ? 2.6 : changed ? baseWidth + (1 - progress) * 1.4 : baseWidth * (crossCommunity ? 0.72 : 1)) / scale;
@@ -318,7 +428,7 @@ export class GraphEngine {
       ctx.setLineDash([]);
       if (DIRECTED.has(edge.type) && !dimmed && (selected || scale > (crossCommunity ? 1.05 : 0.75))) {
         // The arrowhead sits where the curve meets the target's rim, pointing along the curve.
-        const end = curvePoint(edge, c, 1 - Math.min(0.45, (edge.b.radius + 2) / Math.max(1, Math.hypot(edge.b.x - edge.a.x, edge.b.y - edge.a.y))));
+        const end = arrowEnd(edge, c, this.cards.get(edge.target)?.box);
         const angle = Math.atan2(edge.b.y - c.y, edge.b.x - c.x);
         const size = (selected ? 8 : 6) / scale;
         ctx.beginPath(); ctx.moveTo(end.x, end.y);
@@ -330,6 +440,7 @@ export class GraphEngine {
     ctx.globalAlpha = 1;
     const labels: { node: SceneNode; selected: boolean; near: boolean; match: boolean; alpha: number; priority: number }[] = [];
     for (const node of this.scene.nodes) {
+      if (this.cards.has(node.id)) continue;
       const match = matches(node);
       const isNear = near.nodes.has(node.id);
       const selected = active && active.kind === "node" && active.data.id === node.id;
@@ -340,8 +451,8 @@ export class GraphEngine {
       ctx.globalAlpha = (dimmed ? 0.16 : 1) * appear;
       if (isNear || changed || (searching && match)) {
         const glow = ctx.createRadialGradient(node.x, node.y, radius, node.x, node.y, radius + 8);
-        glow.addColorStop(0, changed ? `rgba(182,164,255,${0.32 * (1 - progress)})` : "rgba(155,135,245,.2)");
-        glow.addColorStop(1, "rgba(155,135,245,0)");
+        glow.addColorStop(0, changed ? `rgba(145,178,255,${0.32 * (1 - progress)})` : "rgba(91,140,255,.2)");
+        glow.addColorStop(1, "rgba(91,140,255,0)");
         ctx.beginPath(); ctx.arc(node.x, node.y, radius + 8, 0, Math.PI * 2); ctx.fillStyle = glow; ctx.fill();
       }
       ctx.beginPath();
@@ -360,30 +471,37 @@ export class GraphEngine {
         priority: selected ? 10000 : searching && match ? 9000 : isNear ? 8000 : node.kind === "issuer" ? 1000 + node.degree : node.degree });
     }
     ctx.globalAlpha = 1;
-    const boxes: { left: number; right: number; top: number; bottom: number }[] = [];
+    const boxes = [...this.cards.values()].map(({ box }) => box);
     labels.sort((a, b) => b.priority - a.priority || a.node.label.localeCompare(b.node.label));
     for (const label of labels) {
       const { node, selected } = label;
       const weight = selected || node.kind === "issuer" ? 500 : 400;
-      ctx.font = `${weight} ${12.5 / scale}px "Saira", ui-sans-serif, system-ui, sans-serif`;
+      ctx.font = `${weight} ${12.5 / scale}px "Outfit", ui-sans-serif, system-ui, sans-serif`;
       const textWidth = ctx.measureText(node.label).width;
       const baseline = node.y + node.radius + 14 / scale;
       const box = { left: node.x - textWidth / 2 - 4 / scale, right: node.x + textWidth / 2 + 4 / scale,
         top: baseline - 12 / scale, bottom: baseline + 4 / scale };
-      const overlaps = boxes.some((other) => box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top);
-      if (overlaps && !selected) continue;
+      if (boxes.some((other) => overlaps(box, other)) && !selected) continue;
       boxes.push(box);
       ctx.globalAlpha = label.alpha;
       ctx.beginPath(); ctx.roundRect(box.left, box.top, box.right - box.left, box.bottom - box.top, 4 / scale);
-      ctx.fillStyle = selected ? "rgba(31,28,39,.94)" : "rgba(15,15,17,.78)"; ctx.fill();
+      ctx.fillStyle = selected ? "rgba(22,30,43,.94)" : "rgba(15,17,22,.78)"; ctx.fill();
+      if (selected) { ctx.strokeStyle = "#91b2ff"; ctx.lineWidth = 1 / scale; ctx.stroke(); }
       ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
-      ctx.fillStyle = selected ? "#f3f0fa" : "rgba(228,224,234,.9)";
+      ctx.fillStyle = selected ? "#f4f7ff" : "rgba(228,232,240,.9)";
       ctx.fillText(node.label, node.x, baseline);
     }
     ctx.globalAlpha = 1;
+    for (const card of this.cards.values()) this.drawCard(card, scale);
+    const labelled = new Set<number>();
     for (const item of [active, pointed]) {
       const edge = item?.kind === "edge" ? this.scene.edgeById.get(item.data.id) : undefined;
-      if (edge) this.drawEdgeLabel(edge, scale);
+      if (edge && this.drawEdgeLabel(edge, scale, boxes)) labelled.add(edge.id);
+    }
+    for (const edge of this.scene.edges) {
+      if (near.edges.has(edge.id) && this.cards.has(edge.source) && this.cards.has(edge.target) && !labelled.has(edge.id)) {
+        this.drawEdgeLabel(edge, scale, boxes);
+      }
     }
     this.drawFlash(scale);
     ctx.restore();
@@ -391,17 +509,22 @@ export class GraphEngine {
   }
 
   /** Names the relationship beside the middle of its curve, so a selected link reads without the inspector. */
-  private drawEdgeLabel(edge: SceneEdge, scale: number) {
+  private drawEdgeLabel(edge: SceneEdge, scale: number, boxes: Box[]) {
     const { ctx } = this;
     const mid = curvePoint(edge, control(edge), 0.5);
     const text = `${TYPE_LABEL[edge.type] || edge.type} · ${edge.status}`;
-    ctx.font = `500 ${11.5 / scale}px "Saira", ui-sans-serif, system-ui, sans-serif`;
+    ctx.font = `500 ${11.5 / scale}px "Outfit", ui-sans-serif, system-ui, sans-serif`;
     const width = ctx.measureText(text).width + 14 / scale, height = 20 / scale;
-    ctx.beginPath(); ctx.roundRect(mid.x - width / 2, mid.y - height / 2, width, height, 10 / scale);
-    ctx.fillStyle = "rgba(31,28,39,.95)"; ctx.fill();
-    ctx.strokeStyle = "rgba(190,172,255,.7)"; ctx.lineWidth = 1 / scale; ctx.stroke();
-    ctx.fillStyle = "#f3f0fa"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    const box = { left: mid.x - width / 2, right: mid.x + width / 2, top: mid.y - height / 2, bottom: mid.y + height / 2 };
+    if (boxes.some((other) => overlaps(box, other))) return false;
+    boxes.push(box);
+    ctx.beginPath(); ctx.roundRect(box.left, box.top, width, height, 10 / scale);
+    ctx.fillStyle = "rgba(22,30,43,.95)"; ctx.fill();
+    ctx.strokeStyle = edge.type === "supplies_to" && edge.status === "active" ? STATUS_STROKE.active : "rgba(145,178,255,.7)";
+    ctx.lineWidth = 1 / scale; ctx.stroke();
+    ctx.fillStyle = "#f4f7ff"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText(text, mid.x, mid.y + 0.5 / scale);
+    return true;
   }
 
   private drawFlash(scale: number) {
@@ -414,7 +537,7 @@ export class GraphEngine {
     const grow = reduced ? 0.5 : age;
     ctx.globalAlpha = reduced ? 0.9 * (1 - age) : 1 - age;
     ctx.beginPath(); ctx.arc(node.x, node.y, node.radius + (6 + grow * 22) / scale, 0, Math.PI * 2);
-    ctx.strokeStyle = "#d6ccff"; ctx.lineWidth = 2.5 / scale; ctx.stroke();
+    ctx.strokeStyle = "#91b2ff"; ctx.lineWidth = 2.5 / scale; ctx.stroke();
     ctx.globalAlpha = 1;
   }
 
@@ -445,20 +568,25 @@ export class GraphEngine {
   private resize() {
     const box = this.canvas.parentElement!.getBoundingClientRect();
     const { view } = this;
+    const resized = view.width !== box.width || view.height !== box.height;
     view.dpr = Math.min(window.devicePixelRatio || 1, 2);
     view.width = box.width; view.height = box.height;
     this.canvas.width = Math.round(box.width * view.dpr); this.canvas.height = Math.round(box.height * view.dpr);
+    if (resized) this.fit(false, this.selectionNodes(this.highlight.pinned));
     this.invalidate();
   }
 
-  fit(animate: boolean) {
-    const { nodes } = this.scene, { view } = this;
+  fit(animate: boolean, selection: SceneNode[] = []) {
+    const nodes = selection.length ? selection : this.scene.nodes, { view } = this;
     if (!nodes.length || !view.width) return;
     const xs = nodes.map((n) => n.x), ys = nodes.map((n) => n.y);
     const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    // Leave room for the header above and the timeline below.
+    // Leave room for the controls that float over the canvas.
     const { top, bottom } = this.insets;
-    const scale = Math.max(0.12, Math.min(1.6, view.width / (maxX - minX + 120), (view.height - top - bottom) / (maxY - minY + 120)));
+    const horizontal = Math.max(1, view.width - (selection.length ? 210 : 0));
+    const vertical = Math.max(1, view.height - top - bottom - (selection.length ? 54 : 0));
+    const padding = selection.length ? 36 : 120;
+    const scale = Math.max(0.12, Math.min(selection.length ? 2.4 : 1.6, horizontal / (maxX - minX + padding), vertical / (maxY - minY + padding)));
     const target = { x: view.width / 2 - (minX + maxX) / 2 * scale, y: top + (view.height - top - bottom) / 2 - (minY + maxY) / 2 * scale, scale };
     this.moveCamera(target, animate);
   }
@@ -468,10 +596,10 @@ export class GraphEngine {
 
   setInsets(top: number, bottom: number, refit = true) {
     this.insets = { top, bottom };
-    if (refit) this.fit(true);
+    if (refit) this.fit(true, this.selectionNodes(this.highlight.pinned));
   }
 
-  /** The part of the canvas the header and the timeline leave uncovered, in screen pixels. */
+  /** The part of the canvas left clear by the controls, in screen pixels. */
   private area() {
     const { view, insets } = this, margin = 32;
     return { left: margin, right: view.width - margin, top: insets.top, bottom: Math.max(insets.top + 40, view.height - insets.bottom) };
@@ -544,6 +672,9 @@ export class GraphEngine {
     const { view } = this;
     const rect = this.canvas.getBoundingClientRect();
     const x = (clientX - rect.left - view.x) / view.scale, y = (clientY - rect.top - view.y) / view.scale;
+    for (const { box, node } of this.cards.values()) {
+      if (this.scene.byId.has(node.id) && contains(box, x, y)) return { kind: "node", data: node };
+    }
     let best: Item | null = null, distance = Infinity;
     for (const node of this.scene.nodes) {
       const d = Math.hypot(x - node.x, y - node.y);
@@ -640,9 +771,8 @@ export class GraphEngine {
     };
     canvas.addEventListener("pointerup", release, options);
     canvas.addEventListener("pointercancel", release, options);
-    canvas.addEventListener("pointerleave", (event) => {
-      const next = event.relatedTarget;
-      if (pointer.down || (next instanceof Element && next.closest(".inspector"))) return;
+    canvas.addEventListener("pointerleave", () => {
+      if (pointer.down) return;
       if (this.hovered || this.highlight.hover) {
         this.hovered = null; canvas.classList.remove("hovering"); this.invalidate(); this.events.hover(null);
       }

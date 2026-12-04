@@ -18,7 +18,7 @@ links. Each claim links to its own document on sec.gov with a text
 fragment that opens the filing at its quote (`fragments.py`), checked against the saved copy named in the manifests; the
 filings are read in `--jobs` processes. The assertions the stored semantic check denies are left out, as in the Gephi
 export, unless `--no-semantic` is given. The page's data and behaviour load nothing from the network;
-its display headings use Saira from Google Fonts when available and otherwise fall back to the system sans serif.
+its display headings use Outfit from Google Fonts when available and otherwise fall back to the system sans serif.
 
 The page itself is a React app in `frontend/`, built once to a single HTML file with `npm install && npm run build`
 there; this module fills that file's title and data and needs no Node to do so."""
@@ -37,6 +37,7 @@ from typing import Any, Callable, Iterable, Mapping
 
 from . import fragments
 from . import master as company_master
+from .company_reference import filing_profile, load_logos, sec_reference
 from .communities import PRESENT_STATUSES, SUPPLY_TYPES, describe, present_supply_pairs, supply_communities
 from .export import (Edge, add_semantic_options, chosen_semantic, edges, industries, known_as, names, parse_cutoff,
                      registrant_known)
@@ -46,6 +47,7 @@ from .temporal import STALE_AFTER, Semantic, Store, read_unnamed
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 BUILT = FRONTEND / "dist" / "index.html"
 DEFAULT_MANIFESTS = (ANNOTATION / "semis_manifest.json", ANNOTATION / "semis_all_manifest.json")
+DEFAULT_LOGO_CATALOGUE = ANNOTATION / "company_logos.json"
 COMMUNITY_TYPES = SUPPLY_TYPES
 # A few other names are enough to find a company by; the label is always searched.
 MAX_ALIASES = 5
@@ -229,13 +231,15 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
             documents: dict[str, dict[str, Any]] | None = None, jobs: int = 1, semantic: Semantic | None = None,
             industry: Callable[[datetime], Mapping[str, tuple[str, str]]] | None = None, peel: bool = True,
             known: Callable[[datetime], Mapping[str, tuple[list[str], list[str]]]] | None = None,
-            registrants: Callable[[datetime], Mapping[str, str]] | None = None) -> dict[str, Any]:
+            registrants: Callable[[datetime], Mapping[str, str]] | None = None,
+            submissions: Mapping[str, Mapping[str, Any]] | None = None) -> dict[str, Any]:
     """Everything the page shows; with `semantic`, from only the assertions that semantic check run does not deny. Snapshots hold, per cutoff, the nodes and edges visible then; every quote, document and
     claim is stored once and named by id, and only those some snapshot cites are included. `failures` names each filing
     whose quotes could not be placed. `industry` gives each filer's SIC code and description at a cutoff (`industries`)
     to describe communities with; without it they are described by their members alone. `peel` is as in
     `supply_communities`. Each node's `aliases`, left out when it has none, are the other names it can be searched by at
-    that cutoff: `known` gives tickers and EDGAR names (`known_as`), and the evidence visible then gives the rest. `registrants`
+    that cutoff: `known` gives tickers and EDGAR names (`known_as`), and the evidence visible then gives the rest. The first
+    reference ticker, when available, is also written separately for display. `registrants`
     maps a counterparty node to the SEC registrant it is at a cutoff (`cik:` id), written as its `cik`, so the page can tell a
     registrant whose filings are not loaded from a company that is not one."""
     types = {row[0] for row in store.db.execute("SELECT DISTINCT type FROM relationships")}
@@ -277,7 +281,7 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
         snapshots.append({
             "cutoff": cutoff.astimezone(timezone.utc).isoformat(timespec="seconds"), "communities_by": found_by,
             "communities": groups, "nodes": [_node(node, label[node], community.get(node), colour_of.get(node),
-                                                    _aliases(label[node], other_names.get(node), spelled[node]), cik_of.get(node))
+                                                    other_names.get(node), spelled[node], cik_of.get(node))
                                               for node in nodes],
             "edges": rows})
     claims, used_documents = {}, set()
@@ -301,10 +305,17 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
             if "files" in known.get(row["id"], {}):
                 # Local paths stay out of the page: only each document's type and address are written.
                 filing["files"] = [{"type": f["type"], "url": f["url"]} for f in known[row["id"]]["files"]]
+            cover = filing_profile(known.get(row["id"], {}))
+            if cover:
+                filing["profile"] = cover
             docs[row["id"]] = {"published_at": row["published_at"], "available_at": row["available_at"], **filing}
+    used_ciks = {node["cik"] for snapshot in snapshots for node in snapshot["nodes"] if "cik" in node}
+    references = {cik: fields for cik in sorted(used_ciks)
+                  if (fields := sec_reference((submissions or {}).get(cik, {})))}
     return {"types": sorted(t for t in types if include_owns or t != "owns"),
             "community_types": list(COMMUNITY_TYPES), "snapshots": snapshots,
             "claims": {str(k): v for k, v in sorted(claims.items())}, "documents": docs, "failures": failures, "unnamed": unnamed,
+            **({"company_reference": references} if references else {}),
             "stale_after_days": STALE_AFTER.days}
 
 
@@ -331,18 +342,17 @@ def registrants_of(store: Store) -> Callable[[datetime], dict[str, str]] | None:
     return at
 
 
-def _aliases(label: str, known: tuple[list[str], list[str]] | None, spelled: list[str]) -> list[str]:
-    tickers, named = known or ([], [])
-    return aliases_of(label, tickers, [*named, *spelled])
-
-
-def _node(node: str, label: str, community: int | None, colour: int | None, aliases: list[str],
-          cik: str | None = None) -> dict[str, Any]:
+def _node(node: str, label: str, community: int | None, colour: int | None,
+          known: tuple[list[str], list[str]] | None, spelled: list[str], cik: str | None) -> dict[str, Any]:
     issuer = node.startswith("business:")
     out = {"id": node, "label": label, "kind": "issuer" if issuer else "counterparty", "community": community, "colour": colour}
+    tickers, names = known or ([], [])
+    aliases = aliases_of(label, tickers, [*names, *spelled])
     if aliases:
         out["aliases"] = aliases
-    if cik and not issuer:
+    if tickers:
+        out["ticker"] = tickers[0]
+    if cik:
         out["cik"] = cik.removeprefix("cik:")
     return out
 
@@ -383,8 +393,20 @@ def write(store: Store, cutoffs: list[datetime], out: Path, include_owns: bool =
           semantic: Semantic | None = None, industry: Callable[[datetime], Mapping[str, tuple[str, str]]] | None = None,
           peel: bool = True, template: Path = BUILT,
           known: Callable[[datetime], Mapping[str, tuple[list[str], list[str]]]] | None = None,
-          registrants: Callable[[datetime], Mapping[str, str]] | None = None) -> dict[str, Any]:
-    data = payload(store, cutoffs, include_owns, method, documents, jobs, semantic, industry, peel, known, registrants)
+          registrants: Callable[[datetime], Mapping[str, str]] | None = None,
+          submissions: Mapping[str, Mapping[str, Any]] | None = None, logo_catalogue: Path | None = None) -> dict[str, Any]:
+    data = payload(store, cutoffs, include_owns, method, documents, jobs, semantic, industry, peel, known, registrants, submissions)
+    if logo_catalogue is not None:
+        companies: dict[str, set[str]] = {}
+        for snapshot in data["snapshots"]:
+            for node in snapshot["nodes"]:
+                ciks = companies.setdefault(node["id"], set())
+                if "cik" in node:
+                    ciks.add(node["cik"])
+        logos, warnings = load_logos(logo_catalogue, companies, documents or {})
+        if logos:
+            data["company_logos"] = logos
+        data["failures"].extend(warnings)
     data["generated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     out.write_text(page(data, title, template), encoding="utf-8")
     return data
@@ -404,6 +426,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="fetch manifests that name each filing's accession and address (default: the semiconductor ones)")
     parser.add_argument("--jobs", type=int, default=DEFAULT_JOBS,
                         help="processes that read the filings to place each quote (default: %(default)s)")
+    parser.add_argument("--company-logos", type=Path, default=DEFAULT_LOGO_CATALOGUE if DEFAULT_LOGO_CATALOGUE.is_file() else None,
+                        help="JSON catalogue of filing-sourced company logos (default: the bundled catalogue if present)")
     add_semantic_options(parser)
     args = parser.parse_args(argv)
     if args.jobs < 1:
@@ -431,9 +455,18 @@ def main(argv: list[str] | None = None) -> int:
         found = registrant_known(registrants(at), submissions, at) if registrants else {}
         return {**found, **known_as(master, submissions, at)}
 
+    def company_ciks(at: datetime) -> dict[str, str]:
+        on = at.astimezone(timezone.utc).date().isoformat()
+        matches: dict[str, set[str]] = {}
+        for ident in master.identifiers:
+            if ident.scheme == "cik" and ident.valid_from and ident.valid_from <= on <= (ident.valid_to or "9999"):
+                matches.setdefault(f"business:{ident.entity_id}", set()).add(ident.value)
+        anchors = {node: next(iter(ciks)) for node, ciks in matches.items() if len(ciks) == 1}
+        return {**(registrants(at) if registrants else {}), **anchors}
+
     data = write(store, cutoffs, out, args.include_owns, args.communities, filings(args.manifest),
                  f"Company links · {args.db.stem}", args.jobs, semantic, lambda at: industries(master, submissions, at),
-                 not args.whole_graph, BUILT, known, registrants)
+                 not args.whole_graph, BUILT, known, company_ciks, submissions, args.company_logos)
     for snapshot in data["snapshots"]:
         print(f"{snapshot['cutoff'][:10]}: {len(snapshot['nodes'])} nodes, {len(snapshot['edges'])} edges, "
               f"communities by {snapshot['communities_by']}")

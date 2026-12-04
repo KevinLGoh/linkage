@@ -124,6 +124,18 @@ python -m linkgraph.checks.graph_checks --db $DB                   # run the ent
 The page and export use the graph's semantic check run. If the graph contains several runs, choose one with
 `--semantic MODEL@PROMPT`. If it contains none, use `--no-semantic` to show every link.
 
+The viewer uses the [company logo catalogue](linkgraph/annotation/company_logos.json) by default. Pass `--company-logos`
+to use another catalogue. Key each record by its stable graph company ID, then record its SEC `filing`, the
+`filing_website` named in that filing, the `official_site` it resolves to, the reviewed `company_domain`, the `brand_page`,
+and the `logo_url` linked from that page. Follow those links directly to review the destination and logo before saving
+the image. Set `asset` to its path relative to the catalogue and `sha256` to the digest of the reviewed file.
+
+The exporter checks the filing against the company's CIK and the saved filing, then checks the local image digest. It
+embeds the source record and any verified image in the HTML. An absent or unverified image shows company initials. The
+export and viewer need no network access for logos. Company details use annual filing covers when available at the
+cutoff, with separate labels for SEC reference fields. Saved lists and tracked companies live in the browser, with
+import and export under **Lists → Saved**.
+
 You can also read filings without a graph. This requires `SEC_USER_AGENT` and returns passages with quotes that passed the
 source check.
 

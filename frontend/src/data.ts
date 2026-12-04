@@ -1,11 +1,11 @@
 // Every status, count and claim comes from the payload, computed in Python at each cutoff; nothing here derives them,
 // so the page cannot show what was not yet public. Filing text is untrusted and only ever rendered as text.
-import type { Item, Payload, SceneNode } from "./types";
+import type { FilingDocument, Item, Payload, SceneNode } from "./types";
 
-export const PALETTE = ["#9b87f5", "#62c5c3", "#db819f", "#77bd86", "#d19a65", "#7898d5", "#b987d8", "#c9c46a", "#5fa8d3",
+export const PALETTE = ["#5b8cff", "#62c5c3", "#db819f", "#77bd86", "#d19a65", "#7898d5", "#b987d8", "#c9c46a", "#5fa8d3",
   "#e07a5f", "#8ab17d", "#c77dff"];
 export const NO_COMMUNITY = "#5d5a63";
-export const STATUS_STROKE: Record<string, string> = { active: "rgba(190,185,205,.68)", stale: "rgba(170,166,180,.48)",
+export const STATUS_STROKE: Record<string, string> = { active: "rgba(143,209,164,.82)", stale: "rgba(170,166,180,.48)",
   ended: "rgba(224,133,124,.78)", conflicted: "rgba(227,185,96,.82)", proposed: "rgba(127,167,224,.72)" };
 export const TYPE_STROKE: Record<string, string> = { competes_with: "rgba(219,129,159,.66)", partners_with: "rgba(119,189,134,.68)",
   owns: "rgba(120,152,213,.64)" };
@@ -18,6 +18,28 @@ export const kindOf = (node: { kind: string; cik?: string }) =>
   node.kind === "issuer" ? "issuer" : node.cik ? "registrant" : "counterparty";
 const KIND_LABEL = { issuer: "SEC filer", registrant: "SEC registrant", counterparty: "Named company" };
 export const kindLabel = (node: { kind: string; cik?: string }) => KIND_LABEL[kindOf(node)];
+export const companyInitials = (name: string) => {
+  const words = name.match(/[\p{L}\p{N}]+/gu) || [];
+  return (words.length > 1 ? words.slice(0, 2).map((word) => word[0]).join("") : words[0]?.slice(0, 2) || "•").toUpperCase();
+};
+
+export function companyLogo(logos: Payload["company_logos"], id: string) {
+  const url = logos?.[id]?.image;
+  return typeof url === "string" && /^data:image\/(?:png|jpeg|webp|svg\+xml);base64,/.test(url) ? url : undefined;
+}
+
+/** Find each field's most recent filing available at the selected cutoff. */
+export function filedCompanyDetails(data: Payload, cik: string, cutoff: string) {
+  const at = Date.parse(cutoff);
+  let office: FilingDocument | undefined, exchange: FilingDocument | undefined;
+  for (const doc of Object.values(data.documents)) {
+    const date = Date.parse(doc.available_at);
+    if (doc.profile?.cik !== cik || !(date <= at)) continue;
+    if (doc.profile.office && (!office || date > Date.parse(office.available_at))) office = doc;
+    if (doc.profile.listings?.length && (!exchange || date > Date.parse(exchange.available_at))) exchange = doc;
+  }
+  return { office, exchange };
+}
 
 /**
  * The payload `page()` in view.py writes into the `graph-data` script, or null on a page that was never filled, whose

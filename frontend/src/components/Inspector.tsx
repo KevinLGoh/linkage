@@ -1,66 +1,69 @@
-import { Fragment, useState, type ReactNode } from "react";
-import { day, DIRECTED, keyOf, swatchColour, TYPE_LABEL } from "../data";
+import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import type { CompanyLibrary } from "../company-library";
+import { clamp, colourOf, companyInitials, companyLogo, day, DIRECTED, filedCompanyDetails, swatchColour, TYPE_LABEL } from "../data";
 import type { Community, FilingDocument, PayloadEdge, RangedEdge, SceneNode, Snapshot, Unnamed } from "../types";
 import { useViewer, type Viewer } from "../viewer";
+import { CompanyActions } from "./CompanyLibrary";
+import { Timeline } from "./Timeline";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
+import { useCloseOnOutside } from "./ui/useCloseOnOutside";
 
 const StatusBadge = ({ status }: { status: string }) => <Badge className={`badge s-${status}`}>{status}</Badge>;
 const Swatch = ({ colour }: { colour: number }) => <i className="dot" style={{ background: swatchColour(colour) }} />;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const tabs = ["Summary", "Connections", "Evidence", "Community"] as const;
+type Tab = typeof tabs[number];
+const iconPaths = {
+  Summary: "M5 3h7l4 4v10H5zM12 3v5h4M8 11h5m-5 3h5",
+  Connections: "M10 7v4m-5 2 5-2 5 2M7.5 5a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0ZM2.5 15a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0Zm10 0a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0Z",
+  Evidence: "M4 3h8l4 4v10H4zM12 3v5h4M7 11h6m-6 3h4",
+  Community: "M12 7a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0ZM5 16v-1a4.5 4.5 0 0 1 9 0v1m1-11a2.5 2.5 0 0 1 0 4.5m1 2a4 4 0 0 1 2 3.5v1",
+};
+const DockIcon = ({ name }: { name: Tab }) => <svg className="dock-icon" viewBox="0 0 20 20" aria-hidden="true"><path d={iconPaths[name]} /></svg>;
+function CompanyMark({ node, logo }: { node: SceneNode; logo?: string }) {
+  const [failed, setFailed] = useState(false);
+  return <span className="company-mark" aria-hidden="true" style={{ "--company-colour": colourOf(node) } as CSSProperties}>
+    {logo && !failed ? <img src={logo} alt="" onError={() => setFailed(true)} /> : companyInitials(node.label)}
+  </span>;
+}
+const filingLink = (url: string | undefined) => url?.startsWith("https://www.sec.gov/") ? url.split("#")[0] : null;
 
 // Every community value comes from the snapshot; the page only looks them up by colour and names their members.
 const groupOf = (snap: Snapshot, colour: number | null) => (snap.communities || []).find((group) => group.colour === colour);
 const labelIn = (snap: Snapshot, id: string) => snap.nodes.find((node) => node.id === id)?.label || id.split(":").slice(1).join(":");
 export const groupTitle = (snap: Snapshot, group: Community) => labelIn(snap, group.central[0]);
 
-function Guide({ viewer }: { viewer: Viewer }) {
+function CommunityPanel({ viewer }: { viewer: Viewer }) {
   const snap = viewer.snapshot();
   const selected = viewer.ui.community === null ? undefined : groupOf(snap, viewer.ui.community);
-  if (selected) {
-    const meta = new Map(snap.nodes.map((node) => [node.id, node]));
-    const external = snap.edges.filter((edge) => {
-      const source = meta.get(edge.source)?.colour, target = meta.get(edge.target)?.colour;
-      return (source === selected.colour || target === selected.colour) && source !== target;
-    }).length;
-    const central = selected.central.flatMap((id) => {
-      const node = viewer.scene.byId.get(id);
-      return node ? [node] : [];
-    });
-    return <>
-      <div className="note-heading"><h1>{groupTitle(snap, selected)}</h1>
-        <p>A network community grouped from the currently selected relationship types.</p></div>
-      <div className="note-actions"><Button variant="outline" size="sm" onClick={() => viewer.setCommunity(selected.colour)}>
-        Return to full graph</Button></div>
-      <div className="note-body">
-        <dl className="facts"><dt>Companies</dt><dd>{selected.size}</dd><dt>External links</dt><dd>{external}</dd>
-          <dt>Industry coverage</dt><dd>{`${selected.with_industry} of ${selected.size}`}</dd></dl>
-        {selected.industries.length > 0 && <><h2>Common industries</h2><p>{selected.industries.slice(0, 4)
-          .map(([industry, count]) => `${industry} (${count})`).join(", ")}.</p></>}
-        {central.length > 0 && <><h2>Leading companies</h2><ul className="link-list">{central.map((node) =>
-          <li key={node.id}><button type="button" onClick={() => viewer.pin({ kind: "node", data: node })}>
-            <span className="name">{node.label}</span><span className="count">{plural(node.degree, "link")}</span>
-          </button></li>)}</ul></>}
-      </div>
-    </>;
-  }
-  const cards = [
-    ["01", "Choose a period", "Use the timeline to select a year or range."],
-    ["02", "Explore a company", "Select one, then choose Explore connections to see only its neighbours."],
-    ["03", "Read the evidence", "Select a link to see its filing quote."],
-    ["04", "Use the keyboard", "Press / to search and ? for every shortcut. On the graph, arrow keys move to the nearest company."],
-  ];
-  return (
-    <>
-      <div className="note-heading"><h1>Explore company links</h1>
-        <p>Relationships found in SEC filings, with quotes from the source.</p></div>
-      <div className="note-body">
-        {cards.map(([n, title, text]) => <div className="guide-card" key={n}><span>{n}</span><div><b>{title}</b><p>{text}</p></div></div>)}
-        <p className="guide-note">Node colours group companies in the same network community. Open <b>Legend</b> to learn more.</p>
-      </div>
-    </>
-  );
+  if (!selected) return null;
+  const meta = new Map(snap.nodes.map((node) => [node.id, node]));
+  const external = snap.edges.filter((edge) => {
+    const source = meta.get(edge.source)?.colour, target = meta.get(edge.target)?.colour;
+    return (source === selected.colour || target === selected.colour) && source !== target;
+  }).length;
+  const central = selected.central.flatMap((id) => {
+    const node = viewer.scene.byId.get(id);
+    return node ? [node] : [];
+  });
+  return <>
+    <div className="note-heading"><h1>{groupTitle(snap, selected)}</h1>
+      <p>A network community grouped from the currently selected relationship types.</p></div>
+    <div className="note-actions"><Button variant="outline" size="sm" onClick={() => viewer.setCommunity(selected.colour)}>
+      Return to full graph</Button></div>
+    <div className="note-body">
+      <dl className="facts"><dt>Companies</dt><dd>{selected.size}</dd><dt>External links</dt><dd>{external}</dd>
+        <dt>Industry coverage</dt><dd>{`${selected.with_industry} of ${selected.size}`}</dd></dl>
+      {selected.industries.length > 0 && <><h2>Common industries</h2><p>{selected.industries.slice(0, 4)
+        .map(([industry, count]) => `${industry} (${count})`).join(", ")}.</p></>}
+      {central.length > 0 && <><h2>Leading companies</h2><ul className="link-list">{central.map((node) =>
+        <li key={node.id}><button type="button" onClick={() => viewer.pin({ kind: "node", data: node })}>
+          <span className="name">{node.label}</span><span className="count">{plural(node.degree, "link")}</span>
+        </button></li>)}</ul></>}
+    </div>
+  </>;
 }
 
 /** A company the selected one links to: its name opens the company, the rest opens the relationship and its evidence. */
@@ -133,7 +136,9 @@ function UnnamedSection({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
 
 type Group = [string, (e: RangedEdge) => boolean, (e: RangedEdge) => string];
 
-function NodePanel({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
+function NodePanel({ viewer, node, tab, onTab, library }: {
+  viewer: Viewer; node: SceneNode; tab: Tab; onTab(tab: Tab): void; library: CompanyLibrary;
+}) {
   const groups: Group[] = [
     ["Customers", (e) => e.type === "supplies_to" && e.source === node.id, (e) => e.target],
     ["Suppliers", (e) => e.type === "supplies_to" && e.target === node.id, (e) => e.source],
@@ -143,40 +148,76 @@ function NodePanel({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
     ["Partners", (e) => e.type === "partners_with", (e) => (e.source === node.id ? e.target : e.source)],
   ];
   const mine = viewer.scene.adjacency.get(node.id) || [];
-  const sections = groups.flatMap(([title, test, other]) => {
+  const connections = groups.flatMap(([title, test, other]) => {
     const list = mine.filter(test)
       .sort((x, y) => y.evidence_count - x.evidence_count || nodeName(viewer, other(x)).localeCompare(nodeName(viewer, other(y))));
-    return list.length ? [<Fragment key={title}><h2>{title}<small>{String(list.length)}</small></h2>
-      <ul className="link-list">{list.map((e) => <LinkRow key={e.id} viewer={viewer} edge={e} otherId={other(e)} originId={node.id} />)}</ul></Fragment>] : [];
+    return list.length ? [{ title, list, other }] : [];
   });
   const snap = viewer.snapshot(), group = groupOf(snap, node.colour);
-  return (
-    <>
-      <div className="note-heading"><h1>{node.label}</h1>
-        <p>{node.kind === "issuer" ? "This company files with the SEC. Its links come from its own annual reports."
-          : node.cik ? `This company files with the SEC (CIK ${Number(node.cik)}), but its own reports are not loaded. Its links come from other companies' annual reports.`
-          : "This company is named in another company's annual report. Similar spellings may appear as separate nodes."}</p></div>
-      <div className="note-meta">
-        <span className="meta-primary">{group ? groupTitle(snap, group) : "No current supply links"}</span>
-        <span className="meta-text">{`${plural(node.degree, "link")} shown`}</span>
-        <span className="meta-text">{node.id}</span>
+  const cik = node.cik || (node.id.startsWith("cik:") ? node.id.slice(4) : null);
+  const latestFiling = mine.flatMap((edge) => edge.range).reduce<FilingDocument | undefined>((latest, id) => {
+    const doc = viewer.data.documents[viewer.data.claims[String(id)]?.document_id];
+    return doc && (!latest || Date.parse(doc.available_at) > Date.parse(latest.available_at)) ? doc : latest;
+  }, undefined);
+  const latestUrl = filingLink(latestFiling?.url);
+  if (tab === "Community") return <div className="note-body">
+    {group ? <CommunitySection viewer={viewer} node={node} /> : <p>No network community for this company in this period.</p>}
+  </div>;
+
+  const reference = cik ? viewer.data.company_reference?.[cik] : undefined;
+  const filed = cik ? filedCompanyDetails(viewer.data, cik, snap.cutoff) : undefined;
+  const office = filed?.office?.profile?.office;
+  const exchanges = filed?.exchange?.profile?.listings;
+  const listings = exchanges || reference?.listings;
+  const sources = new Set([filed?.office, filed?.exchange]);
+
+  const overview = <section className="note-body company-overview">
+      <h2>Company overview</h2>
+      <dl className="facts">
+        <dt>Company</dt><dd>{node.label}</dd>
+        {node.ticker && <><dt>Ticker</dt><dd>{node.ticker}</dd></>}
+        {cik && <><dt>CIK</dt><dd>{cik}</dd></>}
+        {(office || reference?.office) && <><dt>{office ? "Headquarters" : "Business office (SEC reference)"}</dt><dd>{office || reference?.office}</dd></>}
+        {!!listings?.length && <><dt>{exchanges ? "Exchange" : "Exchange (SEC reference)"}</dt>
+          <dd>{listings.map(([ticker, exchange]) => `${ticker} · ${exchange}`).join(", ")}</dd></>}
+        {reference?.industry && <><dt>Industry (SEC reference)</dt><dd>{reference.industry}</dd></>}
+        {latestFiling && <><dt>Latest linked filing</dt><dd>{latestFiling.form || "SEC filing"} · {day(latestFiling.published_at)}</dd></>}
+      </dl>
+      <div className="dock-actions">
+        {latestUrl && <a className="ui-button ui-button-sm" href={latestUrl} target="_blank" rel="noopener noreferrer">Open linked SEC filing ↗</a>}
+        <CompanyActions viewer={viewer} library={library} company={{ id: node.id, name: node.label }} />
       </div>
-      <div className="note-actions">
+      {[...sources].map(doc => {
+        const url = filingLink(doc?.url);
+        return doc && url ? <p className="company-profile-source" key={url}><a href={url} target="_blank" rel="noopener noreferrer">
+          Company details as filed {day(doc.published_at)} ↗</a></p> : null;
+      })}
+      {cik && reference && (!office || !exchanges || reference.industry) && <p className="company-profile-source">
+        <a href={`https://data.sec.gov/submissions/CIK${cik}.json`} target="_blank" rel="noopener noreferrer">Latest saved SEC reference ↗</a></p>}
+      <p>{node.kind === "issuer" ? "This company’s annual reports are included in the graph."
+        : "This company’s links come from other companies’ annual reports."}</p>
+      <div className="dock-actions company-explore-actions">
         {viewer.ui.focus?.id === node.id ? <>
           <Button variant="outline" size="sm" disabled={!viewer.canExpand()} onClick={() => viewer.expand()}
             title={viewer.canExpand() ? "Reach one more link out (X)" : "Exploration reaches at most three links out"}>Expand neighbours</Button>
           <Button variant="ghost" size="sm" onClick={() => viewer.returnToFullGraph()}>Return to full graph</Button>
         </> : <Button variant="outline" size="sm" onClick={() => viewer.explore(node.id)} title="Show only this company and its links (E)">
           Explore connections</Button>}
-        {sections.length > 0 && <span className="note-hint">Press <kbd>]</kbd> to step through its relationships.</span>}
       </div>
-      <div className="note-body">
-        {sections.length ? sections : <p>No matching links are shown.</p>}
-        <CommunitySection viewer={viewer} node={node} />
-        <UnnamedSection viewer={viewer} node={node} />
-      </div>
-    </>
-  );
+    </section>;
+  const links = <section className="note-body">
+    {tab === "Summary" && <h2>Key relationships</h2>}
+    {tab === "Evidence" && <><h2>Filing evidence by relationship</h2><p>Select a relationship to read its filing quotes.</p></>}
+    {connections.length ? connections.map(({ title, list, other }) => <section className="connection-group" key={title}>
+      <h3>{title}<small>{list.length}</small></h3>
+      <ul className="link-list">{(tab === "Summary" ? list.slice(0, 3) : list).map((edge) =>
+        <LinkRow key={edge.id} viewer={viewer} edge={edge} otherId={other(edge)} originId={node.id} />)}</ul>
+      {tab === "Summary" && list.length > 3 && <Button variant="ghost" size="sm" onClick={() => onTab("Connections")}>
+        View all {list.length} {title.toLowerCase()}</Button>}
+    </section>) : <p>No matching links are shown.</p>}
+    {tab === "Connections" && <UnnamedSection viewer={viewer} node={node} />}
+  </section>;
+  return tab === "Summary" ? <div className="dock-columns">{overview}{links}</div> : links;
 }
 
 /** Says why the selection is missing from this view, and offers to bring it back. */
@@ -200,12 +241,12 @@ function ClaimCard({ viewer, id }: { viewer: Viewer; id: number }) {
   const claim = viewer.data.claims[String(id)];
   if (!claim) return <div className="claim">This claim is not available on this page.</div>;
   const doc: Partial<FilingDocument> = viewer.data.documents[claim.document_id] || {};
-  const check = claim.source_check === 1 ? <span className="check-pass">Source checked</span>
+  const check = claim.source_check === 1 ? <span className="check-pass">✓ Source checked</span>
     : claim.source_check === 0 ? <span className="check-fail">Source check failed</span> : <span>Not checked</span>;
   // The claim's own document (the 10-K, or the EX-21 for a subsidiary row), opened at its quote by a text fragment the
   // build checked against the saved copy. Only sec.gov addresses are linked, and the directive is already encoded.
   const file = (doc.files || [])[claim.file!] || { url: doc.url, type: doc.form };
-  const base = typeof file.url === "string" && file.url.startsWith("https://www.sec.gov/") ? file.url.split("#")[0] : null;
+  const base = filingLink(file.url);
   const href = base && claim.fragment && /^text=[A-Za-z0-9%._~,-]+$/.test(claim.fragment) ? `${base}#:~:${claim.fragment}` : base;
   const label = !base ? null : !claim.fragment ? "Open filing ↗"
     : claim.located ? "Open quoted passage ↗" : "Open filing ↗ (quote not checked)";
@@ -214,130 +255,250 @@ function ClaimCard({ viewer, id }: { viewer: Viewer; id: number }) {
     : "Open the filing. The quote may not be highlighted.";
   return (
     <Card className="claim">
-      <div className="claim-head"><b>{doc.company || claim.raw_issuer || claim.document_id}</b>
-        <span className={`kind k-${claim.kind}`}>{claim.kind}</span>
-        <span>{`${file.type || doc.form || "filing"} · ${day(doc.published_at)}`}</span>
-        {claim.method && <span>{`by ${claim.method}`}</span>}
-        {claim.source_status && claim.source_status !== "current" && <span>{claim.source_status}</span>}</div>
+      <div className="claim-head">
+        <span className="claim-icon"><DockIcon name="Evidence" /></span>
+        <div>
+          <b>{doc.company || claim.raw_issuer || claim.document_id} · {file.type || doc.form || "Filing"}</b>
+          <div className="claim-meta">
+            {doc.published_at && <time dateTime={doc.published_at}>{day(doc.published_at)}</time>}
+            {doc.accession && <span>{doc.accession}</span>}
+            <span className={`kind k-${claim.kind}`}>{claim.kind}</span>
+          </div>
+        </div>
+        <div className="claim-check">{check}</div>
+      </div>
       <blockquote>{claim.quote}</blockquote>
       <div className="claim-foot">
         {claim.raw_counterparty && <span>{`Named as “${claim.raw_counterparty}”`}</span>}
-        {claim.exposure && <span>{`Exposure ${claim.exposure}`}</span>}{check}
-        {doc.accession && <span>{doc.accession}</span>}
+        {claim.exposure && <span>{`Exposure ${claim.exposure}`}</span>}
+        {claim.method && <span>{`By ${claim.method}`}</span>}
+        {claim.source_status && claim.source_status !== "current" && <span>{claim.source_status}</span>}
         {href && <a href={href} title={title} target="_blank" rel="noopener noreferrer"
           className={claim.fragment && !claim.located ? "unchecked" : undefined}>{label}</a>}</div>
     </Card>
   );
 }
 
-function EdgePanel({ viewer, edge }: { viewer: Viewer; edge: RangedEdge }) {
+function FilingTimeline({ viewer, edge, compact = false }: { viewer: Viewer; edge: RangedEdge; compact?: boolean }) {
+  const dates = new Map<string, number>();
+  for (const id of edge.range) {
+    const doc = viewer.data.documents[viewer.data.claims[String(id)]?.document_id];
+    if (!doc?.available_at) continue;
+    const date = doc.available_at.slice(0, 10);
+    dates.set(date, (dates.get(date) ?? 0) + 1);
+  }
+  if (!dates.size) return compact ? null : <p>No dated evidence in this view.</p>;
+  return <section className={compact ? "relationship-strip" : undefined} aria-label="Relationship timeline">
+    {compact ? <div><b>Relationship timeline</b><StatusBadge status={edge.status} /></div> : <h2>Relationship timeline</h2>}
+    <ol className="filing-timeline">{[...dates].sort(([a], [b]) => a.localeCompare(b)).map(([date, count]) =>
+      <li key={date}><time dateTime={date}>{day(date)}</time><span>{plural(count, "filing statement")}</span></li>)}</ol>
+  </section>;
+}
+
+function EdgePanel({ viewer, edge, tab }: { viewer: Viewer; edge: RangedEdge; tab: Tab }) {
   const { data, claimTime } = viewer;
   const caveats: Record<string, string> = {
     stale: `No filing confirmed this link in the ${data.stale_after_days} days before this date. It may have ended without being reported.`,
     ended: "A filing says this link ended. Check the quote for context.",
     conflicted: "The filings contain both a current confirmation and a denial.",
   };
-  const directed = DIRECTED.has(edge.type);
   const newestFirst = (ids: number[]) => [...ids].sort((x, y) => (claimTime.get(y) || 0) - (claimTime.get(x) || 0) || x - y);
   const claims = newestFirst(edge.range);
   const shown = new Set(edge.range);
   const earlier = newestFirst(edge.claims.filter((id) => !shown.has(id)));
   const ranged = viewer.ui.from !== null;
   const cutoff = day(viewer.snapshot().cutoff);
-  const facts = ([["Status", <StatusBadge status={edge.status} />], ["Evidence", `${plural(edge.evidence_count, "positive claim")}`],
+  const facts = ([["Type", TYPE_LABEL[edge.type] || edge.type], ["Status", <StatusBadge status={edge.status} />],
+    ["Evidence", `${plural(edge.evidence_count, "positive claim")}`],
     ["Exposure", edge.exposure], ["Valid from", edge.valid_from], ["Valid to", edge.valid_to], ["Last confirmed", day(edge.last_confirmed_at)]] as
     [string, ReactNode][]).filter(([, value]) => value);
-  const source = nodeName(viewer, edge.source), target = nodeName(viewer, edge.target);
-  return (
-    <>
-      <div className="note-heading">
-        <h1><button type="button" className="endpoint" title={`Select ${source}`} onClick={() => viewer.selectCompany(edge.source)}>{source}</button>
-          <span className="arrow">{directed ? "→" : "↔"}</span>
-          <button type="button" className="endpoint" title={`Select ${target}`} onClick={() => viewer.selectCompany(edge.target)}>{target}</button></h1>
-        <p>{edge.type === "supplies_to" ? `${source} supplies ${target}.`
-          : edge.type === "owns" ? `${source} lists ${target} as a subsidiary in Exhibit 21.`
-          : edge.type === "competes_with" ? `${source} names ${target} as a competitor. This is not a supply link.`
-          : `${source} names ${target} as a partner. This is not a supply link.`}</p>
-      </div>
-      <div className="note-body">
+  const endpoints = [...new Set([edge.source, edge.target])];
+  if (tab === "Connections" || tab === "Community") return <div className="dock-columns">{endpoints.map((id) => {
+    const node = viewer.scene.byId.get(id);
+    return <section className="note-body" key={id}>
+      <h2>{viewer.label(id)}</h2>
+      {tab === "Community" && (node && groupOf(viewer.snapshot(), node.colour)
+        ? <CommunitySection viewer={viewer} node={node} /> : <p>No network community for this company in this period.</p>)}
+      <Button variant="outline" size="sm" onClick={() => viewer.selectCompany(id)}>Open company details</Button>
+      {tab === "Connections" && <Button variant="ghost" size="sm" onClick={() => viewer.explore(id)}>Explore connections</Button>}
+    </section>;
+  })}</div>;
+
+  return <div className="dock-columns relationship-columns">
+      <section className="note-body">
+        <h2>Relationship details</h2>
         {caveats[edge.status] && <p className="caveat">{caveats[edge.status]}</p>}
         <dl className="facts">{facts.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>
-        {ranged && <p className="provenance">{`Shown as at ${cutoff}, using filings available by then.`}</p>}
-        <h2>Evidence<small>{ranged ? `${claims.length} filed in ${viewer.rangeLabel()}` : `${claims.length} visible at ${cutoff}`}</small></h2>
+        <p className="provenance">{`Shown as at ${cutoff}, using SEC filings available by then.`}</p>
+      </section>
+      {tab === "Summary" ? <div className="note-body"><FilingTimeline viewer={viewer} edge={edge} /></div> : <section className="note-body">
+        <h2>SEC filing evidence<small>{ranged ? `${claims.length} filed in ${viewer.rangeLabel()}` : `${claims.length} visible at ${cutoff}`}</small></h2>
         {claims.map((id) => <ClaimCard key={id} viewer={viewer} id={id} />)}
         {earlier.length > 0 && <details className="earlier">
           <summary>{`${plural(earlier.length, "earlier claim")}, filed before the range`}</summary>
           {earlier.map((id) => <ClaimCard key={id} viewer={viewer} id={id} />)}
         </details>}
-      </div>
-    </>
-  );
+      </section>}
+    </div>;
 }
 
-export function Inspector({ viewer, collapsed, onCollapsedChange }: {
-  viewer: Viewer; collapsed: boolean; onCollapsedChange(collapsed: boolean): void;
-}) {
-  const { ui, scene, version } = useViewer(viewer);
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [utilityOpen, setUtilityOpen] = useState(false);
-  const active = ui.pinned || ui.hover;
-  const expanded = Boolean(active) || sheetOpen;
-  const pinnedShown = Boolean(ui.pinned && keyOf(active) === keyOf(ui.pinned));
-  const eyebrow = !active ? (ui.selection ? "Not shown" : "Graph guide") : active.kind === "node" ? (active.data.kind === "issuer" ? "Filer" : "Counterparty")
-    : (TYPE_LABEL[active.data.type] || active.data.type);
-  const shownClaims = scene.edges.reduce((sum, edge) => sum + edge.range.length, 0);
+const sizes = ["collapsed", "standard", "expanded"] as const;
+type DockSize = typeof sizes[number];
+
+function GraphSummary({ viewer }: { viewer: Viewer }) {
+  const { ui, scene } = useViewer(viewer);
+  const summary = useRef<HTMLDetailsElement>(null);
+  useCloseOnOutside(summary);
+  const cutoff = viewer.snapshot().cutoff;
   const shownTypes = [...ui.types].map((type) => TYPE_LABEL[type] || type).join(", ");
-  const shownStatuses = ui.statuses ? [...ui.statuses].join(" and ") : "all";
-  const toggleSheet = () => {
-    if (!expanded) { setSheetOpen(true); return; }
-    viewer.pin(null);
-    viewer.setHover(null);
-    setSheetOpen(false);
+  return <details className="dock-graph-summary" ref={summary} data-dismiss-on-escape>
+    <summary title="Graph summary" aria-label="Graph summary">{scene.nodes.length} {scene.nodes.length === 1 ? "company" : "companies"} <span aria-hidden="true">ⓘ</span></summary>
+    <div className="dock-stats">
+      <dl className="facts">
+        <dt>Companies shown</dt><dd>{scene.nodes.length} of {viewer.snapshot().nodes.length}</dd>
+        <dt>Links shown</dt><dd>{scene.edges.length}</dd>
+        <dt>Filing statements</dt><dd>{scene.edges.reduce((sum, edge) => sum + edge.range.length, 0)}</dd>
+        <dt>Knowable at</dt><dd><time dateTime={cutoff}>{day(cutoff)}</time></dd>
+      </dl>
+      <p>Showing {ui.statuses ? [...ui.statuses].join(" and ") : "all"} links for {shownTypes || "no relationship types"}.</p>
+    </div>
+  </details>;
+}
+
+export function Inspector({ viewer, library }: { viewer: Viewer; library: CompanyLibrary }) {
+  const { ui, version } = useViewer(viewer);
+  const active = ui.pinned;
+  const community = ui.community === null ? undefined : groupOf(viewer.snapshot(), ui.community);
+  const selectionKey = ui.selection ? `${ui.selection.kind}:${ui.selection.id}` : `community:${ui.community}`;
+  const defaultSize = ui.selection?.kind === "edge" ? "expanded" : ui.selection || ui.community !== null ? "standard" : "collapsed";
+  const defaultTab = ui.selection?.kind === "edge" ? "Evidence" : "Summary";
+  const [size, setSize] = useState<DockSize>(defaultSize);
+  const [tab, setTab] = useState<Tab>(defaultTab);
+  const [dragHeight, setDragHeight] = useState<number>();
+  const panel = useRef<HTMLDivElement>(null);
+  const openButton = useRef<HTMLButtonElement>(null);
+  const resizeHandle = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ y: number; height: number } | null>(null);
+
+  useLayoutEffect(() => {
+    setSize(defaultSize);
+    setTab(defaultTab);
+  }, [selectionKey, defaultSize, defaultTab]);
+
+  const expanded = size !== "collapsed";
+  const resize = (next: DockSize, restoreFocus = false) => {
+    setSize(next);
+    if (next === "collapsed" && restoreFocus) requestAnimationFrame(() => openButton.current?.focus());
   };
-  return (
-    <aside className={`${expanded ? "inspector active" : "inspector"}${collapsed ? " collapsed" : ""}`}
-      id="inspector" aria-label="Details">
-      <Button variant="ghost" className="sheet-handle" aria-label={expanded ? "Close details" : "Open graph guide"}
-        aria-expanded={expanded} onClick={toggleSheet}><span></span><b>{active ? eyebrow : "Graph guide"}</b></Button>
-      <div className="inspector-top"><div><span className="eyebrow" id="eyebrow">{eyebrow}</span>
-        <span className={pinnedShown ? "status-dot is-pinned" : "status-dot"} id="pin-state" hidden={!active}>{pinnedShown ? "Pinned" : "Previewing"}</span></div>
-        <div className="inspector-actions">
-          <Button variant="ghost" size="icon" className="sidebar-toggle" title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!collapsed}
-            onClick={() => onCollapsedChange(!collapsed)}>
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d={collapsed ? "M12.5 4 6.5 10l6 6" : "M7.5 4l6 6-6 6"} /></svg>
-          </Button>
-          <Button variant="ghost" size="icon" className="icon-button" id="unpin" title="Clear pinned item" aria-label="Clear pinned item"
-            hidden={!ui.pinned} onClick={() => viewer.togglePin(null)}>×</Button>
-        </div></div>
-      <div id="panel" className="panel">
-        {/* Rebuilt only when the item shown or the scene changes, so a search or play keeps an open <details> and the scroll. */}
-        <Fragment key={`${keyOf(active)}@${version}`}>
-          {!active ? (ui.selection ? <HiddenPanel viewer={viewer} /> : <Guide viewer={viewer} />) : active.kind === "node" ? <NodePanel viewer={viewer} node={active.data} />
-            : <EdgePanel viewer={viewer} edge={active.data} />}
-        </Fragment>
+  const changeTab = (next: Tab) => {
+    setTab(next);
+    if (next === "Evidence") setSize("expanded");
+  };
+  const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const current = tabs.indexOf(tab);
+    const next = { ArrowLeft: tabs[(current + 3) % tabs.length], ArrowRight: tabs[(current + 1) % tabs.length],
+      Home: tabs[0], End: tabs[tabs.length - 1] }[event.key];
+    if (!next || event.altKey || event.metaKey || event.ctrlKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    changeTab(next);
+    document.getElementById(`dock-tab-${next}`)?.focus();
+  };
+  const onResizeKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = sizes.indexOf(size);
+    const next = { ArrowUp: sizes[Math.min(step + 1, 2)], ArrowDown: sizes[Math.max(step - 1, 0)],
+      Home: sizes[0], End: sizes[2] }[event.key];
+    if (!next) return;
+    event.preventDefault();
+    event.stopPropagation();
+    resize(next, true);
+  };
+  const pointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || !panel.current) return;
+    drag.current = { y: event.clientY, height: panel.current.offsetHeight };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const pointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (!drag.current) return;
+    setDragHeight(clamp(drag.current.height + drag.current.y - event.clientY, 0, window.innerHeight * 0.52));
+  };
+  const stopDrag = () => { drag.current = null; setDragHeight(undefined); };
+  const pointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    if (!drag.current) return;
+    const delta = drag.current.y - event.clientY;
+    if (Math.abs(delta) > 24) {
+      const height = drag.current.height + delta;
+      const standard = Math.min(320, window.innerHeight * 0.42);
+      const full = window.innerHeight * 0.52;
+      resize(height < standard / 2 ? "collapsed" : height < (standard + full) / 2 ? "standard" : "expanded", true);
+    }
+    stopDrag();
+  };
+
+  const edge = active?.kind === "edge" ? active.data : null;
+  const node = active?.kind === "node" ? active.data : null;
+  const nodeLabel = ui.selection?.kind === "node" ? viewer.label(ui.selection.id) : null;
+  const arrow = edge && DIRECTED.has(edge.type) ? "→" : "↔";
+  const title = edge ? `${viewer.label(edge.source)} ${arrow} ${viewer.label(edge.target)}`
+    : nodeLabel ?? (ui.selection ? "Selected relationship" : community ? groupTitle(viewer.snapshot(), community) : "");
+  const meta = node ? `${plural(node.degree, "link")} shown` : edge ? TYPE_LABEL[edge.type] || edge.type : ui.selection ? "Not shown" : "";
+  const style = dragHeight === undefined ? undefined : { "--dock-drag-height": `${dragHeight}px` } as CSSProperties;
+
+  return <aside className={`information-dock dock-${size}`} aria-label="Graph details" style={style}>
+    <div className="dock-detail" id="dock-details" ref={panel} hidden={!expanded}>
+      <header className="dock-header">
+        <div className="dock-heading">
+          {node ? <CompanyMark key={node.id} node={node} logo={companyLogo(viewer.data.company_logos, node.id)} />
+            : <span className="dock-heading-icon"><DockIcon name={edge ? "Connections" : "Summary"} /></span>}
+          <h1>{edge ? <>
+            <button type="button" onClick={() => viewer.selectCompany(edge.source)}>{viewer.label(edge.source)}</button>
+            <span className="dock-arrow"> {arrow} </span>
+            <button type="button" onClick={() => viewer.selectCompany(edge.target)}>{viewer.label(edge.target)}</button>
+          </> : title}</h1>
+          {edge && <StatusBadge status={edge.status} />}
+          {meta && <span className="dock-meta">{meta}</span>}
+        </div>
+        <div ref={resizeHandle} className="dock-resize" role="separator" aria-label="Details height" aria-orientation="horizontal" tabIndex={0}
+          aria-valuemin={0} aria-valuemax={2} aria-valuenow={sizes.indexOf(size)} aria-valuetext={size}
+          onKeyDown={onResizeKey} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp}
+          onPointerCancel={stopDrag} onLostPointerCapture={stopDrag}><span /></div>
+        <div className="dock-actions">
+          <Button variant="ghost" size="sm" onClick={() => resize(size === "expanded" ? "standard" : "expanded")}
+            aria-label={size === "expanded" ? "Reduce details height" : "Expand details height"}>{size === "expanded" ? "Reduce" : "Expand"}</Button>
+          <Button variant="ghost" size="icon" className="dock-close" aria-label="Collapse details"
+            onClick={() => resize("collapsed", true)}>×</Button>
+        </div>
+      </header>
+      {active && <div className="dock-tabs" role="tablist" aria-label="Selection details" onKeyDown={onTabKey}>
+        {tabs.map((name) => <button key={name} id={`dock-tab-${name}`} type="button" role="tab"
+          tabIndex={tab === name ? 0 : -1} aria-selected={tab === name} aria-controls="dock-panel"
+          onClick={() => changeTab(name)}><DockIcon name={name} />{name}</button>)}
+      </div>}
+      <div className="dock-panel" id="dock-panel" role={active ? "tabpanel" : undefined}
+        aria-labelledby={active ? `dock-tab-${tab}` : undefined} tabIndex={active ? 0 : undefined}>
+        {expanded && <Fragment key={`${selectionKey}@${version}:${tab}`}>
+          {edge ? <EdgePanel viewer={viewer} edge={edge} tab={tab} />
+            : node ? <NodePanel viewer={viewer} library={library} node={node} tab={tab} onTab={(next) => {
+              changeTab(next);
+              document.getElementById(`dock-tab-${next}`)?.focus();
+            }} />
+            : ui.selection ? <HiddenPanel viewer={viewer} /> : <CommunityPanel viewer={viewer} />}
+        </Fragment>}
       </div>
-      <footer className={`stats${utilityOpen ? " is-open" : ""}`} id="stats">
-        <div className="utility-tabs">
-          <button type="button" className="utility-summary-toggle" aria-expanded={utilityOpen} aria-controls="utility-content"
-            onClick={() => setUtilityOpen((open) => !open)}>
-            <span>Graph summary</span><small>{`${scene.nodes.length} of ${viewer.snapshot().nodes.length} companies shown`}</small>
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg>
-          </button>
-        </div>
-        <div className="utility-content" id="utility-content" hidden={!utilityOpen}>
-          <section id="utility-summary" className="graph-summary-body">
-          <div className="stats-grid">
-            <span><b>{String(scene.nodes.length)}</b><small>Companies</small></span>
-            <span><b>{String(scene.edges.length)}</b><small>Links shown</small></span>
-            <span><b>{String(shownClaims)}</b><small>Filing statements</small></span>
-          </div>
-          <p className="stats-cutoff"><span>Knowable at</span><time dateTime={viewer.snapshot().cutoff}>
-            {day(viewer.snapshot().cutoff)}</time></p>
-          <p className="stats-copy">{`Showing ${shownStatuses} links for ${shownTypes || "no relationship types"}.`}</p>
-          </section>
-        </div>
-      </footer>
-    </aside>
-  );
+      {size === "expanded" && edge && tab === "Evidence" && <FilingTimeline viewer={viewer} edge={edge} compact />}
+    </div>
+    <div className="dock-bottom">
+      {!expanded && (ui.selection || community) && <button type="button" ref={openButton} className="ui-button ui-button-ghost dock-open" aria-expanded={false} aria-controls="dock-details"
+        onClick={() => {
+          resize(tab === "Evidence" ? "expanded" : "standard");
+          requestAnimationFrame(() => resizeHandle.current?.focus());
+        }}>
+        {ui.selection && <span className="dock-marker" aria-hidden="true" />}
+        <b>{title}</b>{meta && <span className="dock-meta">{meta}</span>}
+        {ui.selection && <span className="dock-open-label">Open details</span>}<span className="dock-chevron" aria-hidden="true">⌃</span>
+      </button>}
+      <Timeline viewer={viewer} />
+      <GraphSummary viewer={viewer} />
+    </div>
+  </aside>;
 }

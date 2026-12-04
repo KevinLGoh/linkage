@@ -1,0 +1,10 @@
+{
+  "business:nvidia": {
+    "filing": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000023/nvda-20250126.htm",
+    "filing_website": "http://investor.nvidia.com",
+    "official_site": "https://investor.nvidia.com/home/default.aspx",
+    "company_domain": "nvidia.com",
+    "brand_page": "https://nvidianews.nvidia.com/multimedia/corporate/nvidia-logos",
+    "logo_url": "https://nvidianews.nvidia.com/_gallery/get_file/?file_id=692f50633d6332b6efbbc605"
+  }
+}
