@@ -1,0 +1,164 @@
+{
+ "description": "The core semiconductor anchors. Frozen: their business list fixed the relations holdout and the extraction rules were tuned on their filings. Keyed by the CIK each was fetched under, so a ticker that moves to another registrant cannot change them.",
+ "anchors": [
+  {
+   "key": "nvidia",
+   "role": "designer",
+   "cik": "0001045810",
+   "expected_name": "NVIDIA"
+  },
+  {
+   "key": "amd",
+   "role": "designer",
+   "cik": "0000002488",
+   "expected_name": "ADVANCED MICRO DEVICES"
+  },
+  {
+   "key": "qualcomm",
+   "role": "designer",
+   "cik": "0000804328",
+   "expected_name": "QUALCOMM"
+  },
+  {
+   "key": "broadcom",
+   "role": "designer",
+   "cik": "0001730168",
+   "expected_name": "Broadcom"
+  },
+  {
+   "key": "marvell",
+   "role": "designer",
+   "cik": "0001835632",
+   "expected_name": "Marvell"
+  },
+  {
+   "key": "cirrus",
+   "role": "designer",
+   "cik": "0000772406",
+   "expected_name": "CIRRUS LOGIC"
+  },
+  {
+   "key": "skyworks",
+   "role": "designer",
+   "cik": "0000004127",
+   "expected_name": "SKYWORKS"
+  },
+  {
+   "key": "qorvo",
+   "role": "designer",
+   "cik": "0001604778",
+   "expected_name": "Qorvo"
+  },
+  {
+   "key": "intel",
+   "role": "manufacturer",
+   "cik": "0000050863",
+   "expected_name": "INTEL"
+  },
+  {
+   "key": "micron",
+   "role": "manufacturer",
+   "cik": "0000723125",
+   "expected_name": "MICRON"
+  },
+  {
+   "key": "texas_instruments",
+   "role": "manufacturer",
+   "cik": "0000097476",
+   "expected_name": "TEXAS INSTRUMENTS"
+  },
+  {
+   "key": "microchip",
+   "role": "manufacturer",
+   "cik": "0000827054",
+   "expected_name": "MICROCHIP"
+  },
+  {
+   "key": "applied_materials",
+   "role": "equipment",
+   "cik": "0000006951",
+   "expected_name": "APPLIED MATERIALS"
+  },
+  {
+   "key": "lam",
+   "role": "equipment",
+   "cik": "0000707549",
+   "expected_name": "LAM RESEARCH"
+  },
+  {
+   "key": "kla",
+   "role": "equipment",
+   "cik": "0000319201",
+   "expected_name": "KLA"
+  },
+  {
+   "key": "ichor",
+   "role": "equipment",
+   "cik": "0001652535",
+   "expected_name": "Ichor"
+  },
+  {
+   "key": "ultra_clean",
+   "role": "equipment",
+   "cik": "0001275014",
+   "expected_name": "Ultra Clean"
+  },
+  {
+   "key": "amkor",
+   "role": "assembly_test",
+   "cik": "0001047127",
+   "expected_name": "AMKOR"
+  },
+  {
+   "key": "xilinx",
+   "role": "acquired",
+   "cik": "0000743988",
+   "expected_name": "XILINX"
+  },
+  {
+   "key": "maxim",
+   "role": "acquired",
+   "cik": "0000743316",
+   "expected_name": "MAXIM"
+  },
+  {
+   "key": "cypress",
+   "role": "acquired",
+   "cik": "0000791915",
+   "expected_name": "CYPRESS"
+  },
+  {
+   "key": "linear",
+   "role": "acquired",
+   "cik": "0000791907",
+   "expected_name": "LINEAR TECHNOLOGY"
+  },
+  {
+   "key": "broadcom_corp",
+   "role": "acquired",
+   "cik": "0001054374",
+   "expected_name": "BROADCOM CORP"
+  },
+  {
+   "key": "avago",
+   "role": "predecessor",
+   "cik": "0001441634",
+   "expected_name": "Avago",
+   "note": "Earlier registrant of today's Broadcom, whose 10-Ks start only in 2018. The reorganisation gave the business a new CIK, so its history before then is filed under this one."
+  },
+  {
+   "key": "broadcom_ltd",
+   "role": "predecessor",
+   "cik": "0001649338",
+   "expected_name": "Broadcom Pte",
+   "note": "Earlier registrant of today's Broadcom. EDGAR gives today's name, Broadcom Pte. Ltd., not the Broadcom Limited that filed these 10-Ks."
+  },
+  {
+   "key": "marvell_group",
+   "role": "predecessor",
+   "cik": "0001058057",
+   "expected_name": "MARVELL TECHNOLOGY GROUP",
+   "note": "Earlier registrant of today's Marvell, whose 10-Ks start only in 2022. The reorganisation gave the business a new CIK, so its history before then is filed under this one."
+  }
+ ]
+}

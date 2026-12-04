@@ -11,8 +11,9 @@ from pathlib import Path
 from unittest import mock
 
 from linkgraph.annotation import fetch_corpus, fetch_semis
-from linkgraph.annotation.fetch_semis import (ALL_MANIFEST_NAME, ANCHORS, MANIFEST_NAME, PROTOTYPE_ANCHORS, Anchor,
-                                              all_years, assign_slots, select_all_years)
+from linkgraph.annotation.fetch_semis import (ALL_MANIFEST_NAME, ANCHORS, MANIFEST_NAME, PROTOTYPE_ANCHORS,
+                                              PROTOTYPE_SURVEY_NAME, Anchor, all_years, assign_slots, select_all_years)
+from linkgraph.core.errors import LinkgraphError
 
 
 def filing(date, accession=None, document="x10k.htm", amendment=False):
@@ -113,6 +114,67 @@ class PrototypeSetTest(unittest.TestCase):
     def test_the_sampled_manifest_refuses_the_prototype_set(self):
         with tempfile.TemporaryDirectory() as root, contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             fetch_semis.main(["--set", "prototype", "--root", root])
+
+
+
+def anchor_file(directory, rows, name="cars.json"):
+    path = Path(directory) / name
+    path.write_text(json.dumps({"anchors": rows}), encoding="utf-8")
+    return path
+
+
+FORD = {"key": "ford", "role": "maker", "cik": "0000037996", "expected_name": "FORD MOTOR"}
+
+
+class AnchorFileTest(unittest.TestCase):
+    def test_a_file_loads_in_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            gm = {"key": "general_motors", "role": "maker", "cik": "0001467858", "expected_name": "General Motors",
+                  "note": "notes are ignored"}
+            self.assertEqual(fetch_semis.load_anchors(anchor_file(directory, [FORD, gm])),
+                             (Anchor("ford", "maker", "0000037996", "FORD MOTOR"),
+                              Anchor("general_motors", "maker", "0001467858", "General Motors")))
+
+    def test_a_malformed_or_repeated_anchor_is_refused(self):
+        bad = {"missing field": [{k: v for k, v in FORD.items() if k != "expected_name"}],
+               "short cik": [{**FORD, "cik": "37996"}],
+               "bad key": [{**FORD, "key": "Ford Motor"}],
+               "repeated key": [FORD, {**FORD, "cik": "0000000001"}],
+               "repeated cik": [FORD, {**FORD, "key": "ford_two"}],
+               "empty": []}
+        with tempfile.TemporaryDirectory() as directory:
+            for case, rows in bad.items():
+                with self.subTest(case), self.assertRaises(LinkgraphError):
+                    fetch_semis.load_anchors(anchor_file(directory, rows))
+            (Path(directory) / "broken.json").write_text("[", encoding="utf-8")
+            with self.assertRaises(LinkgraphError):
+                fetch_semis.load_anchors(Path(directory) / "broken.json")
+
+    def test_a_bundled_set_keeps_its_survey_name_and_another_file_is_named_after_its_stem(self):
+        self.assertEqual(fetch_semis.survey_name(fetch_semis.ANCHORS_DIR / "prototype.json"), PROTOTYPE_SURVEY_NAME)
+        self.assertEqual(fetch_semis.survey_name(fetch_semis.ANCHORS_DIR / "core.json"), fetch_semis.SURVEY_NAME)
+        self.assertEqual(fetch_semis.survey_name(Path("/elsewhere/cars.json")), "cars_survey.json")
+
+    def test_a_key_already_held_under_another_cik_is_refused(self):
+        empty = {"slots": {}}
+        fetch_semis.check_keys((Anchor("ford", "maker", "0000037996", "FORD"), ANCHORS[0]), empty)
+        with self.assertRaises(LinkgraphError):
+            fetch_semis.check_keys((Anchor(ANCHORS[0].key, "maker", "0000037996", "FORD"),), empty)
+        held = {"slots": {"ford_2020": {"anchor": "ford", "cik": "0000000001"}}}
+        with self.assertRaises(LinkgraphError):
+            fetch_semis.check_keys((Anchor("ford", "maker", "0000037996", "FORD"),), held)
+
+    def test_the_survey_reads_the_given_file(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(fetch_semis, "survey", return_value=0) as survey:
+            path = anchor_file(directory, [FORD])
+            self.assertEqual(fetch_semis.main(["--survey", "--anchors", str(path), "--root", directory]), 0)
+        self.assertEqual(survey.call_args.args[1:], ((Anchor("ford", "maker", "0000037996", "FORD MOTOR"),), "cars_survey.json"))
+
+    def test_the_sampled_manifest_refuses_an_anchor_file(self):
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stderr(io.StringIO()), \
+                self.assertRaises(SystemExit):
+            fetch_semis.main(["--anchors", str(anchor_file(directory, [FORD])), "--root", directory])
 
 
 class SampledModeTest(unittest.TestCase):

@@ -99,6 +99,10 @@ python -m linkgraph.annotation.runbook resolve    # fetch name histories and res
 python -m linkgraph.annotation.runbook models --model openrouter:MODEL_ID
 ```
 
+The `sec` stage fetches the companies listed in [linkgraph/annotation/anchors/](linkgraph/annotation/anchors/). To fetch
+another list, such as one for a different industry, write a file in the same format and pass it with `--anchors FILE` or set
+`LINKGRAPH_ANCHORS`. It replaces the prototype list, and the core semiconductor list is still fetched.
+
 Replace `MODEL_ID` with a model available from your provider. The `models` stage has 15 model runs, or 21 when the extra
 evaluation sheets are present. Answers are cached, so running a stage again only asks for new ones.
 

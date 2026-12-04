@@ -1,0 +1,170 @@
+{
+ "description": "The 50-company prototype (PLAN.md, Data and universe): with the core set, about 50 businesses. Kept apart from the core set, whose business list fixed the relations holdout (now pinned in labels/held_out_businesses.json). Chosen for firms that tend to name customers or suppliers. Frozen.",
+ "anchors": [
+  {
+   "key": "lattice",
+   "role": "designer",
+   "cik": "0000855658",
+   "expected_name": "LATTICE SEMICONDUCTOR"
+  },
+  {
+   "key": "silicon_labs",
+   "role": "designer",
+   "cik": "0001038074",
+   "expected_name": "SILICON LABORATORIES"
+  },
+  {
+   "key": "synaptics",
+   "role": "designer",
+   "cik": "0000817720",
+   "expected_name": "SYNAPTICS"
+  },
+  {
+   "key": "rambus",
+   "role": "designer",
+   "cik": "0000917273",
+   "expected_name": "RAMBUS"
+  },
+  {
+   "key": "maxlinear",
+   "role": "designer",
+   "cik": "0001288469",
+   "expected_name": "MAXLINEAR"
+  },
+  {
+   "key": "semtech",
+   "role": "designer",
+   "cik": "0000088941",
+   "expected_name": "SEMTECH"
+  },
+  {
+   "key": "monolithic_power",
+   "role": "designer",
+   "cik": "0001280452",
+   "expected_name": "MONOLITHIC POWER"
+  },
+  {
+   "key": "macom",
+   "role": "designer",
+   "cik": "0001493594",
+   "expected_name": "MACOM"
+  },
+  {
+   "key": "analog_devices",
+   "role": "manufacturer",
+   "cik": "0000006281",
+   "expected_name": "ANALOG DEVICES"
+  },
+  {
+   "key": "onsemi",
+   "role": "manufacturer",
+   "cik": "0001097864",
+   "expected_name": "ON SEMICONDUCTOR"
+  },
+  {
+   "key": "diodes",
+   "role": "manufacturer",
+   "cik": "0000029002",
+   "expected_name": "DIODES"
+  },
+  {
+   "key": "wolfspeed",
+   "role": "manufacturer",
+   "cik": "0000895419",
+   "expected_name": "Wolfspeed",
+   "note": "Cree renamed itself Wolfspeed in 2021 and was restructured in 2025."
+  },
+  {
+   "key": "entegris",
+   "role": "materials",
+   "cik": "0001101302",
+   "expected_name": "ENTEGRIS"
+  },
+  {
+   "key": "photronics",
+   "role": "materials",
+   "cik": "0000810136",
+   "expected_name": "PHOTRONICS"
+  },
+  {
+   "key": "teradyne",
+   "role": "equipment",
+   "cik": "0000097210",
+   "expected_name": "TERADYNE"
+  },
+  {
+   "key": "mks",
+   "role": "equipment",
+   "cik": "0001049502",
+   "expected_name": "MKS"
+  },
+  {
+   "key": "onto",
+   "role": "equipment",
+   "cik": "0000704532",
+   "expected_name": "Onto Innovation"
+  },
+  {
+   "key": "formfactor",
+   "role": "equipment",
+   "cik": "0001039399",
+   "expected_name": "FORMFACTOR"
+  },
+  {
+   "key": "axcelis",
+   "role": "equipment",
+   "cik": "0001113232",
+   "expected_name": "AXCELIS"
+  },
+  {
+   "key": "western_digital",
+   "role": "memory_storage",
+   "cik": "0000106040",
+   "expected_name": "WESTERN DIGITAL"
+  },
+  {
+   "key": "sandisk",
+   "role": "acquired",
+   "cik": "0001000180",
+   "expected_name": "SANDISK",
+   "note": "Not the Sandisk spun out of Western Digital in 2025, a different registrant that now has the ticker SNDK."
+  },
+  {
+   "key": "altera",
+   "role": "acquired",
+   "cik": "0000768251",
+   "expected_name": "ALTERA"
+  },
+  {
+   "key": "atmel",
+   "role": "acquired",
+   "cik": "0000872448",
+   "expected_name": "ATMEL"
+  },
+  {
+   "key": "fairchild",
+   "role": "acquired",
+   "cik": "0001036960",
+   "expected_name": "FAIRCHILD SEMICONDUCTOR"
+  },
+  {
+   "key": "microsemi",
+   "role": "acquired",
+   "cik": "0000310568",
+   "expected_name": "MICROSEMI"
+  },
+  {
+   "key": "idt",
+   "role": "acquired",
+   "cik": "0000703361",
+   "expected_name": "Renesas Electronics America",
+   "note": "EDGAR gives today's name: Renesas bought Integrated Device Technology in 2019 and renamed the registrant."
+  },
+  {
+   "key": "cavium",
+   "role": "acquired",
+   "cik": "0001175609",
+   "expected_name": "CAVIUM"
+  }
+ ]
+}

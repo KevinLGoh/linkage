@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from linkgraph.annotation import runbook
+from linkgraph.annotation.fetch_semis import survey_name
 from linkgraph.annotation.runbook import (COMPARE, CORPUS, EX21_JUDGE, EXPORT, FETCH, HYBRID, LEGAL_FORMS, LLM_ARM, LOAD,
                                           MODEL_ARM, PATTERNS, PLACES, RESOLVE, RESOLVE_JUDGE, LATE_START, RESOLUTION, RUNS,
                                           SUCCESSIONS, SURVEY, VERIFY, VERIFY_CORPUS, XBRL_MEMBERS, run_count, cutoffs,
@@ -67,7 +68,8 @@ class FakeRunner:
                 output += f"Predictions: {self.root / RUNS / 'never_written.json'}\n"
             return 0, output
         if module == FETCH and "--survey" in args:
-            self.write(SURVEY, json.dumps(list(self.survey)))
+            survey = runbook.ANNOTATION / survey_name(Path(flag(args, "--anchors"))) if "--anchors" in args else SURVEY
+            self.write(survey, json.dumps(list(self.survey)))
         elif module == FETCH and args == ["--all-years"]:
             self.write(runbook.ANNOTATION / runbook.ALL_MANIFEST_NAME, json.dumps({"slots": {}}))
         elif module == CORPUS and "--summary" not in args:
@@ -122,6 +124,31 @@ class RunbookTest(unittest.TestCase):
             self.assertEqual(commands[len(DRY_ORDER) - 1 - DRY_ORDER[::-1].index(paid)][-2:], MODEL)
         self.assertIn("up to 15 model runs", out)
         self.assertFalse(any(self.root.iterdir()))
+
+    def write_anchors(self, name="cars.json"):
+        path = self.root / name
+        path.write_text(json.dumps({"anchors": [{"key": "ford", "role": "maker", "cik": "0000037996",
+                                                 "expected_name": "FORD MOTOR"}]}), encoding="utf-8")
+        return path
+
+    def test_an_anchor_file_takes_the_place_of_the_prototype_set(self):
+        path = self.write_anchors()
+        for argv, environ in ((["sec", "--anchors", "cars.json"], AGENT), (["sec"], {**AGENT, "LINKGRAPH_ANCHORS": str(path)})):
+            with self.subTest(argv=argv):
+                fake = FakeRunner(self.root)
+                code, out = self.run_book(argv, fake, environ)
+                self.assertEqual(code, 0, out)
+                fetches = [args for module, args in fake.calls if module == FETCH]
+                self.assertEqual(fetches[0], ["--survey", "--anchors", str(path)])
+                self.assertEqual(fetches[2], ["--all-years", "--anchors", str(path)])
+                self.assertIn("cars_survey.json", out)
+
+    def test_a_malformed_anchor_file_is_refused_before_anything_runs(self):
+        (self.root / "bad.json").write_text("{}", encoding="utf-8")
+        fake = FakeRunner(self.root)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.run_book(["sec", "--anchors", "bad.json"], fake)
+        self.assertEqual(fake.calls, [])
 
     def test_a_full_run_runs_the_same_commands_and_passes(self):
         fake = FakeRunner(self.root)

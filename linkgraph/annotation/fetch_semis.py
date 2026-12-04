@@ -6,6 +6,11 @@
     python3 -m linkgraph.annotation.fetch_semis --all-years [--set prototype]   # every 10-K from 2009 to this year; semis_all_manifest.json
     python3 -m linkgraph.annotation.fetch_semis --verify --all-years
     python3 -m linkgraph.annotation.fetch_semis --survey --set prototype       # writes semis_prototype_survey.json
+    python3 -m linkgraph.annotation.fetch_semis --survey --anchors FILE        # any anchor file; writes <stem>_survey.json
+    python3 -m linkgraph.annotation.fetch_semis --all-years --anchors FILE
+
+The anchor lists are JSON files. The bundled sets are anchors/core.json and anchors/prototype.json; --anchors takes any
+other file in the same format, such as a list for another industry. Its filings join semis_all_manifest.json.
 
 Filings go to annotation/filings/semis/, apart from the development split that tests/output_baseline.py reads. Pins work as
 in fetch_corpus: a pinned document never moves, and different content on a later fetch is an error. The all-years manifest
@@ -59,77 +64,66 @@ class Anchor:
     expected_name: str          # checked against EDGAR's name, so a mistyped CIK is caught
 
 
-# Both sets are frozen records of the chosen registrants, keyed by the CIK each was fetched under, so a ticker that moves
-# to another registrant cannot change them. Growing the universe is universe.py's job, not an edit here.
-ANCHORS = (
-    Anchor("nvidia", "designer", "0001045810", "NVIDIA"),
-    Anchor("amd", "designer", "0000002488", "ADVANCED MICRO DEVICES"),
-    Anchor("qualcomm", "designer", "0000804328", "QUALCOMM"),
-    Anchor("broadcom", "designer", "0001730168", "Broadcom"),
-    Anchor("marvell", "designer", "0001835632", "Marvell"),
-    Anchor("cirrus", "designer", "0000772406", "CIRRUS LOGIC"),
-    Anchor("skyworks", "designer", "0000004127", "SKYWORKS"),
-    Anchor("qorvo", "designer", "0001604778", "Qorvo"),
-    Anchor("intel", "manufacturer", "0000050863", "INTEL"),
-    Anchor("micron", "manufacturer", "0000723125", "MICRON"),
-    Anchor("texas_instruments", "manufacturer", "0000097476", "TEXAS INSTRUMENTS"),
-    Anchor("microchip", "manufacturer", "0000827054", "MICROCHIP"),
-    Anchor("applied_materials", "equipment", "0000006951", "APPLIED MATERIALS"),
-    Anchor("lam", "equipment", "0000707549", "LAM RESEARCH"),
-    Anchor("kla", "equipment", "0000319201", "KLA"),
-    Anchor("ichor", "equipment", "0001652535", "Ichor"),
-    Anchor("ultra_clean", "equipment", "0001275014", "Ultra Clean"),
-    Anchor("amkor", "assembly_test", "0001047127", "AMKOR"),
-    Anchor("xilinx", "acquired", "0000743988", "XILINX"),
-    Anchor("maxim", "acquired", "0000743316", "MAXIM"),
-    Anchor("cypress", "acquired", "0000791915", "CYPRESS"),
-    Anchor("linear", "acquired", "0000791907", "LINEAR TECHNOLOGY"),
-    Anchor("broadcom_corp", "acquired", "0001054374", "BROADCOM CORP"),
-    # Earlier registrants of today's Broadcom and Marvell, whose 10-Ks start only in 2018 and 2022. Each reorganisation
-    # gave the business a new CIK, so its history before then is filed under these.
-    Anchor("avago", "predecessor", "0001441634", "Avago"),
-    # EDGAR gives today's name, Broadcom Pte. Ltd., not the Broadcom Limited that filed these 10-Ks.
-    Anchor("broadcom_ltd", "predecessor", "0001649338", "Broadcom Pte"),
-    Anchor("marvell_group", "predecessor", "0001058057", "MARVELL TECHNOLOGY GROUP"),
-)
+ANCHORS_DIR = Path(__file__).resolve().parent / "anchors"
+ANCHOR_KEY = re.compile(r"[a-z0-9]+(_[a-z0-9]+)*")
+CIK = re.compile(r"\d{10}")
 
-# The 50-company prototype (PLAN.md, Data and universe): with ANCHORS, about 50 businesses. Kept apart from ANCHORS, whose
-# business list fixed the relations holdout (now pinned in labels/held_out_businesses.json). Chosen for firms that tend to
-# name customers or suppliers.
-PROTOTYPE_ANCHORS = (
-    Anchor("lattice", "designer", "0000855658", "LATTICE SEMICONDUCTOR"),
-    Anchor("silicon_labs", "designer", "0001038074", "SILICON LABORATORIES"),
-    Anchor("synaptics", "designer", "0000817720", "SYNAPTICS"),
-    Anchor("rambus", "designer", "0000917273", "RAMBUS"),
-    Anchor("maxlinear", "designer", "0001288469", "MAXLINEAR"),
-    Anchor("semtech", "designer", "0000088941", "SEMTECH"),
-    Anchor("monolithic_power", "designer", "0001280452", "MONOLITHIC POWER"),
-    Anchor("macom", "designer", "0001493594", "MACOM"),
-    Anchor("analog_devices", "manufacturer", "0000006281", "ANALOG DEVICES"),
-    Anchor("onsemi", "manufacturer", "0001097864", "ON SEMICONDUCTOR"),
-    Anchor("diodes", "manufacturer", "0000029002", "DIODES"),
-    # Cree renamed itself Wolfspeed in 2021 and was restructured in 2025.
-    Anchor("wolfspeed", "manufacturer", "0000895419", "Wolfspeed"),
-    Anchor("entegris", "materials", "0001101302", "ENTEGRIS"),
-    Anchor("photronics", "materials", "0000810136", "PHOTRONICS"),
-    Anchor("teradyne", "equipment", "0000097210", "TERADYNE"),
-    Anchor("mks", "equipment", "0001049502", "MKS"),
-    Anchor("onto", "equipment", "0000704532", "Onto Innovation"),
-    Anchor("formfactor", "equipment", "0001039399", "FORMFACTOR"),
-    Anchor("axcelis", "equipment", "0001113232", "AXCELIS"),
-    Anchor("western_digital", "memory_storage", "0000106040", "WESTERN DIGITAL"),
-    # Not the Sandisk spun out of Western Digital in 2025, a different registrant that now has the ticker SNDK.
-    Anchor("sandisk", "acquired", "0001000180", "SANDISK"),
-    Anchor("altera", "acquired", "0000768251", "ALTERA"),
-    Anchor("atmel", "acquired", "0000872448", "ATMEL"),
-    Anchor("fairchild", "acquired", "0001036960", "FAIRCHILD SEMICONDUCTOR"),
-    Anchor("microsemi", "acquired", "0000310568", "MICROSEMI"),
-    # EDGAR gives today's name: Renesas bought Integrated Device Technology in 2019 and renamed the registrant.
-    Anchor("idt", "acquired", "0000703361", "Renesas Electronics America"),
-    Anchor("cavium", "acquired", "0001175609", "CAVIUM"),
-)
+
+def load_anchors(path: Path) -> tuple[Anchor, ...]:
+    """The anchors of a JSON file: {"anchors": [{"key", "role", "cik", "expected_name", "note"?}, ...]}. The key names the
+    business in slots and manifests, so it must be unique, and so must the CIK.
+
+    Raises:
+        LinkgraphError: the file cannot be read or an anchor is malformed or repeated.
+    """
+    try:
+        rows = json.loads(Path(path).read_text(encoding="utf-8"))["anchors"]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise LinkgraphError(f"{path}: not an anchor file ({exc})") from None
+    anchors: list[Anchor] = []
+    for number, row in enumerate(rows, 1):
+        if not isinstance(row, dict) or not all(isinstance(row.get(f), str) and row[f]
+                                                for f in ("key", "role", "cik", "expected_name")):
+            raise LinkgraphError(f"{path}: anchor {number} needs key, role, cik and expected_name")
+        if not ANCHOR_KEY.fullmatch(row["key"]):
+            raise LinkgraphError(f"{path}: key {row['key']!r} must be lowercase letters and digits joined by underscores")
+        if not CIK.fullmatch(row["cik"]):
+            raise LinkgraphError(f"{path}: {row['key']} has CIK {row['cik']!r}; give all 10 digits")
+        anchors.append(Anchor(row["key"], row["role"], row["cik"], row["expected_name"]))
+    for field_name in ("key", "cik"):
+        values = [getattr(a, field_name) for a in anchors]
+        if repeated := sorted({v for v in values if values.count(v) > 1}):
+            raise LinkgraphError(f"{path}: repeated {field_name} {', '.join(repeated)}")
+    if not anchors:
+        raise LinkgraphError(f"{path}: no anchors")
+    return tuple(anchors)
+
+
+# Both sets are frozen records of the chosen registrants, keyed by the CIK each was fetched under, so a ticker that moves
+# to another registrant cannot change them. The core set fixed the relations holdout and the prototype set is pinned in
+# the all-years manifest, so another industry goes in a file of its own, given with --anchors, not in these.
+ANCHORS = load_anchors(ANCHORS_DIR / "core.json")
+PROTOTYPE_ANCHORS = load_anchors(ANCHORS_DIR / "prototype.json")
 ANCHOR_SETS = {"core": ANCHORS, "prototype": PROTOTYPE_ANCHORS}
 SURVEY_NAMES = {"core": SURVEY_NAME, "prototype": PROTOTYPE_SURVEY_NAME}
+
+
+def survey_name(path: Path) -> str:
+    """The survey file of an anchor file: a bundled set keeps its own name, and any other file is named after its stem."""
+    for name, survey_file in SURVEY_NAMES.items():
+        if Path(path).resolve() == ANCHORS_DIR / f"{name}.json":
+            return survey_file
+    return f"{Path(path).stem}_survey.json"
+
+
+def check_keys(anchors: tuple[Anchor, ...], manifest: dict[str, Any]) -> None:
+    """Refuse an anchor whose key a frozen set or the manifest already holds under another CIK: slots and pins are matched
+    by key, so it would take over that registrant's filings."""
+    known = {a.key: a.cik for a in ANCHORS + PROTOTYPE_ANCHORS}
+    known |= {e["anchor"]: e["cik"] for e in manifest["slots"].values() if "anchor" in e and "cik" in e}
+    clashes = [f"{a.key} ({a.cik}, already {known[a.key]})" for a in anchors if known.get(a.key, a.cik) != a.cik]
+    if clashes:
+        raise LinkgraphError(f"anchor keys already used for another CIK: {', '.join(clashes)}; choose other keys")
 
 
 def _entity(anchor: Anchor) -> dict[str, str]:
@@ -318,6 +312,7 @@ def fetch_all_years(root: Path, anchors: tuple[Anchor, ...] = ANCHORS) -> int:
     filing that failed, or one filed since, is picked up; a filing pinned in either manifest keeps its slot and its pins."""
     sampled = {e["accession"]: e for e in _load_manifest(root)["slots"].values() if e.get("status") == "ok"}
     manifest = _load_manifest(root, ALL_MANIFEST_NAME)
+    check_keys(anchors, manifest)
     failed = total = 0
     for anchor in anchors:
         try:
@@ -395,19 +390,28 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--verify", action="store_true", help="re-hash local bytes against the manifest; no network")
     parser.add_argument("--all-years", action="store_true",
                         help=f"every 10-K filed from {STUDY_START} to this year, in {ALL_MANIFEST_NAME}; with --verify, check that manifest")
-    parser.add_argument("--set", choices=sorted(ANCHOR_SETS), default="core",
-                        help="anchor set for --survey and --all-years")
+    chosen = parser.add_mutually_exclusive_group()
+    chosen.add_argument("--set", choices=sorted(ANCHOR_SETS), help="bundled anchor set for --survey and --all-years "
+                                                                  "(default core)")
+    chosen.add_argument("--anchors", type=Path, metavar="FILE", help="anchor file for --survey and --all-years")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent)
     args = parser.parse_args(argv)
+    if args.anchors:
+        try:
+            anchors, survey_file = load_anchors(args.anchors), survey_name(args.anchors)
+        except LinkgraphError as exc:
+            parser.error(str(exc))
+    else:
+        anchors, survey_file = ANCHOR_SETS[args.set or "core"], SURVEY_NAMES[args.set or "core"]
     if args.survey:
-        return survey(args.root, ANCHOR_SETS[args.set], SURVEY_NAMES[args.set])
+        return survey(args.root, anchors, survey_file)
     if args.verify:
         return verify(args.root, ALL_MANIFEST_NAME if args.all_years else MANIFEST_NAME)
     if args.all_years:
         with exclusive(args.root, ALL_MANIFEST_NAME):
-            return fetch_all_years(args.root, ANCHOR_SETS[args.set])
-    if args.set != "core":
-        parser.error(f"{MANIFEST_NAME} holds the core set only; use --all-years for --set {args.set}")
+            return fetch_all_years(args.root, anchors)
+    if args.set not in (None, "core") or args.anchors:
+        parser.error(f"{MANIFEST_NAME} holds the core set only; use --all-years for another set")
     with exclusive(args.root, MANIFEST_NAME):
         return fetch(args.root)
 

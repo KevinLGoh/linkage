@@ -6,6 +6,9 @@
     python -m linkgraph.annotation.runbook models --model SPEC
     python -m linkgraph.annotation.runbook all --model SPEC [--dry-run]     # sec, resolve, models
 
+The sec stage fetches the core anchors and a second anchor file: anchors/prototype.json, or the file given with
+--anchors or LINKGRAPH_ANCHORS, such as a list for another industry.
+
 Each command runs its module as a subprocess from the project root, so it behaves exactly as when typed by hand. The run
 stops at the first command that exits non-zero or leaves an expected file missing, and says what to fix. --dry-run prints
 every command and runs and checks nothing. A stage can be run again: the fetches resume from their manifests,
@@ -38,9 +41,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..core.env import PROJECT_ROOT
+from ..core.errors import LinkgraphError
 from ..core.files import read_sheet
 from ..llm.model import ModelConfigError, resolve
-from .fetch_semis import ALL_MANIFEST_NAME, PROTOTYPE_SURVEY_NAME, STUDY_START, all_years
+from .fetch_semis import ALL_MANIFEST_NAME, PROTOTYPE_SURVEY_NAME, STUDY_START, all_years, load_anchors, survey_name
 
 ANNOTATION = Path("linkgraph/annotation")
 LABELS = ANNOTATION / "labels"
@@ -161,6 +165,7 @@ class Runbook:
     dry_run: bool = False
     accept_survey: bool = False
     model: str | None = None
+    anchors: Path | None = None             # the anchor file fetched beside the core set; None for the prototype set
     ran: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     next_steps: list[str] = field(default_factory=list)
@@ -195,22 +200,34 @@ class Runbook:
         target = self.root / path
         return target.stat().st_mtime_ns if target.exists() else None
 
+    @property
+    def survey(self) -> Path:
+        return SURVEY if self.anchors is None else ANNOTATION / survey_name(self.anchors)
+
+    @property
+    def anchor_args(self) -> tuple[str, ...]:
+        return ("--set", "prototype") if self.anchors is None else ("--anchors", str(self.anchors))
+
+    @property
+    def anchor_file(self) -> str:
+        return str(ANNOTATION / "anchors" / "prototype.json") if self.anchors is None else str(self.anchors)
+
     def sec(self) -> None:
         self.require_user_agent("sec")
-        before = self._mtime(SURVEY)
+        before = self._mtime(self.survey)
         # The survey exits 1 when an anchor fails but still writes every row, and the rows say more than the exit code.
-        self.command(FETCH, "--survey", "--set", "prototype", may_fail=True)
+        self.command(FETCH, "--survey", *self.anchor_args, may_fail=True)
         if self.dry_run:
-            print(f"  (then checks {SURVEY}, and stops on a flagged row unless --accept-survey)")
+            print(f"  (then checks {self.survey}, and stops on a flagged row unless --accept-survey)")
         else:
-            if self._mtime(SURVEY) in (None, before):
-                raise Stopped(f"the prototype survey did not write {SURVEY}: read its output above")
+            if self._mtime(self.survey) in (None, before):
+                raise Stopped(f"the anchor survey did not write {self.survey}: read its output above")
             self.check_survey()
         self.command(FETCH, "--all-years")
-        self.command(FETCH, "--all-years", "--set", "prototype",
+        self.command(FETCH, "--all-years", *self.anchor_args,
                      hint="read the error above: an anchor whose EDGAR name does not contain its expected_name is refused "
-                          "(correct it in fetch_semis.PROTOTYPE_ANCHORS), another fetch may be running, or the network "
-                          "failed; then run the stage again")
+                          f"(correct it in {self.anchor_file}), an anchor key may already belong to another CIK, another "
+                          "fetch may be running, or the network failed; then run the stage again")
         self.command(FETCH, "--verify", "--all-years")
         self.command(FETCH, "--verify")
         repin = ("read the error above: if the publisher changed the list, run the command again with --repin by hand, "
@@ -236,9 +253,9 @@ class Runbook:
             self.warnings.append("pattern_speed: the check did not finish; read its output above")
 
     def check_survey(self) -> None:
-        rows = json.loads((self.root / SURVEY).read_text(encoding="utf-8"))
+        rows = json.loads((self.root / self.survey).read_text(encoding="utf-8"))
         flagged, failed = [], []
-        print(f"\nPrototype survey ({SURVEY}):")
+        print(f"\nAnchor survey ({self.survey}):")
         for row in rows:
             problems = survey_problems(row)
             if "error" in row:
@@ -251,10 +268,10 @@ class Runbook:
                 flagged.append(row["key"])
         if failed:
             raise Stopped(f"the survey could not read {', '.join(failed)}: see each row's error above. Fix a wrong "
-                          "identifier in fetch_semis.PROTOTYPE_ANCHORS, or SEC access, and run the stage again")
+                          f"identifier in {self.anchor_file}, or SEC access, and run the stage again")
         if flagged and not self.accept_survey:
             raise Stopped(f"check {', '.join(flagged)} on EDGAR (marked above). Fix any wrong identifier or expected_name "
-                          "in fetch_semis.PROTOTYPE_ANCHORS, or, if they are right, run the stage again with --accept-survey")
+                          f"in {self.anchor_file}, or, if they are right, run the stage again with --accept-survey")
         if flagged:
             self.warnings.append(f"survey: accepted after checking: {', '.join(flagged)}")
 
@@ -417,7 +434,18 @@ def main(argv: list[str] | None = None, runner: Runner = run_subprocess, environ
     parser.add_argument("--dry-run", action="store_true", help="print the commands; run and check nothing")
     parser.add_argument("--accept-survey", action="store_true", help="go on past flagged survey rows, once checked by hand")
     parser.add_argument("--model", help="SPEC for the model arms, such as openrouter:<model id>")
+    parser.add_argument("--anchors", type=Path, metavar="FILE",
+                        help="anchor file the sec stage fetches beside the core set, in place of anchors/prototype.json "
+                             "(default: LINKGRAPH_ANCHORS, else the prototype set)")
     args = parser.parse_args(argv)
+    environ = os.environ if environ is None else environ
+    anchors = args.anchors or (Path(environ["LINKGRAPH_ANCHORS"]) if environ.get("LINKGRAPH_ANCHORS") else None)
+    if anchors is not None:
+        anchors = anchors if anchors.is_absolute() else root / anchors
+        try:
+            load_anchors(anchors)
+        except LinkgraphError as exc:
+            parser.error(str(exc))
     stages = list(dict.fromkeys(s for given in args.stage for s in (STAGES if given == "all" else (given,))))
     if "models" in stages:
         if not args.model:
@@ -426,8 +454,8 @@ def main(argv: list[str] | None = None, runner: Runner = run_subprocess, environ
             resolve(args.model)
         except ModelConfigError as exc:
             parser.error(str(exc))
-    book = Runbook(root=root, runner=runner, environ=os.environ if environ is None else environ, dry_run=args.dry_run,
-                   accept_survey=args.accept_survey, model=args.model)
+    book = Runbook(root=root, runner=runner, environ=environ, dry_run=args.dry_run, accept_survey=args.accept_survey,
+                   model=args.model, anchors=anchors)
     if args.dry_run:
         print(f"Dry run: nothing runs. python is {sys.executable}, run from {root}.")
         return run_stages(book, stages, args.dry_run)
