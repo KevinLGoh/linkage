@@ -1,5 +1,5 @@
 """Fetch from the public data hosts the pipeline uses besides SEC: the Kenneth French Data Library for returns and industry
-definitions, GLEIF for the ISO 20275 legal forms, and the Unicode CLDR release for place names.
+definitions, GLEIF for the ISO 20275 legal forms and its LEI register, and the Unicode CLDR release for place names.
 
 Kept apart from `sources/sec`, which fetches sec.gov and nothing else and owns SEC's rate budget. A URL on any other host
 is refused, and a redirect off these hosts is not followed. The client names itself as this project and sends nothing about its
@@ -17,7 +17,7 @@ from typing import Any
 
 from ..core.errors import LinkgraphError, SecurityError
 
-HOSTS = frozenset({"mba.tuck.dartmouth.edu", "www.gleif.org", "raw.githubusercontent.com"})
+HOSTS = frozenset({"mba.tuck.dartmouth.edu", "www.gleif.org", "api.gleif.org", "raw.githubusercontent.com"})
 USER_AGENT = "linkgraph-research"
 MAX_BYTES = 200_000_000
 TIMEOUT_SECONDS = 60

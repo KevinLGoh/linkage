@@ -6,11 +6,32 @@ import unittest
 from pathlib import Path
 
 from linkgraph.annotation import name_entities
+from linkgraph.reference import gleif
 from linkgraph.llm.model import END, TOOL_CALLS, ModelTurn, Tokens, ToolCall
 from linkgraph.store import Store
 from linkgraph.store.load import load, read_entities
 
 from tests.test_store_load import INGESTED, link
+
+
+class ByPass:
+    """A model that answers each pass of the question from its own table, as a sampling model may. A name's nth request is
+    taken as its nth pass."""
+    provider = "fake"
+
+    def __init__(self, *tables: dict[str, tuple[str, str]]):
+        self.clients = [Client(table) for table in tables]
+        self.passes: list[int] = []
+        self.seen: dict[str, int] = {}
+
+    def turn(self, request, callbacks):
+        names = [json.loads(line.removeprefix("Name: ")) for line in request.history[0]["text"].splitlines()
+                 if line.startswith("Name: ")]
+        attempt = 1 + max(self.seen.get(name, 0) for name in names)
+        for name in names:
+            self.seen[name] = self.seen.get(name, 0) + 1
+        self.passes.append(attempt)
+        return self.clients[attempt - 1].turn(request, callbacks)
 
 
 class Client:
@@ -84,30 +105,113 @@ class NameTest(unittest.TestCase):
     def test_answers_go_back_to_every_link_and_are_cached(self):
         slots = slots_of(link("qualcomm_2014", "Foxconn"), link("qualcomm_2014", "Foxconn"))
         cache = Path(tempfile.mkdtemp())
-        first = name_entities.name(slots, Client(ANSWERS), "m", cache)
+        first = name_entities.asked_once(slots, Client(ANSWERS), "m", cache)
         self.assertEqual(first["entities"], {"qualcomm_2014": {"0": {"kind": "company", "entity": FOXCONN[1]},
                                                                "1": {"kind": "company", "entity": FOXCONN[1]}}})
         self.assertEqual((first["requests"], first["missing"]), (1, 0))
-        again = name_entities.name(slots, Client({}, call=False), "m", cache)
+        again = name_entities.asked_once(slots, Client({}, call=False), "m", cache)
         self.assertEqual((again["entities"], again["requests"]), (first["entities"], 0))
 
     def test_a_reply_that_leaves_a_name_out_is_used_but_asked_again_next_run(self):
         slots = slots_of(link("qualcomm_2014", "Foxconn"), link("qualcomm_2014", "Mystery"))
         cache = Path(tempfile.mkdtemp())
-        first = name_entities.name(slots, Client(ANSWERS), "m", cache)
+        first = name_entities.asked_once(slots, Client(ANSWERS), "m", cache)
         self.assertEqual((list(first["entities"]["qualcomm_2014"]), first["missing"]), (["0"], 1))
-        again = name_entities.name(slots, Client({**ANSWERS, "Mystery": ("company", "Mystery Inc.")}), "m", cache)
+        again = name_entities.asked_once(slots, Client({**ANSWERS, "Mystery": ("company", "Mystery Inc.")}), "m", cache)
         self.assertEqual((again["requests"], again["missing"]), (1, 0))
 
     def test_a_request_left_part_answered_is_asked_again_one_name_at_a_time(self):
         slots = slots_of(link("qualcomm_2014", "Foxconn"), link("qualcomm_2014", "OEMs in China"))
         cache = Path(tempfile.mkdtemp())
         client = Client(ANSWERS, alone_only=frozenset({"Foxconn"}))
-        first = name_entities.name(slots, client, "m", cache)
+        first = name_entities.asked_once(slots, client, "m", cache)
         self.assertEqual((first["requests"], first["missing"]), (3, 0))
         self.assertEqual(first["entities"]["qualcomm_2014"]["0"]["entity"], FOXCONN[1])
-        again = name_entities.name(slots, Client({}, call=False), "m", cache)
+        again = name_entities.asked_once(slots, Client({}, call=False), "m", cache)
         self.assertEqual((again["requests"], again["entities"]), (0, first["entities"]))
+
+    def test_two_passes_that_agree_settle_a_name_without_a_third(self):
+        slots = slots_of(link("qualcomm_2014", "Foxconn"))
+        respelled = {"Foxconn": ("company", "HON HAI PRECISION INDUSTRY CO LTD")}
+        client = ByPass(ANSWERS, respelled)
+        result = name_entities.name(slots, client, "m", Path(tempfile.mkdtemp()))
+        self.assertEqual(client.passes, [1, 2])
+        self.assertEqual(result["entities"]["qualcomm_2014"]["0"]["entity"], FOXCONN[1])
+
+    def test_a_third_pass_asks_only_the_names_the_first_two_disagree_on_and_the_majority_wins(self):
+        slots = slots_of(link("qualcomm_2014", "Foxconn"), link("qualcomm_2014", "OEMs in China"))
+        wavering = {**ANSWERS, "Foxconn": ("company", "Foxconn Technology Co., Ltd.")}
+        client = ByPass(ANSWERS, wavering, wavering)
+        cache = Path(tempfile.mkdtemp())
+        result = name_entities.name(slots, client, "m", cache)
+        self.assertEqual(client.passes, [1, 2, 3])
+        third = client.clients[2]
+        self.assertEqual(third.requests, 1)
+        self.assertEqual(result["entities"]["qualcomm_2014"]["0"]["entity"], "Foxconn Technology Co., Ltd.")
+        self.assertEqual(result["entities"]["qualcomm_2014"]["1"]["kind"], "several")
+        again = name_entities.name(slots, Client({}, call=False), "m", cache)
+        self.assertEqual((again["requests"], again["entities"]), (0, result["entities"]))
+
+    def test_three_different_answers_leave_a_link_undecided(self):
+        slots = slots_of(link("qualcomm_2014", "Foxconn"))
+        client = ByPass(ANSWERS, {"Foxconn": ("company", "Foxconn Technology Co., Ltd.")}, {"Foxconn": ("several", "")})
+        result = name_entities.name(slots, client, "m", Path(tempfile.mkdtemp()))
+        self.assertEqual(result["entities"], {"qualcomm_2014": {"0": {"kind": "undecided", "entity": "", "candidates": [
+            {"kind": "company", "entity": FOXCONN[1]}, {"kind": "company", "entity": "Foxconn Technology Co., Ltd."},
+            {"kind": "several", "entity": ""}]}}})
+        self.assertEqual((result["undecided"], result["missing"]), (1, 0))
+
+    def undecided(self, *names: str) -> dict:
+        return {"s": {"0": {"kind": "undecided", "entity": "", "candidates": [{"kind": "company", "entity": n} for n in names]}}}
+
+    def saved(self, *records: tuple[str, str]) -> Path:
+        folder = Path(tempfile.mkdtemp())
+        for name, lei in records:
+            found = {"name": name, "published": None, "total": int(bool(lei)), "too_wide": False, "records": [
+                {"lei": lei, "legal_name": name, "other_names": [], "transliterated_names": [], "status": "ACTIVE",
+                 "jurisdiction": None, "registration": "ISSUED"}] if lei else []}
+            gleif.pinned.record(folder, gleif.file_of(name), json.dumps(found).encode(), gleif.url_of(name))
+        return folder
+
+    def test_two_names_of_one_lei_agree_however_spelt(self):
+        folder = self.saved(("Tianjin Haiguang Advanced Technology Investment Co., Ltd.", "LEI1"))
+        gleif.pinned.record(folder, gleif.file_of("THATIC Co., Ltd."), json.dumps(
+            {"name": "THATIC Co., Ltd.", "published": None, "total": 1, "too_wide": False, "records": [
+                {"lei": "LEI1", "legal_name": "Tianjin Haiguang Advanced Technology Investment Co., Ltd.",
+                 "other_names": [{"name": "THATIC Co., Ltd.", "type": None}], "transliterated_names": [], "status": "ACTIVE",
+                 "jurisdiction": None, "registration": "ISSUED"}]}).encode(), gleif.url_of("THATIC Co., Ltd."))
+        thatic = self.undecided("THATIC JV", "THATIC Co., Ltd.", "Tianjin Haiguang Advanced Technology Investment Co., Ltd.")
+        entities, counts, unfetched = name_entities.settled(thatic, folder)
+        self.assertEqual(entities["s"]["0"], {"kind": "company", "entity": "THATIC Co., Ltd.", "lei": "LEI1",
+                                              "settled_by": "gleif", "candidates": thatic["s"]["0"]["candidates"]})
+        self.assertEqual((counts, unfetched), ({"gleif": 1, "first pass": 0}, {"THATIC JV"}))
+
+    def test_one_name_with_an_lei_against_names_without_is_not_agreement(self):
+        folder = self.saved(("GLOBALFOUNDRIES Singapore Pte. Ltd.", "LEI1"), ("Silicon Manufacturing Partners Pte. Ltd.", ""))
+        smp = self.undecided("Silicon Manufacturing Partners Pte. Ltd.", "GLOBALFOUNDRIES Singapore Pte. Ltd.")
+        entities, counts, _ = name_entities.settled(smp, folder)
+        self.assertEqual((entities["s"]["0"]["entity"], counts),
+                         ("Silicon Manufacturing Partners Pte. Ltd.", {"gleif": 0, "first pass": 1}))
+
+    def test_passes_that_match_two_leis_take_the_first_pass_answer(self):
+        folder = self.saved(("Hua Hong Semiconductor Limited", "LEI1"), ("Hua Hong Grace Semiconductor Co., Ltd.", "LEI2"))
+        two = self.undecided("Hua Hong Semiconductor Limited", "Hua Hong Grace Semiconductor Co., Ltd.")
+        entities, counts, _ = name_entities.settled(two, folder)
+        self.assertEqual((entities["s"]["0"]["entity"], counts), ("Hua Hong Semiconductor Limited", {"gleif": 0, "first pass": 1}))
+
+    def test_a_first_pass_that_named_no_business_makes_no_node(self):
+        answers = {"s": {"0": {"kind": "undecided", "entity": "", "candidates": [
+            {"kind": "several", "entity": ""}, {"kind": "company", "entity": "A Inc."}, {"kind": "company", "entity": "B Inc."}]}}}
+        entities, _, _ = name_entities.settled(answers, self.saved())
+        self.assertEqual((entities["s"]["0"]["kind"], entities["s"]["0"]["entity"]), ("several", ""))
+
+
+
+    def test_answers_that_name_no_business_agree_whatever_their_kind(self):
+        slots = slots_of(link("qualcomm_2014", "OEMs in China"))
+        client = ByPass({"OEMs in China": ("unnamed", "")}, ANSWERS)
+        result = name_entities.name(slots, client, "m", Path(tempfile.mkdtemp()))
+        self.assertEqual((client.passes, result["entities"]["qualcomm_2014"]["0"]["kind"]), ([1, 2], "unnamed"))
 
     def test_a_written_name_given_two_businesses_is_reported(self):
         slots = slots_of(link("amd_2014", "Sony"), link("amd_2024", "Sony"), link("amd_2024", "Foxconn"))

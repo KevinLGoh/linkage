@@ -18,7 +18,17 @@ share a request up to `USES` numbered uses (a name in one filing), and a name wi
 use the reply leaves out, answers malformed, or answers under another name than its own (each answer repeats the name, so
 a reply that mixes up its numbers is caught), sends each name of that request back to be asked alone, in the same run; a
 use still unanswered then gets no answer and loads as written; such a reply is not cached, so the
-next run asks that request again. A written name given more than one business across filings is reported
+next run asks that request again.
+
+The model samples, so one reply can differ from the next on the same question. Each name is asked twice (`PASSES`), and
+a third time where the two answers to a use would make different nodes. A use keeps the answer at least two passes give,
+compared as nodes are: by the business's words, legal form off, and any two answers that name no business agree. The
+first of those is kept as written. Where no two passes agree by name, two may still agree by GLEIF's
+register (`reference/gleif`, from the lookups saved there): two names that match one LEI are one legal entity however
+they are spelt, and the use takes the first of them. One name with an LEI against names without one is not agreement,
+since a large owner is registered where its joint venture may not be. A use with no two passes agreeing either way takes
+the first pass's answer, so a real firm keeps its link. Names GLEIF has no saved lookup for are listed, so a `gleif --fetch` on the entities file and a
+run again settle what they can. Each pass is cached in its own folder, so a run repeats from disk. A written name given more than one business across filings is reported
 (`spellings_split`). The answers go to `<links stem>.entities.<model>.<prompt version>.json` beside the links file, keyed
 by slot and the link's position in its slot, with the SHA-256 of the links file they belong to."""
 
@@ -31,11 +41,12 @@ import re
 import sys
 from collections import Counter
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Collection, Mapping, Sequence
 
 from ..extract import arm_tags, llm_arm
 from ..llm import judge
 from ..llm.model import ModelClient
+from ..reference import gleif
 from ..reference.names import words
 from ..store.load import KIND
 
@@ -43,8 +54,10 @@ ROOT = Path(__file__).resolve().parent
 USES = 20                       # numbered uses per request, so every answer fits judge.MAX_OUTPUT
 QUOTES = 3                      # quotes shown per use
 QUOTE_CHARACTERS = 400
+PASSES = 2                      # passes every name gets; a use they disagree on gets one more
 COMPANY, PRODUCT = "company", "product"
 KINDS = (COMPANY, PRODUCT, "several", "unnamed", "not_a_business")
+UNDECIDED = "undecided"         # no two passes agree, until `settled`; not a kind the model may give
 QUESTION = judge.Question("name_entity", """You read names an extractor copied from SEC filings. Each name is listed with
 every filing that uses it, oldest first, and each numbered use gives the filer, the filing date and the quotes the name
 came from. For each use, say which single business the name itself means there, and give that business's full legal name
@@ -54,10 +67,14 @@ as it was on that filing date. With each answer, repeat the name the use is list
   the filing date, even if it was renamed or taken over later. A trade name, short form or the legal name joined to a
   trade name ("X Co., Ltd./Y") all mean the one business: give its legal name once. A subsidiary, division or joint
   venture the name means is that business, not its parent or its owners.
+  A name that names one business and counts only its affiliates with it ("X Group companies", "X and its affiliates")
+  is a company too: give the legal name of the group's parent. This holds only when the name itself names the business.
 - product: the name means a product, brand, platform or service. Give the legal name, on the filing date, of the business
   that made or sold it.
-- several: two or more firms counted together, or firms described by their type, place or market ("OEMs in China").
-- unnamed: one firm the filing does not name ("Customer A", "a large OEM").
+- several: the name itself counts two or more firms together, other than one named business and its affiliates ("X, its
+  affiliates and other suppliers"), or describes firms by their type, place or market ("OEMs in China"). A name of one
+  firm is not several because the quote lists it with others.
+- unnamed: one firm the name does not name ("Customer A", "a large OEM", "JV Partner").
 - not_a_business: a government body, court, country, person, standard, nonprofit, index or anything else that is not a
   business.
 
@@ -92,12 +109,14 @@ def asked_links(slots: Mapping[str, Mapping[str, Any]]) -> dict[str, list[tuple[
     return found
 
 
-def uses(slots: Mapping[str, Mapping[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+def uses(slots: Mapping[str, Mapping[str, Any]], only: Collection[str] | None = None) -> dict[str, list[dict[str, Any]]]:
     """By written name, each filing that uses it, oldest first: its filer, date, distinct quotes and the links it answers
-    for."""
+    for. With `only`, just those written names."""
     found: dict[str, dict[str, dict[str, Any]]] = {}
     for slot, links in asked_links(slots).items():
         for ordinal, link in links:
+            if only is not None and link["counterparty"] not in only:
+                continue
             use = found.setdefault(link["counterparty"], {}).setdefault(slot, {
                 "issuer": link["issuer"], "filed": link["filing_date"], "quotes": [], "owners": []})
             if link["quote"] not in use["quotes"]:
@@ -110,11 +129,11 @@ def uses(slots: Mapping[str, Mapping[str, Any]]) -> dict[str, list[dict[str, Any
 Part = tuple[str, list[dict[str, Any]]]
 
 
-def packed(slots: Mapping[str, Mapping[str, Any]], size: int = USES) -> list[list[Part]]:
+def packed(slots: Mapping[str, Mapping[str, Any]], size: int = USES, only: Collection[str] | None = None) -> list[list[Part]]:
     """The names and their uses each request holds. Names fill a request in turn; one with more uses than fit goes on in
     the next."""
     out: list[list[Part]] = [[]]
-    for name, found in uses(slots).items():
+    for name, found in uses(slots, only).items():
         for start in range(0, len(found), size):
             part = found[start:start + size]
             if sum(len(held) for _, held in out[-1]) + len(part) > size:
@@ -164,9 +183,10 @@ def parse(answer: Any, names: Sequence[str]) -> list[dict[str, str] | None]:
             for n in range(1, len(names) + 1)]
 
 
-def name(slots: Mapping[str, Mapping[str, Any]], client: ModelClient, model: str, cache: Path) -> dict[str, Any]:
-    """Every asked link's answer by slot and ordinal (a string, as JSON keys are), and the counts of requests made and of
-    links left without an answer. A request of several names that comes back with any use unanswered is asked again one
+def asked_once(slots: Mapping[str, Mapping[str, Any]], client: ModelClient, model: str, cache: Path,
+               only: Collection[str] | None = None) -> dict[str, Any]:
+    """One pass: every asked link's answer by slot and ordinal (a string, as JSON keys are), and the counts of requests
+    made and of links left without an answer. A request of several names that comes back with any use unanswered is asked again one
     name to a request, so one name the model stumbles on costs only its own answers; a request whose names have all been
     answered that way is not asked again whole."""
     by_link: dict[str, dict[str, dict[str, str]]] = {}
@@ -191,7 +211,7 @@ def name(slots: Mapping[str, Mapping[str, Any]], client: ModelClient, model: str
         return all(parse(judge.cached(QUESTION, model, work[0], cache), work[2]))
 
     whole, alone = [], []
-    for parts in packed(slots):
+    for parts in packed(slots, only=only):
         singles = [rendered([part]) for part in parts]
         if len(parts) > 1 and all(answered(single) for single in singles):
             alone += singles
@@ -213,15 +233,92 @@ def name(slots: Mapping[str, Mapping[str, Any]], client: ModelClient, model: str
     return {"entities": by_link, "requests": made, "missing": missing}
 
 
+def node_of(answer: Mapping[str, str]) -> tuple[str, ...]:
+    """The node key of the business an answer names; empty for one that names none, which makes no node."""
+    return words(answer["entity"]) if answer["entity"] else ()
+
+
+def voted(passes: Sequence[Mapping[str, Mapping[str, Mapping[str, str]]]], link: Owner) -> Mapping[str, str] | None:
+    """The first answer to `link` that another pass gives too, by the node it makes; None where no two passes agree."""
+    slot, ordinal = link[0], str(link[1])
+    given = [answers.get(slot, {}).get(ordinal) for answers in passes]
+    for index, answer in enumerate(given):
+        if answer is not None and any(other is not None and node_of(other) == node_of(answer) for other in given[index + 1:]):
+            return answer
+    return None
+
+
+def pass_cache(cache: Path, attempt: int) -> Path:
+    """The first pass keeps the cache a single pass always used; a later one has its own, as its text is the same."""
+    return cache if attempt == 1 else cache / f"pass-{attempt}"
+
+
+def name(slots: Mapping[str, Mapping[str, Any]], client: ModelClient, model: str, cache: Path) -> dict[str, Any]:
+    """Every asked link's voted answer by slot and ordinal, the requests made, the links no pass answered (`missing`)
+    and those answered with no two passes agreeing (`undecided`), with every answer their passes gave, in pass order."""
+    links = [(slot, ordinal) for slot, found in asked_links(slots).items() for ordinal, _ in found]
+    runs = [asked_once(slots, client, model, pass_cache(cache, attempt)) for attempt in range(1, PASSES + 1)]
+    disputed = {slots[slot]["links"][ordinal]["counterparty"] for slot, ordinal in links
+                if voted([run["entities"] for run in runs], (slot, ordinal)) is None}
+    if disputed:
+        runs.append(asked_once(slots, client, model, pass_cache(cache, PASSES + 1), only=disputed))
+    passes = [run["entities"] for run in runs]
+    by_link: dict[str, dict[str, dict[str, str]]] = {}
+    missing = undecided = 0
+    for slot, ordinal in links:
+        answer = voted(passes, (slot, ordinal))
+        if answer is not None:
+            by_link.setdefault(slot, {})[str(ordinal)] = dict(answer)
+        elif any(str(ordinal) in found.get(slot, {}) for found in passes):
+            given = [found[slot][str(ordinal)] for found in passes if str(ordinal) in found.get(slot, {})]
+            by_link.setdefault(slot, {})[str(ordinal)] = {"kind": UNDECIDED, "entity": "", "candidates": given}
+            undecided += 1
+        else:
+            missing += 1
+    return {"entities": by_link, "requests": sum(run["requests"] for run in runs), "missing": missing,
+            "undecided": undecided}
+
+
+def settled(entities: Mapping[str, Mapping[str, Mapping[str, Any]]], folder: Path = gleif.ROOT
+            ) -> tuple[dict[str, dict[str, dict[str, Any]]], dict[str, int], set[str]]:
+    """The answers with each undecided link settled: by GLEIF where two of the businesses its passes named match one LEI,
+    and by its first pass's answer otherwise. Also the counts settled each way, and the names with no GLEIF lookup saved,
+    whose links may settle by GLEIF once fetched."""
+    out: dict[str, dict[str, dict[str, Any]]] = {}
+    counts = {"gleif": 0, "first pass": 0}
+    unfetched: set[str] = set()
+    for slot, answers in entities.items():
+        for ordinal, answer in answers.items():
+            out.setdefault(slot, {})[ordinal] = dict(answer)
+            if answer["kind"] != UNDECIDED:
+                continue
+            found = [(candidate, gleif.match(candidate["entity"], gleif.saved(candidate["entity"], folder)))
+                     for candidate in answer["candidates"] if candidate["entity"]]
+            unfetched |= {candidate["entity"] for candidate, match in found if match["basis"] == gleif.NOT_FETCHED}
+            leis = Counter(match["lei"] for _, match in found if match["lei"])
+            agreed = [lei for lei, passes in leis.items() if passes > 1]
+            if agreed:
+                lei = agreed[0]
+                candidate = next(candidate for candidate, match in found if match["lei"] == lei)
+                out[slot][ordinal] = {**candidate, "lei": lei, "settled_by": "gleif", "candidates": answer["candidates"]}
+                counts["gleif"] += 1
+            else:
+                out[slot][ordinal] = {**answer["candidates"][0], "settled_by": "first pass",
+                                      "candidates": answer["candidates"]}
+                counts["first pass"] += 1
+    return out, counts, unfetched
+
+
 def spellings_split(slots: Mapping[str, Mapping[str, Any]], entities: Mapping[str, Mapping[str, Mapping[str, str]]]
                     ) -> dict[str, set[str]]:
     """The written names given more than one business across their filings, each with the businesses given. A rename
-    between filings is one cause, and a fair one; an answer that wavers is another."""
+    between filings is one cause, and a fair one; an answer that wavers is another. Spellings of one business that meet
+    on one node are not counted as two."""
     given: dict[str, set[str]] = {}
     for slot, answers in entities.items():
         for ordinal, answer in answers.items():
             given.setdefault(slots[slot]["links"][int(ordinal)]["counterparty"], set()).add(answer["entity"])
-    return {written: found for written, found in given.items() if len(found) > 1}
+    return {written: found for written, found in given.items() if len({words(entity) for entity in found}) > 1}
 
 
 def entities_path(links: Path, model: str) -> Path:
@@ -246,17 +343,24 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     client, model, _ = llm_arm.client_for(args.model)
     result = name(slots, client, model, llm_arm.CACHE / QUESTION.family)
+    result["entities"], undecided, unfetched = settled(result["entities"])
     kinds = Counter(answer["kind"] for links in result["entities"].values() for answer in links.values())
     out = entities_path(path, model)
     out.write_text(json.dumps({"prompt_version": QUESTION.version, "model": model, "code_tag": arm_tags.tag("name_entities"),
                                "links": path.name, "links_sha256": hashlib.sha256(raw).hexdigest(),
-                               "missing": result["missing"], "counts": dict(sorted(kinds.items())),
+                               "missing": result["missing"], "undecided": result["undecided"], "counts": dict(sorted(kinds.items())),
                                "entities": result["entities"]}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"{result['requests']} request(s). Kinds: {json.dumps(dict(sorted(kinds.items())))}")
     split = spellings_split(slots, result["entities"])
     if split:
         print(f"{len(split)} written name(s) got more than one business across filings, so their links meet on different "
               f"nodes, such as {', '.join(sorted(split)[:5])}.")
+    if result["undecided"]:
+        print(f"Undecided: {result['undecided']} link(s) got no answer two passes agree on. GLEIF settled "
+              f"{undecided['gleif']}, and {undecided['first pass']} took the first pass's answer.")
+    if unfetched:
+        print(f"GLEIF has no saved lookup for {len(unfetched)} name(s) undecided links were given. Fetch them with "
+              f"`python -m linkgraph.reference.gleif --entities {out} --fetch` and run again.")
     if result["missing"]:
         print(f"Partial: {result['missing']} link(s) got no answer and load under the name written. Run again to ask again.")
     print(f"Entities: {out}")
