@@ -198,7 +198,6 @@ function NodePanel({ viewer, node, tab, onTab, library }: {
     </section>;
   const links = <section className="note-body">
     {tab === "Summary" && <h2>Key relationships</h2>}
-    {tab === "Evidence" && <><h2>Filing evidence by relationship</h2><p>Select a relationship to read its filing quotes.</p></>}
     {connections.length ? connections.map(({ title, list, other }) => <section className="connection-group" key={title}>
       <h3>{title}<small>{list.length}</small></h3>
       <ul className="link-list">{(tab === "Summary" ? list.slice(0, 3) : list).map((edge) =>
@@ -385,10 +384,12 @@ export function Inspector({ viewer, library }: { viewer: Viewer; library: Compan
     setTab(next);
     if (next === "Evidence") setSize("expanded");
   };
+  // A company's links already lead to their quotes, so only a relationship has an Evidence tab.
+  const shownTabs: readonly Tab[] = active?.kind === "edge" ? tabs : tabs.filter((name) => name !== "Evidence");
   const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    const current = tabs.indexOf(tab);
-    const next = { ArrowLeft: tabs[(current + 3) % tabs.length], ArrowRight: tabs[(current + 1) % tabs.length],
-      Home: tabs[0], End: tabs[tabs.length - 1] }[event.key];
+    const current = shownTabs.indexOf(tab);
+    const next = { ArrowLeft: shownTabs[(current + shownTabs.length - 1) % shownTabs.length],
+      ArrowRight: shownTabs[(current + 1) % shownTabs.length], Home: shownTabs[0], End: shownTabs[shownTabs.length - 1] }[event.key];
     if (!next || event.altKey || event.metaKey || event.ctrlKey) return;
     event.preventDefault();
     event.stopPropagation();
@@ -461,7 +462,7 @@ export function Inspector({ viewer, library }: { viewer: Viewer; library: Compan
         </div>
       </header>
       {active && <div className="dock-tabs" role="tablist" aria-label="Selection details" onKeyDown={onTabKey}>
-        {tabs.map((name) => <button key={name} id={`dock-tab-${name}`} type="button" role="tab"
+        {shownTabs.map((name) => <button key={name} id={`dock-tab-${name}`} type="button" role="tab"
           tabIndex={tab === name ? 0 : -1} aria-selected={tab === name} aria-controls="dock-panel"
           onClick={() => changeTab(name)}><DockIcon name={name} />{name === "Connections" ? "Links" : name}</button>)}
       </div>}
