@@ -339,32 +339,33 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px soli
 .years-error { flex-basis: 100%; color: var(--ended); font-size: 11.5px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* Two range inputs share one track. Only their thumbs take the pointer, so either handle can be dragged; a press on the
-   bare track moves the nearer handle (Timeline.tsx). Thumbs are 16px, so a value's centre runs from 8px to the width less 8px. */
+/* Two range inputs share one track. Each thumb keeps a 16px hit area around its narrow ruler handle, so a value's centre
+   still runs from 8px to the width less 8px. A press on the bare track moves the nearer handle (Timeline.tsx). */
 .slider { --thumb: 16px; position: relative; height: 24px; margin: 4px 0 2px; cursor: pointer; }
-.slider::before { content: ""; position: absolute; left: calc(var(--thumb) / 2); right: calc(var(--thumb) / 2); top: 11px; height: 2px; border-radius: 2px; background: rgba(255,255,255,.12); }
-.slider-fill { position: absolute; top: 11px; height: 2px; border-radius: 2px; background: var(--primary); }
+.slider::before { content: ""; position: absolute; left: calc(var(--thumb) / 2); right: calc(var(--thumb) / 2); top: 11px; height: 2px; background: rgba(255,255,255,.16); }
+.slider-fill { position: absolute; top: 10px; height: 4px; background: var(--primary); }
 .slider.replaying .slider-fill { background: rgb(91 140 255 / 24%); }
-.slider-played { position: absolute; z-index: 1; top: 10px; height: 4px; border-radius: 3px; background: var(--ring); pointer-events: none; }
-.slider-playhead { position: absolute; z-index: 2; top: 5px; width: 12px; height: 12px; border: 2px solid var(--background); border-radius: 50%; background: var(--ring); box-shadow: 0 0 0 1px rgb(145 178 255 / 80%); transform: translateX(-50%); pointer-events: none; }
+.slider-played { position: absolute; z-index: 1; top: 10px; height: 4px; background: var(--ring); pointer-events: none; }
+.slider-playhead { position: absolute; z-index: 2; top: 3px; width: 4px; height: 18px; border: 1px solid var(--background); border-radius: 1px; background: var(--ring); box-shadow: 0 0 0 1px rgb(145 178 255 / 75%); transform: translateX(-50%); pointer-events: none; }
 .slider input { position: absolute; inset: 0; width: 100%; height: 24px; margin: 0; padding: 0; background: none; pointer-events: none; -webkit-appearance: none; appearance: none; }
 .slider input:focus-visible { outline: none; }
 .slider input.on-top { z-index: 1; }
 .slider input::-webkit-slider-runnable-track { height: 24px; background: transparent; border: 0; }
 .slider input::-moz-range-track { background: transparent; border: 0; }
 .slider input::-webkit-slider-thumb {
-  -webkit-appearance: none; pointer-events: auto; width: var(--thumb); height: var(--thumb); margin-top: 4px; border-radius: 50%;
-  background: var(--ring); border: 3px solid var(--background); box-shadow: 0 0 0 1px rgb(145 178 255 / 70%); cursor: grab;
+  -webkit-appearance: none; pointer-events: auto; width: var(--thumb); height: 18px; margin-top: 3px; border: 0; border-radius: 2px;
+  background: linear-gradient(to right, transparent 4px, var(--background) 4px 6px, var(--ring) 6px 10px, var(--background) 10px 12px, transparent 12px); cursor: grab;
 }
 .slider input::-moz-range-thumb {
-  pointer-events: auto; width: 10px; height: 10px; border-radius: 50%; background: var(--ring);
-  border: 3px solid var(--background); box-shadow: 0 0 0 1px rgb(145 178 255 / 70%); cursor: grab;
+  pointer-events: auto; width: var(--thumb); height: 18px; border: 0; border-radius: 2px;
+  background: linear-gradient(to right, transparent 4px, var(--background) 4px 6px, var(--ring) 6px 10px, var(--background) 10px 12px, transparent 12px); cursor: grab;
 }
 .slider input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--ring); }
 .slider input:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--ring); }
 .slider input:active::-webkit-slider-thumb { cursor: grabbing; }
 .ticks { position: relative; height: 14px; margin: 0 8px; color: var(--dim); font-size: 11px; }
-.ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.ticks span { position: absolute; padding-top: 4px; transform: translateX(-50%); white-space: nowrap; }
+.ticks span::before { content: ""; position: absolute; top: -2px; left: 50%; width: 1px; height: 5px; background: var(--dim); transform: translateX(-50%); opacity: .65; }
 
 .empty-state { position: absolute; z-index: 3; inset: 50% auto auto 50%; transform: translate(-50%, -50%); text-align: center; width: 300px; color: var(--muted-foreground); }
 .empty-state h2 { color: var(--foreground); font: 400 24px var(--heading-font); margin: 0 0 8px; }
@@ -423,7 +424,7 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px soli
   position: relative; z-index: 7; min-width: 0; background: var(--card); border-top: 1px solid var(--border);
 }
 .information-dock:not(.dock-collapsed) {
-  border: 1px solid color-mix(in oklch, var(--card) 65%, black); border-bottom: 0; border-radius: 12px 12px 0 0;
+  border: 1px solid #2e3643; border-bottom: 0; border-radius: 12px 12px 0 0;
 }
 .dock-detail { display: flex; flex-direction: column; height: var(--dock-drag-height, min(320px, 42dvh)); overflow: hidden; }
 .dock-expanded .dock-detail { height: var(--dock-drag-height, 52dvh); }
@@ -473,8 +474,6 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px soli
 .dock-actions a { text-decoration: none; }
 .company-overview .facts { gap: 3px 14px; }
 .company-explore-actions { margin-top: 7px; }
-.company-profile-source { margin: 3px 0; font-size: 11.5px; }
-.company-profile-source a { color: var(--ring); }
 .company-action-message { margin: 0; width: 100%; color: var(--muted-foreground); }
 .company-list-dialog { width: min(380px, calc(100vw - 32px)); }
 .company-list-dialog label { display: grid; gap: 4px; margin: 10px 0; font-size: 12px; }

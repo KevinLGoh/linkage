@@ -3,7 +3,7 @@
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="brand/kit/svg/linkage-horizontal-reversed.svg">
-    <img src="brand/kit/svg/linkage-horizontal-colour.svg" alt="linkage" width="280">
+    <img src="brand/kit/svg/linkage-horizontal-colour.svg" alt="linkage" width="320">
   </picture>
 </p>
 
@@ -12,7 +12,7 @@
 
 </div>
 
-**A point-in-time network of company relationships from SEC filings.**
+<p align="center"><strong>A network of company relationships from SEC filings.</strong></p>
 
 Linkage reads 10-K filings to find customers, suppliers, subsidiaries, competitors and partners. It stores each link with
 its source quote and the time the filing became public. When you query the graph for a past date, it only returns what had

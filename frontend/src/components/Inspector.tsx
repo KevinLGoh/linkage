@@ -169,7 +169,6 @@ function NodePanel({ viewer, node, tab, onTab, library }: {
   const office = filed?.office?.profile?.office;
   const exchanges = filed?.exchange?.profile?.listings;
   const listings = exchanges || reference?.listings;
-  const sources = new Set([filed?.office, filed?.exchange]);
 
   const overview = <section className="note-body company-overview">
       <h2>Company overview</h2>
@@ -187,13 +186,6 @@ function NodePanel({ viewer, node, tab, onTab, library }: {
         {latestUrl && <a className="ui-button ui-button-sm" href={latestUrl} target="_blank" rel="noopener noreferrer">Open linked SEC filing ↗</a>}
         <CompanyActions viewer={viewer} library={library} company={{ id: node.id, name: node.label }} />
       </div>
-      {[...sources].map(doc => {
-        const url = filingLink(doc?.url);
-        return doc && url ? <p className="company-profile-source" key={url}><a href={url} target="_blank" rel="noopener noreferrer">
-          Company details as filed {day(doc.published_at)} ↗</a></p> : null;
-      })}
-      {cik && reference && (!office || !exchanges || reference.industry) && <p className="company-profile-source">
-        <a href={`https://data.sec.gov/submissions/CIK${cik}.json`} target="_blank" rel="noopener noreferrer">Latest saved SEC reference ↗</a></p>}
       <p>{node.kind === "issuer" ? "This company’s annual reports are included in the graph."
         : "This company’s links come from other companies’ annual reports."}</p>
       <div className="dock-actions company-explore-actions">
