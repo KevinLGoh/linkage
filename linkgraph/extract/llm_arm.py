@@ -31,12 +31,17 @@ SYSTEM = """You read one passage from a company's SEC filing and record the busi
 filing company (the issuer) and other companies. Use only the passage. Never use what you know about these companies from
 elsewhere, and never add a company or relationship the passage does not state.
 
+A relationship has two parties: the issuer itself and another company. The issuer's directors, officers and employees are
+not the issuer, so a person's career, past jobs or board seats at another company state no relationship with that company.
+Nor does a company named only in the history of the issuer or of its people, unless the passage says how the issuer itself
+was tied to it, such as a former parent.
+
 For each relationship give:
 - counterparty: the other company's name exactly as the passage writes it, or "unnamed" if the passage gives no name
 - role: what the counterparty is to the issuer: customer (buys from the issuer), supplier (sells to the issuer), subsidiary,
   parent, competitor or partner
-- status: current, past (only an earlier period is described), terminated, proposed, negated (the passage says there is no
-  such relationship) or unclear
+- status: current, past (the issuer itself had it, but only in an earlier period), terminated, proposed, negated (the
+  passage says there is no such relationship) or unclear
 - exposure: the weight the passage gives, such as "12% revenue" or "35% receivables", "major" for qualitative importance,
   "named" for a name with no weight, or "" if nothing is said
 - quote: the shortest exact words from the passage that support it, copied character for character

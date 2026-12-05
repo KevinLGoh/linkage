@@ -134,6 +134,23 @@ class ExtractTest(unittest.TestCase):
         model_arm.extract(self.rows, Numbered(str), "fake-model", self.cache)
         self.assertEqual([c.counterparty for c in model_arm.answer(self.cache, "fake-model", self.rows[1])[0]], ["Apple Inc."])
 
+    def test_the_model_is_told_that_careers_and_histories_are_no_relationship(self):
+        # Officers' biographies sit inside Item 1, so the model reads them and must not take a past employer for a link.
+        sent = []
+
+        class Recording(FakeClient):
+            def turn(self, request, callbacks):
+                sent.append(" ".join(request.system.split()))
+                return super().turn(request, callbacks)
+        model_arm.extract(self.rows, Recording(apple), "fake-model", self.cache)
+        system = sent[0]
+        self.assertIn("A relationship has two parties: the issuer itself and another company.", system)
+        self.assertIn("a person's career, past jobs or board seats at another company state no relationship", system)
+        self.assertIn("a company named only in the history of the issuer or of its people", system)
+        self.assertIn("past (the issuer itself had it, but only in an earlier period)", system)
+        self.assertIn("You read several numbered passages", system)
+        self.assertIn("for all the passages together", system)
+
     def test_a_passage_repeated_in_another_filing_is_asked_once(self):
         client = FakeClient(apple)
         model_arm.extract(self.rows + self.rows, client, "fake-model", self.cache)
