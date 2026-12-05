@@ -10,10 +10,12 @@ semantics. Each pair's run of the business's own 10-Ks is read in filing order:
 - issuer stopped filing: the business filed nothing after the pair's last assertion, and its last 10-K is more than
   `STILL_FILING_WITHIN` before the newest one in the corpus (acquired, merged or delisted);
 - named under another spelling: a later 10-K asserts the same counterparty under a spelling that is another name node
-  (`same_firm` of the two), which entity resolution would merge;
-- silent: none of these. Silent pairs are split by whether the counterparty's name appears anywhere in the next 10-K's text,
-  which separates a link the rules may have missed (named, so read in some other sense or not read) from one the filing
-  is silent on (not named). Named ones are counted again if that 10-K states the same counterparty as a rival or partner.
+  (`same_firm` of the two), which entity resolution would merge. An `lei:` node is compared by the name nodes its
+  filings gave (`assertion_names`), since its id holds no name;
+- silent: none of these. Silent pairs are split by whether the counterparty's name appears anywhere in the next 10-K's text
+  (for an `lei:` node, any spelling its filings gave), which separates a link the rules may have missed (named, so read
+  in some other sense or not read) from one the filing is silent on (not named). Named ones are counted again if that
+  10-K states the same counterparty as a rival or partner.
 A gap is a 10-K between two assertions of a pair that does not assert it; the same name test is applied to each gap year."""
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from typing import Callable
 
 from ..reference.names import same_firm, words
 from ..store.master import STILL_FILING_WITHIN
+from ..store.temporal import has_table
 from .relations_sheet import business
 
 ROOT = Path(__file__).resolve().parent
@@ -60,14 +63,20 @@ def classify(db: sqlite3.Connection, text_of: Callable[[str], str]) -> Counter[s
         filings[business(slot.rsplit("_", 1)[0])].append(slot)
     asserted: dict[tuple[str, str, str], set[str]] = defaultdict(set)
     spellings: dict[tuple[str, str, str], Counter[str]] = defaultdict(Counter)
-    query = ("SELECT r.source, r.target, a.document_id, a.raw_counterparty, a.role FROM assertions a "
-             "JOIN relationships r ON r.id = a.relationship_id WHERE r.type = 'supplies_to' AND a.kind IN (?, ?) "
+    # The name nodes each pair's filings gave: the node itself, or for an `lei:` node, the names it joined.
+    called: dict[tuple[str, str, str], set[str]] = defaultdict(set)
+    dated = has_table(db, "assertion_names")
+    query = (f"SELECT r.source, r.target, a.document_id, a.raw_counterparty, a.role, {'n.name' if dated else 'NULL'} "
+             "FROM assertions a JOIN relationships r ON r.id = a.relationship_id "
+             f"{'LEFT JOIN assertion_names n ON n.assertion_id = a.id ' if dated else ''}"
+             "WHERE r.type = 'supplies_to' AND a.kind IN (?, ?) "
              "AND (a.source_status IS NULL OR a.source_status != 'past')")
-    for source, target, slot, raw, role in db.execute(query, POSITIVE):
+    for source, target, slot, raw, role, name in db.execute(query, POSITIVE):
         issuer = business(slot.rsplit("_", 1)[0])
         pair = (issuer, target if source == f"business:{issuer}" else source, role)
         asserted[pair].add(slot)
         spellings[pair][raw] += 1
+        called[pair].add(name or pair[1])
     # Rivals and partners always run from the issuer stating them.
     prose = {(business(slot.rsplit("_", 1)[0]), target, slot) for target, slot in db.execute(
         "SELECT r.target, a.document_id FROM assertions a JOIN relationships r ON r.id = a.relationship_id "
@@ -75,8 +84,10 @@ def classify(db: sqlite3.Connection, text_of: Callable[[str], str]) -> Counter[s
         "AND (a.source_status IS NULL OR a.source_status != 'past')", POSITIVE)}
 
     def named(pair: tuple[str, str, str], slot: str) -> bool:
-        name = " ".join(words(spellings[pair].most_common(1)[0][0]))
-        return bool(name) and f" {name} " in text_of(slot)
+        # A joined firm went by several names, and a later filing may use any of them.
+        raws = list(spellings[pair]) if pair[1].startswith("lei:") else [spellings[pair].most_common(1)[0][0]]
+        text = text_of(slot)
+        return any(name and f" {name} " in text for name in (" ".join(words(raw)) for raw in raws))
 
     counts: Counter[str] = Counter()
     for pair, slots in sorted(asserted.items()):
@@ -95,7 +106,8 @@ def classify(db: sqlite3.Connection, text_of: Callable[[str], str]) -> Counter[s
             counts["issuer stopped filing" if stopped else "in the latest 10-K"] += 1
             continue
         respelled = any(other[0] == issuer and other[2] == role and other[1] != node and asserted[other] & later
-                        and same_firm(_spoken(node), _spoken(other[1])) for other in asserted)
+                        and any(same_firm(_spoken(a), _spoken(b)) for a in called[pair] for b in called[other])
+                        for other in asserted)
         if respelled:
             counts["named under another spelling"] += 1
             continue

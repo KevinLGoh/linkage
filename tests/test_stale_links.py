@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from linkgraph.annotation.stale_links import classify
 from linkgraph.store import Store
 from linkgraph.store.load import load
+from linkgraph.store.temporal import Provenance
 
 
 def link(slot: str, counterparty: str, role: str = "customer", status: str = "current") -> dict:
@@ -49,6 +50,36 @@ class ClassifyTest(unittest.TestCase):
 
     def test_past_claims_are_not_sightings(self):
         self.assertEqual(self.counts["pairs"], 6)
+
+
+class LeiNodeTest(unittest.TestCase):
+    def test_an_lei_node_is_compared_by_the_names_its_filings_gave(self):
+        store = Store()
+        for year in (2014, 2015):
+            moment = datetime(year, 2, 20, 21, 30, tzinfo=timezone.utc)
+            store.document(f"nvidia_{year}", moment, moment, moment, False)
+        for slot, node, raw, name in (("nvidia_2014", "lei:L", "Old Flex", "name:old-flex"),
+                                      ("nvidia_2015", "name:old-flex-ltd", "Old Flex Ltd", None)):
+            assertion = store.assert_(store.relationship("business:nvidia", node, "supplies_to"), slot, "asserts", "q",
+                                      provenance=Provenance(role="customer", source_status="current", raw_counterparty=raw))
+            if name:
+                store.record_name(assertion, name)
+        counts = classify(store.db, lambda slot: " ")
+        self.assertEqual(counts["named under another spelling"], 1)     # the LEI node's 2014 name, respelled in 2015
+        self.assertEqual(counts["silent"], 0)
+
+    def test_an_lei_node_is_looked_up_in_the_next_10k_under_any_of_its_names(self):
+        store = Store()
+        for year in (2014, 2015, 2016, 2017):
+            moment = datetime(year, 2, 20, 21, 30, tzinfo=timezone.utc)
+            store.document(f"nvidia_{year}", moment, moment, moment, False)
+        for slot, raw, name in (("nvidia_2014", "Cree", "name:cree"), ("nvidia_2015", "Cree", "name:cree"),
+                                ("nvidia_2016", "Wolfspeed", "name:wolfspeed")):
+            assertion = store.assert_(store.relationship("business:nvidia", "lei:L", "supplies_to"), slot, "asserts", "q",
+                                      provenance=Provenance(role="customer", source_status="current", raw_counterparty=raw))
+            store.record_name(assertion, name)
+        counts = classify(store.db, lambda slot: " wolfspeed " if slot == "nvidia_2017" else " ")
+        self.assertEqual(counts["silent, named in the next 10-K"], 1)    # under its later name, not its commoner one
 
 
 if __name__ == "__main__":

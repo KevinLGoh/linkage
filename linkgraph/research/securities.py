@@ -28,7 +28,9 @@ join the price source's security ids to these CIKs, by date. Today's ticker is n
   candidate, so a name unique among today's registrants may have been ambiguous at the time.
 - The owner's verdicts (`labels/resolution_dev.csv`) are not used unless asked. The master reads the sheet into its
   counterparty entities, which the map leaves out; its anchor CIK intervals do not depend on it. `drop_judged_wrong`
-  removes only a mapping the owner judged wrong, for that node and CIK on every date.
+  removes only a mapping the owner judged wrong, for that node and CIK on every date. An `lei:` node's mention whose
+  dated name the owner judged wrong for its CIK abstains instead, so the verdict holds from that mention on and never
+  changes an earlier date.
 
 Registrant breadth, which the command measures, counts registrants with a linked neighbour. It is not tradable breadth:
 there is no price data, a registrant may be delisted, foreign or over the counter, and no price or size filter is
@@ -75,16 +77,18 @@ def _within(on: str, start: str | None, end: str | None) -> bool:
 
 @dataclass(frozen=True)
 class Mention:
-    """A document naming a node, and the CIK the resolver gives the name on its filing date; None when it abstains."""
+    """A document naming a node, and the CIK the resolver gives the name on its filing date; None when it abstains.
+    `name` is the name node the filing gave, when it differs from the node."""
     available_at: datetime
     filed: str                      # ISO date
     cik: str | None
+    name: str | None = None
 
 
 class RegistrantMap:
     """A SecurityMap to registrant CIKs. `business` holds each business key's (CIK, valid_from, valid_to) intervals;
     `mentions` each name node's mentions; `lives` each usable CIK's filing life, and a CIK without one is never an
-    identity; `wrong` the (node, CIK) pairs to refuse."""
+    identity; `wrong` the (name node, CIK) pairs to refuse, which an `lei:` node's mentions meet by their names."""
 
     def __init__(self, business: Mapping[str, Sequence[tuple[str, str | None, str | None]]],
                  mentions: Mapping[str, Iterable[Mention]], lives: Mapping[str, tuple[str | None, str | None]],
@@ -99,7 +103,8 @@ class RegistrantMap:
             times, agreed, current = [], [], None
             for mention in sorted(found, key=lambda m: m.available_at):
                 life = self.lives.get(mention.cik or "")
-                if (mention.cik is None or (life is not None and not _within(mention.filed, *life))
+                judged = node.startswith("lei:") and (mention.name, mention.cik) in self.wrong
+                if (mention.cik is None or judged or (life is not None and not _within(mention.filed, *life))
                         or (current is not None and mention.cik != current)):
                     current = CONFLICT
                 elif current is None:
@@ -216,7 +221,8 @@ def resolved_mentions(nodes: Mapping[str, Sequence[tuple[datetime, str, str]]]) 
                                                                  "first_filing": day} for name in sorted(named)}
         for row in resolve_semis.resolve(found, names, past, frozenset()):
             cik[row["mention"], day] = row["cik"] or None
-    return {node: [Mention(available, filed, cik.get((name, filed))) for available, filed, name in seen]
+    return {node: [Mention(available, filed, cik.get((name, filed)), name if name != node else None)
+                   for available, filed, name in seen]
             for node, seen in nodes.items()}
 
 

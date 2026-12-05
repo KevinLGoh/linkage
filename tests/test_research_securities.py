@@ -118,6 +118,18 @@ class MapRules(unittest.TestCase):
         self.assertIsNone(refused.security_of("name:esg", day))
         self.assertEqual(refused.security_of("name:esg-holdings", day), "cik:0000000007")
 
+    def test_a_verdict_on_a_name_holds_for_the_lei_node_from_the_mention_under_that_name(self):
+        def under(day: str, name: str) -> Mention:
+            return Mention(at(day), day, "0000000007", name)
+
+        mentions = {"lei:L": [under("2014-03-01", "name:old-hp"), under("2018-03-01", "name:hp")],
+                    "lei:M": [under("2014-03-01", "name:other")], "name:hp": [said("2014-03-01", "0000000007")]}
+        found = RegistrantMap({}, mentions, {"0000000007": (None, None)}, {("name:hp", "0000000007")})
+        self.assertEqual(found.security_of("lei:L", date(2016, 1, 31)), "cik:0000000007")    # before any "hp" filing
+        self.assertIsNone(found.security_of("lei:L", date(2019, 1, 31)))
+        self.assertEqual(found.security_of("lei:M", date(2019, 1, 31)), "cik:0000000007")
+        self.assertIsNone(found.security_of("name:hp", date(2016, 1, 31)))
+
     def test_month_ends_are_calendar_month_ends(self):
         days = securities.month_ends()
         self.assertEqual((len(days), days[0], days[1], days[-1]), (144, date(2014, 1, 31), date(2014, 2, 28),
@@ -253,6 +265,8 @@ class Graph(unittest.TestCase):
         _, found = self.built()
         self.assertEqual([found.security_of("lei:L", day) for day in (date(2015, 6, 30), date(2020, 6, 30))],
                          ["cik:0000000007"] * 2)
+        self.assertEqual([m.name for m in securities.resolved_mentions(securities.name_nodes(self.store))["lei:L"]],
+                         ["name:old-acme", "name:acme"])
 
     def test_judged_wrong_reads_only_the_wrong_rows(self):
         sheet = self.root / "sheet.csv"
