@@ -25,6 +25,7 @@ ENTRIES = {
     "verify": ("extract/verify.py",),
     "verify_rules": ("extract/verify.py", "annotation/score_relations.py"),
     "verify_corpus": ("extract/verify.py", "annotation/verify_corpus.py"),
+    "name_entities": ("annotation/name_entities.py",),
 }
 TAG = re.compile(r"code-[0-9a-f]{12}")
 

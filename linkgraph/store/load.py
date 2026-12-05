@@ -1,13 +1,14 @@
 """Load the semiconductor corpus links (semis_links.json) into the point-in-time store.
 
-    python -m linkgraph.store.load [--db PATH] [--links FILE] [--manifest FILE] [--replace] [--verdicts FILE ...]
+    python -m linkgraph.store.load [--db PATH] [--links FILE] [--manifest FILE] [--replace] [--verdicts FILE ...] [--entities FILE]
 
 One document per 10-K slot, one relationship per (source, target, type) and one assertion per extracted link, so a link
 repeated across filings or within one filing adds evidence, not edges. Until entity resolution exists, a corpus business is
 `business:<key>` and any other counterparty is `name:<normalised words>` (`reference.names`). Offline: it reads the two JSON
 files, the pinned ISO 20275 legal forms (`reference.legal_forms`) and whatever submission histories `resolve_semis --fetch`
 has saved. With `--verdicts`, each link's semantic check outcome from a
-verify_corpus run is stored beside its assertion, so rebuilding the graph never loses them."""
+verify_corpus run is stored beside its assertion, so rebuilding the graph never loses them. With `--entities`, each
+counterparty is named by the business a name_entities run gives for it."""
 
 from __future__ import annotations
 
@@ -312,11 +313,23 @@ def read_verdicts(path: Path, links_sha256: str) -> dict[str, Any]:
     return {**verdicts, "sha256": hashlib.sha256(raw).hexdigest()}
 
 
+def read_entities(path: Path, links_sha256: str) -> dict[str, dict[str, dict[str, str]]]:
+    """A name_entities run's answers over exactly these links, by slot and then ordinal.
+
+    Raises:
+        SystemExit: the run named the entities of another links file."""
+    run = json.loads(path.read_text(encoding="utf-8"))
+    if run.get("links_sha256") != links_sha256:
+        raise SystemExit(f"{path} named the entities of another links file ({run.get('links')}); run name_entities on these links")
+    return run["entities"]
+
+
 def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, str], ingested_at: datetime,
          submissions: Mapping[str, Mapping[str, Any]] | None = None, *, links_sha256: str | None = None,
          verdicts: Sequence[Mapping[str, Any]] = (),
          definitions: Callable[[str], dict[tuple[str, ...], set[str]]] | None = None,
-         filed_elsewhere: Mapping[str, Iterable[str]] | None = None) -> Counter[str]:
+         filed_elsewhere: Mapping[str, Iterable[str]] | None = None,
+         entities: Mapping[str, Mapping[str, Mapping[str, str]]] | None = None) -> Counter[str]:
     """Write one document per slot and one assertion per loadable link; returns counts of what was written and skipped.
     `slots` has the shape of semis_links.json, `acceptance` maps each slot to EDGAR's acceptanceDateTime (UTC), and
     `submissions` holds saved EDGAR submission histories by 10-digit CIK, for dated former names. Each assertion's ordinal
@@ -329,7 +342,9 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
     form its own filing does not define takes the long form every earlier filing gives it, where those filed by then
     all name one firm (`defined_before`). A long form whose defined short form begins it takes the short form, so "ASML
     Holding N.V." and "ASML" are one node too. A counterparty written with no capital letter is a description ("third-party
-    foundries"), not a name, and makes no node. The name as written stays in the assertion."""
+    foundries"), not a name, and makes no node. With `entities`, a name_entities run's answers by slot and ordinal
+    (`read_entities`), a link it answered for is named by the business it gives instead, so every spelling of one firm is
+    one node; one it found no single business behind makes no node. The name as written stays in the assertion."""
     resolver = Resolver(issuer_names(slots, acceptance, submissions, filed_elsewhere))
     earlier = defined_before(slots, acceptance, definitions) if definitions is not None else None
     verdicts = [{**run, "name_kinds": name_kinds(slots, run)} for run in verdicts]
@@ -337,6 +352,13 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
     counts: Counter[str] = Counter()
     outcomes: list[CheckOutcome] = []
     unnamed: list[Unnamed] = []
+
+    def reported(link: Mapping[str, Any], slot: str, ordinal: int, parent: str) -> list[Unnamed]:
+        """The unnamed firm a link that makes no node still reports, for each check run that finds one (`reported_unnamed`)."""
+        return [Unnamed(slot, f"business:{parent}", link["role"], link["counterparty"], link["source"], link["quote"],
+                        link.get("exposure") or None, run["model"], run["prompt_version"])
+                for run in verdicts if reported_unnamed(link, run["verdicts"].get(slot, {}).get(str(ordinal)))]
+
     for slot in sorted(slots):
         published = datetime.fromisoformat(acceptance[slot].replace("Z", "+00:00"))
         available = {link["available_at"] for link in slots[slot]["links"]}
@@ -367,11 +389,17 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
                                                link["quote"], link.get("exposure") or None, run["model"], run["prompt_version"]))
                 counts["skipped as named by no one"] += 1
                 continue
-            named = short_forms.before_aside(link["counterparty"])
-            if link["role"] != "subsidiary" and short_forms.described(named):
+            answer = (entities or {}).get(slot, {}).get(str(ordinal)) if link["role"] != "subsidiary" else None
+            if answer is not None and not answer["entity"]:
+                counts[f"skipped as {answer['kind']}"] += 1
+                unnamed.extend(reported(link, slot, ordinal, parent))
+                continue
+            named = answer["entity"] if answer is not None else short_forms.before_aside(link["counterparty"])
+            counts["named by its entity"] += answer is not None
+            if answer is None and link["role"] != "subsidiary" and short_forms.described(named):
                 counts["skipped as described, not named"] += 1
                 continue
-            if definitions is not None and earlier is not None and link["role"] != "subsidiary":
+            if answer is None and definitions is not None and earlier is not None and link["role"] != "subsidiary":
                 written = named
                 named = short_forms.expanded(named, definitions(slot))
                 if named == written:
@@ -484,6 +512,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ingested-at", type=datetime.fromisoformat, help="ISO time with zone; default: now")
     parser.add_argument("--verdicts", type=Path, nargs="+", default=[],
                         help="complete verify_corpus runs on these links, each stored as semantic check outcomes")
+    parser.add_argument("--entities", type=Path,
+                        help="a name_entities run on these links: each counterparty is named by the business it gives")
     args = parser.parse_args(argv)
     if args.db.exists() and not args.replace:
         print(f"{args.db} exists; documents are written once, so pass --replace to rebuild it", file=sys.stderr)
@@ -496,6 +526,7 @@ def main(argv: list[str] | None = None) -> int:
                    for path in sorted((ANNOTATION / SUBMISSIONS).glob("CIK*.json"))}
     links_sha256 = hashlib.sha256(raw).hexdigest()
     verdicts = [read_verdicts(path, links_sha256) for path in args.verdicts]
+    entities = read_entities(args.entities, links_sha256) if args.entities else None
     # The new graph is built beside the old one and takes its place only once complete, so a bad input never costs the
     # graph that was there.
     args.db.parent.mkdir(parents=True, exist_ok=True)
@@ -505,7 +536,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         counts = load(store, slots, acceptance, args.ingested_at or datetime.now(timezone.utc).replace(microsecond=0),
                       submissions, links_sha256=links_sha256, verdicts=verdicts,
-                      definitions=filing_definitions(manifest, args.manifest.parent), filed_elsewhere=pinned_filings())
+                      definitions=filing_definitions(manifest, args.manifest.parent), filed_elsewhere=pinned_filings(),
+                      entities=entities)
     except BaseException:
         store.db.close()
         building.unlink(missing_ok=True)

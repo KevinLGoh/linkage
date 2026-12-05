@@ -14,7 +14,7 @@ from linkgraph.annotation import runbook
 from linkgraph.annotation.fetch_semis import survey_name
 from linkgraph.annotation.runbook import (COMPARE, CORPUS, EX21_JUDGE, EXPORT, FETCH, HYBRID, LEGAL_FORMS, LLM_ARM, LOAD,
                                           MODEL_ARM, PATTERNS, PLACES, RESOLVE, RESOLVE_JUDGE, LATE_START, RESOLUTION, RUNS,
-                                          SUCCESSIONS, SURVEY, VERIFY, VERIFY_CORPUS, XBRL_MEMBERS, run_count, cutoffs,
+                                          SUCCESSIONS, SURVEY, VERIFY, VERIFY_CORPUS, XBRL_MEMBERS, NAME_ENTITIES, run_count, cutoffs,
                                           filing_years, partial_warnings, survey_problems)
 
 AGENT = {"SEC_USER_AGENT": "Test Runner test@example.com"}
@@ -26,7 +26,7 @@ VIEWS = [EXPORT] * 3
 SEC = [FETCH] * 5 + [LEGAL_FORMS, PLACES, XBRL_MEMBERS, PATTERNS] + [CORPUS] * 2 + GRAPH
 RESOLVE_STAGE = [RESOLVE, SUCCESSIONS, RESOLVE] + GRAPH
 ARMS = [HYBRID, LLM_ARM, VERIFY] * 3 + [COMPARE]
-CHAIN = [XBRL_MEMBERS, EX21_JUDGE, SUCCESSIONS, MODEL_ARM] + [CORPUS] * 3 + [RESOLVE_JUDGE, RESOLVE, VERIFY_CORPUS] + GRAPH + VIEWS
+CHAIN = [XBRL_MEMBERS, EX21_JUDGE, SUCCESSIONS, MODEL_ARM] + [CORPUS] * 3 + [RESOLVE_JUDGE, RESOLVE, VERIFY_CORPUS, NAME_ENTITIES] + GRAPH + VIEWS
 ORDER = SEC + RESOLVE_STAGE + ARMS + CHAIN
 DRY_ORDER = SEC + VIEWS + RESOLVE_STAGE + VIEWS + ARMS + CHAIN
 
@@ -48,6 +48,11 @@ class FakeRunner:
         links = self.root / runbook.ANNOTATION / runbook.ALL_LINKS
         self.write(links.with_name(f"{links.stem}.verdicts.{name}.json"), json.dumps(
             {"links_sha256": hashlib.sha256(links.read_bytes()).hexdigest(), "complete": True}))
+
+    def write_entities(self, name="m", version=None):
+        links = self.root / runbook.ANNOTATION / runbook.ALL_LINKS
+        return self.write(links.with_name(f"{links.stem}.entities.{name}.{version or runbook.NAMING.version}.json"),
+                          json.dumps({"links_sha256": hashlib.sha256(links.read_bytes()).hexdigest(), "entities": {}}))
 
     def write(self, path, text="x"):
         path = self.root / path
@@ -76,6 +81,8 @@ class FakeRunner:
             self.write(runbook.ANNOTATION / (flag(args, "--links") if "--links" in args else runbook.LINKS))
         elif module == VERIFY_CORPUS:
             self.write_verdicts()
+        elif module == NAME_ENTITIES:
+            self.write_entities()
         elif module == LOAD:
             self.write(flag(args, "--db"))
         elif module in (EXPORT, COMPARE):
@@ -120,9 +127,9 @@ class RunbookTest(unittest.TestCase):
         self.assertEqual([c[2] for c in commands], DRY_ORDER)
         self.assertEqual(commands[0][3:], ["--survey", "--set", "prototype"])
         self.assertEqual(commands[DRY_ORDER.index(XBRL_MEMBERS)][3:], ["--fetch"])
-        for paid in (XBRL_MEMBERS, EX21_JUDGE, MODEL_ARM, RESOLVE_JUDGE, VERIFY_CORPUS):
+        for paid in (XBRL_MEMBERS, EX21_JUDGE, MODEL_ARM, RESOLVE_JUDGE, VERIFY_CORPUS, NAME_ENTITIES):
             self.assertEqual(commands[len(DRY_ORDER) - 1 - DRY_ORDER[::-1].index(paid)][-2:], MODEL)
-        self.assertIn("up to 15 model runs", out)
+        self.assertIn("up to 16 model runs", out)
         self.assertFalse(any(self.root.iterdir()))
 
     def write_anchors(self, name="cars.json"):
@@ -394,7 +401,7 @@ class RunbookTest(unittest.TestCase):
         self.assertEqual(fake.modules(), [HYBRID, LLM_ARM, VERIFY] * 5 + [COMPARE])
         self.assertEqual([Path(args[0]).stem for module, args in fake.calls if module == HYBRID],
                          ["relations_dev", "relations_holdout", "relations_fresh", "relations_eval", "relations_recall"])
-        self.assertIn("up to 21 model runs", out)
+        self.assertIn("up to 22 model runs", out)
         self.assertIn("python -m linkgraph.annotation.score_recall", out)
 
         (self.root / runbook.EVAL_SHEETS[1]).unlink()
@@ -402,7 +409,7 @@ class RunbookTest(unittest.TestCase):
         code, out = self.run_book(["models", *MODEL, "--dry-run"], fake)
         commands = [line[2:].split() for line in out.splitlines() if line.startswith("$ ")]
         self.assertEqual([c[2] for c in commands], [HYBRID, LLM_ARM, VERIFY] * 4 + [COMPARE] + CHAIN)
-        self.assertIn("up to 18 model runs", out)
+        self.assertIn("up to 19 model runs", out)
         self.assertNotIn("score_recall", out)
 
     def test_partial_model_runs_are_warned_about(self):
@@ -474,13 +481,28 @@ class RunbookTest(unittest.TestCase):
         self.assertIn("warning: model_arm: 2 without a usable answer", out)
         self.assertIn("Some model runs were partial", out)
 
+    def test_the_graph_loads_the_one_naming_run_of_the_current_prompt_on_these_links(self):
+        fake = FakeRunner(self.root)
+        self.assertEqual(self.run_book(["sec"], fake)[0], 0)
+        stale = fake.write_entities("m", "name_entity-000000000000")
+        code, out = self.run_book(["models", *MODEL], fake)
+        self.assertEqual(code, 0, out)
+        loads = [args for module, args in fake.calls if module == LOAD]
+        self.assertEqual(Path(flag(loads[-1], "--entities")).name, fake.write_entities().name)
+        self.assertNotIn(str(stale.relative_to(self.root)), loads[-1])
+
+        fake.write_entities("other")
+        fake.calls.clear()
+        runbook.Runbook(root=self.root, runner=fake).build_graph()
+        self.assertNotIn("--entities", [args for module, args in fake.calls if module == LOAD][-1])
+
     def test_partial_warnings_read_each_runs_phrasing(self):
         self.assertEqual(partial_warnings("7 request(s), 3 without a usable answer."),
                          ["3 without a usable answer"])
         self.assertEqual(partial_warnings("0 passage(s) without a usable reply"), [])
 
     def test_the_run_count_is_three_arms_a_sheet_and_the_chain(self):
-        self.assertEqual((run_count(3), run_count(5)), (15, 21))
+        self.assertEqual((run_count(3), run_count(5)), (16, 22))
 
 
 if __name__ == "__main__":

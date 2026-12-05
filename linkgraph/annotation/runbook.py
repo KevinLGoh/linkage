@@ -17,13 +17,15 @@ corpus_links from its partial file, the model runs from their caches, and the st
 The models stage runs the three arms on three sheets and compares them, then the production chain over the fetched
 corpus: the XBRL member and EX-21 judgements, the ambiguous successions, model_arm's reading of every routed passage,
 corpus_links again to read those answers, the resolver's judgements and its sheet, the semantic check on the all-years
-links (verify_corpus), and the graph: fifteen model runs, nine of the arms and six in the chain. The successions question
+links (verify_corpus), the business each counterparty names (name_entities), and the graph: sixteen model runs, nine of
+the arms and seven in the chain. The successions question
 fetches filings, so it is asked only with SEC_USER_AGENT. Once eval_sheets' relations_eval.csv and
-relations_recall.csv are in labels/, the arms run on them too, so up to twenty-one model runs; the recall sheet holds whole
+relations_recall.csv are in labels/, the arms run on them too, so up to twenty-two model runs; the recall sheet holds whole
 filings, some 4,500 rows in its dry run.
 
 The all-years graph goes to graph/semis_all.sqlite and graph/semis_all_<cutoff>_semantic.gexf, beside the sampled corpus's graph.
-Every build loads each complete verify_corpus run of the links as they are. The view leaves out the links that run
+Every build loads each complete verify_corpus run of the links as they are, and the name_entities run of the current
+prompt on them, so each counterparty is named by its business. The view leaves out the links that run
 denies, so it is written only with exactly one run; without one, the build warns and leaves any earlier view as it is."""
 
 from __future__ import annotations
@@ -44,6 +46,7 @@ from ..core.env import PROJECT_ROOT
 from ..core.errors import LinkgraphError
 from ..core.files import read_sheet
 from ..llm.model import ModelConfigError, resolve
+from .name_entities import QUESTION as NAMING
 from .fetch_semis import ALL_MANIFEST_NAME, PROTOTYPE_SURVEY_NAME, STUDY_START, all_years, load_anchors, survey_name
 
 ANNOTATION = Path("linkgraph/annotation")
@@ -84,9 +87,10 @@ EX21_JUDGE = "linkgraph.extract.ex21_judge"
 SUCCESSIONS = "linkgraph.annotation.successions"
 MODEL_ARM = "linkgraph.extract.model_arm"
 RESOLVE_JUDGE = "linkgraph.annotation.resolve_judge"
+NAME_ENTITIES = "linkgraph.annotation.name_entities"
 # The model runs of the production chain: XBRL members, EX-21, successions, model_arm, the
-# resolver and verify_corpus.
-CHAIN_RUNS = 6
+# resolver, verify_corpus and name_entities.
+CHAIN_RUNS = 7
 
 # A registrant whose first 10-K came more than seven years into the study period is either young or a newer registrant
 # that took over the ticker; either way the owner looks before fetching it.
@@ -333,10 +337,27 @@ class Runbook:
                 found.append(path.relative_to(self.root))
         return found
 
+    def entities(self) -> list[Path]:
+        """The name_entities runs of the current prompt on the links file as it is now, found by name and checked by
+        content, so the graph never takes names given to other links or under an older prompt."""
+        links = self.root / ANNOTATION / ALL_LINKS
+        if not links.exists():
+            return []
+        digest = hashlib.sha256(links.read_bytes()).hexdigest()
+        found = []
+        for path in sorted(links.parent.glob(f"{links.stem}.entities.*.{NAMING.version}.json")):
+            if json.loads(path.read_text(encoding="utf-8")).get("links_sha256") == digest:
+                found.append(path.relative_to(self.root))
+        return found
+
     def build_graph(self) -> None:
-        verdicts = self.verdicts()
+        verdicts, entities = self.verdicts(), self.entities()
+        if len(entities) > 1:
+            self.warnings.append(f"graph: {len(entities)} name_entities runs on {ALL_LINKS}, one per model, so none was "
+                                 "loaded; remove all but the one to use")
         self.command(LOAD, "--db", DB, "--links", ANNOTATION / ALL_LINKS, "--manifest", ANNOTATION / ALL_MANIFEST_NAME,
-                     "--replace", *(["--verdicts", *verdicts] if verdicts else []), outputs=(DB,))
+                     "--replace", *(["--verdicts", *verdicts] if verdicts else []),
+                     *(["--entities", entities[0]] if len(entities) == 1 else []), outputs=(DB,))
         # A dry run prints the whole chain, and by its last build verify_corpus has judged the links.
         if len(verdicts) == 1 or self.dry_run:
             for cutoff in cutoffs(*filing_years(self.root / ANNOTATION / ALL_MANIFEST_NAME)):
@@ -370,7 +391,8 @@ class Runbook:
         self.next_steps.append(f"Read {REPORT}: the plain LLM arm is the only unbiased one on the used holdout.")
         if EVAL_SHEETS[1] in sheets:
             self.next_steps.append(f"Once {EVAL_SHEETS[1]} is labelled, its recall by filing: python -m {SCORE_RECALL}")
-        paid = ("hybrid", "llm_arm", "verify", "xbrl_members:", "ex21_judge:", "successions:", "model_arm:", "resolve_judge:")
+        paid = ("hybrid", "llm_arm", "verify", "xbrl_members:", "ex21_judge:", "successions:", "model_arm:", "resolve_judge:",
+                "name_entities:")
         if any(w.startswith(paid) for w in self.warnings):
             self.next_steps.append("Some model runs were partial: run models again. Answers already given "
                                    "are cached.")
@@ -395,6 +417,7 @@ class Runbook:
         self.paid_run(VERIFY_CORPUS, "--links", ALL_LINKS, *self.asked,
                       hint=f"if it says the links file saved no passages, extract them again with `python -m "
                            f"{CORPUS} --manifest {ALL_MANIFEST_NAME} --links {ALL_LINKS}` and run models again")
+        self.paid_run(NAME_ENTITIES, "--links", ALL_LINKS, *self.asked)
         self.build_graph()
 
     def ask_successions(self) -> None:
