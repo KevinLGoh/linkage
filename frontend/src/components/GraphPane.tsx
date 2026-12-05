@@ -15,17 +15,21 @@ export function GraphCanvas({ viewer }: { viewer: Viewer }) {
   useEffect(() => {
     const shell = canvas.current!.parentElement!;
     const topbar = shell.querySelector(".topbar");
+    const dock = shell.parentElement?.querySelector<HTMLElement>(".information-dock");
     const measure = () => {
       const height = shell.clientHeight;
       const headerHeight = topbar?.getBoundingClientRect().height ?? 64;
       shell.style.setProperty("--graph-header-height", `${headerHeight}px`);
       const top = Math.max(height >= 280 ? 126 : 0, headerHeight + 18);
-      viewer.setInsets(Math.max(0, Math.min(top, height - 48)), 16);
+      const fixedDock = dock && getComputedStyle(dock).position === "fixed" && !dock.classList.contains("dock-collapsed");
+      const bottom = fixedDock ? dock.getBoundingClientRect().height + 12 : 16;
+      viewer.setInsets(Math.max(0, Math.min(top, height - 48)), Math.max(16, Math.min(bottom, height - 48)));
     };
     measure();
     const insets = new ResizeObserver(measure);
     insets.observe(shell);
     if (topbar) insets.observe(topbar);
+    if (dock) insets.observe(dock);
     let hoverTimer = 0;
     const engine = new GraphEngine(canvas.current!, viewer.ui, {
       hover: (item) => {
@@ -114,14 +118,15 @@ export function Legend({ viewer }: { viewer: Viewer }) {
         </section>
         <section className="legend-section">
           <h3>Node colours</h3>
-          <p>Companies with the same colour belong to the same network community. Select one to isolate it.</p>
+          <p>Companies with the same colour buy from and sell to the same circle of firms. The groups are worked out again for
+            each year. Each group is named after its most central company. Select one to isolate it.</p>
           <div className="legend-list">{visible.map((group) => <button type="button" key={group.colour}
             className={viewer.ui.community === group.colour ? "active" : undefined} aria-pressed={viewer.ui.community === group.colour}
             onClick={() => viewer.setCommunity(group.colour)}>
             <i className="legend-swatch" style={{ background: swatchColour(group.colour) }} />
             <b>{groupTitle(snap, group)}</b><small>{`${group.size} companies`}</small></button>)}
             {shownColours.has(null) && <span><i className="legend-swatch" style={{ background: NO_COMMUNITY }} />
-              <b>No community</b><small>Not assigned</small></span>}
+              <b>No group</b><small>Too few links to group</small></span>}
           </div>
         </section>
         <section className="legend-section">

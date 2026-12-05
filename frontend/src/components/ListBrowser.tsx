@@ -5,8 +5,11 @@ import type { Item } from "../types";
 import { useViewer, type Viewer } from "../viewer";
 import { CompanyLibraryPanel } from "./CompanyLibrary";
 import { Button } from "./ui/button";
+import { StatusBadge } from "./ui/status-badge";
+import { useCloseOnOutside } from "./ui/useCloseOnOutside";
 
-const ROW = 44;
+const DESKTOP_ROW = 44;
+const MOBILE_ROW = 64;
 const OVERSCAN = 6;
 
 interface Row { key: string; item: Item; name: string; detail: string; count: string; status?: string }
@@ -35,10 +38,19 @@ export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; libr
   const [status, setStatus] = useState("all");
   const [active, setActive] = useState(0);
   const [scroll, setScroll] = useState({ top: 0, height: 400 });
+  const [rowHeight, setRowHeight] = useState(() => window.matchMedia("(max-width: 760px)").matches ? MOBILE_ROW : DESKTOP_ROW);
   const box = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
+  const mobileFilters = useRef<HTMLDetailsElement>(null);
+  useCloseOnOutside(mobileFilters);
 
   useEffect(() => { field.current?.focus(); }, []);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 760px)");
+    const update = () => setRowHeight(media.matches ? MOBILE_ROW : DESKTOP_ROW);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
   useEffect(() => { if (type !== "all" && !ui.types.has(type)) setType("all"); }, [type, ui.types]);
   useEffect(() => { if (status !== "all" && !scene.edges.some((edge) => edge.status === status)) setStatus("all"); }, [status, scene]);
   const changeTab = (next: Tab) => {
@@ -85,9 +97,9 @@ export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; libr
   const show = (index: number) => {
     const element = box.current;
     if (!element) return;
-    const top = index * ROW;
+    const top = index * rowHeight;
     if (top < element.scrollTop) element.scrollTop = top;
-    else if (top + ROW > element.scrollTop + element.clientHeight) element.scrollTop = top + ROW - element.clientHeight;
+    else if (top + rowHeight > element.scrollTop + element.clientHeight) element.scrollTop = top + rowHeight - element.clientHeight;
   };
   // A selection made elsewhere moves the highlight here. A filter that removes it returns to a remaining row,
   // including when the list had been scrolled far enough that none of those rows would otherwise be rendered.
@@ -96,7 +108,7 @@ export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; libr
     const next = index >= 0 ? index : Math.min(active, Math.max(0, rows.length - 1));
     if (next !== active) setActive(next);
     show(next);
-  }, [pinnedKey, rows]);
+  }, [pinnedKey, rows, rowHeight]);
   useLayoutEffect(() => {
     const element = box.current;
     if (!element) return;
@@ -109,18 +121,19 @@ export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; libr
 
   const move = (index: number) => { const next = Math.max(0, Math.min(rows.length - 1, index)); setActive(next); show(next); };
   const onListKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    const page = Math.max(1, Math.floor(scroll.height / ROW) - 1);
+    const page = Math.max(1, Math.floor(scroll.height / rowHeight) - 1);
     const moves: Record<string, number> = { ArrowDown: current + 1, ArrowUp: current - 1, PageDown: current + page, PageUp: current - page,
       Home: 0, End: rows.length - 1 };
     if (event.key in moves) { event.preventDefault(); event.stopPropagation(); move(moves[event.key]); }
     else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); if (rows[current]) viewer.pin(rows[current].item); }
   };
 
-  const first = Math.max(0, Math.floor(scroll.top / ROW) - OVERSCAN);
-  const last = Math.min(rows.length, Math.ceil((scroll.top + scroll.height) / ROW) + OVERSCAN);
+  const first = Math.max(0, Math.floor(scroll.top / rowHeight) - OVERSCAN);
+  const last = Math.min(rows.length, Math.ceil((scroll.top + scroll.height) / rowHeight) + OVERSCAN);
   const total = tab === "companies" ? viewer.snapshot().nodes.length : viewer.snapshot().edges.length;
-  const shown = tab === "companies" ? scene.nodes.length : scene.edges.length;
   const noun = tab === "companies" ? "companies" : "relationships";
+  const filterCount = Number(sort !== SORTS[tab as BrowseTab]?.[0][0]) + Number(tab === "companies" ? kind !== "all" : type !== "all")
+    + Number(tab === "relationships" && status !== "all");
 
   return (
     <aside className="lists" id="lists" aria-label="Browse as lists"
@@ -157,21 +170,44 @@ export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; libr
                 <option value="all">All statuses</option>{statuses.map((s) => <option key={s} value={s}>{s}</option>)}</select>
             </>}
         </div>
-        <p className="lists-scope" role="status">{`${rows.length} listed · ${shown} of ${total} ${noun} at this cutoff are on the graph`}</p>
+        <div className="lists-mobile-toolbar">
+          <details className="lists-mobile-filters" ref={mobileFilters} data-dismiss-on-escape>
+            <summary>Sort &amp; filter{filterCount > 0 && <span>{filterCount}</span>}</summary>
+            <div className="lists-filter-sheet">
+              <h3>Sort and filter</h3>
+              <label><span>Sort by</span><select className="ui-select" aria-label="Sort by" value={sort}
+                onChange={(event) => setSort(event.currentTarget.value)}>
+                {SORTS[tab as BrowseTab].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+              {tab === "companies" ? <label><span>Company kind</span><select className="ui-select" aria-label="Company kind" value={kind}
+                onChange={(event) => setKind(event.currentTarget.value)}>
+                <option value="all">All companies</option><option value="issuer">SEC filers</option><option value="registrant">SEC registrants</option>
+                <option value="counterparty">Named companies</option></select></label>
+                : <><label><span>Relationship type</span><select className="ui-select" aria-label="Relationship type" value={type}
+                  onChange={(event) => setType(event.currentTarget.value)}>
+                  <option value="all">All types</option>{[...ui.types].map((t) => <option key={t} value={t}>{TYPE_LABEL[t] || t}</option>)}</select></label>
+                  <label><span>Status</span><select className="ui-select" aria-label="Status" value={status}
+                    onChange={(event) => setStatus(event.currentTarget.value)}>
+                    <option value="all">All statuses</option>{statuses.map((s) => <option key={s} value={s}>{s}</option>)}</select></label></>}
+            </div>
+          </details>
+          <p className="lists-scope" role="status" title={`${rows.length} ${noun} match the current list and graph filters`}>
+            {`${rows.length} of ${total} ${noun} shown`}</p>
+        </div>
+        <p className="lists-scope lists-scope-desktop" role="status">{`${rows.length} of ${total} ${noun} shown`}</p>
       </div>
       <div className="lists-rows" id="lists-rows" ref={box} role="listbox" tabIndex={0}
         aria-labelledby={`lists-${tab}-tab`} aria-activedescendant={rows[current] ? `lists-row-${current}` : undefined}
         onKeyDown={onListKey} onScroll={(event) => setScroll({ top: event.currentTarget.scrollTop, height: event.currentTarget.clientHeight })}>
-        <div style={{ height: rows.length * ROW, position: "relative" }}>
+        <div style={{ height: rows.length * rowHeight + (rowHeight === MOBILE_ROW ? 20 : 0), position: "relative" }}>
           {rows.slice(first, last).map((row, offset) => {
             const index = first + offset;
             return <div key={row.key} id={`lists-row-${index}`} role="option" aria-selected={row.key === pinnedKey}
               aria-setsize={rows.length} aria-posinset={index + 1}
               className={`lists-row${index === current ? " active" : ""}${row.key === pinnedKey ? " selected" : ""}`}
-              style={{ top: index * ROW }} onMouseDown={(event) => event.preventDefault()}
+              style={{ top: index * rowHeight }} onMouseDown={(event) => event.preventDefault()}
               onClick={() => { setActive(index); box.current?.focus(); viewer.pin(row.item); }}>
-              <span><b>{row.name}</b><small>{row.detail}{row.status && <i className={`s-${row.status}`}>{` · ${row.status}`}</i>}</small></span>
-              <small>{row.count}</small></div>;
+              <span className="lists-row-main"><b>{row.name}</b><small>{row.detail}</small></span>
+              <span className="lists-row-meta">{row.status && <StatusBadge status={row.status} />}<small>{row.count}</small></span></div>;
           })}
         </div>
         {!rows.length && <p className="lists-empty">{`No ${noun} match. Clear the filter above, or change the graph filters.`}</p>}

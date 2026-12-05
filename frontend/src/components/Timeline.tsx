@@ -4,18 +4,22 @@ import { useViewer, type Viewer } from "../viewer";
 import { Button } from "./ui/button";
 
 const savedTimelineState = () => {
-  try { return localStorage.getItem("linkage:timeline-collapsed") === "1"; } catch { return false; }
+  try {
+    const stored = localStorage.getItem("linkage:timeline-collapsed-v3");
+    if (stored !== null) return stored === "1";
+  } catch { /* File URLs may deny storage. */ }
+  return false;
 };
 
 /**
  * The play button, the year boxes and the slider. The year boxes are uncontrolled: they show the selected years unless
  * someone is typing in them, so a move made while typing never overwrites what was typed.
  */
-export function Timeline({ viewer }: { viewer: Viewer }) {
+export function Timeline({ viewer, collapseOnOpen = false }: { viewer: Viewer; collapseOnOpen?: boolean }) {
   const { ui, data } = useViewer(viewer);
   const fromBox = useRef<HTMLInputElement>(null), toBox = useRef<HTMLInputElement>(null), fill = useRef<HTMLDivElement>(null);
   const [error, setError] = useState("");
-  const [collapsed, setCollapsed] = useState(savedTimelineState);
+  const [collapsed, setCollapsed] = useState(() => collapseOnOpen || savedTimelineState());
   const ranged = ui.from !== null;
   const hasStart = ranged && !ui.single;
   // The slider runs over filing years, one fewer than the cutoffs, since the last cutoff opens no year.
@@ -29,8 +33,9 @@ export function Timeline({ viewer }: { viewer: Viewer }) {
     viewer.yearTexts().forEach((text, i) => { all[i].value = text; });
   }, [viewer]);
   useEffect(() => { showYears(); });
+  useEffect(() => { if (collapseOnOpen) setCollapsed(true); }, [collapseOnOpen]);
   useEffect(() => {
-    try { localStorage.setItem("linkage:timeline-collapsed", collapsed ? "1" : "0"); } catch { /* File URLs may deny storage. */ }
+    try { localStorage.setItem("linkage:timeline-collapsed-v3", collapsed ? "1" : "0"); } catch { /* File URLs may deny storage. */ }
   }, [collapsed]);
 
   const applyYears = () => {

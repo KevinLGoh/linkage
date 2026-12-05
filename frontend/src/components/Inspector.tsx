@@ -5,12 +5,11 @@ import type { Community, FilingDocument, PayloadEdge, RangedEdge, SceneNode, Sna
 import { useViewer, type Viewer } from "../viewer";
 import { CompanyActions } from "./CompanyLibrary";
 import { Timeline } from "./Timeline";
-import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
+import { StatusBadge } from "./ui/status-badge";
 import { useCloseOnOutside } from "./ui/useCloseOnOutside";
 
-const StatusBadge = ({ status }: { status: string }) => <Badge className={`badge s-${status}`}>{status}</Badge>;
 const Swatch = ({ colour }: { colour: number }) => <i className="dot" style={{ background: swatchColour(colour) }} />;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const tabs = ["Summary", "Connections", "Evidence", "Community"] as const;
@@ -455,7 +454,7 @@ export function Inspector({ viewer, library }: { viewer: Viewer; library: Compan
           onKeyDown={onResizeKey} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp}
           onPointerCancel={stopDrag} onLostPointerCapture={stopDrag}><span /></div>
         <div className="dock-actions">
-          <Button variant="ghost" size="sm" onClick={() => resize(size === "expanded" ? "standard" : "expanded")}
+          <Button variant="ghost" size="sm" className="dock-size-toggle" onClick={() => resize(size === "expanded" ? "standard" : "expanded")}
             aria-label={size === "expanded" ? "Reduce details height" : "Expand details height"}>{size === "expanded" ? "Reduce" : "Expand"}</Button>
           <Button variant="ghost" size="icon" className="dock-close" aria-label="Collapse details"
             onClick={() => resize("collapsed", true)}>×</Button>
@@ -464,7 +463,7 @@ export function Inspector({ viewer, library }: { viewer: Viewer; library: Compan
       {active && <div className="dock-tabs" role="tablist" aria-label="Selection details" onKeyDown={onTabKey}>
         {tabs.map((name) => <button key={name} id={`dock-tab-${name}`} type="button" role="tab"
           tabIndex={tab === name ? 0 : -1} aria-selected={tab === name} aria-controls="dock-panel"
-          onClick={() => changeTab(name)}><DockIcon name={name} />{name}</button>)}
+          onClick={() => changeTab(name)}><DockIcon name={name} />{name === "Connections" ? "Links" : name}</button>)}
       </div>}
       <div className="dock-panel" id="dock-panel" role={active ? "tabpanel" : undefined}
         aria-labelledby={active ? `dock-tab-${tab}` : undefined} tabIndex={active ? 0 : undefined}>
@@ -480,16 +479,18 @@ export function Inspector({ viewer, library }: { viewer: Viewer; library: Compan
       {size === "expanded" && edge && tab === "Evidence" && <FilingTimeline viewer={viewer} edge={edge} compact />}
     </div>
     <div className="dock-bottom">
-      {!expanded && (ui.selection || community) && <button type="button" ref={openButton} className="ui-button ui-button-ghost dock-open" aria-expanded={false} aria-controls="dock-details"
+      {!expanded && (ui.selection || community) && <button type="button" ref={openButton}
+        className={`ui-button ui-button-ghost dock-open${ui.selection ? " has-selection" : ""}`} aria-expanded={false} aria-controls="dock-details"
         onClick={() => {
           resize(tab === "Evidence" ? "expanded" : "standard");
           requestAnimationFrame(() => resizeHandle.current?.focus());
         }}>
-        {ui.selection && <span className="dock-marker" aria-hidden="true" />}
+        {node ? <CompanyMark node={node} logo={companyLogo(viewer.data.company_logos, node.id)} />
+          : ui.selection && <span className="dock-selection-icon" aria-hidden="true"><DockIcon name={edge ? "Connections" : "Summary"} /></span>}
         <b>{title}</b>{meta && <span className="dock-meta">{meta}</span>}
         {ui.selection && <span className="dock-open-label">Open details</span>}<span className="dock-chevron" aria-hidden="true">⌃</span>
       </button>}
-      <Timeline viewer={viewer} />
+      <Timeline viewer={viewer} collapseOnOpen={expanded} />
       <GraphSummary viewer={viewer} />
     </div>
   </aside>;
