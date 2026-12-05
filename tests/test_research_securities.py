@@ -240,6 +240,20 @@ class Graph(unittest.TestCase):
         self.assertEqual([(r.links, r.joined, r.corpus, r.names, r.registrants) for r in rows],
                          [(0, 0, 0, 0, 0), (3, 1, 1, 1, 2)])
 
+    def test_each_mention_of_an_lei_node_resolves_by_the_name_its_filing_gave(self):
+        self.sec([("OLD ACME CORP", "0000000007"), ("ACME INC", "0000000007")], listed=["0000000007"])
+        self.save("0000000007", history("ACME INC", [("10-K", "2014-02-01"), ("10-K", "2020-02-01")],
+                                        [{"name": "OLD ACME CORP", "from": "2000-01-01", "to": "2016-06-30"}]))
+        for slot, filed, name in (("a_2015", "2015-02-01", "name:old-acme"), ("a_2020", "2020-02-01", "name:acme")):
+            self.store.document(slot, at(filed), at(filed), at(filed), False)
+            assertion = self.store.assert_(self.store.relationship("business:broadcom", "lei:L", "supplies_to"), slot,
+                                           "asserts", "a link", provenance=Provenance(source_status="current"))
+            self.store.record_name(assertion, name)
+        self.store.db.commit()
+        _, found = self.built()
+        self.assertEqual([found.security_of("lei:L", day) for day in (date(2015, 6, 30), date(2020, 6, 30))],
+                         ["cik:0000000007"] * 2)
+
     def test_judged_wrong_reads_only_the_wrong_rows(self):
         sheet = self.root / "sheet.csv"
         sheet.write_text("mention,cik,verdict\nESG,0001883835,wrong\nApple Inc.,0000320193,right\nSamsung,,should_abstain\n",

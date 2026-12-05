@@ -91,6 +91,18 @@ EXTRACTION_TABLES = (
 )
 
 
+# The `name:` node an assertion's counterparty took on its filing date, kept where the load joined that node into another
+# (`load.lei_nodes`), so whatever reads a name from a node can still read the one the filing gave.
+NAME_TABLES = (
+    "CREATE TABLE IF NOT EXISTS assertion_names ("
+    " assertion_id INTEGER PRIMARY KEY REFERENCES assertions(id), name TEXT NOT NULL)",
+    "CREATE TRIGGER IF NOT EXISTS assertion_names_fixed_u BEFORE UPDATE ON assertion_names"
+    " BEGIN SELECT RAISE(ABORT, 'assertion names are written once'); END",
+    "CREATE TRIGGER IF NOT EXISTS assertion_names_fixed_d BEFORE DELETE ON assertion_names"
+    " BEGIN SELECT RAISE(ABORT, 'assertion names are written once'); END",
+)
+
+
 def _iso(moment: datetime) -> str:
     if moment.tzinfo is None:
         raise ValueError("times must carry a time zone")
@@ -417,6 +429,11 @@ class Store:
         """Write once the model and prompt version an LLM link carried, creating the tables if absent."""
         _create(self.db, EXTRACTION_TABLES)
         self.db.execute("INSERT INTO assertion_models VALUES (?, ?, ?)", (assertion_id, model, prompt_version))
+
+    def record_name(self, assertion_id: int, name: str) -> None:
+        """Write once the `name:` node an assertion's counterparty took before a join, creating the table if absent."""
+        _create(self.db, NAME_TABLES)
+        self.db.execute("INSERT INTO assertion_names VALUES (?, ?)", (assertion_id, name))
 
     def record_unnamed(self, rows: Iterable[Unnamed]) -> int:
         """Write once each unnamed counterparty, creating the table if absent; the caller commits."""

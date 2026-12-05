@@ -1,0 +1,87 @@
+"""Joining the name nodes of one legal entity at load, by the LEI each business name matched in GLEIF's register."""
+
+import unittest
+from datetime import datetime, timezone
+
+from linkgraph.reference.gleif import AMBIGUOUS, MATCHED, NONE
+from linkgraph.reference.names import words
+from linkgraph.store import Store
+from linkgraph.store.export import names
+from linkgraph.store.load import load
+from linkgraph.store.temporal import has_table
+from tests.test_store_load import INGESTED, ISSUERS, link
+
+HP = "WHKXQACZ14C5XRO8LW03"
+OTHER = "549300OTHER000000000"
+OLD_HP = "name:" + "-".join(words("Hewlett-Packard Company"))
+
+
+def matched(lei: str) -> dict:
+    return {"basis": MATCHED, "lei": lei, "candidates": [lei]}
+
+
+class Joined(unittest.TestCase):
+    def build(self, named: list[tuple[dict, str | None]], matches: dict | None) -> None:
+        """`named` pairs each link with the business a name_entities run gave it; None leaves the link unanswered."""
+        slots: dict[str, dict] = {}
+        entities: dict[str, dict] = {}
+        for item, entity in named:
+            ordinals = slots.setdefault(item["slot"], {"links": []})["links"]
+            if entity is not None:
+                entities.setdefault(item["slot"], {})[str(len(ordinals))] = {"kind": "company", "entity": entity}
+            ordinals.append(item)
+        for anchor in ISSUERS:
+            for year in ("2014", "2024"):
+                slots.setdefault(f"{anchor}_{year}", {"links": [link(f"{anchor}_{year}", f"{anchor} sub one", "subsidiary")]})
+        acceptance = {slot: f"{slot[-4:]}-02-20T21:00:00.000Z" for slot in slots}
+        self.store = Store()
+        self.counts = load(self.store, slots, acceptance, INGESTED, entities=entities, matches=matches)
+
+    def targets(self) -> set[str]:
+        return {row[0] for row in self.store.db.execute("SELECT target FROM relationships WHERE type = 'supplies_to'")}
+
+    def dated(self) -> set[str]:
+        return {row[0] for row in self.store.db.execute("SELECT name FROM assertion_names")}
+
+    RENAMED = [(link("nvidia_2014", "Hewlett-Packard"), "Hewlett-Packard Company"),
+               (link("nvidia_2024", "HP"), "HP Inc."), (link("amd_2024", "HP"), None)]
+
+    def test_the_names_of_one_lei_are_one_node_and_each_keeps_its_dated_name(self):
+        self.build(self.RENAMED, {"Hewlett-Packard Company": matched(HP), "HP Inc.": matched(HP)})
+        self.assertEqual(self.targets(), {f"lei:{HP}"})
+        self.assertEqual(self.dated(), {OLD_HP, "name:hp"})
+        self.assertEqual((self.counts["assertions joined by LEI"], self.counts["LEI nodes"]), (3, 1))
+
+    def test_an_ambiguous_or_unmatched_name_keeps_its_name_key(self):
+        ambiguous = {"basis": AMBIGUOUS, "lei": None, "candidates": [HP, OTHER]}
+        self.build(self.RENAMED, {"Hewlett-Packard Company": ambiguous, "HP Inc.": matched(HP)})
+        self.assertEqual(self.targets(), {OLD_HP, "name:hp"})
+        self.assertFalse(has_table(self.store.db, "assertion_names"))
+
+    def test_a_node_whose_names_matched_two_leis_joins_nothing(self):
+        self.build([*self.RENAMED, (link("qualcomm_2024", "HP Enterprise"), "HP Corporation")],
+                   {"Hewlett-Packard Company": matched(HP), "HP Inc.": matched(HP), "HP Corporation": matched(OTHER)})
+        self.assertEqual(self.targets(), {OLD_HP, "name:hp"})
+
+    def test_without_saved_lookups_the_graph_is_as_before(self):
+        self.build(self.RENAMED, None)
+        before = self.targets()
+        self.build(self.RENAMED, {"Hewlett-Packard Company": {"basis": NONE, "lei": None, "candidates": []}})
+        self.assertEqual((before, self.targets()), ({OLD_HP, "name:hp"},) * 2)
+
+    def test_a_corpus_business_is_resolved_before_any_join(self):
+        self.build([(link("nvidia_2014", "Xilinx"), "Xilinx, Inc."), (link("nvidia_2024", "XLNX Holdings"), "XLNX Corp.")],
+                   {"Xilinx, Inc.": matched(OTHER), "XLNX Corp.": matched(OTHER)})
+        self.assertEqual(self.targets(), {"business:xilinx", "name:xlnx"})
+
+    def test_a_cutoff_before_the_rename_shows_only_the_name_filed_by_then(self):
+        self.build(self.RENAMED, {"Hewlett-Packard Company": matched(HP), "HP Inc.": matched(HP)})
+        node = f"lei:{HP}"
+        label, spelled = names(self.store, datetime(2015, 1, 1, tzinfo=timezone.utc), {node})
+        self.assertEqual((label[node], spelled[node]), ("Hewlett-Packard", []))
+        label, spelled = names(self.store, datetime(2025, 1, 1, tzinfo=timezone.utc), {node})
+        self.assertEqual({label[node], *spelled[node]}, {"Hewlett-Packard", "HP"})
+
+
+if __name__ == "__main__":
+    unittest.main()

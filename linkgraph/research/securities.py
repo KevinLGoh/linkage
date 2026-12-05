@@ -14,6 +14,8 @@ join the price source's security ids to these CIKs, by date. Today's ticker is n
   mention available by that day's `formation_cutoff` resolves to. A mention that abstains, or two mentions that
   resolve to different registrants ("Broadcom" in 2014 and in 2019), leave the node with none from then on, so a later
   holder of a name never stands in for the firm an earlier filing meant. A node only ever a subsidiary has none.
+- `lei:<LEI>`: the name nodes of one legal entity, joined at load. Each mention resolves as above by the name node
+  its own filing gave, so a former name is resolved on its own dates and a later one never on earlier ones.
 - A registrant whose SEC submission history is not saved under `annotation/sec_names/submissions/` is never an
   identity: the resolver treats its names as in use on every date. Such a candidate still makes a name ambiguous, as
   the resolver counts it, so leaving it out removes mappings and never creates one.
@@ -52,10 +54,12 @@ from ..core.files import read_sheet
 from ..reference.names import words
 from ..store.master import STILL_FILING_WITHIN, Master
 from ..store.master import load as load_master
-from ..store.temporal import Store
+from ..store.temporal import Store, has_table
 from .calendar import formation_cutoff
 from .contracts import LINK_STATUSES, links_as_of
 
+# Counterparty nodes: named by their words, or by the LEI their names were joined on (`store/load.py`).
+NAMED = ("name:", "lei:")
 POWER_FIRMS = 100       # RESEARCH.md, Power: fewer firms a month with a linked neighbour can only be inconclusive
 FIRST_YEAR, LAST_YEAR = 2014, 2025
 CONFLICT = ""
@@ -137,7 +141,7 @@ class RegistrantMap:
             if len(found) > 1:
                 raise LinkgraphError(f"securities: {node} has CIKs {sorted(found)} on {on}")
             return security_id(found.pop()) if found else None
-        if not node.startswith("name:"):
+        if not node.startswith(NAMED):
             return None
         cik = self.name_cik(node, on)
         if cik is None or (node, cik) in self.wrong or cik not in self.lives or not _within(day, *self.lives[cik]):
@@ -177,38 +181,42 @@ def open_graph(path: Path) -> Store:
     return store
 
 
-def name_nodes(store: Store) -> dict[str, list[tuple[datetime, str]]]:
-    """Each name node of a relationship other than `owns`, with the availability and filing date of every document
-    that names it."""
-    out: dict[str, set[tuple[datetime, str]]] = defaultdict(set)
-    rows = store.db.execute("SELECT r.source, r.target, d.available_at, d.published_at FROM assertions a "
+def name_nodes(store: Store) -> dict[str, list[tuple[datetime, str, str]]]:
+    """Each name or LEI node of a relationship other than `owns`, with the availability and filing date of every
+    document that names it and the name node the filing gave: the node itself, or for an LEI node, the one each assertion
+    took before the load joined it (`assertion_names`)."""
+    out: dict[str, set[tuple[datetime, str, str]]] = defaultdict(set)
+    dated = has_table(store.db, "assertion_names")
+    rows = store.db.execute("SELECT r.source, r.target, d.available_at, d.published_at, "
+                            f"{'n.name' if dated else 'NULL'} FROM assertions a "
                             "JOIN relationships r ON r.id = a.relationship_id JOIN documents d ON d.id = a.document_id "
+                            f"{'LEFT JOIN assertion_names n ON n.assertion_id = a.id ' if dated else ''}"
                             "WHERE r.type != 'owns'")
-    for source, target, available_at, published_at in rows:
+    for source, target, available_at, published_at, name in rows:
         for node in (source, target):
-            if node.startswith("name:"):
-                out[node].add((datetime.fromisoformat(available_at), published_at[:10]))
+            if node.startswith(NAMED):
+                out[node].add((datetime.fromisoformat(available_at), published_at[:10], name or node))
     return {node: sorted(seen) for node, seen in out.items()}
 
 
-def resolved_mentions(nodes: Mapping[str, Sequence[tuple[datetime, str]]]) -> dict[str, list[Mention]]:
-    """Each node's mentions resolved by `resolve_semis.resolve` on their filing dates, with the resolver's candidates and
-    past registrants and no listed registrants. Reads the files under `resolve_semis.NAMES`."""
+def resolved_mentions(nodes: Mapping[str, Sequence[tuple[datetime, str, str]]]) -> dict[str, list[Mention]]:
+    """Each node's mentions resolved by `resolve_semis.resolve` on their filing dates, each by the name node its filing
+    gave, with the resolver's candidates and past registrants and no listed registrants. Reads the files under
+    `resolve_semis.NAMES`."""
     past = resolve_semis.past_registrants(resolve_semis._pool())
     names = resolve_semis._candidate_names(past)
-    by_day: dict[str, list[str]] = defaultdict(list)
-    for node, seen in nodes.items():
-        key = resolve_semis._matchable(tuple(node.removeprefix("name:").split("-")))
-        if key in names:
-            for day in {filed for _, filed in seen}:
-                by_day[day].append(node)
+    by_day: dict[str, set[str]] = defaultdict(set)
+    for seen in nodes.values():
+        for _, filed, name in seen:
+            if name.startswith("name:") and resolve_semis._matchable(tuple(name.removeprefix("name:").split("-"))) in names:
+                by_day[filed].add(name)
     cik: dict[tuple[str, str], str | None] = {}
     for day, named in sorted(by_day.items()):
-        found = {tuple(node.removeprefix("name:").split("-")): {"variants": Counter({node: 1}), "roles": set(),
-                                                                 "first_filing": day} for node in named}
+        found = {tuple(name.removeprefix("name:").split("-")): {"variants": Counter({name: 1}), "roles": set(),
+                                                                 "first_filing": day} for name in sorted(named)}
         for row in resolve_semis.resolve(found, names, past, frozenset()):
             cik[row["mention"], day] = row["cik"] or None
-    return {node: [Mention(available, filed, cik.get((node, filed))) for available, filed in seen]
+    return {node: [Mention(available, filed, cik.get((name, filed))) for available, filed, name in seen]
             for node, seen in nodes.items()}
 
 
@@ -302,7 +310,7 @@ def main(argv: list[str] | None = None) -> int:
 
     default = variants["default"]
     supplying = {n for row in store.db.execute("SELECT source, target FROM relationships WHERE type = 'supplies_to'")
-                 for n in row if n.startswith("name:")}
+                 for n in row if n.startswith(NAMED)}
     mapped = {node for node in nodes if any(default.security_of(node, day) for day in formations)}
     agreed = {node for node in nodes if any(default.name_cik(node, day) for day in formations)}
     unsaved = default.unsaved()

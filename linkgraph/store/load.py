@@ -1,6 +1,6 @@
 """Load the semiconductor corpus links (semis_links.json) into the point-in-time store.
 
-    python -m linkgraph.store.load [--db PATH] [--links FILE] [--manifest FILE] [--replace] [--verdicts FILE ...] [--entities FILE]
+    python -m linkgraph.store.load [--db PATH] [--links FILE] [--manifest FILE] [--replace] [--verdicts FILE ...] [--entities FILE [--gleif [FOLDER]]]
 
 One document per 10-K slot, one relationship per (source, target, type) and one assertion per extracted link, so a link
 repeated across filings or within one filing adds evidence, not edges. Until entity resolution exists, a corpus business is
@@ -8,7 +8,8 @@ repeated across filings or within one filing adds evidence, not edges. Until ent
 files, the pinned ISO 20275 legal forms (`reference.legal_forms`) and whatever submission histories `resolve_semis --fetch`
 has saved. With `--verdicts`, each link's semantic check outcome from a
 verify_corpus run is stored beside its assertion, so rebuilding the graph never loses them. With `--entities`, each
-counterparty is named by the business a name_entities run gives for it."""
+counterparty is named by the business a name_entities run gives for it, and with `--gleif` too, the names of one legal
+entity, by the LEI each matched in the GLEIF lookups saved by `reference.gleif --fetch`, are one node."""
 
 from __future__ import annotations
 
@@ -27,7 +28,7 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 from ..annotation import short_forms
 from ..annotation.relations_sheet import business, rules_sha256
 from ..parsing.tree import decode
-from ..reference import legal_forms
+from ..reference import gleif, legal_forms
 from ..reference.names import legal_form, same_firm, words
 from .master import MANIFEST_NAMES, STATE_SUFFIX, STILL_FILING_WITHIN, SUBMISSIONS, registrant_names
 from ..extract import llm_arm, verify
@@ -191,6 +192,40 @@ class Resolver:
         return self._name(name)
 
 
+def letters(node: str) -> str:
+    """A name node's words run together, as `Resolver` keys every spacing of one name."""
+    return node.removeprefix("name:").replace("-", "")
+
+
+def lei_nodes(slots: Mapping[str, Mapping[str, Any]], acceptance: Mapping[str, str], resolver: Resolver,
+              entities: Mapping[str, Mapping[str, Mapping[str, str]]], matches: Mapping[str, Mapping[str, Any]]
+              ) -> dict[str, str]:
+    """The `lei:<LEI>` node each name node joins, by its `letters`. `matches` gives each business name's GLEIF match
+    (`reference.gleif.matched`), and only a single exact match counts. A name node joins when the business names its
+    links were given matched one LEI between them and another name node matched that LEI too. So a renamed firm's names
+    become one node, while a node whose names matched two LEIs, or whose LEI joins nothing, keeps its name key. The id
+    holds no name, so it shows none a firm took later, and it depends on no load order. `resolver` must be a fresh one,
+    as resolving counts what it finds."""
+    found: dict[str, set[str]] = defaultdict(set)
+    for slot in sorted(slots):
+        for ordinal, link in enumerate(slots[slot]["links"]):
+            answer = entities.get(slot, {}).get(str(ordinal))
+            if (answer is None or not answer["entity"] or link["role"] == "subsidiary" or KIND.get(link["status"]) is None
+                    or link["counterparty"].strip().lower() == llm_arm.UNNAMED):
+                continue
+            match = matches.get(answer["entity"]) or {}
+            if match.get("basis") != gleif.MATCHED:
+                continue
+            node = resolver.node(answer["entity"], link["role"], business(link["anchor"]), acceptance[slot])
+            if node is not None and node.startswith("name:"):
+                found[letters(node)].add(match["lei"])
+    keys: dict[str, list[str]] = defaultdict(list)
+    for key, leis in found.items():
+        if len(leis) == 1:
+            keys[leis.pop()].append(key)
+    return {key: f"lei:{lei}" for lei, joined in keys.items() if len(joined) > 1 for key in joined}
+
+
 def edge(link: dict[str, Any], issuer_node: str, counterparty_node: str) -> tuple[str, str, str]:
     """(source, target, type): supplies_to runs from supplier to customer, owns from parent to subsidiary, whichever of the
     two the filing's issuer is.
@@ -329,7 +364,8 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
          verdicts: Sequence[Mapping[str, Any]] = (),
          definitions: Callable[[str], dict[tuple[str, ...], set[str]]] | None = None,
          filed_elsewhere: Mapping[str, Iterable[str]] | None = None,
-         entities: Mapping[str, Mapping[str, Mapping[str, str]]] | None = None) -> Counter[str]:
+         entities: Mapping[str, Mapping[str, Mapping[str, str]]] | None = None,
+         matches: Mapping[str, Mapping[str, Any]] | None = None) -> Counter[str]:
     """Write one document per slot and one assertion per loadable link; returns counts of what was written and skipped.
     `slots` has the shape of semis_links.json, `acceptance` maps each slot to EDGAR's acceptanceDateTime (UTC), and
     `submissions` holds saved EDGAR submission histories by 10-digit CIK, for dated former names. Each assertion's ordinal
@@ -344,8 +380,12 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
     Holding N.V." and "ASML" are one node too. A counterparty written with no capital letter is a description ("third-party
     foundries"), not a name, and makes no node. With `entities`, a name_entities run's answers by slot and ordinal
     (`read_entities`), a link it answered for is named by the business it gives instead, so every spelling of one firm is
-    one node; one it found no single business behind makes no node. The name as written stays in the assertion."""
-    resolver = Resolver(issuer_names(slots, acceptance, submissions, filed_elsewhere))
+    one node; one it found no single business behind makes no node. The name as written stays in the assertion. With
+    `entities` and `matches`, each business name's GLEIF match, the name nodes of one LEI are one `lei:` node
+    (`lei_nodes`), and each of its assertions keeps the name node it took on its filing date (`Store.record_name`)."""
+    issuers = issuer_names(slots, acceptance, submissions, filed_elsewhere)
+    resolver = Resolver(issuers)
+    joined = lei_nodes(slots, acceptance, Resolver(issuers), entities, matches) if entities and matches else {}
     earlier = defined_before(slots, acceptance, definitions) if definitions is not None else None
     verdicts = [{**run, "name_kinds": name_kinds(slots, run)} for run in verdicts]
     at_load = extraction_at_load(slots, links_sha256)
@@ -410,6 +450,9 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
             if counterparty is None:
                 counts["skipped unnamed"] += 1
                 continue
+            dated = None
+            if link["role"] != "subsidiary" and counterparty.startswith("name:") and letters(counterparty) in joined:
+                dated, counterparty = counterparty, joined[letters(counterparty)]
             source, target, type = edge(link, f"business:{parent}", counterparty)
             if source == target:
                 counts["skipped self-link"] += 1
@@ -422,6 +465,9 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
                                       exposure=link.get("exposure") or None, ordinal=ordinal,
                                       confidence=link.get("confidence"), provenance=provenance)
             counts[f"assertions {kind}"] += 1
+            if dated is not None:
+                store.record_name(assertion, dated)
+                counts["assertions joined by LEI"] += 1
             for run in verdicts:
                 verdict = run["verdicts"].get(slot, {}).get(str(ordinal))
                 majority = run["name_kinds"].get(words(short_forms.before_aside(link["counterparty"])))
@@ -447,6 +493,9 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
     counts["relationships"] = store.db.execute("SELECT COUNT(*) FROM relationships").fetchone()[0]
     counts["ambiguous names"] = sum(resolver.ambiguous.values())
     counts["names of another legal form"] = sum(resolver.other_form.values())
+    if joined:
+        counts["name nodes joined by LEI"] = len(joined)
+        counts["LEI nodes"] = len(set(joined.values()))
     store.db.commit()
     return counts
 
@@ -514,7 +563,12 @@ def main(argv: list[str] | None = None) -> int:
                         help="complete verify_corpus runs on these links, each stored as semantic check outcomes")
     parser.add_argument("--entities", type=Path,
                         help="a name_entities run on these links: each counterparty is named by the business it gives")
+    parser.add_argument("--gleif", type=Path, nargs="?", const=gleif.ROOT, metavar="FOLDER",
+                        help="with --entities, join the name nodes of one LEI, from the GLEIF lookups saved in FOLDER "
+                             f"(default {gleif.ROOT}); a name without a saved lookup joins nothing")
     args = parser.parse_args(argv)
+    if args.gleif and not args.entities:
+        parser.error("--gleif matches the business names of a name_entities run, so it needs --entities")
     if args.db.exists() and not args.replace:
         print(f"{args.db} exists; documents are written once, so pass --replace to rebuild it", file=sys.stderr)
         return 1
@@ -527,6 +581,7 @@ def main(argv: list[str] | None = None) -> int:
     links_sha256 = hashlib.sha256(raw).hexdigest()
     verdicts = [read_verdicts(path, links_sha256) for path in args.verdicts]
     entities = read_entities(args.entities, links_sha256) if args.entities else None
+    matches = gleif.matched(gleif.entity_names({"entities": entities}), args.gleif) if args.gleif else None
     # The new graph is built beside the old one and takes its place only once complete, so a bad input never costs the
     # graph that was there.
     args.db.parent.mkdir(parents=True, exist_ok=True)
@@ -537,7 +592,7 @@ def main(argv: list[str] | None = None) -> int:
         counts = load(store, slots, acceptance, args.ingested_at or datetime.now(timezone.utc).replace(microsecond=0),
                       submissions, links_sha256=links_sha256, verdicts=verdicts,
                       definitions=filing_definitions(manifest, args.manifest.parent), filed_elsewhere=pinned_filings(),
-                      entities=entities)
+                      entities=entities, matches=matches)
     except BaseException:
         store.db.close()
         building.unlink(missing_ok=True)
