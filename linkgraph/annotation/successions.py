@@ -36,6 +36,7 @@ from ..llm import judge
 from ..sources.sec import filings as index
 from ..sources.sec import transport
 from ..core.files import write_atomically
+from . import corpora
 from .fetch_semis import ALL_MANIFEST_NAME, ANCHORS, PROTOTYPE_ANCHORS
 
 ROOT = Path(__file__).resolve().parent
@@ -208,12 +209,13 @@ def business_groups(successions: Iterable[Succession], key_of: Mapping[str, str]
 
 
 def anchor_keys(manifest: Path = ROOT / ALL_MANIFEST_NAME) -> dict[str, str]:
-    """CIK to anchor key for the frozen sets and every registrant the all-years manifest holds, so a registrant fetched
-    from another anchor file is grouped too."""
+    """CIK to anchor key for the frozen sets, every registrant the all-years manifest holds and every corpus manifest
+    beside it, so a registrant fetched from another anchor file is grouped too."""
     keys = {a.cik: a.key for a in ANCHORS + PROTOTYPE_ANCHORS}
-    if manifest.exists():
-        slots = json.loads(manifest.read_text(encoding="utf-8"))["slots"].values()
-        keys |= {e["cik"]: e["anchor"] for e in slots if "anchor" in e and "cik" in e}
+    for path in (*(manifest.parent / name for name in corpora.manifest_names(manifest.parent)), manifest):
+        if path.exists():
+            slots = json.loads(path.read_text(encoding="utf-8"))["slots"].values()
+            keys |= {e["cik"]: e["anchor"] for e in slots if "anchor" in e and "cik" in e}
     return keys
 
 

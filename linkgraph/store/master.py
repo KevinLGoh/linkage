@@ -26,6 +26,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
+from ..annotation import corpora
 from .temporal import STALE_AFTER
 
 ANNOTATION = Path(__file__).resolve().parent.parent / "annotation"
@@ -243,8 +244,10 @@ def submission_histories(root: Path = ANNOTATION) -> dict[str, dict[str, Any]]:
     return {path.stem.removeprefix("CIK"): json.loads(path.read_text(encoding="utf-8")) for path in sorted(folder.glob("CIK*.json"))}
 
 
-def load(root: Path = ANNOTATION, business_of: Callable[[str], str] | None = None) -> Master:
-    """The master from the files under an annotation directory. Every input but a manifest may be absent."""
+def load(root: Path = ANNOTATION, business_of: Callable[[str], str] | None = None, with_corpora: bool = True) -> Master:
+    """The master from the files under an annotation directory. Every input but a manifest may be absent. With
+    `with_corpora`, the registrants of every other industry's corpus (annotation/corpora.py) join the semiconductor ones,
+    which only adds names and codes a graph can look its own nodes up by; without, the master is the semiconductor one."""
     def read(name: str) -> Any:
         path = root / name
         return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
@@ -252,8 +255,9 @@ def load(root: Path = ANNOTATION, business_of: Callable[[str], str] | None = Non
     if business_of is None:
         # Imported here: relations_sheet pulls in the extractors, which the store does not otherwise need.
         from ..annotation.relations_sheet import business as business_of
-    manifests = [m for m in map(read, MANIFEST_NAMES) if m]
-    surveys = [s for s in map(read, SURVEY_NAMES) if s]
+    others = corpora.manifest_names(root) if with_corpora else ()
+    manifests = [m for m in map(read, (*MANIFEST_NAMES, *others)) if m]
+    surveys = [s for s in map(read, (*SURVEY_NAMES, *(corpora.survey_names(root) if with_corpora else ()))) if s]
     submissions = submission_histories(root)
     resolutions: list[dict[str, str]] = []
     if (root / RESOLUTIONS).is_file():

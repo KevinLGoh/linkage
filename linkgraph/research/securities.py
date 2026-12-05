@@ -58,7 +58,7 @@ from ..core.errors import LinkgraphError
 from ..core.files import read_sheet
 from ..reference.names import words
 from ..store.master import STILL_FILING_WITHIN, Master
-from ..store.master import load as load_master
+from ..store import master as company_master
 from ..store.temporal import Store, has_table
 from .calendar import formation_cutoff
 from .contracts import LINK_STATUSES, links_as_of
@@ -66,6 +66,12 @@ from .contracts import LINK_STATUSES, links_as_of
 # Counterparty nodes: named by their words, or by the LEI their names were joined on (`store/load.py`).
 NAMED = ("name:", "lei:")
 HISTORICAL = ("past", "unclear")
+def load_master() -> Master:
+    """The semiconductor master only: the research corpus is the semiconductor one (RESEARCH.md), so another industry's
+    corpus fetched beside it never changes which firms count as its registrants."""
+    return company_master.load(with_corpora=False)
+
+
 POWER_FIRMS = 100       # RESEARCH.md, Power: fewer firms a month with a linked neighbour can only be inconclusive
 FIRST_YEAR, LAST_YEAR = 2014, 2025
 CONFLICT = ""

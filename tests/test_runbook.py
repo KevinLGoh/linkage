@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from linkgraph.annotation import runbook
+from linkgraph.annotation import corpora, runbook
 from linkgraph.annotation.fetch_semis import survey_name
 from linkgraph.annotation.runbook import (COMPARE, CORPUS, EX21_JUDGE, EXPORT, FETCH, HYBRID, LEGAL_FORMS, LLM_ARM, LOAD,
                                           MODEL_ARM, PATTERNS, PLACES, RESOLVE, RESOLVE_JUDGE, LATE_START, RESOLUTION, RUNS,
@@ -28,6 +28,10 @@ RESOLVE_STAGE = [RESOLVE, SUCCESSIONS, RESOLVE] + GRAPH
 ARMS = [HYBRID, LLM_ARM, VERIFY] * 3 + [COMPARE]
 CHAIN = [XBRL_MEMBERS, EX21_JUDGE, SUCCESSIONS, MODEL_ARM] + [CORPUS] * 3 + [RESOLVE_JUDGE, RESOLVE, VERIFY_CORPUS, NAME_ENTITIES] + GRAPH + VIEWS
 ORDER = SEC + RESOLVE_STAGE + ARMS + CHAIN
+# A corpus of its own fetches no core set and verifies one manifest, and leaves out the semiconductor labelling work.
+CORPUS_SEC = [FETCH] * 3 + [LEGAL_FORMS, PLACES, XBRL_MEMBERS, PATTERNS] + [CORPUS] * 2 + GRAPH
+CORPUS_RESOLVE = [RESOLVE, SUCCESSIONS] + GRAPH
+CORPUS_CHAIN = [XBRL_MEMBERS, EX21_JUDGE, SUCCESSIONS, MODEL_ARM] + [CORPUS] * 2 + [VERIFY_CORPUS, NAME_ENTITIES] + GRAPH + VIEWS
 DRY_ORDER = SEC + VIEWS + RESOLVE_STAGE + VIEWS + ARMS + CHAIN
 
 
@@ -44,13 +48,13 @@ class FakeRunner:
         self.written = written or {}
         self.calls = []
 
-    def write_verdicts(self, name="m"):
-        links = self.root / runbook.ANNOTATION / runbook.ALL_LINKS
+    def write_verdicts(self, name="m", links_name=runbook.ALL_LINKS):
+        links = self.root / runbook.ANNOTATION / links_name
         self.write(links.with_name(f"{links.stem}.verdicts.{name}.json"), json.dumps(
             {"links_sha256": hashlib.sha256(links.read_bytes()).hexdigest(), "complete": True}))
 
-    def write_entities(self, name="m", version=None):
-        links = self.root / runbook.ANNOTATION / runbook.ALL_LINKS
+    def write_entities(self, name="m", version=None, links_name=runbook.ALL_LINKS):
+        links = self.root / runbook.ANNOTATION / links_name
         return self.write(links.with_name(f"{links.stem}.entities.{name}.{version or runbook.NAMING.version}.json"),
                           json.dumps({"links_sha256": hashlib.sha256(links.read_bytes()).hexdigest(), "entities": {}}))
 
@@ -72,17 +76,21 @@ class FakeRunner:
             if module in (HYBRID, LLM_ARM):
                 output += f"Predictions: {self.root / RUNS / 'never_written.json'}\n"
             return 0, output
-        if module == FETCH and "--survey" in args:
+        if module == FETCH and "--survey" in args and "--corpus" in args:
+            self.write(runbook.ANNOTATION / corpora.corpus(flag(args, "--corpus")).survey, json.dumps(list(self.survey)))
+        elif module == FETCH and "--survey" in args:
             survey = runbook.ANNOTATION / survey_name(Path(flag(args, "--anchors"))) if "--anchors" in args else SURVEY
             self.write(survey, json.dumps(list(self.survey)))
+        elif module == FETCH and "--all-years" in args and "--corpus" in args:
+            self.write(runbook.ANNOTATION / corpora.corpus(flag(args, "--corpus")).manifest, json.dumps({"slots": {}}))
         elif module == FETCH and args == ["--all-years"]:
             self.write(runbook.ANNOTATION / runbook.ALL_MANIFEST_NAME, json.dumps({"slots": {}}))
         elif module == CORPUS and "--summary" not in args:
             self.write(runbook.ANNOTATION / (flag(args, "--links") if "--links" in args else runbook.LINKS))
         elif module == VERIFY_CORPUS:
-            self.write_verdicts()
+            self.write_verdicts(links_name=flag(args, "--links"))
         elif module == NAME_ENTITIES:
-            self.write_entities()
+            self.write_entities(links_name=flag(args, "--links"))
         elif module == LOAD:
             self.write(flag(args, "--db"))
         elif module in (EXPORT, COMPARE):
@@ -164,6 +172,77 @@ class RunbookTest(unittest.TestCase):
         self.assertEqual(fake.modules(), ORDER)
         self.assertIn(f"{len(ORDER)} command(s) ran.", out)
         self.assertIn("--score", out)
+
+    def test_a_corpus_fetches_no_semiconductor_anchor_and_keeps_to_its_own_files(self):
+        path = self.write_anchors()
+        for argv, environ in ((["all", *MODEL, "--anchors", "cars.json", "--corpus", "cars"], AGENT),
+                              (["all", *MODEL], {**AGENT, "LINKGRAPH_ANCHORS": str(path), "LINKGRAPH_CORPUS": "cars"})):
+            with self.subTest(argv=argv):
+                for written in (self.root / runbook.ANNOTATION).glob("corpus_cars_links*"):
+                    written.unlink()
+                fake = FakeRunner(self.root)
+                code, out = self.run_book(argv, fake, environ)
+                self.assertEqual(code, 0, out)
+                self.assertEqual(fake.modules(), CORPUS_SEC + CORPUS_RESOLVE + CORPUS_CHAIN)
+                fetches = [args for module, args in fake.calls if module == FETCH]
+                self.assertEqual(fetches, [["--survey", "--anchors", str(path), "--corpus", "cars"],
+                                           ["--all-years", "--anchors", str(path), "--corpus", "cars"],
+                                           ["--verify", "--corpus", "cars"]])
+                for module in (XBRL_MEMBERS, MODEL_ARM):
+                    self.assertTrue(all(flag(args, "--manifest") == "corpus_cars_manifest.json"
+                                        for m, args in fake.calls if m == module))
+                self.assertTrue(all(flag(args, "--links") == "corpus_cars_links.json"
+                                    for m, args in fake.calls if m in (CORPUS, VERIFY_CORPUS, NAME_ENTITIES)))
+                self.assertEqual([args for m, args in fake.calls if m == RESOLVE],
+                                 [["--fetch", "--links", "corpus_cars_links.json"]])
+                loads = [args for m, args in fake.calls if m == LOAD]
+                self.assertTrue(all(flag(args, "--db").endswith("graph/corpus_cars.sqlite") for args in loads))
+                self.assertTrue(all(flag(args, "--manifest").endswith("corpus_cars_manifest.json") for args in loads))
+                self.assertTrue(all(Path(flag(args, "--out")).name.startswith("corpus_cars_")
+                                    for m, args in fake.calls if m == EXPORT))
+                self.assertFalse((self.root / runbook.ANNOTATION / runbook.ALL_LINKS).exists())
+                self.assertFalse((self.root / RESOLUTION).exists())
+                self.assertIn("corpus cars", out)
+                self.assertIn("--draw-corpus cars", out)
+
+    def test_a_corpus_dry_run_makes_the_chain_runs_only(self):
+        self.write_anchors()
+        fake = FakeRunner(self.root)
+        code, out = self.run_book(["all", *MODEL, "--anchors", "cars.json", "--corpus", "cars", "--dry-run"], fake, environ={})
+        self.assertEqual(code, 0, out)
+        modules = [line[2:].split()[2] for line in out.splitlines() if line.startswith("$ ")]
+        for skipped in (HYBRID, LLM_ARM, VERIFY, COMPARE, RESOLVE_JUDGE):
+            self.assertNotIn(skipped, modules)
+        self.assertIn(f"{runbook.CHAIN_RUNS} model runs: the production chain only", out)
+
+    def test_a_corpus_sheet_in_labels_is_run_by_the_arms(self):
+        self.write_anchors()
+        fake = FakeRunner(self.root)
+        fake.write(runbook.LABELS / "relations_corpus_cars.csv")
+        fake.write(runbook.ANNOTATION / "corpus_cars_manifest.json", json.dumps({"slots": {}}))
+        code, out = self.run_book(["models", *MODEL, "--anchors", "cars.json", "--corpus", "cars"], fake)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(fake.modules()[:4], [HYBRID, LLM_ARM, VERIFY, COMPARE])
+        self.assertTrue(all(args[0].endswith("relations_corpus_cars.csv") for m, args in fake.calls if m in (HYBRID, LLM_ARM)))
+        self.assertIn(f"{run_count(1)} model runs", out)
+
+    def test_a_corpus_needs_an_anchor_file_and_a_valid_name(self):
+        self.write_anchors()
+        for argv in (["sec", "--corpus", "cars"], ["sec", "--anchors", "cars.json", "--corpus", "Cars!"],
+                     ["sec", "--anchors", "cars.json", "--corpus", "semis"]):
+            with self.subTest(argv=argv):
+                fake = FakeRunner(self.root)
+                with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    self.run_book(argv, fake)
+                self.assertEqual(fake.calls, [])
+
+    def test_a_corpus_resolve_stage_stops_before_its_links_exist(self):
+        self.write_anchors()
+        fake = FakeRunner(self.root)
+        code, out = self.run_book(["resolve", "--anchors", "cars.json", "--corpus", "cars"], fake)
+        self.assertEqual(code, 1)
+        self.assertIn("corpus_cars_links.json is missing", out)
+        self.assertEqual(fake.calls, [])
 
     def test_a_second_runbook_is_refused_and_the_lock_is_released(self):
         lock = self.root / "linkgraph" / "annotation" / ".runbook.lock"

@@ -205,6 +205,15 @@ class CompareArmsTest(unittest.TestCase):
         (self.labels / "predictions_rules_recall.json").write_text(json.dumps({"rules_sha256": "0" * 64, "predictions": {}}))
         self.assertIn("rules, live (changed since the freeze)", self.table("relations_recall")[1])
 
+    def test_a_corpus_sheet_is_reported_with_its_arms(self):
+        stem = "relations_corpus_cars"
+        (self.labels / f"{stem}.csv").write_bytes((self.labels / "relations_dev.csv").read_bytes())
+        self.write_pools(stem, rules_sha256())
+        self.add_runs(stem)
+        text, table = self.table(stem)
+        self.assertIn("llm_v1_m", table)
+        self.assertIn(f"## {stem}", compare_arms.report(self.labels))
+
     def test_main_writes_the_report(self):
         out = self.labels / "report.md"
         with mock.patch.object(compare_arms, "report", return_value="# Extraction arms\n"), mock.patch("builtins.print"):

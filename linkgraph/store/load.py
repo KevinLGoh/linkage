@@ -30,6 +30,7 @@ from ..annotation.relations_sheet import business, rules_sha256
 from ..parsing.tree import decode
 from ..reference import gleif, legal_forms
 from ..reference.names import legal_form, same_firm, words
+from ..annotation import corpora
 from .master import MANIFEST_NAMES, STATE_SUFFIX, STILL_FILING_WITHIN, SUBMISSIONS, registrant_names
 from ..extract import llm_arm, verify
 from .fragments import document_text
@@ -529,7 +530,7 @@ def defined_before(slots: Mapping[str, Any], acceptance: Mapping[str, str],
 def pinned_filings(root: Path = ANNOTATION) -> dict[str, list[str]]:
     """The acceptance times of every 10-K the fetch manifests pin, by anchor."""
     out: dict[str, list[str]] = defaultdict(list)
-    for name in MANIFEST_NAMES:
+    for name in (*MANIFEST_NAMES, *corpora.manifest_names(root)):
         path = root / name
         if path.exists():
             for slot, entry in json.loads(path.read_text(encoding="utf-8"))["slots"].items():

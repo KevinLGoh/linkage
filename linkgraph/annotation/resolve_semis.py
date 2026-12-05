@@ -45,6 +45,7 @@ from ..sources.sec import transport
 from ..store.fragments import document_text
 from ..store.master import STATE_SUFFIX, STILL_FILING_WITHIN, registrant_names
 from . import short_forms
+from . import corpora
 from .fetch_semis import ALL_MANIFEST_NAME, MANIFEST_NAME
 from ..reference.names import without_legal_form, words
 
@@ -53,6 +54,7 @@ NAMES = ROOT / "sec_names"
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 LOOKUP_URL = "https://www.sec.gov/Archives/edgar/cik-lookup-data.txt"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik}.json"
+LINKS = "semis_links.json"
 SHEET = ROOT / "labels" / "resolution_dev.csv"
 COLUMNS = ("mention", "mentions", "roles", "first_filing", "cik", "registrant", "basis", "candidates", "verdict", "notes")
 VERDICTS = {"right", "wrong", "should_abstain", "should_resolve"}
@@ -201,11 +203,11 @@ def _candidate_names(past: Iterable[str] = ()) -> dict[tuple[str, ...], set[str]
     return names
 
 
-def mentions() -> dict[tuple[str, ...], dict[str, Any]]:
-    links = json.loads((ROOT / "semis_links.json").read_text(encoding="utf-8"))
+def mentions(links_name: str = LINKS) -> dict[tuple[str, ...], dict[str, Any]]:
+    links = json.loads((ROOT / links_name).read_text(encoding="utf-8"))
     out: dict[tuple[str, ...], dict[str, Any]] = {}
     for filing in links.values():
-        if filing["holdout"]:
+        if filing.get("holdout"):
             continue
         # Subsidiaries are the issuer's own entities, which almost never trade; the test is of the firms it deals with.
         for link in (l for l in filing["links"] if l["role"] != "subsidiary"):
@@ -227,7 +229,7 @@ def filing_definitions() -> Callable[[str], dict[tuple[str, ...], set[str]]]:
     """A reader of the short forms each pinned filing's primary document defines, by slot, reading each document once. A
     filing not saved here defines none."""
     slots: dict[str, Any] = {}
-    for name in (ALL_MANIFEST_NAME, MANIFEST_NAME):
+    for name in (*corpora.manifest_names(ROOT), ALL_MANIFEST_NAME, MANIFEST_NAME):
         if (ROOT / name).exists():
             slots.update(json.loads((ROOT / name).read_text(encoding="utf-8"))["slots"])
     read: dict[str, dict[tuple[str, ...], set[str]]] = {}
@@ -432,20 +434,21 @@ def resolve(found: dict[tuple[str, ...], dict[str, Any]], names: dict[tuple[str,
     return rows
 
 
-def fetch(refresh: bool = False) -> int:
+def fetch(refresh: bool = False, links_names: Iterable[str] = (LINKS,)) -> int:
     """Save SEC's name lists afresh and each wanted registrant's submission history. A saved history is kept unless
-    `refresh`, so rebuilding the graph later reads the same histories the last build did."""
+    `refresh`, so rebuilding the graph later reads the same histories the last build did. The names wanted are those
+    `links_names` mention: semis_links.json by default, or a corpus's links file (corpora.py)."""
     (NAMES / "submissions").mkdir(parents=True, exist_ok=True)
     for url, name in ((TICKERS_URL, "company_tickers.json"), (LOOKUP_URL, "cik-lookup-data.txt")):
         (NAMES / name).write_bytes(transport.http_get(url, use_cache=False))
         print(f"saved {name}", flush=True)
     names = _candidate_names()
-    keys = {_matchable(key) for key in mentions()}
+    keys = {_matchable(key) for name in links_names for key in mentions(name)}
     matched = {next(iter(ciks)) for key, ciks in names.items() if key in keys and len(ciks) == 1}
     # A match by first words needs the candidate's dates (`_unique_prefix`).
     prefixed = {cik for key in keys for name in _name_index(names)["prefix"].get(key, ()) for cik in names[name]} - matched
     # The corpus registrants' own histories date the names the graph loader matches them under (store/load.py).
-    corpus = {entry["cik"] for name in (MANIFEST_NAME, ALL_MANIFEST_NAME) if (ROOT / name).exists()
+    corpus = {entry["cik"] for name in (MANIFEST_NAME, ALL_MANIFEST_NAME, *corpora.manifest_names(ROOT)) if (ROOT / name).exists()
               for entry in json.loads((ROOT / name).read_text(encoding="utf-8"))["slots"].values()}
     # Registrants outside the pool that have used a mentioned name: their histories say whether they are past registrants
     # and when they went by it.
@@ -542,13 +545,18 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--fetch", action="store_true")
     mode.add_argument("--score", action="store_true")
     parser.add_argument("--refresh", action="store_true", help="with --fetch, fetch saved submission histories again")
+    parser.add_argument("--links", action="append", metavar="FILE",
+                        help=f"with --fetch, a links file under the annotation folder whose names to look up, repeatable "
+                             f"(default: {LINKS}); a corpus gives its own, such as corpus_NAME_links.json")
     parser.add_argument("--no-past-registrants", action="store_false", dest="past_registrants",
                         help="exclude registrants outside today's tickers and the corpus")
     args = parser.parse_args(argv)
     if args.refresh and not args.fetch:
         parser.error("--refresh needs --fetch")
+    if args.links and not args.fetch:
+        parser.error("--links needs --fetch")
     if args.fetch:
-        return fetch(args.refresh)
+        return fetch(args.refresh, args.links or (LINKS,))
     if args.score:
         return score(args.past_registrants)
     if not (NAMES / "cik-lookup-data.txt").exists():

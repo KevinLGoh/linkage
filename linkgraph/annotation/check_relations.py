@@ -18,6 +18,7 @@ from typing import Callable
 
 from ..core.files import read_sheet
 from .check_truth import document_text, squeeze
+from . import corpora
 from .fetch_semis import ALL_MANIFEST_NAME, MANIFEST_NAME
 
 ROOT = Path(__file__).resolve().parent
@@ -75,9 +76,9 @@ def parse(cell: str) -> list[Relation] | None:
 
 def pinned_slots(root: Path) -> dict[str, dict]:
     """Every pinned filing by slot, from the sampled manifest and, once fetched, the all-years one, which the fresh holdout
-    draws from. A filing in both has the same slot and pins in each."""
+    draws from, and every other corpus's (corpora.py). A filing in two has the same slot and pins in each."""
     slots: dict[str, dict] = {}
-    for name in (ALL_MANIFEST_NAME, MANIFEST_NAME):
+    for name in (*corpora.manifest_names(root), ALL_MANIFEST_NAME, MANIFEST_NAME):
         path = root / name
         if path.exists():
             slots.update(json.loads(path.read_text(encoding="utf-8"))["slots"])

@@ -75,6 +75,26 @@ class UniverseTest(unittest.TestCase):
         self.assertEqual(written["seed_sic"], "3674")
         self.assertEqual(len(written["registrants"]), 4)
 
+    def test_another_sic_seeds_from_that_code_and_writes_its_own_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "subs").mkdir()
+            for h in HISTORIES:
+                (root / "subs" / f"CIK{h['cik']}.json").write_text(json.dumps(h), encoding="utf-8")
+            (root / "links.json").write_text(json.dumps(LINKS), encoding="utf-8")
+            with mock.patch.object(universe, "sec_resolver", return_value=resolve), \
+                    mock.patch.object(universe, "ROOT", root), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(universe.main(["--links", str(root / "links.json"), "--submissions", str(root / "subs"),
+                                                "--sic", "3663"]), 0)
+            written = json.loads((root / "universe_candidates_sic3663.json").read_text(encoding="utf-8"))
+        self.assertEqual(written["seed_sic"], "3663")
+        self.assertEqual([r["cik"] for r in written["registrants"] if any(w.startswith("seed") for w in r["why"])],
+                         ["0000000004"])
+
+    def test_a_sic_that_is_not_four_digits_is_refused(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            universe.main(["--links", "links.json", "--sic", "36"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,7 +7,11 @@
     python -m linkgraph.annotation.runbook all --model SPEC [--dry-run]     # sec, resolve, models
 
 The sec stage fetches the core anchors and a second anchor file: anchors/prototype.json, or the file given with
---anchors or LINKGRAPH_ANCHORS, such as a list for another industry.
+--anchors or LINKGRAPH_ANCHORS. With --corpus NAME (or LINKGRAPH_CORPUS) the anchor file is a corpus of its own, as for
+another industry: no semiconductor anchor is fetched, and every stage reads and writes that corpus's files (corpora.py),
+ending in graph/corpus_NAME.sqlite. Its models stage skips the arms on the semiconductor sheets and the resolution sheet,
+which are semiconductor labelling work: it makes the production chain's runs, and the arms on the corpus's own sheet
+(relations_sheet --draw-corpus) once that is in labels/.
 
 Each command runs its module as a subprocess from the project root, so it behaves exactly as when typed by hand. The run
 stops at the first command that exits non-zero or leaves an expected file missing, and says what to fix. --dry-run prints
@@ -47,6 +51,7 @@ from ..core.errors import LinkgraphError
 from ..core.files import read_sheet
 from ..llm.model import ModelConfigError, resolve
 from .name_entities import QUESTION as NAMING
+from . import corpora
 from .fetch_semis import ALL_MANIFEST_NAME, PROTOTYPE_SURVEY_NAME, STUDY_START, all_years, load_anchors, survey_name
 
 ANNOTATION = Path("linkgraph/annotation")
@@ -91,6 +96,9 @@ NAME_ENTITIES = "linkgraph.annotation.name_entities"
 # The model runs of the production chain: XBRL members, EX-21, successions, model_arm, the
 # resolver, verify_corpus and name_entities.
 CHAIN_RUNS = 7
+# The warning prefixes of the model runs, whose answers are cached, so a partial one is finished by running again.
+PAID = ("hybrid", "llm_arm", "verify", "xbrl_members:", "ex21_judge:", "successions:", "model_arm:", "resolve_judge:",
+        "name_entities:")
 
 # A registrant whose first 10-K came more than seven years into the study period is either young or a newer registrant
 # that took over the ticker; either way the owner looks before fetching it.
@@ -170,6 +178,7 @@ class Runbook:
     accept_survey: bool = False
     model: str | None = None
     anchors: Path | None = None             # the anchor file fetched beside the core set; None for the prototype set
+    corpus: corpora.Corpus | None = None    # with `anchors`, a corpus of its own in place of the semiconductor one
     ran: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     next_steps: list[str] = field(default_factory=list)
@@ -206,11 +215,30 @@ class Runbook:
 
     @property
     def survey(self) -> Path:
+        if self.corpus:
+            return ANNOTATION / self.corpus.survey
         return SURVEY if self.anchors is None else ANNOTATION / survey_name(self.anchors)
 
     @property
     def anchor_args(self) -> tuple[str, ...]:
+        if self.corpus:
+            return ("--anchors", str(self.anchors), "--corpus", self.corpus.name)
         return ("--set", "prototype") if self.anchors is None else ("--anchors", str(self.anchors))
+
+    @property
+    def manifest(self) -> str:
+        return self.corpus.manifest if self.corpus else ALL_MANIFEST_NAME
+
+    @property
+    def links(self) -> str:
+        return self.corpus.links if self.corpus else ALL_LINKS
+
+    @property
+    def db(self) -> Path:
+        return ANNOTATION / self.corpus.db if self.corpus else DB
+
+    def gexf(self, cutoff: str) -> Path:
+        return ANNOTATION / self.corpus.gexf(cutoff) if self.corpus else GRAPH / f"semis_all_{cutoff}_semantic.gexf"
 
     @property
     def anchor_file(self) -> str:
@@ -227,24 +255,39 @@ class Runbook:
             if self._mtime(self.survey) in (None, before):
                 raise Stopped(f"the anchor survey did not write {self.survey}: read its output above")
             self.check_survey()
-        self.command(FETCH, "--all-years")
+        if not self.corpus:
+            self.command(FETCH, "--all-years")
         self.command(FETCH, "--all-years", *self.anchor_args,
                      hint="read the error above: an anchor whose EDGAR name does not contain its expected_name is refused "
                           f"(correct it in {self.anchor_file}), an anchor key may already belong to another CIK, another "
                           "fetch may be running, or the network failed; then run the stage again")
-        self.command(FETCH, "--verify", "--all-years")
-        self.command(FETCH, "--verify")
+        if self.corpus:
+            self.command(FETCH, "--verify", "--corpus", self.corpus.name)
+        else:
+            self.command(FETCH, "--verify", "--all-years")
+            self.command(FETCH, "--verify")
         repin = ("read the error above: if the publisher changed the list, run the command again with --repin by hand, "
                  "knowing that what is read from it may change; then run the stage again")
         self.command(LEGAL_FORMS, hint=repin)
         self.command(PLACES, hint=repin)
-        self.command(XBRL_MEMBERS, "--fetch")
+        self.command(XBRL_MEMBERS, "--fetch", *self.manifest_args)
         self.check_patterns()
-        self.command(CORPUS, "--manifest", ALL_MANIFEST_NAME, "--links", ALL_LINKS, outputs=(ANNOTATION / ALL_LINKS,))
-        self.command(CORPUS, "--links", ALL_LINKS, "--summary")
+        self.read_links()
         self.build_graph()
-        self.next_steps.append(f"Open {GRAPH}/semis_all_*_semantic.gexf in Gephi, once written. The prototype registrants, now fetched, are the "
-                               "source for a fresh holdout (FEASIBILITY.md, section 6).")
+        if self.corpus:
+            self.next_steps.append(f"Open {self.gexf('*')} in Gephi, once written.")
+        else:
+            self.next_steps.append(f"Open {GRAPH}/semis_all_*_semantic.gexf in Gephi, once written. The prototype registrants, now fetched, are the "
+                                   "source for a fresh holdout (FEASIBILITY.md, section 6).")
+
+    @property
+    def manifest_args(self) -> tuple[str, ...]:
+        """The --manifest of the modules that read the semiconductor manifests unless told otherwise."""
+        return ("--manifest", self.manifest) if self.corpus else ()
+
+    def read_links(self) -> None:
+        self.command(CORPUS, "--manifest", self.manifest, "--links", self.links, outputs=(ANNOTATION / self.links,))
+        self.command(CORPUS, "--links", self.links, "--summary")
 
     def check_patterns(self) -> None:
         """Warn, never stop, on a slow extraction pattern before the corpus pass: slowness costs time, not correctness, and a
@@ -281,15 +324,23 @@ class Runbook:
 
     def resolve(self) -> None:
         self.require_user_agent("resolve")
-        self.command(RESOLVE, "--fetch", outputs=(SEC_NAMES,))
+        if self.corpus:
+            if not self.dry_run and not (self.root / ANNOTATION / self.links).exists():
+                raise Stopped(f"{ANNOTATION / self.links} is missing, and the names to look up come from it: run the sec stage")
+            self.command(RESOLVE, "--fetch", "--links", self.links, outputs=(SEC_NAMES,))
+        else:
+            self.command(RESOLVE, "--fetch", outputs=(SEC_NAMES,))
         # From the submission histories the fetch saved; the models stage asks about the ambiguous ones.
         self.command(SUCCESSIONS)
-        self.write_resolution_sheet()
+        if not self.corpus:
+            self.write_resolution_sheet()
         # The fetch saves the corpus registrants' name histories, which date the names the graph matches them under.
-        if self.dry_run or (self.root / ANNOTATION / ALL_LINKS).exists():
+        if self.dry_run or (self.root / ANNOTATION / self.links).exists():
             self.build_graph()
         else:
-            self.warnings.append(f"resolve: {ANNOTATION / ALL_LINKS} is missing, so the graph was not rebuilt; run the sec stage")
+            self.warnings.append(f"resolve: {ANNOTATION / self.links} is missing, so the graph was not rebuilt; run the sec stage")
+        if self.corpus:
+            return
         self.next_steps.append(f"Fill the verdict column of {RESOLUTION} (right, wrong, should_abstain or should_resolve), "
                                f"then run: python -m {RESOLVE} --score")
 
@@ -326,7 +377,7 @@ class Runbook:
     def verdicts(self) -> list[Path]:
         """The complete verify_corpus runs on the links file as it is now, found by name and checked by content, so a
         rebuilt graph keeps every semantic check that still applies and never one of other links."""
-        links = self.root / ANNOTATION / ALL_LINKS
+        links = self.root / ANNOTATION / self.links
         if not links.exists():
             return []
         digest = hashlib.sha256(links.read_bytes()).hexdigest()
@@ -340,7 +391,7 @@ class Runbook:
     def entities(self) -> list[Path]:
         """The name_entities runs of the current prompt on the links file as it is now, found by name and checked by
         content, so the graph never takes names given to other links or under an older prompt."""
-        links = self.root / ANNOTATION / ALL_LINKS
+        links = self.root / ANNOTATION / self.links
         if not links.exists():
             return []
         digest = hashlib.sha256(links.read_bytes()).hexdigest()
@@ -353,27 +404,50 @@ class Runbook:
     def build_graph(self) -> None:
         verdicts, entities = self.verdicts(), self.entities()
         if len(entities) > 1:
-            self.warnings.append(f"graph: {len(entities)} name_entities runs on {ALL_LINKS}, one per model, so none was "
+            self.warnings.append(f"graph: {len(entities)} name_entities runs on {self.links}, one per model, so none was "
                                  "loaded; remove all but the one to use")
-        self.command(LOAD, "--db", DB, "--links", ANNOTATION / ALL_LINKS, "--manifest", ANNOTATION / ALL_MANIFEST_NAME,
+        self.command(LOAD, "--db", self.db, "--links", ANNOTATION / self.links, "--manifest", ANNOTATION / self.manifest,
                      "--replace", *(["--verdicts", *verdicts] if verdicts else []),
-                     *(["--entities", entities[0]] if len(entities) == 1 else []), outputs=(DB,))
+                     *(["--entities", entities[0]] if len(entities) == 1 else []), outputs=(self.db,))
         # A dry run prints the whole chain, and by its last build verify_corpus has judged the links.
         if len(verdicts) == 1 or self.dry_run:
-            for cutoff in cutoffs(*filing_years(self.root / ANNOTATION / ALL_MANIFEST_NAME)):
-                out = GRAPH / f"semis_all_{cutoff}_semantic.gexf"
-                self.command(EXPORT, "--db", DB, "--cutoff", cutoff, "--out", out, outputs=(out,))
+            for cutoff in cutoffs(*filing_years(self.root / ANNOTATION / self.manifest)):
+                out = self.gexf(cutoff)
+                self.command(EXPORT, "--db", self.db, "--cutoff", cutoff, "--out", out, outputs=(out,))
         elif verdicts:
-            self.next_steps.append(f"{DB} holds {len(verdicts)} semantic check runs, so no view was written; export one with "
+            self.next_steps.append(f"{self.db} holds {len(verdicts)} semantic check runs, so no view was written; export one with "
                                    "--semantic MODEL@PROMPT.")
         else:
-            self.warnings.append(f"graph: no complete semantic check of {ALL_LINKS}, so no view was written; run the models stage")
+            self.warnings.append(f"graph: no complete semantic check of {self.links}, so no view was written; run the models stage")
 
     @property
     def asked(self) -> list[str]:
         return ["--model", str(self.model)]
 
     def models(self) -> None:
+        if self.corpus:
+            sheet = LABELS / f"relations_{self.corpus.stem}.csv"
+            labelled = (self.root / sheet).exists()
+            print(f"(models: corpus {self.corpus.name}, so {run_count(1) if labelled else CHAIN_RUNS} model runs: the "
+                  f"production chain{f', and the arms on {sheet.name}' if labelled else ' only'})", flush=True)
+            if labelled:
+                self.model_run(HYBRID, sheet, *self.asked)
+                self.model_run(LLM_ARM, sheet, *self.asked)
+                self.model_run(VERIFY, sheet, "--rules", *self.asked)
+                self.command(COMPARE, "--out", REPORT, outputs=(REPORT,))
+                self.next_steps.append(f"Read {sheet.stem} in {REPORT} once the sheet is labelled.")
+            else:
+                self.next_steps.append(f"To measure extraction on this corpus, draw a sheet with python -m "
+                                       f"linkgraph.annotation.relations_sheet --draw-corpus {self.corpus.name}, label it, "
+                                       "and run models again.")
+            if self.dry_run or (self.root / ANNOTATION / self.manifest).exists():
+                self.production()
+            else:
+                self.warnings.append(f"models: {ANNOTATION / self.manifest} is missing, so the corpus was not read by the "
+                                     "model nor the graph rebuilt; run the sec stage")
+            if any(w.startswith(PAID) for w in self.warnings):
+                self.next_steps.append("Some model runs were partial: run models again. Answers already given are cached.")
+            return
         sheets = [*SHEETS, *(sheet for sheet in EVAL_SHEETS if (self.root / sheet).exists())]
         included = f", {', '.join(s.stem for s in sheets[len(SHEETS):])} included" if len(sheets) > len(SHEETS) else ""
         print(f"(models: {len(sheets)} sheets{included}, so up to {run_count(len(sheets))} model runs, the production "
@@ -391,33 +465,33 @@ class Runbook:
         self.next_steps.append(f"Read {REPORT}: the plain LLM arm is the only unbiased one on the used holdout.")
         if EVAL_SHEETS[1] in sheets:
             self.next_steps.append(f"Once {EVAL_SHEETS[1]} is labelled, its recall by filing: python -m {SCORE_RECALL}")
-        paid = ("hybrid", "llm_arm", "verify", "xbrl_members:", "ex21_judge:", "successions:", "model_arm:", "resolve_judge:",
-                "name_entities:")
-        if any(w.startswith(paid) for w in self.warnings):
+        if any(w.startswith(PAID) for w in self.warnings):
             self.next_steps.append("Some model runs were partial: run models again. Answers already given "
                                    "are cached.")
 
     def production(self) -> None:
         """The judgements and the model's reading that corpus_links reads from cache, then the links read again, the
         resolver's judgements, the semantic check and the graph. Each answer is cached, so a rerun asks only for new ones."""
-        self.paid_run(XBRL_MEMBERS, "--judge", *self.asked)
+        self.paid_run(XBRL_MEMBERS, "--judge", *self.manifest_args, *self.asked)
         self.paid_run(EX21_JUDGE, *self.asked)
         self.ask_successions()
-        self.paid_run(MODEL_ARM, *self.asked)
-        self.command(CORPUS, outputs=(ANNOTATION / LINKS,))
-        self.command(CORPUS, "--manifest", ALL_MANIFEST_NAME, "--links", ALL_LINKS, outputs=(ANNOTATION / ALL_LINKS,))
-        self.command(CORPUS, "--links", ALL_LINKS, "--summary")
-        if self.dry_run or (self.root / SEC_NAMES).exists():
+        self.paid_run(MODEL_ARM, *self.manifest_args, *self.asked)
+        if not self.corpus:
+            self.command(CORPUS, outputs=(ANNOTATION / LINKS,))
+        self.read_links()
+        if self.corpus:
+            pass    # resolve_judge and the resolution sheet are the semiconductor resolver's labelling work
+        elif self.dry_run or (self.root / SEC_NAMES).exists():
             # resolve_judge asks about the mentions of the links just written; the sheet then reads its answers.
             self.paid_run(RESOLVE_JUDGE, *self.asked)
             self.write_resolution_sheet()
         else:
             self.warnings.append(f"models: {SEC_NAMES} is missing, so the resolver's judgements were not asked; run the "
                                  "resolve stage, then models again")
-        self.paid_run(VERIFY_CORPUS, "--links", ALL_LINKS, *self.asked,
+        self.paid_run(VERIFY_CORPUS, "--links", self.links, *self.asked,
                       hint=f"if it says the links file saved no passages, extract them again with `python -m "
-                           f"{CORPUS} --manifest {ALL_MANIFEST_NAME} --links {ALL_LINKS}` and run models again")
-        self.paid_run(NAME_ENTITIES, "--links", ALL_LINKS, *self.asked)
+                           f"{CORPUS} --manifest {self.manifest} --links {self.links}` and run models again")
+        self.paid_run(NAME_ENTITIES, "--links", self.links, *self.asked)
         self.build_graph()
 
     def ask_successions(self) -> None:
@@ -460,9 +534,20 @@ def main(argv: list[str] | None = None, runner: Runner = run_subprocess, environ
     parser.add_argument("--anchors", type=Path, metavar="FILE",
                         help="anchor file the sec stage fetches beside the core set, in place of anchors/prototype.json "
                              "(default: LINKGRAPH_ANCHORS, else the prototype set)")
+    parser.add_argument("--corpus", metavar="NAME",
+                        help="make the --anchors file a corpus of its own, with no semiconductor anchors, written to "
+                             "corpus_NAME_* files and graph/corpus_NAME.sqlite (default: LINKGRAPH_CORPUS)")
     args = parser.parse_args(argv)
     environ = os.environ if environ is None else environ
     anchors = args.anchors or (Path(environ["LINKGRAPH_ANCHORS"]) if environ.get("LINKGRAPH_ANCHORS") else None)
+    corpus = None
+    if name := args.corpus or environ.get("LINKGRAPH_CORPUS"):
+        if anchors is None:
+            parser.error("--corpus needs its anchor file, given with --anchors or LINKGRAPH_ANCHORS")
+        try:
+            corpus = corpora.corpus(name)
+        except ValueError as exc:
+            parser.error(str(exc))
     if anchors is not None:
         anchors = anchors if anchors.is_absolute() else root / anchors
         try:
@@ -478,7 +563,7 @@ def main(argv: list[str] | None = None, runner: Runner = run_subprocess, environ
         except ModelConfigError as exc:
             parser.error(str(exc))
     book = Runbook(root=root, runner=runner, environ=environ, dry_run=args.dry_run, accept_survey=args.accept_survey,
-                   model=args.model, anchors=anchors)
+                   model=args.model, anchors=anchors, corpus=corpus)
     if args.dry_run:
         print(f"Dry run: nothing runs. python is {sys.executable}, run from {root}.")
         return run_stages(book, stages, args.dry_run)

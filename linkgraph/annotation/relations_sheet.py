@@ -5,6 +5,7 @@
     python3 -m linkgraph.annotation.relations_sheet --add-tables-frame   # appends the tables frame and recounts the pools
     python3 -m linkgraph.annotation.relations_sheet --draw-holdout       # the holdout sheet, once the rules are frozen
     python3 -m linkgraph.annotation.relations_sheet --draw-fresh-holdout # a fresh one from the prototype registrants
+    python3 -m linkgraph.annotation.relations_sheet --draw-corpus NAME   # labels/relations_corpus_NAME.csv (corpora.py)
 
 The holdout businesses are drawn from the business list and HOLDOUT_SEED alone, before any passage is read, and no row comes
 from them. Offline: it reads only the bytes pinned in semis_manifest.json."""
@@ -26,6 +27,7 @@ from .. import pipeline
 from ..extract import rules
 from ..extract.tables import customer_tables
 from .check_truth import squeeze
+from . import corpora
 from .fetch_semis import ALL_MANIFEST_NAME, MANIFEST_NAME
 from .measure_semis import CUSTOMER, PERCENT, REVENUE, _named
 
@@ -45,6 +47,7 @@ HOLDOUT_SAMPLE_SEED = 20261201
 # used once its score had shaped the rules.
 FRESH_SHEET = Path("labels") / "relations_fresh.csv"
 FRESH_SAMPLE_SEED = 20261202
+CORPUS_SAMPLE_SEED = 20261206
 HOLDOUT_FRAME_SIZES = {"rule_named": 25, "rule_unnamed": 15, "hard": 20, "random": 30, "ex21": 5, "rules_v2": 10, "tables": 8}
 # Customer tables, whose passages carry no text: the introducing sentence and the rows, joined by ROW_SEPARATOR.
 TABLES_FRAME, TABLES_FRAME_SIZE, TABLES_SEED = "tables", 10, 20261130
@@ -251,6 +254,22 @@ def fresh_businesses() -> set[str]:
     return set(_held_out()["fresh"])
 
 
+def corpus_sheet(name: str) -> Path:
+    return Path("labels") / f"relations_{corpora.corpus(name).stem}.csv"
+
+
+def draw_corpus(root: Path, name: str) -> int:
+    """A sheet drawn like the fresh holdout from every business of another industry's corpus, which no rule or prompt was
+    tuned on. Nothing records the code tags at the draw, so a score stays unbiased only while no one tunes the code after
+    reading the sheet."""
+    chosen = corpora.corpus(name)
+    if not (root / chosen.manifest).exists():
+        raise SystemExit(f"{chosen.manifest} does not exist yet: run the runbook's sec stage with --corpus {name} first")
+    slots = json.loads((root / chosen.manifest).read_text(encoding="utf-8"))["slots"].values()
+    businesses = {business(e["anchor"]) for e in slots if e.get("status") == "ok"}
+    return draw_holdout(root, corpus_sheet(name), chosen.manifest, businesses, CORPUS_SAMPLE_SEED, "c")
+
+
 def draw_holdout(root: Path, sheet: Path = HOLDOUT_SHEET, manifest_name: str = MANIFEST_NAME, businesses: set[str] | None = None,
                  seed: int = HOLDOUT_SAMPLE_SEED, prefix: str = "h") -> int:
     """Write a holdout sheet, by default the first one, from the holdout businesses. It prints counts only, so drawing it
@@ -322,7 +341,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--draw-fresh-holdout", action="store_true",
                         help="write the fresh holdout from the prototype registrants in --manifest; prints counts only")
     parser.add_argument("--manifest", default=ALL_MANIFEST_NAME, help="manifest for --draw-fresh-holdout (default: %(default)s)")
+    parser.add_argument("--draw-corpus", metavar="NAME", help="write a sheet from every business of that corpus; prints counts only")
     args = parser.parse_args(argv)
+    if args.draw_corpus:
+        try:
+            corpora.corpus(args.draw_corpus)
+        except ValueError as exc:
+            parser.error(str(exc))
+        return draw_corpus(args.root, args.draw_corpus)
     if args.draw_holdout:
         return draw_holdout(args.root)
     if args.draw_fresh_holdout:

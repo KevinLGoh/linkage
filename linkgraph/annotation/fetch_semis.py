@@ -8,9 +8,13 @@
     python3 -m linkgraph.annotation.fetch_semis --survey --set prototype       # writes semis_prototype_survey.json
     python3 -m linkgraph.annotation.fetch_semis --survey --anchors FILE        # any anchor file; writes <stem>_survey.json
     python3 -m linkgraph.annotation.fetch_semis --all-years --anchors FILE
+    python3 -m linkgraph.annotation.fetch_semis --survey --anchors FILE --corpus NAME      # writes corpus_NAME_survey.json
+    python3 -m linkgraph.annotation.fetch_semis --all-years --anchors FILE --corpus NAME   # corpus_NAME_manifest.json
+    python3 -m linkgraph.annotation.fetch_semis --verify --corpus NAME
 
 The anchor lists are JSON files. The bundled sets are anchors/core.json and anchors/prototype.json; --anchors takes any
-other file in the same format, such as a list for another industry. Its filings join semis_all_manifest.json.
+other file in the same format. Its filings join semis_all_manifest.json, unless --corpus names a corpus of its own
+(corpora.py), as another industry should, so its survey and manifest stay apart from the semiconductor ones.
 
 Filings go to annotation/filings/semis/, apart from the development split that tests/output_baseline.py reads. Pins work as
 in fetch_corpus: a pinned document never moves, and different content on a later fetch is an error. The all-years manifest
@@ -34,6 +38,7 @@ from typing import Any
 from ..core.errors import LinkgraphError
 from ..core.files import write_atomically
 from ..sources.sec import filings as index
+from . import corpora
 from .fetch_corpus import HTML_NAME, SAFE_NAME, _fetch_documents, _listed_documents
 
 MANIFEST_NAME = "semis_manifest.json"
@@ -116,10 +121,13 @@ def survey_name(path: Path) -> str:
     return f"{Path(path).stem}_survey.json"
 
 
-def check_keys(anchors: tuple[Anchor, ...], manifest: dict[str, Any]) -> None:
+def check_keys(anchors: tuple[Anchor, ...], manifest: dict[str, Any], root: Path | None = None) -> None:
     """Refuse an anchor whose key a frozen set or the manifest already holds under another CIK: slots and pins are matched
     by key, so it would take over that registrant's filings."""
     known = {a.key: a.cik for a in ANCHORS + PROTOTYPE_ANCHORS}
+    # Every corpus saves its filings under the same folder by slot, so a key is checked against all of them.
+    for other in (ALL_MANIFEST_NAME, *corpora.manifest_names(root)) if root else ():
+        known |= {e["anchor"]: e["cik"] for e in _load_manifest(root, other)["slots"].values() if "anchor" in e and "cik" in e}
     known |= {e["anchor"]: e["cik"] for e in manifest["slots"].values() if "anchor" in e and "cik" in e}
     clashes = [f"{a.key} ({a.cik}, already {known[a.key]})" for a in anchors if known.get(a.key, a.cik) != a.cik]
     if clashes:
@@ -307,12 +315,12 @@ def fetch(root: Path) -> int:
     return 1 if failed else 0
 
 
-def fetch_all_years(root: Path, anchors: tuple[Anchor, ...] = ANCHORS) -> int:
-    """Every 10-K and 10-KT of all_years() for each anchor, pinned in ALL_MANIFEST_NAME. Each run lists the anchor's filings again, so a
+def fetch_all_years(root: Path, anchors: tuple[Anchor, ...] = ANCHORS, name: str = ALL_MANIFEST_NAME) -> int:
+    """Every 10-K and 10-KT of all_years() for each anchor, pinned in the named manifest. Each run lists the anchor's filings again, so a
     filing that failed, or one filed since, is picked up; a filing pinned in either manifest keeps its slot and its pins."""
     sampled = {e["accession"]: e for e in _load_manifest(root)["slots"].values() if e.get("status") == "ok"}
-    manifest = _load_manifest(root, ALL_MANIFEST_NAME)
-    check_keys(anchors, manifest)
+    manifest = _load_manifest(root, name)
+    check_keys(anchors, manifest, root)
     failed = total = 0
     for anchor in anchors:
         try:
@@ -327,7 +335,7 @@ def fetch_all_years(root: Path, anchors: tuple[Anchor, ...] = ANCHORS) -> int:
         reused = {a: e for a, e in sampled.items() if e.get("anchor") == anchor.key}
         pinned = {a: e["slot"] for a, e in reused.items()} | {a: e["slot"] for a, e in known.items()}
         if any(reused[a]["slot"] != known[a]["slot"] for a in reused.keys() & known.keys()):
-            raise LinkgraphError(f"{anchor.key}: a filing has different slots in {MANIFEST_NAME} and {ALL_MANIFEST_NAME}")
+            raise LinkgraphError(f"{anchor.key}: a filing has different slots in {MANIFEST_NAME} and {name}")
         slots = assign_slots(anchor.key, filings, pinned)
         for filing in filings:
             accession = filing["accession"]
@@ -345,8 +353,8 @@ def fetch_all_years(root: Path, anchors: tuple[Anchor, ...] = ANCHORS) -> int:
                 continue
             failed += not _fetch_entry(root, entry)
             manifest["slots"][entry["slot"]] = entry
-            _save_manifest(root, manifest, ALL_MANIFEST_NAME)
-    print(f"\n{total - failed} of {total} filings ok. Manifest: {root / ALL_MANIFEST_NAME}")
+            _save_manifest(root, manifest, name)
+    print(f"\n{total - failed} of {total} filings ok. Manifest: {root / name}")
     return 1 if failed else 0
 
 
@@ -394,8 +402,28 @@ def main(argv: list[str] | None = None) -> int:
     chosen.add_argument("--set", choices=sorted(ANCHOR_SETS), help="bundled anchor set for --survey and --all-years "
                                                                   "(default core)")
     chosen.add_argument("--anchors", type=Path, metavar="FILE", help="anchor file for --survey and --all-years")
+    parser.add_argument("--corpus", metavar="NAME", help="with --anchors, survey and fetch into this corpus's own files "
+                                                          "(corpus_NAME_survey.json, corpus_NAME_manifest.json); with "
+                                                          "--verify, check that manifest")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent)
     args = parser.parse_args(argv)
+    if args.corpus:
+        try:
+            chosen_corpus = corpora.corpus(args.corpus)
+        except ValueError as exc:
+            parser.error(str(exc))
+        if args.verify:
+            return verify(args.root, chosen_corpus.manifest)
+        if not args.anchors or not (args.survey or args.all_years):
+            parser.error("--corpus needs --anchors with --survey or --all-years, or --verify")
+        try:
+            anchors = load_anchors(args.anchors)
+        except LinkgraphError as exc:
+            parser.error(str(exc))
+        if args.survey:
+            return survey(args.root, anchors, chosen_corpus.survey)
+        with exclusive(args.root, chosen_corpus.manifest):
+            return fetch_all_years(args.root, anchors, chosen_corpus.manifest)
     if args.anchors:
         try:
             anchors, survey_file = load_anchors(args.anchors), survey_name(args.anchors)

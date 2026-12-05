@@ -88,23 +88,49 @@ A fresh clone contains the manifests and labels, but not the filings, links or g
 in three stages, checking each result before continuing. Start by printing the commands.
 
 ```bash
-python -m linkgraph.annotation.runbook all --model openrouter:MODEL_ID --dry-run
+python -m linkgraph.annotation.runbook all --model MODEL --dry-run
 ```
+
+Replace `MODEL` with the model's provider and name, and set that provider's key:
+
+| Provider | `--model` | Key |
+|---|---|---|
+| OpenRouter | `openrouter:openai/gpt-5.6-sol` | `OPENROUTER_API_KEY` |
+| OpenAI | `openai:gpt-5.6-sol` | `OPENAI_API_KEY` |
+| Anthropic | `claude-sonnet-5-5`, with no prefix | `ANTHROPIC_API_KEY` |
+
+The runbook does not read `anthropic:` as a prefix. The model is always given with `--model`, never read from `.env`. The
+`models` stage has 16 model runs, or 22 when the extra evaluation sheets are present. Answers are cached, so running a
+stage again only asks for new ones.
 
 Then run the stages in order.
 
 ```bash
 python -m linkgraph.annotation.runbook sec        # fetch filings and reference lists
 python -m linkgraph.annotation.runbook resolve    # fetch name histories and resolve companies
-python -m linkgraph.annotation.runbook models --model openrouter:MODEL_ID
+python -m linkgraph.annotation.runbook models --model MODEL
 ```
 
-The `sec` stage fetches the companies listed in [linkgraph/annotation/anchors/](linkgraph/annotation/anchors/). To fetch
-another list, such as one for a different industry, write a file in the same format and pass it with `--anchors FILE` or set
+The `sec` stage fetches the companies listed in [linkgraph/annotation/anchors/](linkgraph/annotation/anchors/). To add
+another list to the semiconductor graph, write a file in the same format and pass it with `--anchors FILE` or set
 `LINKGRAPH_ANCHORS`. It replaces the prototype list, and the core semiconductor list is still fetched.
 
-Replace `MODEL_ID` with a model available from your provider. The `models` stage has 15 model runs, or 21 when the extra
-evaluation sheets are present. Answers are cached, so running a stage again only asks for new ones.
+For another industry, give the list a corpus name as well. The run then fetches no semiconductor companies and writes its
+own files, ending in `linkgraph/annotation/graph/corpus_NAME.sqlite`. The `models` stage skips the comparison runs on the
+semiconductor sheets, so it makes 7 model runs.
+
+```bash
+python -m linkgraph.annotation.runbook all --anchors cars.json --corpus cars --model MODEL
+```
+
+To write the anchor file from tickers, run `python -m linkgraph.annotation.anchors_from_tickers F GM TSLA --out cars.json`.
+It looks each ticker up in SEC's saved ticker list and writes nothing if one is missing.
+
+You can also set `LINKGRAPH_CORPUS`. The extraction rules and prompts were measured only on semiconductor filings. To measure
+them on your corpus, draw a sheet with `python -m linkgraph.annotation.relations_sheet --draw-corpus NAME` and label it as
+[ANNOTATION.md](ANNOTATION.md) describes. The next `models` run scores every arm on it in
+`linkgraph/annotation/labels/runs/compare_arms.md`. To grow the company list from an SIC code, run
+`python -m linkgraph.annotation.universe --links linkgraph/annotation/corpus_NAME_links.json --sic CODE`.
 
 Links from prose, tables and XBRL tags use cached model answers. A graph built before the `models` stage therefore contains
 only subsidiaries from Exhibit 21, the list of subsidiaries attached to a 10-K (for example,

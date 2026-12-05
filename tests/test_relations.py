@@ -412,7 +412,7 @@ class ResolveTest(unittest.TestCase):
         with mock.patch.object(resolve_semis, "ROOT", root), mock.patch.object(resolve_semis, "NAMES", root / "names"), \
                 mock.patch.object(resolve_semis.transport, "http_get", http_get), \
                 mock.patch.object(resolve_semis, "_candidate_names", lambda: {("acme",): {"0000000003"}, ("apple",): {"1", "2"}}), \
-                mock.patch.object(resolve_semis, "mentions", lambda: {("acme",): {}, ("apple",): {}}):
+                mock.patch.object(resolve_semis, "mentions", lambda links_name=None: {("acme",): {}, ("apple",): {}}):
             self.assertEqual(resolve_semis.fetch(), 0)
         saved = sorted(p.name for p in (root / "names" / "submissions").iterdir())
         self.assertEqual(saved, ["CIK0000000003.json", "CIK0000000010.json", "CIK0000000011.json"])
@@ -439,7 +439,7 @@ class ResolveTest(unittest.TestCase):
         with mock.patch.object(resolve_semis, "ROOT", root), mock.patch.object(resolve_semis, "NAMES", root / "names"), \
                 mock.patch.object(resolve_semis.transport, "http_get", http_get), \
                 mock.patch.object(resolve_semis, "_candidate_names", lambda: {}), \
-                mock.patch.object(resolve_semis, "mentions", lambda: {}), redirect_stdout(io.StringIO()):
+                mock.patch.object(resolve_semis, "mentions", lambda links_name=None: {}), redirect_stdout(io.StringIO()):
             self.assertEqual(resolve_semis.fetch(), 0)
             self.assertEqual((saved.read_bytes(), len(fetched)), (b'{"saved": true}', 2))
             self.assertEqual(resolve_semis.main(["--fetch", "--refresh"]), 0)

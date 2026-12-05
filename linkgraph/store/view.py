@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
 from . import fragments
+from ..annotation import corpora
 from . import master as company_master
 from .company_reference import filing_profile, load_logos, sec_reference
 from .communities import PRESENT_STATUSES, SUPPLY_TYPES, describe, present_supply_pairs, supply_communities
@@ -451,8 +452,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="auto: Leiden when igraph and leidenalg are installed, else Louvain (default: %(default)s)")
     parser.add_argument("--whole-graph", action="store_true",
                         help="find communities on the whole present supply graph, not on its 2-core with leaves attached after")
-    parser.add_argument("--manifest", type=Path, nargs="*", default=list(DEFAULT_MANIFESTS),
-                        help="fetch manifests that name each filing's accession and address (default: the semiconductor ones)")
+    parser.add_argument("--manifest", type=Path, nargs="*",
+                        default=[*DEFAULT_MANIFESTS, *(ANNOTATION / name for name in corpora.manifest_names(ANNOTATION))],
+                        help="fetch manifests that name each filing's accession and address (default: the semiconductor "
+                             "ones and every corpus_*_manifest.json)")
     parser.add_argument("--jobs", type=int, default=DEFAULT_JOBS,
                         help="processes that read the filings to place each quote (default: %(default)s)")
     parser.add_argument("--company-logos", type=Path, default=DEFAULT_LOGO_CATALOGUE if DEFAULT_LOGO_CATALOGUE.is_file() else None,

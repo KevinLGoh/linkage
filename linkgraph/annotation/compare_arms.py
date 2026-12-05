@@ -2,8 +2,8 @@
 
     python3 -m linkgraph.annotation.compare_arms [--out report.md]
 
-The sheets are the development sheet, both holdouts and the Gate 1 sheets eval_sheets draws (relations_eval,
-relations_recall), each reported once its file is in labels/. The arms are the live rules, the saved rules predictions (on
+The sheets are the development sheet, both holdouts, the Gate 1 sheets eval_sheets draws (relations_eval,
+relations_recall) and each corpus sheet relations_sheet --draw-corpus draws, each reported once its file is in labels/. The arms are the live rules, the saved rules predictions (on
 the development sheet, and the frozen ones on each sheet drawn after the rules were frozen), and every predictions file under
 labels/runs/<sheet stem>/: model runs (llm_*, hybrid_*) and semantic-check outputs (*.verified.json), each named with the
 code tag it ran under (extract/arm_tags.py), so runs under older code are kept and marked. The headline figures
@@ -196,13 +196,18 @@ def sheet_report(labels: Path, stem: str, root: Path = ROOT) -> str:
     return "\n".join(lines) + "\n"
 
 
-def report(labels: Path = LABELS, root: Path = ROOT, stems: tuple[str, ...] = SHEETS) -> str:
+def corpus_sheets(labels: Path = LABELS) -> tuple[str, ...]:
+    return tuple(sorted(path.stem for path in labels.glob("relations_corpus_*.csv")))
+
+
+def report(labels: Path = LABELS, root: Path = ROOT, stems: tuple[str, ...] | None = None) -> str:
     head = ["# Extraction arms", "",
             f"Live rules: extract/rules.py sha256 {rules_sha256()[:12]}. Precision and recall cover named customers and suppliers; "
             "status and exposure are judged on matched links; all roles recall adds partners, competitors, parents and subsidiaries "
             "named in prose, which only the model arms and the newest rules for rivals and partners target. Unweighted cells give counts; weighted ones weight each row by its stratum's "
             "pool. Rows is the labelled passage rows an arm answered.", ""]
     # The fresh holdout appears once it has been drawn.
+    stems = (*SHEETS, *corpus_sheets(labels)) if stems is None else stems
     present = [stem for stem in stems if (labels / f"{stem}.csv").exists()]
     return "\n".join(head) + "\n" + "\n".join(sheet_report(labels, stem, root) for stem in present)
 

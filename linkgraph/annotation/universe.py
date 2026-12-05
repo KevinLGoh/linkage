@@ -1,6 +1,6 @@
 """A candidate universe grown from one SIC code and the seed's own filings (audit B5), written for the owner to review.
 
-    python3 -m linkgraph.annotation.universe --links semis_all_links.json [--submissions DIR] [--out FILE]
+    python3 -m linkgraph.annotation.universe --links semis_all_links.json [--sic CODE] [--submissions DIR] [--out FILE]
 
 It is not the corpus: fetch_semis.ANCHORS and PROTOTYPE_ANCHORS stay the frozen record of the registrants fetched, and
 nothing here is fetched or read by the default pipeline.
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -31,7 +32,8 @@ UNIVERSE = ROOT / "semis_universe_candidates.json"
 
 SEED_SIC = "3674"
 """Semiconductors and related devices. The seed's one code is a research decision, PLAN.md's semiconductor supply chain,
-not data: every other member enters because the seed's filings name it."""
+not data: every other member enters because the seed's filings name it. --sic seeds from another code."""
+SIC = re.compile(r"\d{4}")
 
 NAMED_ROLES = frozenset({"customer", "supplier"})
 
@@ -110,16 +112,21 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--links", type=Path, required=True, help="a corpus_links output, such as semis_all_links.json")
     parser.add_argument("--submissions", type=Path, default=SUBMISSIONS, help="the folder of saved CIK##########.json histories")
-    parser.add_argument("--out", type=Path, default=UNIVERSE)
+    parser.add_argument("--sic", default=SEED_SIC, help="the SEC SIC code of the seed (default: %(default)s)")
+    parser.add_argument("--out", type=Path, help=f"default: {UNIVERSE.name}, or universe_candidates_sic<CODE>.json for "
+                                                  "another code, so the semiconductor candidates are never overwritten")
     args = parser.parse_args(argv)
+    if not SIC.fullmatch(args.sic):
+        parser.error(f"--sic {args.sic!r}: give the four digits of an SEC SIC code")
+    out = args.out or (UNIVERSE if args.sic == SEED_SIC else ROOT / f"universe_candidates_sic{args.sic}.json")
     histories = read_histories(args.submissions)
     if not histories:
         raise SystemExit(f"No saved histories in {args.submissions}: run resolve_semis --fetch first")
     links = json.loads(args.links.read_text(encoding="utf-8"))
-    universe = candidate_universe(histories, links, sec_resolver())
-    write_atomically(args.out, (json.dumps(universe, indent=1) + "\n").encode())
+    universe = candidate_universe(histories, links, sec_resolver(), args.sic)
+    write_atomically(out, (json.dumps(universe, indent=1) + "\n").encode())
     print(f"{universe['seed']} seed registrant(s) with SIC {universe['seed_sic']}, {universe['added']} added from their "
-          f"links, {universe['unresolved_names']} name(s) not resolved to one CIK. For review: {args.out}")
+          f"links, {universe['unresolved_names']} name(s) not resolved to one CIK. For review: {out}")
     return 0
 
 
