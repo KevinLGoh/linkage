@@ -16,6 +16,9 @@ join the price source's security ids to these CIKs, by date. Today's ticker is n
   holder of a name never stands in for the firm an earlier filing meant. A node only ever a subsidiary has none.
 - `lei:<LEI>`: the name nodes of one legal entity, joined at load. Each mention resolves as above by the name node
   its own filing gave, so a former name is resolved on its own dates and a later one never on earlier ones.
+- A claim whose source status is `past` or `unclear` may name a firm as it was then, such as a director's former
+  employer, so when such a mention abstains it is passed over rather than leaving the node with none. One that resolves
+  to another registrant still does.
 - A registrant whose SEC submission history is not saved under `annotation/sec_names/submissions/` is never an
   identity: the resolver treats its names as in use on every date. Such a candidate still makes a name ambiguous, as
   the resolver counts it, so leaving it out removes mappings and never creates one.
@@ -62,6 +65,7 @@ from .contracts import LINK_STATUSES, links_as_of
 
 # Counterparty nodes: named by their words, or by the LEI their names were joined on (`store/load.py`).
 NAMED = ("name:", "lei:")
+HISTORICAL = ("past", "unclear")
 POWER_FIRMS = 100       # RESEARCH.md, Power: fewer firms a month with a linked neighbour can only be inconclusive
 FIRST_YEAR, LAST_YEAR = 2014, 2025
 CONFLICT = ""
@@ -83,6 +87,7 @@ class Mention:
     filed: str                      # ISO date
     cik: str | None
     name: str | None = None
+    historical: bool = False        # from a claim whose source status is in `HISTORICAL`
 
 
 class RegistrantMap:
@@ -103,9 +108,11 @@ class RegistrantMap:
             times, agreed, current = [], [], None
             for mention in sorted(found, key=lambda m: m.available_at):
                 life = self.lives.get(mention.cik or "")
+                abstains = mention.cik is None or (life is not None and not _within(mention.filed, *life))
+                if abstains and mention.historical:
+                    continue
                 judged = node.startswith("lei:") and (mention.name, mention.cik) in self.wrong
-                if (mention.cik is None or judged or (life is not None and not _within(mention.filed, *life))
-                        or (current is not None and mention.cik != current)):
+                if abstains or judged or (current is not None and mention.cik != current):
                     current = CONFLICT
                 elif current is None:
                     current = mention.cik
@@ -186,25 +193,25 @@ def open_graph(path: Path) -> Store:
     return store
 
 
-def name_nodes(store: Store) -> dict[str, list[tuple[datetime, str, str]]]:
+def name_nodes(store: Store) -> dict[str, list[tuple[datetime, str, str, bool]]]:
     """Each name or LEI node of a relationship other than `owns`, with the availability and filing date of every
     document that names it and the name node the filing gave: the node itself, or for an LEI node, the one each assertion
-    took before the load joined it (`assertion_names`)."""
-    out: dict[str, set[tuple[datetime, str, str]]] = defaultdict(set)
+    took before the load joined it (`assertion_names`), and whether the claim's source status is in `HISTORICAL`."""
+    out: dict[str, set[tuple[datetime, str, str, bool]]] = defaultdict(set)
     dated = has_table(store.db, "assertion_names")
     rows = store.db.execute("SELECT r.source, r.target, d.available_at, d.published_at, "
-                            f"{'n.name' if dated else 'NULL'} FROM assertions a "
+                            f"{'n.name' if dated else 'NULL'}, a.source_status FROM assertions a "
                             "JOIN relationships r ON r.id = a.relationship_id JOIN documents d ON d.id = a.document_id "
                             f"{'LEFT JOIN assertion_names n ON n.assertion_id = a.id ' if dated else ''}"
                             "WHERE r.type != 'owns'")
-    for source, target, available_at, published_at, name in rows:
+    for source, target, available_at, published_at, name, status in rows:
         for node in (source, target):
             if node.startswith(NAMED):
-                out[node].add((datetime.fromisoformat(available_at), published_at[:10], name or node))
+                out[node].add((datetime.fromisoformat(available_at), published_at[:10], name or node, status in HISTORICAL))
     return {node: sorted(seen) for node, seen in out.items()}
 
 
-def resolved_mentions(nodes: Mapping[str, Sequence[tuple[datetime, str, str]]]) -> dict[str, list[Mention]]:
+def resolved_mentions(nodes: Mapping[str, Sequence[tuple[datetime, str, str, bool]]]) -> dict[str, list[Mention]]:
     """Each node's mentions resolved by `resolve_semis.resolve` on their filing dates, each by the name node its filing
     gave, with the resolver's candidates and past registrants and no listed registrants. Reads the files under
     `resolve_semis.NAMES`."""
@@ -212,7 +219,7 @@ def resolved_mentions(nodes: Mapping[str, Sequence[tuple[datetime, str, str]]]) 
     names = resolve_semis._candidate_names(past)
     by_day: dict[str, set[str]] = defaultdict(set)
     for seen in nodes.values():
-        for _, filed, name in seen:
+        for _, filed, name, _ in seen:
             if name.startswith("name:") and resolve_semis._matchable(tuple(name.removeprefix("name:").split("-"))) in names:
                 by_day[filed].add(name)
     cik: dict[tuple[str, str], str | None] = {}
@@ -221,8 +228,8 @@ def resolved_mentions(nodes: Mapping[str, Sequence[tuple[datetime, str, str]]]) 
                                                                  "first_filing": day} for name in sorted(named)}
         for row in resolve_semis.resolve(found, names, past, frozenset()):
             cik[row["mention"], day] = row["cik"] or None
-    return {node: [Mention(available, filed, cik.get((name, filed)), name if name != node else None)
-                   for available, filed, name in seen]
+    return {node: [Mention(available, filed, cik.get((name, filed)), name if name != node else None, historical)
+                   for available, filed, name, historical in seen]
             for node, seen in nodes.items()}
 
 

@@ -130,6 +130,13 @@ class MapRules(unittest.TestCase):
         self.assertEqual(found.security_of("lei:M", date(2019, 1, 31)), "cik:0000000007")
         self.assertIsNone(found.security_of("name:hp", date(2016, 1, 31)))
 
+    def test_a_historical_mention_that_resolves_elsewhere_still_conflicts(self):
+        mentions = {"name:x": [said("2014-03-01", "0000000007"),
+                               Mention(at("2019-03-01"), "2019-03-01", "0000000008", historical=True)]}
+        found = RegistrantMap({}, mentions, {"0000000007": (None, None), "0000000008": (None, None)})
+        self.assertEqual(found.security_of("name:x", date(2018, 1, 31)), "cik:0000000007")
+        self.assertIsNone(found.security_of("name:x", date(2019, 6, 30)))
+
     def test_month_ends_are_calendar_month_ends(self):
         days = securities.month_ends()
         self.assertEqual((len(days), days[0], days[1], days[-1]), (144, date(2014, 1, 31), date(2014, 2, 28),
@@ -267,6 +274,28 @@ class Graph(unittest.TestCase):
                          ["cik:0000000007"] * 2)
         self.assertEqual([m.name for m in securities.resolved_mentions(securities.name_nodes(self.store))["lei:L"]],
                          ["name:old-acme", "name:acme"])
+
+    def test_a_past_or_unclear_mention_that_abstains_is_passed_over(self):
+        self.sec([("HEWLETT PACKARD CO", "0000000007"), ("OLDCO", "0000000008")], listed=["0000000007", "0000000008"])
+        self.save("0000000007", history("HP INC", [("10-K", "2014-02-01"), ("10-K", "2020-02-01")],
+                                        [{"name": "HEWLETT PACKARD CO", "from": "2000-01-01", "to": "2015-10-23"}]))
+        self.save("0000000008", history("OLDCO", [("10-K", "2014-02-01"), ("10-K", "2020-02-01")]))
+        self.link("a_2014", "2014-03-01", "business:broadcom", "name:hewlett-packard")
+        self.link("a_2014", "2014-03-01", "business:broadcom", "name:oldco")
+        for slot, node, status in (("a_2019", "name:hewlett-packard", "past"), ("b_2019", "name:hewlett-packard", "unclear"),
+                                   ("a_2019", "name:oldco", "past")):
+            if not self.store.db.execute("SELECT 1 FROM documents WHERE id = ?", (slot,)).fetchone():
+                self.store.document(slot, at("2019-03-01"), at("2019-03-01"), at("2019-03-01"), False)
+            self.store.assert_(self.store.relationship("business:broadcom", node, "supplies_to"), slot,
+                               "asserts", "a director's former employer", provenance=Provenance(source_status=status))
+        self.store.db.commit()
+        _, found = self.built()
+        self.assertEqual(found.security_of("name:hewlett-packard", date(2019, 6, 30)), "cik:0000000007")
+        self.assertEqual(found.security_of("name:oldco", date(2019, 6, 30)), "cik:0000000008")
+        # A current mention that abstains still leaves the node with none.
+        self.link("c_2019", "2019-09-01", "business:broadcom", "name:hewlett-packard")
+        _, found = self.built()
+        self.assertIsNone(found.security_of("name:hewlett-packard", date(2019, 12, 31)))
 
     def test_judged_wrong_reads_only_the_wrong_rows(self):
         sheet = self.root / "sheet.csv"
