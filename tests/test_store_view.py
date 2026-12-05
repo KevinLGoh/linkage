@@ -15,7 +15,7 @@ from linkgraph.store import Store
 from linkgraph.store.temporal import STALE_AFTER, Provenance
 from linkgraph.store.export import known_as, registrant_known
 from linkgraph.store.master import build as build_master
-from linkgraph.store.view import BUILT, _carry_colours, _lineage, aliases_of, default_cutoffs, filings, main, page, payload
+from linkgraph.store.view import BUILT, PALETTE_SIZE, CentralColours, _lineage, aliases_of, default_cutoffs, filings, main, page, payload
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 # The built viewer's shape, so these tests run without Node or a build.
@@ -289,15 +289,33 @@ class ColourTest(unittest.TestCase):
         self.assertEqual(found[1], {"from": [[5, 1]], "new": 1, "split_with": [[5, 2]]})
         self.assertEqual(found[2], {"from": [[6, 1], [7, 1]], "new": 1, "split_with": []})
 
-    def test_a_colour_follows_the_community_it_overlaps_most(self):
-        colours, next_colour = _carry_colours({"a": 1, "b": 1, "c": 0, "d": 0, "e": 0}, {"a": 4, "b": 4, "c": 7}, 8)
-        self.assertEqual(colours, {0: 7, 1: 4})
-        self.assertEqual(next_colour, 8)
+    def test_a_central_company_keeps_its_colour_while_it_is_in_the_graph(self):
+        palette = CentralColours()
+        first = palette.assign({0: "a", 1: "b"}, {0: 5, 1: 3}, "abcd")
+        # b stops leading but stays in the graph, so it keeps its colour for when it leads again.
+        palette.assign({0: "a", 1: "c"}, {0: 5, 1: 3}, "abcd")
+        third = palette.assign({0: "b", 1: "a"}, {0: 6, 1: 2}, "abcd")
+        self.assertEqual(third, {0: first[1], 1: first[0]})
 
-    def test_the_larger_community_keeps_a_contested_colour_and_the_other_gets_a_new_one(self):
-        colours, next_colour = _carry_colours({"a": 0, "b": 0, "c": 0, "d": 1}, {"a": 2, "d": 2}, 3)
-        self.assertEqual(colours, {0: 2, 1: 3})
-        self.assertEqual(next_colour, 4)
+    def test_a_company_that_leaves_the_graph_loses_its_colour(self):
+        palette = CentralColours()
+        first = palette.assign({0: "a"}, {0: 5}, "ab")
+        palette.assign({0: "b"}, {0: 5}, "b")
+        self.assertNotEqual(palette.assign({0: "a"}, {0: 5}, "ab")[0], first[0])
+
+    def test_a_new_colour_avoids_entries_shown_now_or_held_by_a_company_in_the_graph(self):
+        palette = CentralColours()
+        palette.assign({0: "a", 1: "b"}, {0: 5, 1: 3}, "abc")
+        colours = palette.assign({0: "a", 1: "c"}, {0: 5, 1: 3}, "abc")
+        self.assertEqual({colour % PALETTE_SIZE for colour in colours.values()}, {0, 2})
+
+    def test_the_larger_community_keeps_a_shared_entry_and_the_other_company_gets_a_new_colour(self):
+        palette = CentralColours()
+        palette.held, palette.next_colour = {"a": 1, "b": 1 + PALETTE_SIZE}, 2 + PALETTE_SIZE
+        colours = palette.assign({0: "a", 1: "b"}, {0: 2, 1: 7}, "ab")
+        self.assertEqual(colours[1], 1 + PALETTE_SIZE)
+        self.assertNotEqual(colours[0] % PALETTE_SIZE, 1)
+        self.assertEqual(palette.held["a"], colours[0])
 
 
 class PageTest(Built):

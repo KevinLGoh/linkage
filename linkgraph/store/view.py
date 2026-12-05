@@ -11,9 +11,9 @@ every filing. Each cutoff's edges, statuses, evidence counts and exposures are
 `export.edges()` at that cutoff, and its evidence is the claims of that cutoff's `State`, so moving the slider back never
 shows a later filing. Customer and supplier edges always appear; rivals and partners named in prose are in the page behind a
 switch, and `owns` edges only with `--include-owns`. Communities are found, as in the Gephi export, on the active and
-stale customer and supplier edges alone, afresh at each cutoff; their colours carry over from the cutoff before by greatest
-overlap, so a colour follows a community through time without using later data, and each community records which earlier
-ones its members came from. Each is described by its filers' SEC industries, its most connected members and its central
+stale customer and supplier edges alone, afresh at each cutoff; a community takes the colour of its most central company,
+which keeps that colour while it stays in the graph, so a colour follows a company through time without using later data,
+and each community records which earlier ones its members came from. Each is described by its filers' SEC industries, its most connected members and its central
 links. Each claim links to its own document on sec.gov with a text
 fragment that opens the filing at its quote (`fragments.py`), checked against the saved copy named in the manifests; the
 filings are read in `--jobs` processes. The assertions the stored semantic check denies are left out, as in the Gephi
@@ -55,6 +55,8 @@ MAX_ALIASES = 5
 SEC_NAME_LISTS = ("company_tickers.json", "cik-lookup-data.txt")
 # Reading each filing's HTML is the slow part; it is CPU-bound, so it runs in processes.
 DEFAULT_JOBS = min(8, os.cpu_count() or 1)
+# The length of PALETTE in frontend/src/data.ts, which must stay in step with it.
+PALETTE_SIZE = 12
 
 
 def default_cutoffs(store: Store) -> list[datetime]:
@@ -193,22 +195,47 @@ def aliases_of(label: str, tickers: Iterable[str], named: Iterable[str]) -> list
     return kept
 
 
-def _carry_colours(community: dict[str, int], previous: dict[str, int], next_colour: int) -> tuple[dict[int, int], int]:
-    """A colour for each community: the colour of the earlier community it shares most nodes with, if no larger community
-    took that colour first, else a new one. Communities are visited by size, so the largest keeps its colour."""
-    members: dict[int, list[str]] = {}
-    for node, index in community.items():
-        members.setdefault(index, []).append(node)
-    taken: set[int] = set()
-    colours = {}
-    for index in sorted(members, key=lambda i: (-len(members[i]), i)):
-        overlap = Counter(previous[n] for n in members[index] if n in previous)
-        best = min((colour for colour in overlap if colour not in taken), key=lambda c: (-overlap[c], c), default=None)
-        if best is None:
-            best, next_colour = next_colour, next_colour + 1
-        taken.add(best)
-        colours[index] = best
-    return colours, next_colour
+class CentralColours:
+    """Gives each community the colour of its most central company. A company is given a colour the first time it is a
+    community's most central member and keeps it, at every later cutoff where it is central, until it leaves the graph.
+    The page shows colour `c` as palette entry `c % PALETTE_SIZE`. A colour number is never given twice, so lineage can
+    name a community by its colour, but palette entries are reused: a new colour takes an entry no community at this
+    cutoff shows, and, while it can, none still held by a company in the graph, then the one shown longest ago. With more
+    held colours than entries, two central companies can hold one entry; when both lead a community at one cutoff, the
+    larger community keeps it and the other company is given a new colour."""
+
+    def __init__(self) -> None:
+        self.held: dict[str, int] = {}
+        self.last_shown: dict[int, int] = {}
+        self.cutoffs_seen = 0
+        self.next_colour = 0
+
+    def assign(self, central: Mapping[int, str], sizes: Mapping[int, int], present: Iterable[str]) -> dict[int, int]:
+        present = set(present)
+        self.held = {company: colour for company, colour in self.held.items() if company in present}
+        colours: dict[int, int] = {}
+        shown: set[int] = set()
+        fresh = []
+        for index in sorted(central, key=lambda i: (-sizes[i], i)):
+            colour = self.held.get(central[index])
+            if colour is None or colour % PALETTE_SIZE in shown:
+                fresh.append(index)
+                continue
+            colours[index] = colour
+            shown.add(colour % PALETTE_SIZE)
+        leading = set(central.values())
+        for index in fresh:
+            reserved = {colour % PALETTE_SIZE for company, colour in self.held.items() if company not in leading}
+            free = set(range(PALETTE_SIZE)) - shown or set(range(PALETTE_SIZE))
+            entry = min(free - reserved or free, key=lambda e: (self.last_shown.get(e, -1), e))
+            colour = self.next_colour + (entry - self.next_colour) % PALETTE_SIZE
+            self.next_colour = colour + 1
+            self.held[central[index]] = colours[index] = colour
+            shown.add(entry)
+        for entry in shown:
+            self.last_shown[entry] = self.cutoffs_seen
+        self.cutoffs_seen += 1
+        return colours
 
 
 def _lineage(members: dict[int, list[str]], colours: dict[int, int], previous: dict[str, int]) -> dict[int, dict[str, Any]]:
@@ -245,7 +272,7 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
     types = {row[0] for row in store.db.execute("SELECT DISTINCT type FROM relationships")}
     snapshots, cited = [], set()
     previous: dict[str, int] = {}
-    next_colour = 0
+    palette = CentralColours()
     for cutoff in sorted(cutoffs):
         states = {state.relationship_id: state for state in store.snapshot(cutoff, semantic)}
         links: list[Edge] = edges(store, cutoff, include_owns, include_prose=True, semantic=semantic)
@@ -254,20 +281,22 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
         other_names = known(cutoff) if known else {}
         cik_of = registrants(cutoff) if registrants else {}
         community, found_by = supply_communities(links, method, peel)
-        colours, next_colour = _carry_colours(community, previous, next_colour)
+        sectors = {node: description for node, (_, description) in (industry(cutoff) if industry else {}).items() if description}
+        described = describe(community, present_supply_pairs(links), sectors)
+        colours = palette.assign({index: summary["central"][0] for index, summary in described.items()},
+                                 {index: summary["size"] for index, summary in described.items()}, nodes)
         colour_of = {node: colours[index] for node, index in community.items()}
         members: dict[int, list[str]] = {}
         for node, index in sorted(community.items()):
             members.setdefault(index, []).append(node)
         lineage = _lineage(members, colours, previous)
         previous = colour_of
-        sectors = {node: description for node, (_, description) in (industry(cutoff) if industry else {}).items() if description}
         link_id = {}
         for link in sorted(links, key=lambda e: (e.source, e.target, e.type)):
             if link.type in COMMUNITY_TYPES and link.status in PRESENT_STATUSES:
                 link_id.setdefault(tuple(sorted((link.source, link.target))), link.relationship_id)
         groups = []
-        for index, summary in sorted(describe(community, present_supply_pairs(links), sectors).items()):
+        for index, summary in sorted(described.items()):
             groups.append({"id": index, "colour": colours[index], **summary,
                            "links": [link_id[tuple(pair)] for pair in summary["links"]], **lineage[index]})
         rows = []
