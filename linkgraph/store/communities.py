@@ -225,8 +225,8 @@ def supply_communities(links: Iterable[Link], method: str = "auto", peel: bool =
 
 def describe(community: Mapping[str, int], pairs: Iterable[tuple[str, str]], industry: Mapping[str, str],
              top: int = 3) -> dict[int, dict[str, Any]]:
-    """For each community: its size, its members' commonest industries (`industry` maps a node to one; most counterparties
-    have none, so `with_industry` says how many the industries rest on), its `top` most connected members by links inside
+    """For each community: its size, every industry among its members, commonest first (`industry` maps a node to one; most
+    counterparties have none, so `with_industry` says how many the industries rest on), its `top` most connected members by links inside
     it, and its `top` links between the best-connected pairs. Industries describe a community; they never decide one."""
     inside: dict[str, int] = Counter()
     links: dict[int, list[tuple[str, str]]] = defaultdict(list)
@@ -244,6 +244,6 @@ def describe(community: Mapping[str, int], pairs: Iterable[tuple[str, str]], ind
         central = sorted(nodes, key=lambda n: (-inside[n], not n.startswith("business:"), n))[:top]
         key_links = sorted(links[label], key=lambda pair: (-(inside[pair[0]] + inside[pair[1]]), pair))[:top]
         out[label] = {"size": len(nodes), "with_industry": sum(sectors.values()),
-                      "industries": [list(item) for item in sorted(sectors.items(), key=lambda item: (-item[1], item[0]))[:top]],
+                      "industries": [list(item) for item in sorted(sectors.items(), key=lambda item: (-item[1], item[0]))],
                       "central": central, "links": [list(pair) for pair in key_links]}
     return out

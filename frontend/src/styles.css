@@ -398,6 +398,8 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px soli
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 5px 14px; margin: 0 0 6px; font-size: 12.5px; }
 .facts dt { color: var(--dim); }
 .facts dd { margin: 0; color: var(--foreground); overflow-wrap: anywhere; }
+.text-toggle { padding: 0; border: 0; background: none; color: var(--foreground); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.text-toggle:hover { color: var(--dim); }
 .link-list { list-style: none; margin: 0 0 6px; padding: 0; }
 .link-list button {
   width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 8px; margin: 0 -8px; border: 0; border-radius: 6px;

@@ -214,6 +214,12 @@ class DescribeTest(unittest.TestCase):
         self.assertEqual(found[0]["links"], [["business:a", "business:b"], ["business:a", "name:c"]])
         self.assertEqual(found[1]["links"], [["business:e", "name:f"]])
 
+    def test_keeps_every_industry_whatever_top_is(self):
+        community = {f"business:{i}": 0 for i in range(5)}
+        industry = {"business:0": "Banks", "business:1": "Banks", "business:2": "Oil", "business:3": "Retail", "business:4": "Steel"}
+        found = describe(community, [], industry, top=1)
+        self.assertEqual(found[0]["industries"], [["Banks", 2], ["Oil", 1], ["Retail", 1], ["Steel", 1]])
+
 
 if __name__ == "__main__":
     unittest.main()

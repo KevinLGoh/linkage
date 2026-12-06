@@ -63,8 +63,8 @@ function CommunityPanel({ viewer }: { viewer: Viewer }) {
     <div className="note-body">
       <dl className="facts"><dt>Companies</dt><dd>{selected.size}</dd><dt>External links</dt><dd>{external}</dd>
         <dt>Industry coverage</dt><dd>{`${selected.with_industry} of ${selected.size}`}</dd></dl>
-      {selected.industries.length > 0 && <><h2>Common industries</h2><p>{selected.industries.slice(0, 4)
-        .map(([industry, count]) => `${industry} (${count})`).join(", ")}.</p></>}
+      {selected.industries.length > 0 && <><h2>Industries</h2>
+        <p><IndustryList key={selected.colour} industries={selected.industries} /></p></>}
       {central.length > 0 && <><h2>Leading companies</h2><ul className="link-list">{central.map((node) =>
         <li key={node.id}><button type="button" onClick={() => viewer.pin({ kind: "node", data: node })}>
           <span className="name">{node.label}</span><span className="count">{plural(node.degree, "link")}</span>
@@ -88,6 +88,18 @@ function LinkRow({ viewer, edge, otherId, originId }: { viewer: Viewer; edge: Ra
 
 const nodeName = (viewer: Viewer, id: string) => viewer.scene.byId.get(id)?.label || id.split(":").slice(1).join(":");
 
+const SHOWN_INDUSTRIES = 4;
+
+/** The commonest industries first, with the rest behind a toggle because a large community can span dozens. */
+function IndustryList({ industries }: { industries: Community["industries"] }) {
+  const [all, setAll] = useState(false);
+  const hidden = industries.length - SHOWN_INDUSTRIES;
+  const shown = all ? industries : industries.slice(0, SHOWN_INDUSTRIES);
+  return <>{`${shown.map(([name, n]) => `${name} (${n})`).join(", ")}${hidden > 0 && !all ? ", …" : "."}`}
+    {hidden > 0 && <> <button type="button" className="text-toggle" aria-expanded={all} onClick={() => setAll(!all)}>
+      {all ? "Show fewer" : `Show ${hidden} more`}</button></>}</>;
+}
+
 function CommunitySection({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
   const snap = viewer.snapshot();
   const group = node.colour === null || node.colour === undefined ? undefined : groupOf(snap, node.colour);
@@ -96,8 +108,8 @@ function CommunitySection({ viewer, node }: { viewer: Viewer; node: SceneNode })
   const before = index > 0 ? viewer.data.snapshots[index - 1] : null;
   const earlier = (colour: number) => { const old = before && groupOf(before, colour); return old ? groupTitle(before, old) : "an earlier community"; };
   const industries = group.industries.length
-    ? `The SEC records an industry for ${group.with_industry} of ${group.size} members. The most common are `
-      + `${group.industries.map(([name, n]) => `${name} (${n})`).join(", ")}.`
+    ? <>{`The SEC records an industry for ${group.with_industry} of ${group.size} members. By count they are `}
+      <IndustryList key={group.colour} industries={group.industries} /></>
     : "The SEC does not record an industry for any member.";
   const linkItem = (id: number) => {
     const edge = viewer.scene.edgeById.get(id), row = (edge || snap.edges.find((e) => e.id === id)) as PayloadEdge;
