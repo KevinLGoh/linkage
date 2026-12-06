@@ -18,6 +18,13 @@ Linkage reads 10-K filings to find customers, suppliers, subsidiaries, competito
 its source quote and the time the filing became public. When you query the graph for a past date, it only returns what had
 been disclosed by then.
 
+**[Open the live demo](https://kevinlgoh.github.io/linkage/)**, built from 741 semiconductor 10-Ks filed from 2009 to 2025.
+It is a single 14 MB page, so it can take a few seconds to load.
+
+![The network of semiconductor companies, coloured by community](docs/images/viewer-overview.png)
+
+![NVIDIA selected, with its suppliers, customers and company details](docs/images/viewer-company.png)
+
 ```mermaid
 flowchart LR
     A[SEC filings] --> B[Parse]
@@ -53,6 +60,31 @@ opens the filing on sec.gov at the relevant quote when its location is available
 ### Gephi export
 
 The graph can be exported as a GEXF file for any cutoff date.
+
+## Results
+
+The demo graph covers 53 companies, 43 of them semiconductor makers, and 741 of their 10-Ks, filed from 2009 to 2025. It holds 34,237
+dated assertions about 6,273 relationships between 5,258 companies: 4,426 subsidiaries from Exhibit 21, 985 supply links,
+732 competitors and 130 partners. Every assertion passes the source check, and the temporal integrity tests pass.
+
+**Accuracy.** On a holdout of filings that were labelled by hand and never used for tuning, the rules found named
+customers and suppliers with 64% precision and 69% recall. With the semantic check added, precision rose to 93% and
+recall fell to 65%. The rules and the parser have changed since that measurement, and their accuracy now has not been
+measured again.
+
+**Does the graph predict returns?** I tested whether the recent returns of the semiconductor industry's customer
+industries predict the industry's next month, using the Kenneth French industry returns. The specification was frozen
+before any real return was read.
+
+| Period | Months | Slope on the customer signal | t | One-sided p |
+| --- | --- | --- | --- | --- |
+| 2010 to 2023 | 167 | +0.035 | 0.26 | 0.40 |
+| 2024 to 2025, reserved for one final test | 23 | +0.69 | 0.60 | 0.28 |
+
+The sign is positive in both periods but far from significant, and shuffled customer industries do as well (p 0.61). The
+result is inconclusive. Almost all the companies sit in one industry, so there is one series to predict and the test
+can only detect a strong effect. Broader coverage would be needed for a sharper answer. The main contribution is the dataset itself: links that can
+be traced to a quote and dated to the moment they became public.
 
 ## Install
 
