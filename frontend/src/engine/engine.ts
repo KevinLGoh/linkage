@@ -10,6 +10,12 @@ const CLUSTER_GAP = 86;
 const LANDMARKS = 14;
 // With nothing hovered, pinned or searched, links sit back so the companies read first.
 const RESTING_LINK_ALPHA = 0.62;
+// Links across communities and stale links sit back further still, so each community reads as one group.
+const RESTING_CROSS_ALPHA = 0.11;
+const RESTING_STALE_FACTOR = 0.5;
+const COMMUNITY_PULL = 0.0016;
+// Extra room around a name before another may sit beside it.
+const LABEL_MARGIN = 6;
 
 export interface Camera { x: number; y: number; scale: number }
 // How long a company found by search keeps its ring.
@@ -194,7 +200,8 @@ export class GraphEngine {
     for (const group of groups.values()) {
       group.x /= group.nodes.length; group.y /= group.nodes.length;
       group.radius = Math.max(...group.nodes.map((node) => Math.hypot(node.x - group.x, node.y - group.y) + node.radius));
-      group.layoutRadius = Math.min(150, Math.max(45, group.radius));
+      // Large communities claim the room they take up, so neighbouring groups stop bleeding into them.
+      group.layoutRadius = Math.min(260, Math.max(45, group.radius));
     }
     return [...groups.values()];
   }
@@ -203,8 +210,8 @@ export class GraphEngine {
     const groups = this.communityGeometry(live);
     for (const group of groups) {
       for (const node of group.nodes) {
-        node.vx += (group.x - node.x) * 0.0007;
-        node.vy += (group.y - node.y) * 0.0007;
+        node.vx += (group.x - node.x) * COMMUNITY_PULL;
+        node.vy += (group.y - node.y) * COMMUNITY_PULL;
       }
     }
     for (let i = 0; i < groups.length; i += 1) {
@@ -248,9 +255,12 @@ export class GraphEngine {
     for (const edge of this.scene.edges) {
       const dx = edge.b.x - edge.a.x, dy = edge.b.y - edge.a.y;
       const dist = Math.max(1, Math.hypot(dx, dy));
-      const desired = 54 + Math.min(50, (edge.a.degree + edge.b.degree) * 1.2);
+      // A company with a single link sits close to its only partner instead of on a long spoke.
+      const leaf = Math.min(edge.a.degree, edge.b.degree) <= 1;
+      const desired = leaf ? 30 + Math.min(16, Math.max(edge.a.degree, edge.b.degree) * 0.4)
+        : 54 + Math.min(50, (edge.a.degree + edge.b.degree) * 1.2);
       const sameCommunity = edge.a.colour !== null && edge.a.colour !== undefined && edge.a.colour === edge.b.colour;
-      const strength = sameCommunity ? (DIRECTED.has(edge.type) ? 0.003 : 0.0012) : (DIRECTED.has(edge.type) ? 0.0011 : 0.0006);
+      const strength = leaf ? 0.004 : sameCommunity ? (DIRECTED.has(edge.type) ? 0.003 : 0.0012) : (DIRECTED.has(edge.type) ? 0.0006 : 0.0003);
       const force = (dist - desired) * strength;
       edge.a.vx += dx / dist * force; edge.a.vy += dy / dist * force;
       edge.b.vx -= dx / dist * force; edge.b.vy -= dy / dist * force;
@@ -411,7 +421,8 @@ export class GraphEngine {
       const changed = Boolean(transition?.changedEdges.has(edge.id));
       const dimmed = (active && !selected) || (searching && !matches(edge.a) && !matches(edge.b));
       const crossCommunity = edge.a.colour !== null && edge.b.colour !== null && edge.a.colour !== edge.b.colour;
-      const restingAlpha = crossCommunity ? 0.24 : RESTING_LINK_ALPHA;
+      const stale = edge.status === "stale";
+      const restingAlpha = (crossCommunity ? RESTING_CROSS_ALPHA : RESTING_LINK_ALPHA) * (stale ? RESTING_STALE_FACTOR : 1);
       const zoomAlpha = scale < 0.55 && !selected ? (crossCommunity ? 0.55 : 0.82) : 1;
       ctx.globalAlpha = (transition?.enteringEdges.has(edge.id) ? progress : 1) * (resting ? restingAlpha : 1) * zoomAlpha;
       const c = control(edge);
@@ -423,7 +434,7 @@ export class GraphEngine {
       const baseWidth = 0.85 + Math.min(1.6, Math.log2(1 + edge.evidence_count) * 0.35);
       ctx.lineWidth = (selected ? 2.6 : changed ? baseWidth + (1 - progress) * 1.4 : baseWidth * (crossCommunity ? 0.72 : 1)) / scale;
       ctx.setLineDash(edge.type === "competes_with" ? [5 / scale, 4 / scale] : edge.type === "partners_with" ? [1.5 / scale, 3 / scale]
-        : edge.status === "stale" ? [3 / scale, 3 / scale] : []);
+        : stale && !resting ? [3 / scale, 3 / scale] : []);
       ctx.stroke();
       ctx.setLineDash([]);
       if (DIRECTED.has(edge.type) && !dimmed && (selected || scale > (crossCommunity ? 1.05 : 0.75))) {
@@ -481,7 +492,9 @@ export class GraphEngine {
       const baseline = node.y + node.radius + 14 / scale;
       const box = { left: node.x - textWidth / 2 - 4 / scale, right: node.x + textWidth / 2 + 4 / scale,
         top: baseline - 12 / scale, bottom: baseline + 4 / scale };
-      if (boxes.some((other) => overlaps(box, other)) && !selected) continue;
+      const m = LABEL_MARGIN / scale;
+      const room = { left: box.left - m, right: box.right + m, top: box.top - m, bottom: box.bottom + m };
+      if (boxes.some((other) => overlaps(room, other)) && !selected) continue;
       boxes.push(box);
       ctx.globalAlpha = label.alpha;
       ctx.beginPath(); ctx.roundRect(box.left, box.top, box.right - box.left, box.bottom - box.top, 4 / scale);
