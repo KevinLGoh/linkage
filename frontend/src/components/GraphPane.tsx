@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { GraphEngine } from "../engine/engine";
-import { keyOf, NO_COMMUNITY, STATUS_STROKE, swatchColour, TYPE_LABEL, TYPE_STROKE } from "../data";
+import { DIRECTED, keyOf, NO_COMMUNITY, relationshipLabel, STATUS_STROKE, swatchColour, TYPE_LABEL, TYPE_STROKE } from "../data";
 import { useViewer, type Viewer } from "../viewer";
 import { groupTitle } from "./Inspector";
 import { Button } from "./ui/button";
@@ -51,8 +51,9 @@ export function GraphCanvas({ viewer }: { viewer: Viewer }) {
     aria-label="Company link network. Arrow keys move to the nearest company in that direction and Enter selects it." />
     <div ref={preview} className="graph-preview" aria-hidden="true" hidden={!hovered}>
       {hovered?.kind === "node" && <><b>{hovered.data.label}</b><span>{hovered.data.degree} links shown</span></>}
-      {hovered?.kind === "edge" && <><b>{viewer.label(hovered.data.source)} · {viewer.label(hovered.data.target)}</b>
-        <span>{TYPE_LABEL[hovered.data.type] || hovered.data.type} · {hovered.data.status}</span></>}
+      {hovered?.kind === "edge" && <>
+        <b>{viewer.label(hovered.data.source)} {DIRECTED.has(hovered.data.type) ? "→" : "↔"} {viewer.label(hovered.data.target)}</b>
+        <span>{relationshipLabel(hovered.data)}</span></>}
     </div>
     <span className="visually-hidden" id="graph-help">Drag to pan and use the mouse wheel to zoom. Hover to preview, and click to select.
       Press question mark for keyboard shortcuts, or use Browse as lists to reach every company and relationship without the canvas.</span></>;

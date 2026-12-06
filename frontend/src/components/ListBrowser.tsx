@@ -162,7 +162,7 @@ export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; libr
             {SORTS[tab].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
           {tab === "companies" ? <select className="ui-select" aria-label="Company kind" value={kind} onChange={(event) => setKind(event.currentTarget.value)}>
             <option value="all">All companies</option><option value="issuer">SEC filers</option><option value="registrant">SEC registrants</option>
-            <option value="counterparty">Named companies</option></select>
+            <option value="counterparty">Mentioned in filings</option></select>
             : <>
               <select className="ui-select" aria-label="Relationship type" value={type} onChange={(event) => setType(event.currentTarget.value)}>
                 <option value="all">All types</option>{[...ui.types].map((t) => <option key={t} value={t}>{TYPE_LABEL[t] || t}</option>)}</select>
@@ -181,7 +181,7 @@ export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; libr
               {tab === "companies" ? <label><span>Company kind</span><select className="ui-select" aria-label="Company kind" value={kind}
                 onChange={(event) => setKind(event.currentTarget.value)}>
                 <option value="all">All companies</option><option value="issuer">SEC filers</option><option value="registrant">SEC registrants</option>
-                <option value="counterparty">Named companies</option></select></label>
+                <option value="counterparty">Mentioned in filings</option></select></label>
                 : <><label><span>Relationship type</span><select className="ui-select" aria-label="Relationship type" value={type}
                   onChange={(event) => setType(event.currentTarget.value)}>
                   <option value="all">All types</option>{[...ui.types].map((t) => <option key={t} value={t}>{TYPE_LABEL[t] || t}</option>)}</select></label>

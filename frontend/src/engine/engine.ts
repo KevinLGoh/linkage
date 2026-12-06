@@ -1,6 +1,6 @@
 // The canvas half: layout, drawing, camera and pointer. It keeps its state outside React and reads what to highlight
 // from the viewer store on each frame.
-import { clamp, colourOf, companyInitials, companyLogo, DIRECTED, keyOf, kindLabel, STATUS_STROKE, TYPE_LABEL, TYPE_STROKE } from "../data";
+import { clamp, colourOf, companyInitials, companyLogo, DIRECTED, keyOf, kindLabel, kindOf, relationshipLabel, STATUS_STROKE, TYPE_STROKE } from "../data";
 import type { Highlight, Item, Payload, Scene, SceneEdge, SceneNode } from "../types";
 import { EMPTY_SCENE } from "./scene";
 
@@ -366,9 +366,12 @@ export class GraphEngine {
       while (chars.length && ctx.measureText(chars.join("") + "…").width > max) chars.pop();
       label = chars.join("") + "…";
     }
-    ctx.fillText(label, 40, height / 2 - 7);
-    ctx.fillStyle = "#aab7ca"; ctx.font = "500 10px system-ui, sans-serif";
-    ctx.fillText(node.ticker || kindLabel(node), 40, height / 2 + 8, max);
+    const subtitle = node.ticker || (kindOf(node) === "counterparty" ? undefined : kindLabel(node));
+    ctx.fillText(label, 40, height / 2 - (subtitle ? 7 : 0));
+    if (subtitle) {
+      ctx.fillStyle = "#aab7ca"; ctx.font = "500 10px system-ui, sans-serif";
+      ctx.fillText(subtitle, 40, height / 2 + 8, max);
+    }
     ctx.restore();
   }
 
@@ -525,7 +528,7 @@ export class GraphEngine {
   private drawEdgeLabel(edge: SceneEdge, scale: number, boxes: Box[]) {
     const { ctx } = this;
     const mid = curvePoint(edge, control(edge), 0.5);
-    const text = `${TYPE_LABEL[edge.type] || edge.type} · ${edge.status}`;
+    const text = relationshipLabel(edge);
     ctx.font = `500 ${11.5 / scale}px "Outfit", ui-sans-serif, system-ui, sans-serif`;
     const width = ctx.measureText(text).width + 14 / scale, height = 20 / scale;
     const box = { left: mid.x - width / 2, right: mid.x + width / 2, top: mid.y - height / 2, bottom: mid.y + height / 2 };

@@ -14,6 +14,14 @@ const Swatch = ({ colour }: { colour: number }) => <i className="dot" style={{ b
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const tabs = ["Summary", "Connections", "Evidence", "Community"] as const;
 type Tab = typeof tabs[number];
+type DockSize = "collapsed" | "standard" | "expanded";
+const dockHeight = (size: Exclude<DockSize, "collapsed">, viewportHeight: number) => {
+  const available = Math.max(0, viewportHeight - (size === "standard" ? 300 : 160) - 51);
+  const preferred = size === "standard"
+    ? clamp(viewportHeight * .32, 220, 380)
+    : clamp(viewportHeight * .62, 420, 720);
+  return Math.min(preferred, available);
+};
 const iconPaths = {
   Summary: "M5 3h7l4 4v10H5zM12 3v5h4M8 11h5m-5 3h5",
   Connections: "M10 7v4m-5 2 5-2 5 2M7.5 5a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0ZM2.5 15a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0Zm10 0a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0Z",
@@ -244,7 +252,7 @@ function ClaimCard({ viewer, id }: { viewer: Viewer; id: number }) {
     : claim.located ? "Open the filing with this quote highlighted."
     : "Open the filing. The quote may not be highlighted.";
   return (
-    <Card className="claim">
+    <Card className="claim" id={`claim-${id}`}>
       <div className="claim-head">
         <span className="claim-icon"><DockIcon name="Evidence" /></span>
         <div>
@@ -270,22 +278,59 @@ function ClaimCard({ viewer, id }: { viewer: Viewer; id: number }) {
 }
 
 function FilingTimeline({ viewer, edge, compact = false }: { viewer: Viewer; edge: RangedEdge; compact?: boolean }) {
-  const dates = new Map<string, number>();
+  const dates = new Map<string, { count: number; claims: number[] }>();
   for (const id of edge.range) {
     const doc = viewer.data.documents[viewer.data.claims[String(id)]?.document_id];
     if (!doc?.available_at) continue;
     const date = doc.available_at.slice(0, 10);
-    dates.set(date, (dates.get(date) ?? 0) + 1);
+    const entry = dates.get(date) ?? { count: 0, claims: [] };
+    entry.count += 1;
+    entry.claims.push(id);
+    dates.set(date, entry);
   }
   if (!dates.size) return compact ? null : <p>No dated evidence in this view.</p>;
-  return <section className={compact ? "relationship-strip" : undefined} aria-label="Relationship timeline">
-    {compact ? <div><b>Relationship timeline</b><StatusBadge status={edge.status} /></div> : <h2>Relationship timeline</h2>}
-    <ol className="filing-timeline">{[...dates].sort(([a], [b]) => a.localeCompare(b)).map(([date, count]) =>
-      <li key={date}><time dateTime={date}>{day(date)}</time><span>{plural(count, "filing statement")}</span></li>)}</ol>
+  const entries = [...dates].sort(([a], [b]) => b.localeCompare(a));
+  const statementCount = entries.reduce((total, [, entry]) => total + entry.count, 0);
+  const openEvidence = (id: number) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      document.getElementById(`claim-${id}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }));
+  };
+  return <section className={`filing-history${compact ? " relationship-strip" : ""}`} aria-label="Relationship timeline">
+    <header className="filing-timeline-header">
+      <div className="filing-timeline-heading">
+        <h2 className="filing-timeline-title">Relationship timeline</h2>
+        <StatusBadge status={edge.status} />
+      </div>
+      <div className="filing-timeline-meta">
+        <span className="filing-timeline-summary">
+          {plural(entries.length, "filing date")}, {plural(statementCount, "statement")}
+        </span>
+      </div>
+    </header>
+    {edge.status === "stale" && <p className="filing-stale-note">
+      <span className="filing-stale-icon" aria-hidden="true">!</span>
+      <span>{`No filing for ${viewer.data.stale_after_days} days`}</span>
+    </p>}
+    <ol className="filing-timeline" aria-label="Filing dates, newest first" tabIndex={entries.length > 5 ? 0 : undefined}>
+      {entries.map(([date, entry], index) => {
+      const milestone = index === 0 ? "Last reported" : "";
+      return <li key={date}>
+        <button type="button" className="filing-date-card" onClick={() => openEvidence(entry.claims[0])}
+          aria-label={`${milestone ? `${milestone}, ` : ""}${day(date)}, ${plural(entry.count, "filing statement")}. Open evidence.`}>
+          <span className="filing-date-primary">
+            <time dateTime={date}>{day(date)}</time>
+            {milestone && <span className="filing-milestone-label">{milestone}</span>}
+          </span>
+          <span className="filing-statement-count">{plural(entry.count, "statement")}</span>
+          <span className="filing-date-chevron" aria-hidden="true">›</span>
+        </button>
+      </li>;
+    })}</ol>
   </section>;
 }
 
-function EdgePanel({ viewer, edge, tab }: { viewer: Viewer; edge: RangedEdge; tab: Tab }) {
+function EdgePanel({ viewer, edge, tab, onTab }: { viewer: Viewer; edge: RangedEdge; tab: Tab; onTab(tab: Tab): void }) {
   const { data, claimTime } = viewer;
   const caveats: Record<string, string> = {
     stale: `No filing confirmed this link in the ${data.stale_after_days} days before this date. It may have ended without being reported.`,
@@ -299,9 +344,15 @@ function EdgePanel({ viewer, edge, tab }: { viewer: Viewer; edge: RangedEdge; ta
   const ranged = viewer.ui.from !== null;
   const cutoff = day(viewer.snapshot().cutoff);
   const facts = ([["Type", TYPE_LABEL[edge.type] || edge.type], ["Status", <StatusBadge status={edge.status} />],
-    ["Evidence", `${plural(edge.evidence_count, "positive claim")}`],
-    ["Exposure", edge.exposure], ["Valid from", edge.valid_from], ["Valid to", edge.valid_to], ["Last confirmed", day(edge.last_confirmed_at)]] as
+    ["Exposure", edge.exposure], ["Valid from", edge.valid_from], ["Valid to", edge.valid_to]] as
     [string, ReactNode][]).filter(([, value]) => value);
+  const filingDates = new Set(claims.flatMap((id) => {
+    const available = data.documents[data.claims[String(id)]?.document_id]?.available_at;
+    return available ? [available.slice(0, 10)] : [];
+  }));
+  const lastReported = [...filingDates].sort().at(-1);
+  const evidenceFacts = ([["Filing statements", claims.length], ["Filing dates", filingDates.size],
+    ["Last reported", lastReported && day(lastReported)]] as [string, ReactNode][]).filter(([, value]) => value !== undefined);
   const endpoints = [...new Set([edge.source, edge.target])];
   if (tab === "Connections" || tab === "Community") return <div className="dock-columns">{endpoints.map((id) => {
     const node = viewer.scene.byId.get(id);
@@ -314,26 +365,34 @@ function EdgePanel({ viewer, edge, tab }: { viewer: Viewer; edge: RangedEdge; ta
     </section>;
   })}</div>;
 
-  return <div className="dock-columns relationship-columns">
+  if (tab === "Summary") return <div className="dock-columns relationship-columns">
       <section className="note-body">
         <h2>Relationship details</h2>
         {caveats[edge.status] && <p className="caveat">{caveats[edge.status]}</p>}
         <dl className="facts">{facts.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>
         <p className="provenance">{`Shown as at ${cutoff}, using SEC filings available by then.`}</p>
       </section>
-      {tab === "Summary" ? <div className="note-body"><FilingTimeline viewer={viewer} edge={edge} /></div> : <section className="note-body">
+      <section className="note-body relationship-evidence-overview">
+        <h2>Evidence at a glance</h2>
+        <dl className="facts">{evidenceFacts.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>
+        <Button variant="outline" size="sm" onClick={() => onTab("Evidence")}>View SEC filing evidence</Button>
+      </section>
+    </div>;
+
+  return <div className="dock-columns relationship-columns relationship-evidence-columns">
+      <FilingTimeline viewer={viewer} edge={edge} compact />
+      <section className="note-body relationship-evidence-card">
         <h2>SEC filing evidence<small>{ranged ? `${claims.length} filed in ${viewer.rangeLabel()}` : `${claims.length} visible at ${cutoff}`}</small></h2>
         {claims.map((id) => <ClaimCard key={id} viewer={viewer} id={id} />)}
         {earlier.length > 0 && <details className="earlier">
           <summary>{`${plural(earlier.length, "earlier claim")}, filed before the range`}</summary>
           {earlier.map((id) => <ClaimCard key={id} viewer={viewer} id={id} />)}
         </details>}
-      </section>}
+      </section>
     </div>;
 }
 
 const sizes = ["collapsed", "standard", "expanded"] as const;
-type DockSize = typeof sizes[number];
 
 function GraphSummary({ viewer }: { viewer: Viewer }) {
   const { ui, scene } = useViewer(viewer);
@@ -412,7 +471,7 @@ export function Inspector({ viewer, library }: { viewer: Viewer; library: Compan
   };
   const pointerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (!drag.current) return;
-    setDragHeight(clamp(drag.current.height + drag.current.y - event.clientY, 0, window.innerHeight * 0.52));
+    setDragHeight(clamp(drag.current.height + drag.current.y - event.clientY, 0, dockHeight("expanded", window.innerHeight)));
   };
   const stopDrag = () => { drag.current = null; setDragHeight(undefined); };
   const pointerUp = (event: PointerEvent<HTMLDivElement>) => {
@@ -420,8 +479,8 @@ export function Inspector({ viewer, library }: { viewer: Viewer; library: Compan
     const delta = drag.current.y - event.clientY;
     if (Math.abs(delta) > 24) {
       const height = drag.current.height + delta;
-      const standard = Math.min(320, window.innerHeight * 0.42);
-      const full = window.innerHeight * 0.52;
+      const standard = dockHeight("standard", window.innerHeight);
+      const full = dockHeight("expanded", window.innerHeight);
       resize(height < standard / 2 ? "collapsed" : height < (standard + full) / 2 ? "standard" : "expanded", true);
     }
     stopDrag();
@@ -464,12 +523,13 @@ export function Inspector({ viewer, library }: { viewer: Viewer; library: Compan
       {active && <div className="dock-tabs" role="tablist" aria-label="Selection details" onKeyDown={onTabKey}>
         {shownTabs.map((name) => <button key={name} id={`dock-tab-${name}`} type="button" role="tab"
           tabIndex={tab === name ? 0 : -1} aria-selected={tab === name} aria-controls="dock-panel"
-          onClick={() => changeTab(name)}><DockIcon name={name} />{name === "Connections" ? "Links" : name}</button>)}
+          onClick={() => changeTab(name)}><DockIcon name={name} />
+          {name === "Connections" ? "Links" : edge && name === "Summary" ? "Overview" : name}</button>)}
       </div>}
       <div className="dock-panel" id="dock-panel" role={active ? "tabpanel" : undefined}
         aria-labelledby={active ? `dock-tab-${tab}` : undefined} tabIndex={active ? 0 : undefined}>
         {expanded && <Fragment key={`${selectionKey}@${version}:${tab}`}>
-          {edge ? <EdgePanel viewer={viewer} edge={edge} tab={tab} />
+          {edge ? <EdgePanel viewer={viewer} edge={edge} tab={tab} onTab={changeTab} />
             : node ? <NodePanel viewer={viewer} library={library} node={node} tab={tab} onTab={(next) => {
               changeTab(next);
               document.getElementById(`dock-tab-${next}`)?.focus();
@@ -477,7 +537,6 @@ export function Inspector({ viewer, library }: { viewer: Viewer; library: Compan
             : ui.selection ? <HiddenPanel viewer={viewer} /> : <CommunityPanel viewer={viewer} />}
         </Fragment>}
       </div>
-      {size === "expanded" && edge && tab === "Evidence" && <FilingTimeline viewer={viewer} edge={edge} compact />}
     </div>
     <div className="dock-bottom">
       {!expanded && (ui.selection || community) && <button type="button" ref={openButton}

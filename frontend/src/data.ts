@@ -1,6 +1,6 @@
 // Every status, count and claim comes from the payload, computed in Python at each cutoff; nothing here derives them,
 // so the page cannot show what was not yet public. Filing text is untrusted and only ever rendered as text.
-import type { FilingDocument, Item, Payload, SceneNode } from "./types";
+import type { FilingDocument, Item, Payload, PayloadEdge, SceneNode } from "./types";
 
 export const PALETTE = ["#5b8cff", "#62c5c3", "#db819f", "#77bd86", "#d19a65", "#7898d5", "#b987d8", "#c9c46a", "#5fa8d3",
   "#e07a5f", "#8ab17d", "#c77dff"];
@@ -11,16 +11,17 @@ export const TYPE_STROKE: Record<string, string> = { competes_with: "rgba(219,12
   owns: "rgba(120,152,213,.64)" };
 export const TYPE_LABEL: Record<string, string> = { supplies_to: "Supplies to", owns: "Owns", competes_with: "Competes with",
   partners_with: "Partners with" };
+export const relationshipLabel = ({ type, status }: Pick<PayloadEdge, "type" | "status">) => `${TYPE_LABEL[type] || type} (${status})`;
 export const DIRECTED = new Set(["supplies_to", "owns"]);
 
 /** Filers' own reports are loaded; a registrant files with the SEC but only others' reports name it. */
 export const kindOf = (node: { kind: string; cik?: string }) =>
   node.kind === "issuer" ? "issuer" : node.cik ? "registrant" : "counterparty";
-const KIND_LABEL = { issuer: "SEC filer", registrant: "SEC registrant", counterparty: "Named company" };
+const KIND_LABEL = { issuer: "SEC filer", registrant: "SEC registrant", counterparty: "Mentioned in filings" };
 export const kindLabel = (node: { kind: string; cik?: string }) => KIND_LABEL[kindOf(node)];
 export const companyInitials = (name: string) => {
   const words = name.match(/[\p{L}\p{N}]+/gu) || [];
-  return (words.length > 1 ? words.slice(0, 2).map((word) => word[0]).join("") : words[0]?.slice(0, 2) || "•").toUpperCase();
+  return (words.length > 1 ? words.slice(0, 2).map((word) => word[0]).join("") : words[0]?.slice(0, 2) || "–").toUpperCase();
 };
 
 export function companyLogo(logos: Payload["company_logos"], id: string) {
