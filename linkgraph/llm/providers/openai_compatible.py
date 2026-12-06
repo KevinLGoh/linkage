@@ -78,6 +78,7 @@ nothing in its reply, and cannot be seen from here.
 
 from __future__ import annotations
 
+import io
 import json
 import logging
 import os
@@ -200,12 +201,25 @@ def filter_patterns(code: Any, said: str) -> tuple[str, ...] | None:
     return tuple(str(pattern) for pattern in found) if isinstance(found, list) else ()
 
 
+class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """urllib would follow a redirect with the API key still in the headers, so a redirect is refused as an error instead.
+    Nothing is lost: urllib turns a redirected POST into a GET without its body, which no chat endpoint answers."""
+
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
+        fp.close()
+        said = f"the endpoint redirected to {newurl}, and a redirect is not followed"
+        raise urllib.error.HTTPError(req.full_url, code, said, headers, io.BytesIO(said.encode()))
+
+
+_OPENER = urllib.request.build_opener(_RefuseRedirects)
+
+
 def http_transport(timeout: float = 600.0) -> Transport:
     """The real transport: a streaming POST with the standard library, so the app takes on no new dependency for it."""
     def send(url: str, headers: dict[str, str], body: dict[str, Any]) -> Iterator[str]:
         request = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as reply:
+            with _OPENER.open(request, timeout=timeout) as reply:
                 for line in reply:
                     line = line.decode("utf-8", errors="replace").strip()
                     if line.startswith("data:"):

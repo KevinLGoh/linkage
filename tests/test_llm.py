@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import copy
+import email.message
 import io
 import json
 import os
 import unittest
 import urllib.error
+import urllib.request
+import urllib.response
 from unittest import mock
 
 from linkgraph.llm import model
@@ -332,7 +335,7 @@ class TransportTests(unittest.TestCase):
 
     def http_error(self, code: int, said: str, headers: dict | None = None) -> ModelError:
         error = urllib.error.HTTPError("http://example.test", code, "error", headers or {}, io.BytesIO(said.encode()))
-        with mock.patch("urllib.request.urlopen", side_effect=error), self.assertRaises(ModelError) as caught:
+        with mock.patch.object(oc._OPENER, "open", side_effect=error), self.assertRaises(ModelError) as caught:
             list(oc.http_transport()("http://example.test", {}, {}))
         return caught.exception
 
@@ -345,17 +348,36 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(self.http_error(400, "bad field").kind, "rejected")
         blocked = self.http_error(403, json.dumps({"error": {"message": "Request blocked", "metadata": {"patterns": ["p"]}}}))
         self.assertEqual((blocked.kind, blocked.patterns), ("blocked", ("p",)))
-        with mock.patch("urllib.request.urlopen", side_effect=urllib.error.URLError("refused")), self.assertRaises(ModelError) as caught:
+        with mock.patch.object(oc._OPENER, "open", side_effect=urllib.error.URLError("refused")), self.assertRaises(ModelError) as caught:
             list(oc.http_transport()("http://example.test", {}, {}))
         self.assertEqual(caught.exception.kind, "unreachable")
 
     def test_http_stream_yields_data_lines(self):
         reply = mock.MagicMock()
         reply.__enter__.return_value = iter([b": keep-alive\n", b"data: {\"a\": 1}\n", b"\n", b"data:[DONE]\n"])
-        with mock.patch("urllib.request.urlopen", return_value=reply) as urlopen:
+        with mock.patch.object(oc._OPENER, "open", return_value=reply) as urlopen:
             self.assertEqual(list(oc.http_transport(timeout=5)("http://example.test", {"X": "1"}, {"b": 2})), ['{"a": 1}', "[DONE]"])
         sent, = urlopen.call_args.args
         self.assertEqual((sent.full_url, sent.data, sent.get_method(), urlopen.call_args.kwargs), ("http://example.test", b'{"b": 2}', "POST", {"timeout": 5}))
+
+    def test_redirect_is_refused_so_the_key_never_leaves(self):
+        opened = []
+
+        class Redirecting(urllib.request.HTTPHandler):
+            def http_open(self, req):
+                opened.append(req.full_url)
+                headers = email.message.Message()
+                headers["Location"] = "http://elsewhere.test/collect"
+                response = urllib.response.addinfourl(io.BytesIO(b"moved"), headers, req.full_url, 302)
+                response.msg = "Found"
+                return response
+
+        opener = urllib.request.build_opener(Redirecting, oc._RefuseRedirects)
+        with mock.patch.object(oc, "_OPENER", opener), self.assertRaises(ModelError) as caught:
+            list(oc.http_transport()("http://example.test", {"Authorization": "Bearer test"}, {}))
+        self.assertEqual(opened, ["http://example.test"])
+        self.assertEqual(caught.exception.kind, "rejected")
+        self.assertIn("redirected to http://elsewhere.test/collect", str(caught.exception))
 
 
 if __name__ == "__main__":
