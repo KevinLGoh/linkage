@@ -6,6 +6,8 @@ Run commands from the repository root so Python can import the package. The proj
 
 The filing pipeline uses the exact versions of `lxml` and `edgartools` in [`requirements-structured.txt`](requirements-structured.txt). These versions are pinned because changes can affect source locations, section names, table headers, and facts.
 
+## Optional dependencies
+
 Most of the package uses the Python standard library. Optional features have separate requirements files.
 
 | File | Needed for |
@@ -55,6 +57,102 @@ table = filing.read_table(
 
 `filing.exhibits` returns EX-21 and EX-10 exhibits by default. Pass `types=("EX-99",)` when reading press releases from an 8-K. Large exhibits are paginated with `exhibit` and `start`.
 
+To look up evidence in a filing directly, set `SEC_USER_AGENT` and call `evidence`.
+It returns passages with quotes that passed the source check.
+
+```python
+from linkgraph.questions import evidence
+
+evidence(
+    accession="0000104169-17-000021",
+    ticker="WMT",
+    question="Which customers or suppliers are material?",
+)
+```
+
+## Runbook
+
+To preview all three stages, print the commands with `--dry-run`.
+
+```bash
+python -m linkgraph.annotation.runbook all --model MODEL --dry-run
+```
+
+The runbook does not read `anthropic:` as a prefix, so give Anthropic models
+without one. The model always comes from `--model`, never from `.env`. The
+`models` stage makes 16 model runs, or 22 when the extra evaluation sheets are
+present.
+
+The `sec` stage fetches the core semiconductor list and the prototype list.
+To use a different prototype list, create a file in the same format and pass
+`--anchors FILE` or set `LINKGRAPH_ANCHORS`. See the [company lists](annotation/anchors/).
+
+If the SEC survey flags a company, check its record in EDGAR and correct the
+company list if needed. Once you confirm the flagged entries are right, rerun
+the `sec` stage with `--accept-survey`.
+
+### Another industry
+
+To build a graph for another industry, give the company list a corpus name with
+`--corpus` or `LINKGRAPH_CORPUS`. The run then skips the semiconductor
+companies and writes its own files, ending in
+`linkgraph/annotation/graph/corpus_NAME.sqlite`. The `models` stage skips the
+comparison runs on the semiconductor sheets, so it makes 7 model runs.
+
+```bash
+python -m linkgraph.annotation.anchors_from_tickers F GM TSLA --out cars.json
+python -m linkgraph.annotation.runbook all --anchors cars.json --corpus cars --model MODEL
+```
+
+`anchors_from_tickers` looks up each ticker in the SEC's saved ticker list and
+writes nothing if one is missing. To grow the list from an SIC code, run
+`python -m linkgraph.annotation.universe --links linkgraph/annotation/corpus_NAME_links.json --sic CODE`.
+
+The extraction rules and prompts were measured only on semiconductor filings.
+To measure them on your corpus, draw a sheet with
+`python -m linkgraph.annotation.relations_sheet --draw-corpus NAME` and label it
+by hand. The next `models` run scores
+every arm on it in `linkgraph/annotation/labels/runs/compare_arms.md`.
+
+### Checks
+
+Links from prose, tables and XBRL tags use cached model responses. On a fresh
+build, the graph contains only subsidiaries from Exhibit 21 until the `models`
+stage supplies those responses. The semantic check compares claims from prose
+and tables with their source passages. XBRL and Exhibit 21 links bypass that check.
+
+Run the entity and temporal checks against the SQLite graph.
+
+```bash
+python -m linkgraph.checks.graph_checks --db linkgraph/annotation/graph/semis_all.sqlite
+```
+
+## Interactive viewer
+
+From `frontend/`, use `npm run page` to build the frontend and generate the
+page in one step. Evidence links open the SEC filing at the relevant quote
+when its location is available. Company details use annual filing covers
+available at the cutoff and label SEC reference fields separately. Saved lists
+and tracked companies live in the browser. Import and export them under
+**Lists → Saved**.
+
+### Company logo catalogue
+
+The viewer uses the default company logo catalogue. Pass `--company-logos`
+to use another file. See the [default catalogue](annotation/company_logos.json).
+
+Key each record by its stable graph company ID. Record the SEC `filing`, the
+`filing_website` named in it, the `official_site` it resolves to, the reviewed
+`company_domain`, the `brand_page` and the `logo_url` linked from that page.
+Follow those links to review the destination and logo before saving the image.
+Set `asset` to the image path relative to the catalogue and `sha256` to the
+digest of the reviewed file.
+
+The exporter checks the filing against the company's CIK and the saved filing,
+then checks the local image digest. It embeds the source record and any verified
+image in the HTML so logos work offline. The viewer shows company initials
+when an image is missing or unverified.
+
 ## Package layout
 
 | Path | Purpose |
@@ -82,8 +180,6 @@ table = filing.read_table(
 | `benchmarks/parsing/` | Corpus reports and comparisons for parsing and passage identifiers |
 
 Reference data is stored in `linkgraph/reference/data/` and ignored by Git. A module that needs missing reference data stops with the command required to fetch it.
-
-The interactive viewer is built from [`../frontend`](../frontend). Run `npm install && npm run build` there once, or use `npm run page` to build the frontend and create the page in one step.
 
 ## Settings
 
