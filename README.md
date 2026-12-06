@@ -3,12 +3,13 @@
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="brand/kit/svg/linkage-horizontal-reversed.svg">
-    <img src="brand/kit/svg/linkage-horizontal-colour.svg" alt="linkage" width="320">
+    <img src="brand/kit/svg/linkage-horizontal-colour.svg" alt="linkage" width="480">
   </picture>
 </p>
 
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Data from SEC EDGAR](https://img.shields.io/badge/data-SEC%20EDGAR-1F4E79)](https://www.sec.gov/search-filings)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
 
 </div>
 
@@ -222,3 +223,8 @@ Run `npm run typecheck` in `frontend/` to check the viewer's types.
 
 GitHub Actions runs the tests, the viewer build and an import check of every module on each pull request
 ([checks.yml](.github/workflows/checks.yml)).
+
+## Licence
+
+The code is released under the [MIT Licence](LICENSE). The filings it reads come from SEC EDGAR, and the industry returns
+used in the research come from the Kenneth French data library under its own terms.
