@@ -156,6 +156,15 @@ class ExtractTest(unittest.TestCase):
         model_arm.extract(self.rows + self.rows, client, "fake-model", self.cache)
         self.assertEqual(len(re.findall(r"(?m)^\[\d+\] ", client.requests[0])), 3)
 
+    def test_requests_sent_side_by_side_cache_what_one_at_a_time_does(self):
+        one = model_arm.cache_folder(Path(tempfile.mkdtemp()))
+        model_arm.extract(self.rows, FakeClient(apple), "fake-model", one, limit=1, jobs=1)
+        client = FakeClient(apple)
+        result = model_arm.extract(self.rows, client, "fake-model", self.cache, limit=1, jobs=3)
+        self.assertEqual((result["requests"], result["failed"], len(client.requests)), (3, 0, 3))
+        for row in self.rows:
+            self.assertEqual(model_arm.answer(self.cache, "fake-model", row), model_arm.answer(one, "fake-model", row))
+
     def test_the_dry_run_counts_passages_and_requests(self):
         estimate = model_arm.dry_run(self.rows)
         self.assertEqual((estimate["passages"], estimate["requests"]), (3, 1))
