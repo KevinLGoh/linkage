@@ -7,6 +7,7 @@ import type { Highlight, Item, Payload, Scene, SceneNode, Snapshot } from "./typ
 
 /** What is selected, by id, so a selection outlives a filter or a period that hides it. */
 export type Selection = { kind: "node"; id: string } | { kind: "edge"; id: number };
+export type Layout = "network" | "focus";
 export interface Focus { id: string; hops: number }
 /** Where a company search result stands in the current view. */
 export type Reach = "shown" | "filters" | "period";
@@ -39,6 +40,7 @@ export interface UI extends Highlight {
   playhead: number | null;
   single: boolean; lastRange: { index: number; from: number } | null;
   community: number | null;
+  layoutType: string | null;
   selection: Selection | null;
   /** The company being explored, whose neighbourhood alone is drawn. */
   focus: Focus | null;
@@ -69,7 +71,7 @@ export class Viewer {
   private placed = 0;
   private revision = 0;
   private readonly nodeCache = new Map<string, SceneNode>();
-  private entries: Entry[] = [{ selection: null, focus: null, origin: null, camera: null }];
+  private entries: Entry[] = [];
   private cursor = 0;
   /** Whether the browser keeps the navigation steps; a page that refuses `pushState` keeps them itself. */
   private browserHistory = true;
@@ -94,7 +96,7 @@ export class Viewer {
       types: new Set(data.community_types), minimumEvidence: 1, scope: "all", changesOnly: false,
       hover: null, pinned: null, playing: null, replay: null, replayLabel: "",
       playhead: null, single: false, lastRange: null, community: null, labelDensity: "key", found: null,
-      selection: null, focus: null, origin: null, announcement: "", notice: "" };
+      layoutType: null, selection: null, focus: null, origin: null, announcement: "", notice: "" };
     this.readHash(location.hash);
     this.entries[0] = this.entry();
     this.buildScene();
@@ -274,10 +276,13 @@ export class Viewer {
     return null;
   }
 
-  toggleType(type: string) {
-    const { types } = this.ui;
-    if (types.has(type)) types.delete(type); else types.add(type);
-    this.buildScene();
+  setTypes(types: Iterable<string>) {
+    this.ui.types = new Set(types);
+    this.buildScene(); this.emit(); this.refit();
+  }
+
+  setLayoutType(type: string) {
+    this.ui.layoutType = type;
     this.emit();
   }
 
@@ -315,9 +320,9 @@ export class Viewer {
   }
 
   /** Resets the data filters. Navigation (what is selected or explored) and the period stay as they are. */
-  resetFilters() {
+  resetFilters({ keepRelationshipType = false } = {}) {
     this.ui.statuses = new Set(DEFAULT_STATUSES.split(" "));
-    this.ui.types = new Set(this.data.community_types);
+    if (!keepRelationshipType) this.ui.types = new Set(this.data.community_types);
     this.ui.minimumEvidence = 1;
     this.ui.scope = "all";
     this.ui.changesOnly = false;
@@ -387,11 +392,16 @@ export class Viewer {
   }
 
   /**
-   * Selects a company from search, centres the camera on it and rings it. A company the view hides is first brought
-   * back: by widening the period to every year, then resetting the filters, then showing every status and type.
+   * Selects a search result in the current layout. The network can widen the period and filters to reveal a hidden
+   * company. Company focus keeps the current period and filters when changing companies.
    */
   findCompany(id: string) {
     const { ui } = this;
+    if (ui.focus) {
+      rememberRecent(id);
+      this.explore(id);
+      return;
+    }
     const changes: string[] = [];
     this.holdCamera = true;
     if (!this.scene.byId.has(id) && this.reach(id) === "period") {
@@ -403,11 +413,6 @@ export class Viewer {
     if (!this.scene.byId.has(id) && this.filtered()) {
       this.resetFilters();
       changes.push("reset the filters");
-    }
-    if (!this.scene.byId.has(id) && ui.focus) {
-      ui.focus = null;
-      this.buildScene();
-      changes.push("returned to the full graph");
     }
     if (!this.scene.byId.has(id)) {
       ui.statuses = null; ui.types = new Set(this.data.types);
@@ -510,6 +515,17 @@ export class Viewer {
   /** The trail's first step: nothing selected or explored. */
   showFullGraph() { this.navigate({ selection: null, focus: null, origin: null }); }
 
+  /** Switches layout in place. Company focus needs a company before it can open. */
+  setLayout(layout: Layout): boolean {
+    const { selection, focus, origin } = this.ui;
+    const company = selection?.kind === "node" ? selection.id : focus?.id ?? origin;
+    if (layout === "focus" && !company) return false;
+    const nextSelection: Selection | null = selection ?? (company ? { kind: "node", id: company } : null);
+    this.navigate({ selection: nextSelection, focus: layout === "focus" && company ? { id: company, hops: 1 } : null,
+      origin: selection?.kind === "edge" ? company : null });
+    return true;
+  }
+
   /** Draws only a company and its links, out to `hops` steps, and selects it. */
   explore(id: string, hops = 1) {
     this.navigate({ selection: { kind: "node", id }, focus: { id, hops: clamp(hops, 1, MAX_HOPS) }, origin: null });
@@ -524,13 +540,7 @@ export class Viewer {
   canExpand() { return Boolean(this.ui.focus && this.ui.focus.hops < MAX_HOPS); }
 
   returnToFullGraph() {
-    if (this.ui.focus) this.navigate({ selection: this.ui.selection, focus: null, origin: this.ui.origin });
-  }
-
-  /** The toolbar's focus button: explores the selected company, or returns to the full graph. */
-  toggleFocus() {
-    if (this.ui.focus) this.returnToFullGraph();
-    else if (this.ui.pinned?.kind === "node") this.explore(this.ui.pinned.data.id);
+    this.setLayout("network");
   }
 
   /**
@@ -557,7 +567,7 @@ export class Viewer {
     ui.statuses = new Set(DEFAULT_STATUSES.split(" ")); ui.types = new Set(this.data.community_types);
     ui.minimumEvidence = 1; ui.scope = "all"; ui.changesOnly = false; ui.community = null;
     ui.index = this.lastIndex(); ui.from = this.data.snapshots.length > 1 ? 0 : null;
-    ui.focus = null;
+    ui.focus = null; ui.layoutType = null; ui.found = null;
     this.buildScene();
     this.navigate({ selection: null, focus: null, origin: null });
     ui.announcement = "Started over with the full graph.";
@@ -614,6 +624,7 @@ export class Viewer {
     if (ui.selection) params.set(ui.selection.kind === "node" ? "company" : "link", String(ui.selection.id));
     if (ui.selection?.kind === "edge" && ui.origin) params.set("via", ui.origin);
     if (ui.focus) { params.set("explore", ui.focus.id); if (ui.focus.hops > 1) params.set("hops", String(ui.focus.hops)); }
+    if (ui.layoutType && ui.types.has(ui.layoutType) && ui.types.size > 1) params.set("layout-type", ui.layoutType);
     if (ui.from === null) { if (ui.index !== this.lastIndex()) params.set("cutoff", data.snapshots[ui.index].cutoff.slice(0, 10)); }
     else if (ui.from !== 0 || ui.index !== this.lastIndex() || ui.single) {
       params.set("years", this.yearly ? this.yearTexts().join("-") : `${ui.from}-${ui.index}`);
@@ -672,9 +683,11 @@ export class Viewer {
     const community = params.get("community");
     ui.community = community !== null && /^\d+$/.test(community) ? Number(community) : null;
     const snap = this.snapshot();
-    const known = (id: string | null) => Boolean(id && snap.nodes.some((node) => node.id === id));
+    const known = (id: string | null) => Boolean(id && this.companies.some((node) => node.id === id));
     const explore = params.get("explore");
-    ui.focus = known(explore) ? { id: explore!, hops: clamp(Number(params.get("hops")) || 1, 1, MAX_HOPS) } : null;
+    const layoutType = params.get("layout-type");
+    ui.layoutType = layoutType && ui.types.has(layoutType) ? layoutType : null;
+    ui.focus = explore && known(explore) ? { id: explore, hops: clamp(Number(params.get("hops")) || 1, 1, MAX_HOPS) } : null;
     const company = params.get("company"), link = Number(params.get("link"));
     ui.selection = known(company) ? { kind: "node", id: company! }
       : link && snap.edges.some((edge) => edge.id === link) ? { kind: "edge", id: link } : null;

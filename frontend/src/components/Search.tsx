@@ -36,8 +36,8 @@ export function SearchBox({ viewer, input }: { viewer: Viewer; input: RefObject<
     viewer.setQuery("");
     setOpen(false);
     viewer.findCompany(option.entry.id);
-    // The canvas takes focus, so the arrow and relationship keys carry on from the company just found.
-    document.getElementById("graph")?.focus({ preventScroll: true });
+    // Focus the layout so keyboard navigation can continue from the selected company.
+    (document.getElementById("graph") ?? document.getElementById("relationship-view"))?.focus({ preventScroll: true });
   };
 
   return (

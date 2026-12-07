@@ -1,25 +1,26 @@
 import { useRef, type RefObject } from "react";
 import logo from "../assets/linkage.svg";
-import { STATUS_STROKE, TYPE_LABEL, TYPE_STROKE } from "../data";
-import { useViewer, type Viewer } from "../viewer";
+import { TYPE_LABEL } from "../data";
+import { useViewer, type Layout, type Viewer } from "../viewer";
 import { Button } from "./ui/button";
 import { SearchBox } from "./Search";
 import { Select } from "./ui/select";
 import { useCloseOnOutside } from "./ui/useCloseOnOutside";
 
-export function Topbar({ viewer, search, listsOpen, onLists }: {
-  viewer: Viewer; search: RefObject<HTMLInputElement | null>; listsOpen: boolean; onLists(): void;
+const LAYOUTS: [Layout, string][] = [["network", "Network"], ["focus", "Company focus"]];
+
+export function Topbar({ viewer, search, listsOpen, onLists, onLayout }: {
+  viewer: Viewer; search: RefObject<HTMLInputElement | null>; listsOpen: boolean; onLists(): void; onLayout(layout: Layout): void;
 }) {
   const { ui, data } = useViewer(viewer);
   const filters = useRef<HTMLDetailsElement>(null);
   useCloseOnOutside(filters);
-  // Counts changes from how the page opens, so the badge never suggests a filter nobody set.
-  const defaultTypes = new Set(data.community_types);
-  const typesChanged = ui.types.size !== defaultTypes.size || [...ui.types].some((type) => !defaultTypes.has(type));
   const status = ui.statuses ? [...ui.statuses].join(" ") : "";
   const statusChanged = status !== "active stale";
-  const filterCount = Number(statusChanged) + Number(typesChanged) + Number(ui.minimumEvidence > 1) + Number(ui.scope !== "all")
+  const filterCount = Number(statusChanged) + Number(ui.minimumEvidence > 1) + Number(ui.scope !== "all")
     + Number(ui.changesOnly) + Number(ui.community !== null);
+  const allTypes = ui.types.size === data.types.length;
+  const relationship = ui.types.size === 1 ? [...ui.types][0] : allTypes ? "all" : "custom";
   return (
     <nav className="topbar" aria-label="Graph navigation">
       <img className="brand" src={logo} alt="Linkage" width={132} height={33} />
@@ -69,24 +70,22 @@ export function Topbar({ viewer, search, listsOpen, onLists }: {
             </div>
             {ui.community !== null && <div className="filter-active"><span>One community isolated</span>
               <Button variant="ghost" size="sm" onClick={() => viewer.setCommunity(null)}>Show all</Button></div>}
-            <div className="filter-label">Relationships</div>
-            <div className="type-toggles" id="types" role="group" aria-label="Relationship types">
-              {data.types.map((type) => {
-                const swatch = type === "supplies_to" ? STATUS_STROKE.active : TYPE_STROKE[type];
-                const dashed = type === "competes_with" || type === "partners_with";
-                return (
-                  <Button key={type} variant="ghost" size="sm" className="type-toggle" aria-pressed={ui.types.has(type)}
-                    onClick={() => viewer.toggleType(type)}>
-                    <span className="type-check" aria-hidden="true">✓</span>
-                    <i style={{ color: swatch, borderTopStyle: dashed ? "dashed" : undefined }} />{TYPE_LABEL[type] || type}
-                  </Button>
-                );
-              })}
-            </div>
-            {filterCount > 0 && <Button variant="outline" size="sm" className="reset-filters" onClick={() => viewer.resetFilters()}>
-              Reset graph filters</Button>}
+            {filterCount > 0 && <Button variant="outline" size="sm" className="reset-filters"
+              onClick={() => viewer.resetFilters({ keepRelationshipType: true })}>Reset filters</Button>}
           </div>
         </details>
+      </div>
+      <div className="view-controls">
+        <div className="view-layouts" role="group" aria-label="Graph layout">
+          {LAYOUTS.map(([layout, label]) => <Button key={layout} variant="ghost" size="sm" aria-pressed={(ui.focus ? "focus" : "network") === layout}
+            onClick={() => onLayout(layout)}>{label}</Button>)}
+        </div>
+        <Select className="relationship-selector" aria-label="Relationship type" value={relationship}
+          onChange={(event) => viewer.setTypes(event.currentTarget.value === "all" ? data.types : [event.currentTarget.value])}>
+          {relationship === "custom" && <option value="custom" disabled>{ui.types.size ? "Custom relationships" : "No relationships"}</option>}
+          {data.types.map((type) => <option key={type} value={type}>{TYPE_LABEL[type] || type}</option>)}
+          {data.types.length !== 1 && <option value="all">All relationships</option>}
+        </Select>
       </div>
     </nav>
   );

@@ -425,7 +425,8 @@ export class GraphEngine {
       const dimmed = (active && !selected) || (searching && !matches(edge.a) && !matches(edge.b));
       const crossCommunity = edge.a.colour !== null && edge.b.colour !== null && edge.a.colour !== edge.b.colour;
       const stale = edge.status === "stale";
-      const restingAlpha = (crossCommunity ? RESTING_CROSS_ALPHA : RESTING_LINK_ALPHA) * (stale ? RESTING_STALE_FACTOR : 1);
+      const proseLink = edge.type === "competes_with" || edge.type === "partners_with";
+      const restingAlpha = (crossCommunity ? RESTING_CROSS_ALPHA : RESTING_LINK_ALPHA) * (stale ? RESTING_STALE_FACTOR : 1) * (proseLink ? 0.65 : 1);
       const zoomAlpha = scale < 0.55 && !selected ? (crossCommunity ? 0.55 : 0.82) : 1;
       ctx.globalAlpha = (transition?.enteringEdges.has(edge.id) ? progress : 1) * (resting ? restingAlpha : 1) * zoomAlpha;
       const c = control(edge);

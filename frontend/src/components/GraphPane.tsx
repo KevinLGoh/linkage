@@ -14,21 +14,17 @@ export function GraphCanvas({ viewer }: { viewer: Viewer }) {
   const hovered = keyOf(ui.hover) === keyOf(ui.pinned) ? null : ui.hover;
   useEffect(() => {
     const shell = canvas.current!.parentElement!;
-    const topbar = shell.querySelector(".topbar");
-    const dock = shell.parentElement?.querySelector<HTMLElement>(".information-dock");
+    const dock = shell.closest(".app-shell")?.querySelector<HTMLElement>(".information-dock");
     const measure = () => {
       const height = shell.clientHeight;
-      const headerHeight = topbar?.getBoundingClientRect().height ?? 64;
-      shell.style.setProperty("--graph-header-height", `${headerHeight}px`);
-      const top = Math.max(height >= 280 ? 126 : 0, headerHeight + 18);
-      const fixedDock = dock && getComputedStyle(dock).position === "fixed" && !dock.classList.contains("dock-collapsed");
+      const top = height >= 220 ? 62 : 16;
+      const fixedDock = dock && getComputedStyle(dock).position === "fixed";
       const bottom = fixedDock ? dock.getBoundingClientRect().height + 12 : 16;
       viewer.setInsets(Math.max(0, Math.min(top, height - 48)), Math.max(16, Math.min(bottom, height - 48)));
     };
     measure();
     const insets = new ResizeObserver(measure);
     insets.observe(shell);
-    if (topbar) insets.observe(topbar);
     if (dock) insets.observe(dock);
     let hoverTimer = 0;
     const engine = new GraphEngine(canvas.current!, viewer.ui, {
@@ -59,24 +55,28 @@ export function GraphCanvas({ viewer }: { viewer: Viewer }) {
       Press question mark for keyboard shortcuts, or use Browse as lists to reach every company and relationship without the canvas.</span></>;
 }
 
-export function Toolbar({ viewer, onShortcuts }: { viewer: Viewer; onShortcuts(): void }) {
-  const { ui } = useViewer(viewer);
-  const canFocus = ui.pinned?.kind === "node" || Boolean(ui.focus);
-  const focusLabel = ui.focus ? "Return to full graph (E)" : canFocus ? "Explore the selected company's connections (E)"
-    : "Explore connections: select a company first";
+/** Zoom and fit, kept apart from the display options so it can sit in its own corner like a map's controls. */
+export function ZoomControls({ viewer }: { viewer: Viewer }) {
   return (
-    <div className="graph-toolbar" aria-label="Graph controls">
-      <Button variant="ghost" size="icon" id="zoom-in" title="Zoom in (+)" aria-label="Zoom in" onClick={() => viewer.zoomBy(1.25)}>+</Button>
-      <Button variant="ghost" size="icon" id="zoom-out" title="Zoom out (−)" aria-label="Zoom out" onClick={() => viewer.zoomBy(0.8)}>−</Button>
+    <div className="graph-toolbar graph-zoom" role="group" aria-label="Zoom">
+      <Button variant="ghost" size="icon" id="zoom-in" title="Zoom in (+)" aria-label="Zoom in" onClick={() => viewer.zoomBy(1.25)}>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg></Button>
+      <Button variant="ghost" size="icon" id="zoom-out" title="Zoom out (−)" aria-label="Zoom out" onClick={() => viewer.zoomBy(0.8)}>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12" /></svg></Button>
       <Button variant="ghost" size="icon" id="fit" title="Fit graph (0)" aria-label="Fit graph" onClick={() => viewer.fit()}>
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" /></svg></Button>
-      <Button variant="ghost" size="icon" className="toolbar-group" title={ui.labelDensity === "key" ? "Show more labels" : "Show key labels only"}
+    </div>
+  );
+}
+
+export function DisplayControls({ viewer, onShortcuts }: { viewer: Viewer; onShortcuts(): void }) {
+  const { ui } = useViewer(viewer);
+  return (
+    <div className="graph-toolbar graph-display" role="group" aria-label="Display">
+      <Button variant="ghost" size="icon" title={ui.labelDensity === "key" ? "Show more labels" : "Show key labels only"}
         aria-label={ui.labelDensity === "key" ? "Show more labels" : "Show key labels only"} aria-pressed={ui.labelDensity === "more"}
         onClick={() => viewer.toggleLabelDensity()}><span className="label-icon" aria-hidden="true">Aa</span></Button>
-      <Button variant="ghost" size="icon" title={focusLabel} aria-label={focusLabel} aria-pressed={Boolean(ui.focus)}
-        aria-disabled={!canFocus} onClick={() => viewer.toggleFocus()}>
-        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3"/><path d="M10 2v3M10 15v3M2 10h3M15 10h3" /></svg></Button>
-      <Button variant="ghost" size="icon" className="toolbar-group" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"
+      <Button variant="ghost" size="icon" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"
         onClick={onShortcuts}><span className="label-icon" aria-hidden="true">?</span></Button>
     </div>
   );
