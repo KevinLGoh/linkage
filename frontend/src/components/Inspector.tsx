@@ -16,7 +16,7 @@ const tabs = ["Summary", "Connections", "Evidence", "Community"] as const;
 type Tab = typeof tabs[number];
 type DockSize = "collapsed" | "standard" | "expanded";
 const dockHeight = (size: Exclude<DockSize, "collapsed">, viewportHeight: number) => {
-  const available = Math.max(0, viewportHeight - (size === "standard" ? 300 : 160) - 51);
+  const available = Math.max(0, viewportHeight - (size === "standard" ? 300 : 290) - 51);
   const preferred = size === "standard"
     ? clamp(viewportHeight * .32, 220, 380)
     : clamp(viewportHeight * .62, 420, 720);
@@ -186,8 +186,9 @@ function NodePanel({ viewer, node, tab, onTab, library }: {
   const reference = cik ? viewer.data.company_reference?.[cik] : undefined;
   const filed = cik ? filedCompanyDetails(viewer.data, cik, snap.cutoff) : undefined;
   const office = filed?.office?.profile?.office;
-  const exchanges = filed?.exchange?.profile?.listings;
-  const listings = exchanges || reference?.listings;
+  const filedListings = filed?.exchange?.profile?.listings;
+  const listings = filedListings ?? reference?.listings ?? [];
+  const exchanges = [...new Set(listings.map(([, exchange]) => exchange.trim()).filter(Boolean))];
 
   const overview = <section className="note-body company-overview">
       <h2>Company overview</h2>
@@ -196,8 +197,8 @@ function NodePanel({ viewer, node, tab, onTab, library }: {
         {node.ticker && <><dt>Ticker</dt><dd>{node.ticker}</dd></>}
         {cik && <><dt>CIK</dt><dd>{cik}</dd></>}
         {(office || reference?.office) && <><dt>{office ? "Headquarters" : "Business office (SEC reference)"}</dt><dd>{office || reference?.office}</dd></>}
-        {!!listings?.length && <><dt>{exchanges ? "Exchange" : "Exchange (SEC reference)"}</dt>
-          <dd>{listings.map(([ticker, exchange]) => `${ticker} · ${exchange}`).join(", ")}</dd></>}
+        {exchanges.length > 0 && <><dt>{filedListings ? "Exchange" : "Exchange (SEC reference)"}</dt>
+          <dd>{exchanges.join(", ")}</dd></>}
         {reference?.industry && <><dt>Industry (SEC reference)</dt><dd>{reference.industry}</dd></>}
         {latestFiling && <><dt>Latest linked filing</dt><dd>{latestFiling.form || "SEC filing"} · {day(latestFiling.published_at)}</dd></>}
       </dl>
@@ -394,10 +395,10 @@ function EdgePanel({ viewer, edge, tab, onTab }: { viewer: Viewer; edge: RangedE
   return <div className="dock-columns relationship-columns relationship-evidence-columns">
       <FilingTimeline viewer={viewer} edge={edge} compact />
       <section className="note-body relationship-evidence-card">
-        <h2>SEC filing evidence<small>{ranged ? `${claims.length} filed in ${viewer.rangeLabel()}` : `${claims.length} visible at ${cutoff}`}</small></h2>
+        <h2>SEC filing evidence<small>{ranged ? `${plural(claims.length, "statement")} in ${viewer.rangeLabel()}` : `${plural(claims.length, "statement")} visible at ${cutoff}`}</small></h2>
         {claims.map((id) => <ClaimCard key={id} viewer={viewer} id={id} />)}
         {earlier.length > 0 && <details className="earlier">
-          <summary>{`${plural(earlier.length, "earlier claim")}, filed before the range`}</summary>
+          <summary>{`${plural(earlier.length, "earlier statement")}, filed before the range`}</summary>
           {earlier.map((id) => <ClaimCard key={id} viewer={viewer} id={id} />)}
         </details>}
       </section>
@@ -431,7 +432,9 @@ export function Inspector({ viewer, library }: { viewer: Viewer; library: Compan
   const active = ui.pinned;
   const community = ui.community === null ? undefined : groupOf(viewer.snapshot(), ui.community);
   const selectionKey = ui.selection ? `${ui.selection.kind}:${ui.selection.id}` : `community:${ui.community}`;
-  const defaultSize = ui.selection?.kind === "edge" ? "expanded" : ui.selection || ui.community !== null ? "standard" : "collapsed";
+  const compactLayout = ui.focus && window.matchMedia("(max-width: 760px), (max-height: 600px) and (pointer: coarse)").matches;
+  const defaultSize = ui.selection?.kind === "edge" ? "expanded"
+    : compactLayout ? "collapsed" : ui.selection || ui.community !== null ? "standard" : "collapsed";
   const defaultTab = ui.selection?.kind === "edge" ? "Evidence" : "Summary";
   const [size, setSize] = useState<DockSize>(defaultSize);
   const [tab, setTab] = useState<Tab>(defaultTab);

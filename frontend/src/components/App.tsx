@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CompanyLibrary } from "../company-library";
 import type { Payload } from "../types";
-import { useViewer, Viewer } from "../viewer";
-import { EmptyState, GraphCanvas, GraphHint, Legend, Toolbar } from "./GraphPane";
+import { useViewer, Viewer, type Layout } from "../viewer";
+import { CompanyFocus } from "./CompanyFocus";
+import { CompanyPicker } from "./CompanyPicker";
+import { DisplayControls, EmptyState, GraphCanvas, GraphHint, Legend, ZoomControls } from "./GraphPane";
 import { Inspector } from "./Inspector";
 import { ListBrowser } from "./ListBrowser";
 import { Shortcuts } from "./Shortcuts";
@@ -16,10 +18,30 @@ const ownsKeys = (element: Element | null) => Boolean(element && (["INPUT", "SEL
 export function App({ data }: { data: Payload }) {
   const [viewer] = useState(() => new Viewer(data));
   const [library] = useState(() => new CompanyLibrary());
+  const app = useRef<HTMLElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const [listsOpen, setListsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const canvas = useSyncExternalStore(viewer.subscribe, () => viewer.ui.focus?.hops !== 1);
   const closeLists = () => { setListsOpen(false); document.getElementById("lists-button")?.focus(); };
+  const changeLayout = (layout: Layout) => { if (!viewer.setLayout(layout)) setPickerOpen(true); };
+
+  useLayoutEffect(() => {
+    const element = app.current;
+    const header = element?.querySelector(".topbar");
+    const dock = element?.querySelector(".information-dock");
+    if (!element || !header || !dock) return;
+    const measure = () => {
+      element.style.setProperty("--viewer-header-height", `${header.getBoundingClientRect().height}px`);
+      element.style.setProperty("--viewer-dock-height", `${dock.getBoundingClientRect().height}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(header);
+    observer.observe(dock);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => () => viewer.stopPlay(), [viewer]);
   useEffect(() => viewer.listenHistory(), [viewer]);
@@ -56,7 +78,7 @@ export function App({ data }: { data: Payload }) {
         ".": () => { viewer.stopPlay(); viewer.step(1); },
         "[": () => viewer.stepRelationship(-1),
         "]": () => viewer.stepRelationship(1),
-        e: () => viewer.toggleFocus(),
+        e: () => changeLayout(viewer.ui.focus ? "network" : "focus"),
         x: () => viewer.expand(),
         l: () => setListsOpen((open) => !open),
         p: () => viewer.togglePlay(),
@@ -78,20 +100,32 @@ export function App({ data }: { data: Payload }) {
   }, [viewer]);
 
   return (
-    <main className="app-shell">
-      <section className={listsOpen ? "graph-shell lists-open" : "graph-shell"} aria-label="Company link network">
-        <Topbar viewer={viewer} search={search} listsOpen={listsOpen} onLists={() => (listsOpen ? closeLists() : setListsOpen(true))} />
-        <GraphCanvas viewer={viewer} />
-        <HintWhileIdle viewer={viewer} />
-        <Trail viewer={viewer} />
-        {listsOpen && <ListBrowser viewer={viewer} library={library} onClose={closeLists} />}
-        <Toolbar viewer={viewer} onShortcuts={() => setShortcutsOpen(true)} />
-        <Legend viewer={viewer} />
-        <EmptyState viewer={viewer} />
+    <main className="app-shell" ref={app}>
+      <section className={listsOpen ? "graph-shell lists-open" : "graph-shell"} aria-label="Company relationships">
+        <Topbar viewer={viewer} search={search} listsOpen={listsOpen} onLists={() => (listsOpen ? closeLists() : setListsOpen(true))}
+          onLayout={changeLayout} />
+        <div className="graph-stage">
+          {canvas ? <>
+            <GraphCanvas viewer={viewer} />
+            <HintWhileIdle viewer={viewer} />
+            <Trail viewer={viewer} />
+            <div className="graph-corner">
+              <DisplayControls viewer={viewer} onShortcuts={() => setShortcutsOpen(true)} />
+              <Legend viewer={viewer} />
+            </div>
+            <ZoomControls viewer={viewer} />
+            <EmptyState viewer={viewer} />
+          </> : <div className="relationship-view" id="relationship-view" tabIndex={-1}>
+            <Trail viewer={viewer} />
+            <CompanyFocus viewer={viewer} onPick={() => setPickerOpen(true)} />
+          </div>}
+          {listsOpen && <ListBrowser viewer={viewer} library={library} onClose={closeLists} />}
+        </div>
       </section>
       <Inspector viewer={viewer} library={library} />
       <Announcer viewer={viewer} />
       <Shortcuts open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      {pickerOpen && <CompanyPicker viewer={viewer} onClose={() => setPickerOpen(false)} />}
     </main>
   );
 }
@@ -112,7 +146,7 @@ function Announcer({ viewer }: { viewer: Viewer }) {
 export function Unbuilt() {
   return (
     <main className="app-shell">
-      <section className="graph-shell" aria-label="Company link network">
+      <section className="graph-shell unbuilt-shell" aria-label="Company link network">
         <div className="empty-state"><h2>No data in this page.</h2>
           <p>This is the viewer's template. Build a page with <code>python -m linkgraph.store.view</code>, which fills in the graph.</p></div>
       </section>

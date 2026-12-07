@@ -173,6 +173,7 @@ export function Timeline({ viewer, collapseOnOpen = false }: { viewer: Viewer; c
           aria-label={collapsed ? "Expand timeline" : "Collapse timeline"} aria-expanded={!collapsed}
           onClick={() => setCollapsed(!collapsed)}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d={collapsed ? "M12.5 4l-6 6 6 6" : "M7.5 4l6 6-6 6"} /></svg>
+          <span className="timeline-toggle-label" aria-hidden="true">{collapsed ? "Change period" : "Done"}</span>
         </Button>
       </div>
     </div>
