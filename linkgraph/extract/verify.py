@@ -35,7 +35,7 @@ from typing import Any
 
 from ..annotation.check_relations import DEFAULT_SHEET, ROLES, STATUSES, read_sheet
 from ..llm.judge import prompt_version
-from ..llm.model import END, TOOL_CALLS, Callbacks, ModelClient, Tokens, TurnRequest, user
+from ..llm.model import END, TOOL_CALLS, Callbacks, ModelClient, ModelError, Tokens, TurnRequest, user
 from . import arm_tags, llm_arm
 
 SUPPORTED, WRONG_ROLE, WRONG_STATUS = "supported", "wrong_role", "wrong_status"
@@ -259,13 +259,19 @@ def verify(rows: list[dict[str, str]], predictions: Claims, client: ModelClient,
             to_ask.append((row, claims))
 
     def ask(batch: list[tuple[dict[str, str], list[dict[str, str]]]]) -> Any:
-        return client.turn(TurnRequest(model=model, system=SYSTEM, tools=[TOOL], history=[user(batch_text(batch))],
-                                       max_output_tokens=max_output(batch)), Callbacks())
+        try:
+            return client.turn(TurnRequest(model=model, system=SYSTEM, tools=[TOOL], history=[user(batch_text(batch))],
+                                           max_output_tokens=max_output(batch)), Callbacks())
+        except ModelError as exc:
+            # A filter refuses the same text every time, so only its batch fails; any other error still stops the run.
+            if exc.kind == "blocked":
+                return None
+            raise
 
     requests = 0
     for batch, turn in llm_arm.asked(batches(to_ask, size), ask, jobs):
         requests += 1
-        call = next((c for c in turn.tool_calls if c.name == TOOL["name"]), None)
+        call = next((c for c in turn.tool_calls if c.name == TOOL["name"]), None) if turn else None
         # The adapter does not force the tool, so a reply without the call fails every claim in the batch, uncached. A
         # reply that has the call stops with TOOL_CALLS; one cut off at the output limit is a failure even if it parsed.
         if call is None or call.input is None or turn.stop not in (END, TOOL_CALLS) or turn.notes.get("finish_reason") == "length":
