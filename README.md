@@ -24,8 +24,8 @@ or end a relationship, while links without fresh evidence become stale. The
 interactive viewer lets you explore the timeline and open the source filings.
 You can also export a snapshot to Gephi.
 
-**[Open the live demo](https://kevinlgoh.github.io/linkage/)**, built from 741 semiconductor 10-Ks filed from 2009 to 2025.
-It is a single 14 MB page, so it can take a few seconds to load.
+**[Open the live demo](https://kevinlgoh.github.io/linkage/)**, built from 776 semiconductor 10-Ks filed from 2009 to 2026.
+It is a single 29 MB page, so it can take a few seconds to load.
 
 ## Screenshots
 
@@ -47,9 +47,10 @@ flowchart LR
 
 ## Results
 
-The demo graph covers 53 companies, 43 of them semiconductor makers, and 741 of their 10-Ks, filed from 2009 to 2025. It holds 34,237
-dated assertions about 6,273 relationships between 5,258 companies: 4,426 subsidiaries from Exhibit 21, 985 supply links,
-732 competitors and 130 partners. Every assertion passes the source check, and the temporal integrity tests pass.
+The demo graph covers 53 companies, 43 of them semiconductor makers, and 776 of their 10-Ks, filed from 2009 to 2026. It holds 66,667
+dated assertions about 11,754 relationships between 7,626 companies: 5,267 subsidiaries from Exhibit 21, 3,378 supply links,
+1,911 competitors and 1,198 partners. All but 18 assertions pass the source check, and no assertion is available before
+its filing was published.
 
 **Accuracy.** On a holdout of filings that were labelled by hand and never used for tuning, the rules found named
 customers and suppliers with 64% precision and 69% recall. With the semantic check added, precision rose to 93% and
