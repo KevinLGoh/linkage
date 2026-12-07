@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from linkgraph.extract import verify
-from linkgraph.llm.model import END, TOOL_CALLS, ModelTurn, Tokens, ToolCall
+from linkgraph.llm.model import END, TOOL_CALLS, ModelError, ModelTurn, Tokens, ToolCall
 
 APPLE = "In fiscal 2024, Apple Inc. accounted for 25% of net revenue."
 SONY = "Sales to Sony were 12% of revenue until the agreement was terminated in 2023."
@@ -114,6 +114,22 @@ class VerifyTest(unittest.TestCase):
         result = self.run_verify(FakeClient(truthful, stop=TOOL_CALLS, finish="length"))
         self.assertEqual((result["failed"], list(self.cache.iterdir())), (4, []))
         self.assertEqual(self.run_verify(FakeClient(truthful, stop=END, finish="stop"))["failed"], 0)
+
+    def test_a_passage_a_filter_refuses_fails_alone_and_other_errors_stop_the_run(self):
+        class Filtered(FakeClient):
+            def __init__(self, kind):
+                super().__init__(truthful)
+                self.kind = kind
+
+            def turn(self, request, callbacks):
+                if "Sony" in request.history[0]["text"]:
+                    raise ModelError(self.kind, "flagged")
+                return super().turn(request, callbacks)
+        result = self.run_verify(Filtered("blocked"), size=1)
+        self.assertEqual((result["failed"], [v["verdict"] for v in result["verdicts"]["r002"]]), (1, ["failed"]))
+        self.assertEqual(result["predictions"]["r001"], [claim("Apple Inc.")])
+        with self.assertRaises(ModelError):
+            verify.verify(self.rows, self.predictions, Filtered("rejected"), "m", Path(tempfile.mkdtemp()), size=1)
 
     def test_malformed_verdicts_are_failures(self):
         verdicts = [{"passage": 1, "claim": 1, "verdict": "supported", "flow": "issuer_to_counterparty", "kind": "company", "reason": "r"},

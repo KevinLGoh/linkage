@@ -35,7 +35,7 @@ from typing import Any
 
 from ..annotation.check_relations import DEFAULT_SHEET, ROLES, STATUSES, read_sheet
 from ..llm.judge import prompt_version
-from ..llm.model import END, TOOL_CALLS, Callbacks, ModelClient, Tokens, TurnRequest, user
+from ..llm.model import END, TOOL_CALLS, Callbacks, ModelClient, ModelError, Tokens, TurnRequest, user
 from . import arm_tags, llm_arm
 
 SUPPORTED, WRONG_ROLE, WRONG_STATUS = "supported", "wrong_role", "wrong_status"
@@ -243,9 +243,10 @@ def applied(claim: dict[str, str], verdict: dict[str, str]) -> dict[str, str] | 
 
 
 def verify(rows: list[dict[str, str]], predictions: Claims, client: ModelClient, model: str,
-           cache: Path = llm_arm.CACHE, size: int = BATCH_SIZE) -> dict[str, Any]:
+           cache: Path = llm_arm.CACHE, size: int = BATCH_SIZE, jobs: int = llm_arm.JOBS) -> dict[str, Any]:
     """Kept claims for every passage on the sheet (empty where none survive), each claim's verdict with its reason, the
-    requests made. `failed` counts the claims without a valid verdict. They are dropped, so a run with any is partial."""
+    requests made, `jobs` at a time. `failed` counts the claims without a valid verdict. They are dropped, so a run with
+    any is partial."""
     cache.mkdir(parents=True, exist_ok=True)
     work = claims_for(rows, predictions)
     verdicts: dict[str, list[dict[str, str] | None]] = {}
@@ -256,13 +257,21 @@ def verify(rows: list[dict[str, str]], predictions: Claims, client: ModelClient,
             verdicts[row["row_id"]] = json.loads(path.read_text(encoding="utf-8"))["verdicts"]
         else:
             to_ask.append((row, claims))
+
+    def ask(batch: list[tuple[dict[str, str], list[dict[str, str]]]]) -> Any:
+        try:
+            return client.turn(TurnRequest(model=model, system=SYSTEM, tools=[TOOL], history=[user(batch_text(batch))],
+                                           max_output_tokens=max_output(batch)), Callbacks())
+        except ModelError as exc:
+            # A filter refuses the same text every time, so only its batch fails; any other error still stops the run.
+            if exc.kind == "blocked":
+                return None
+            raise
+
     requests = 0
-    for batch in batches(to_ask, size):
-        limit = max_output(batch)
-        turn = client.turn(TurnRequest(model=model, system=SYSTEM, tools=[TOOL], history=[user(batch_text(batch))],
-                                       max_output_tokens=limit), Callbacks())
+    for batch, turn in llm_arm.asked(batches(to_ask, size), ask, jobs):
         requests += 1
-        call = next((c for c in turn.tool_calls if c.name == TOOL["name"]), None)
+        call = next((c for c in turn.tool_calls if c.name == TOOL["name"]), None) if turn else None
         # The adapter does not force the tool, so a reply without the call fails every claim in the batch, uncached. A
         # reply that has the call stops with TOOL_CALLS; one cut off at the output limit is a failure even if it parsed.
         if call is None or call.input is None or turn.stop not in (END, TOOL_CALLS) or turn.notes.get("finish_reason") == "length":

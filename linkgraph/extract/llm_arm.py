@@ -15,8 +15,9 @@ import hashlib
 import json
 import re
 import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Iterator, TypeVar
 
 from ..annotation.check_relations import DEFAULT_SHEET, ROLES, ROOT, STATUSES, read_sheet
 from ..annotation.check_truth import squeeze
@@ -64,6 +65,24 @@ OUTPUT_GUESS = 150
 CHARS_PER_TOKEN = 4
 CACHE = ROOT / "llm_cache"
 PREDICTIONS = ROOT / "labels" / "runs"
+# Requests in flight at once. Each waits mostly on the model, so threads are enough; a busy endpoint is asked again by the
+# client, one request at a time.
+JOBS = 4
+T, R = TypeVar("T"), TypeVar("R")
+
+
+def asked(prompts: list[T], ask: Callable[[T], R], jobs: int = JOBS) -> Iterator[tuple[T, R]]:
+    """Each prompt with its answer, `jobs` requests at a time, in the order the answers come back. A request that raises
+    stops the run: requests not yet sent are cancelled, and the error is raised once those in flight have ended."""
+    if jobs < 1:
+        raise ValueError(f"jobs must be at least 1, not {jobs}")
+    pool = ThreadPoolExecutor(max_workers=jobs)
+    try:
+        pending = {pool.submit(ask, prompt): prompt for prompt in prompts}
+        for done in as_completed(pending):
+            yield pending[done], done.result()
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
 
 
 def run_path(sheet: Path, arm: str) -> Path:

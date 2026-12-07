@@ -2,7 +2,7 @@
 no word list choosing what it reads.
 
     python3 -m linkgraph.extract.model_arm --dry-run [--manifest NAME ...]
-    python3 -m linkgraph.extract.model_arm --model SPEC [--manifest NAME ...]
+    python3 -m linkgraph.extract.model_arm --model SPEC [--manifest NAME ...] [--jobs N]
 
 Each mode covers semis_manifest.json and semis_all_manifest.json, or the manifests named with --manifest (repeatable).
 The passages are routed by the section the parser placed them in (`ROUTED_ITEMS`); a table is read as its rows. A filing
@@ -156,16 +156,20 @@ def passage_number(relationship: Any) -> int | None:
 
 
 def extract(rows: list[dict[str, str]], client: ModelClient, model: str, cache: Path,
-            limit: int = BATCH_TOKENS) -> dict[str, Any]:
-    """Ask about every row not yet answered in the cache, and cache each passage's answer on its own."""
+            limit: int = BATCH_TOKENS, jobs: int = llm_arm.JOBS) -> dict[str, Any]:
+    """Ask about every row not yet answered in the cache, `jobs` requests at a time, and cache each passage's answer on its
+    own as its request comes back."""
     cache.mkdir(parents=True, exist_ok=True)
     (cache / MODEL_RECORD).write_text(json.dumps({"model": model, "prompt_version": PROMPT_VERSION}) + "\n", encoding="utf-8")
     to_ask = unanswered(rows, cache, model)
+
+    def ask(batch: list[dict[str, str]]) -> Any:
+        return client.turn(TurnRequest(model=model, system=SYSTEM, tools=[TOOL], history=[user(hybrid.batch_text(batch))],
+                                       max_output_tokens=MAX_OUTPUT), Callbacks())
+
     requests, failed = 0, 0
-    for batch in batches(to_ask, limit):
+    for batch, turn in llm_arm.asked(batches(to_ask, limit), ask, jobs):
         text = hybrid.batch_text(batch)
-        turn = client.turn(TurnRequest(model=model, system=SYSTEM, tools=[TOOL], history=[user(text)], max_output_tokens=MAX_OUTPUT),
-                           Callbacks())
         requests += 1
         call = next((c for c in turn.tool_calls if c.name == TOOL["name"]), None)
         # A reply with the call stops with TOOL_CALLS; one cut off at the output limit is a failure even if it parsed.
@@ -224,7 +228,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--manifest", action="append", help=f"a manifest under --root, repeatable (default: {MANIFEST_NAME} and {ALL_MANIFEST_NAME})")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent / "annotation")
     parser.add_argument("--batch-tokens", type=int, default=BATCH_TOKENS, help="passage tokens per request (default: %(default)s)")
+    parser.add_argument("--jobs", type=int, default=llm_arm.JOBS, help="requests in flight at once (default: %(default)s)")
     args = parser.parse_args(argv)
+    if args.jobs < 1:
+        parser.error("--jobs must be at least 1")
     rows, filings, whole = corpus_rows(args.root, args.manifest or [MANIFEST_NAME, ALL_MANIFEST_NAME])
     cache = cache_folder(args.root)
     if args.dry_run:
@@ -234,7 +241,7 @@ def main(argv: list[str] | None = None) -> int:
                           "to_ask": estimate}, indent=1))
         return 0
     client, model, _ = llm_arm.client_for(args.model)
-    result = extract(rows, client, model, cache, args.batch_tokens)
+    result = extract(rows, client, model, cache, args.batch_tokens, args.jobs)
     print(f"{filings} filing(s), {len(rows)} routed passage(s), {result['passages']} to ask: {result['requests']} request(s), "
           f"{result['failed']} passage(s) without a usable reply. "
           "Run corpus_links again to read the answers.")

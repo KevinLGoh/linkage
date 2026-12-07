@@ -1,7 +1,7 @@
 """The semantic check on a whole links file: the verifier of extract/verify.py reads every passage link's own passage.
 
     python -m linkgraph.annotation.verify_corpus --links semis_all_links.json --dry-run
-    python -m linkgraph.annotation.verify_corpus --links semis_all_links.json --model SPEC
+    python -m linkgraph.annotation.verify_corpus --links semis_all_links.json --model SPEC [--jobs N]
 
 The passages are the ones corpus_links saved beside the links, so the verifier reads exactly what was extracted from; a links file
 written before passages were saved is refused. Only links the loader would store are asked about. XBRL and Exhibit 21 links
@@ -93,7 +93,10 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--model")
     parser.add_argument("--batch-size", type=int, default=verify.BATCH_SIZE, help="passages per request")
+    parser.add_argument("--jobs", type=int, default=llm_arm.JOBS, help="requests in flight at once (default: %(default)s)")
     args = parser.parse_args(argv)
+    if args.jobs < 1:
+        parser.error("--jobs must be at least 1")
     path = args.root / args.links
     raw = path.read_bytes()
     rows, claims, owners = work(json.loads(raw))
@@ -106,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(estimate, indent=1))
         return 0
     client, model, _ = llm_arm.client_for(args.model)
-    result = verify.verify(rows, claims, client, model, llm_arm.CACHE, args.batch_size)
+    result = verify.verify(rows, claims, client, model, llm_arm.CACHE, args.batch_size, args.jobs)
     by_link = verdicts_by_link(result["verdicts"], owners)
     counts = Counter(v["verdict"] for links in by_link.values() for v in links.values())
     out = verdicts_path(path, model)

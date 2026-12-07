@@ -332,6 +332,9 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(oc.filter_patterns(403, "Request blocked (cut sh"), ())
         self.assertIsNone(oc.filter_patterns(403, "over budget"))
         self.assertIsNone(oc.filter_patterns(400, said))
+        flagged = json.dumps({"message": "Invalid prompt: your prompt was flagged", "code": "invalid_prompt"})
+        self.assertEqual((oc.filter_patterns(400, flagged), oc.filter_patterns("invalid_prompt", flagged)), ((), ()))
+        self.assertIsNone(oc.filter_patterns(400, json.dumps({"message": "Invalid value", "code": "invalid_value"})))
 
     def http_error(self, code: int, said: str, headers: dict | None = None) -> ModelError:
         error = urllib.error.HTTPError("http://example.test", code, "error", headers or {}, io.BytesIO(said.encode()))

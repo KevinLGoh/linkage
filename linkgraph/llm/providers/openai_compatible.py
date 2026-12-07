@@ -181,6 +181,8 @@ def retry_after(headers: Any = None, said: str = "", now: float | None = None) -
 # How a server says a request was longer than the model holds. The words differ; these are the ones in use.
 TOO_LONG = re.compile(r"context[ _-]?(?:length|window|size)|maximum context|too many (?:input )?tokens|prompt is too long|exceeds? the (?:available |model's )?context", re.I)
 BLOCKED = re.compile(r"request blocked", re.I)      # how OpenRouter begins the message when a guardrail's filter stops a request
+# OpenAI's code when its usage-policy filter refuses a prompt, with HTTP 400 or inside a streamed reply.
+INVALID_PROMPT = re.compile(r'"code"\s*:\s*"invalid_prompt"')
 
 
 def filter_patterns(code: Any, said: str) -> tuple[str, ...] | None:
@@ -188,7 +190,10 @@ def filter_patterns(code: Any, said: str) -> tuple[str, ...] | None:
 
     OpenRouter's guardrails refuse such a request with a 403 whose message begins "Request blocked" and whose
     `metadata.patterns` lists what was matched. A 403 for a budget, a model that is not allowed or a wrong key says neither,
-    and stays a rejected request. The list is empty where the refusal was cut short or names nothing."""
+    and stays a rejected request. OpenAI's filter names nothing, so its refusal gives an empty list. The list is also empty
+    where the refusal was cut short."""
+    if INVALID_PROMPT.search(said):
+        return ()
     if code != 403 or not (BLOCKED.search(said) or '"patterns"' in said):
         return None
     try:
