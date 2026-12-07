@@ -20,8 +20,10 @@ export function Trail({ viewer }: { viewer: Viewer }) {
   }
   if (ui.selection) {
     const edge = ui.pinned?.kind === "edge" ? ui.pinned.data : null;
-    const label = ui.selection.kind === "node" ? viewer.label(ui.selection.id)
-      : edge ? `${viewer.label(edge.source)} – ${viewer.label(edge.target)} link` : "Selected link";
+    // The details panel already names both ends, so a link step names only the end the trail has not reached yet.
+    const reached = ui.origin ?? ui.focus?.id;
+    const other = edge && reached ? (edge.source === reached ? edge.target : edge.target === reached ? edge.source : null) : null;
+    const label = ui.selection.kind === "node" ? viewer.label(ui.selection.id) : other ? `Link with ${viewer.label(other)}` : "Link";
     if (!(ui.selection.kind === "node" && ui.selection.id === ui.focus?.id))
       steps.push({ key: "selected", label: ui.pinned ? label : `${label} (hidden)` });
   }
@@ -41,7 +43,8 @@ export function Trail({ viewer }: { viewer: Viewer }) {
       <span className="trail-actions">
         {ui.selection && <Button variant="ghost" size="sm" onClick={() => viewer.select(null)} title="Clear selection (Esc)">Clear selection</Button>}
         <Button variant="ghost" size="sm" onClick={() => viewer.startOver()}
-          title="Clear the selection, filters, period and search">Start over</Button>
+          title="Clear the selection, filters, period and search">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10a6 6 0 1 0 2-4.5M4 3.5V7h3.5" /></svg>Start over</Button>
       </span>
       {ui.notice && <p className="trail-notice">{ui.notice}</p>}
     </div>
