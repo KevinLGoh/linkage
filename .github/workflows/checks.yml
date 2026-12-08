@@ -34,7 +34,7 @@ jobs:
       - name: Install Python dependencies
         run: >-
           python -m pip install -r linkgraph/requirements-structured.txt -r linkgraph/requirements-research.txt
-          -r linkgraph/requirements-communities.txt
+          -r linkgraph/requirements-communities.txt -r linkgraph/requirements-anthropic.txt
 
       # The build runs tsc first, and the viewer page tests skip without a built page.
       - name: Build the viewer
