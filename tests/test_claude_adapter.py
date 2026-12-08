@@ -139,9 +139,10 @@ class ClaudeAdapterTests(unittest.TestCase):
         from linkgraph.extract import llm_arm
         from linkgraph.llm.providers.claude import Claude
 
-        client, name, profile = llm_arm.client_for("claude-sonnet-5-5")
-        self.assertIsInstance(client, Claude)
-        self.assertEqual((name, profile.provider), ("claude-sonnet-5-5", "anthropic"))
+        for spec in ("anthropic:claude-sonnet-5-5", "claude-sonnet-5-5"):
+            client, name, profile = llm_arm.client_for(spec)
+            self.assertIsInstance(client, Claude)
+            self.assertEqual((name, profile.provider), ("claude-sonnet-5-5", "anthropic"))
         with self.assertRaises(SystemExit):
             llm_arm.client_for("openrouterr:openai/gpt-5.6-sol")
 
