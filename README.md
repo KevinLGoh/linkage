@@ -78,7 +78,7 @@ Use Python 3.12 and run these commands from the repository root.
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r linkgraph/requirements-structured.txt
+python -m pip install -r linkgraph/requirements-structured.txt -r linkgraph/requirements-anthropic.txt
 cp .env.example .env
 ```
 
@@ -104,9 +104,6 @@ Replace `MODEL` with the model's provider and name, and set that provider's key.
 | OpenRouter | `openrouter:openai/gpt-5.6-sol` | `OPENROUTER_API_KEY` |
 | OpenAI | `openai:gpt-5.6-sol` | `OPENAI_API_KEY` |
 | Anthropic | `anthropic:claude-sonnet-5-5` | `ANTHROPIC_API_KEY`, or sign in with `ant auth login` |
-
-Anthropic models also need the SDK:
-`python -m pip install -r linkgraph/requirements-anthropic.txt`.
 
 The graph is written to `linkgraph/annotation/graph/semis_all.sqlite`. You can
 rerun a stage to reuse downloaded data and cached model responses. See the
