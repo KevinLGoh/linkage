@@ -132,10 +132,15 @@ def checked(relationships: Any, passage: str) -> tuple[list[Candidate], int]:
 
 
 def client_for(spec: str) -> tuple[ModelClient, str, Profile | None]:
-    from ..llm.providers.openai_compatible import DIALECTS, OpenAICompatible
+    from ..llm.providers.claude import PROVIDER as ANTHROPIC, Claude
+    from ..llm.providers.openai_compatible import OpenAICompatible
     provider, model, profile = resolve(spec)
-    if provider not in DIALECTS:
-        raise SystemExit(f"{spec}: no adapter for {provider} here. Name an OpenAI-compatible endpoint, such as openrouter:<model>.")
+    if provider == ANTHROPIC:
+        # Claude ids hold no colon, so a prefix nobody serves is a typo, not a Claude model.
+        if ":" in spec:
+            raise SystemExit(f"{spec}: no adapter for {spec.partition(':')[0]} here. Name a Claude model, such as "
+                             "claude-sonnet-5-5, or an OpenAI-compatible endpoint, such as openrouter:<model>.")
+        return Claude(), model, profile
     return OpenAICompatible(provider), model, profile
 
 

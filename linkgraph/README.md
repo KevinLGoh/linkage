@@ -15,6 +15,7 @@ Most of the package uses the Python standard library. Optional features have sep
 | [`requirements-dense.txt`](requirements-dense.txt) | Semantic search |
 | [`requirements-communities.txt`](requirements-communities.txt) | Leiden communities in Gephi exports. Without it, exports use Louvain |
 | [`requirements-research.txt`](requirements-research.txt) | Research and validation tools |
+| [`requirements-anthropic.txt`](requirements-anthropic.txt) | Claude models named without a prefix, such as `claude-sonnet-5-5` |
 
 Install the semantic search model after installing its dependencies.
 
@@ -197,6 +198,7 @@ Settings can be exported in the shell or added as `NAME=value` entries to `.env`
 | `LINKGRAPH_HINTS_CACHE` | Set to 1 to cache how `edgartools` reads each document |
 | `LINKGRAPH_LLM_CONTEXT_TOKENS` | Context limit for a model without a profile. Required for local model servers |
 | `LINKGRAPH_LLM_OUTPUT_TOKENS` | Output limit for a model without a profile when the limit is below 32,000 |
+| `ANTHROPIC_API_KEY` | API key for Claude models. Not needed after `ant auth login` |
 | `OPENROUTER_API_KEY` | API key for OpenRouter models |
 | `OPENAI_API_KEY` | API key for OpenAI models |
 | `DEEPSEEK_API_KEY` | API key for DeepSeek models |

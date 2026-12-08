@@ -103,7 +103,10 @@ Replace `MODEL` with the model's provider and name, and set that provider's key.
 |---|---|---|
 | OpenRouter | `openrouter:openai/gpt-5.6-sol` | `OPENROUTER_API_KEY` |
 | OpenAI | `openai:gpt-5.6-sol` | `OPENAI_API_KEY` |
-| Anthropic | `claude-sonnet-5-5`, with no prefix | `ANTHROPIC_API_KEY` |
+| Anthropic | `claude-sonnet-5-5`, with no prefix | `ANTHROPIC_API_KEY`, or sign in with `ant auth login` |
+
+Anthropic models also need the SDK. Install it with
+`python -m pip install -r linkgraph/requirements-anthropic.txt`.
 
 The graph is written to `linkgraph/annotation/graph/semis_all.sqlite`. You can
 rerun a stage to reuse downloaded data and cached model responses. See the
