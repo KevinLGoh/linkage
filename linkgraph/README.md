@@ -15,7 +15,7 @@ Most of the package uses the Python standard library. Optional features have sep
 | [`requirements-dense.txt`](requirements-dense.txt) | Semantic search |
 | [`requirements-communities.txt`](requirements-communities.txt) | Leiden communities in Gephi exports. Without it, exports use Louvain |
 | [`requirements-research.txt`](requirements-research.txt) | Research and validation tools |
-| [`requirements-anthropic.txt`](requirements-anthropic.txt) | Claude models named without a prefix, such as `claude-sonnet-5-5` |
+| [`requirements-anthropic.txt`](requirements-anthropic.txt) | Claude models, such as `anthropic:claude-sonnet-5-5` |
 
 Install the semantic search model after installing its dependencies.
 
@@ -79,8 +79,8 @@ To preview all three stages, print the commands with `--dry-run`.
 python -m linkgraph.annotation.runbook all --model MODEL --dry-run
 ```
 
-The runbook does not read `anthropic:` as a prefix, so give Anthropic models
-without one. The model always comes from `--model`, never from `.env`. The
+Name a Claude model as `anthropic:claude-sonnet-5-5`. The bare id
+`claude-sonnet-5-5` also works. The model always comes from `--model`, never from `.env`. The
 `models` stage makes 16 model runs, or 22 when the extra evaluation sheets are
 present.
 

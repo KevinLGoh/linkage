@@ -136,10 +136,10 @@ def client_for(spec: str) -> tuple[ModelClient, str, Profile | None]:
     from ..llm.providers.openai_compatible import OpenAICompatible
     provider, model, profile = resolve(spec)
     if provider == ANTHROPIC:
-        # Claude ids hold no colon, so a prefix nobody serves is a typo, not a Claude model.
-        if ":" in spec:
-            raise SystemExit(f"{spec}: no adapter for {spec.partition(':')[0]} here. Name a Claude model, such as "
-                             "claude-sonnet-5-5, or an OpenAI-compatible endpoint, such as openrouter:<model>.")
+        # Claude ids hold no colon, so a colon left after `anthropic:` is taken off means a prefix nobody serves: a typo.
+        if ":" in model:
+            raise SystemExit(f"{spec}: no provider here serves this. Name a Claude model, such as anthropic:claude-sonnet-5-5, "
+                             "or an OpenAI-compatible endpoint, such as openrouter:<model>.")
         return Claude(), model, profile
     return OpenAICompatible(provider), model, profile
 

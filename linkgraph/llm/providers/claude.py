@@ -1,8 +1,9 @@
 """
 An adapter for Claude models on Anthropic's Messages API, through the official `anthropic` SDK.
 
-It is the adapter for a bare Claude id such as `claude-sonnet-5-5`, which `model.resolve` names provider "anthropic".
-The SDK is optional (linkgraph/requirements-anthropic.txt) and is imported only when this adapter is used.
+It is the adapter for `anthropic:claude-sonnet-5-5`, or the bare `claude-sonnet-5-5`, which `model.resolve` names
+provider "anthropic". The SDK is optional (linkgraph/requirements-anthropic.txt) and is imported only when this
+adapter is used.
 
 What differs from the OpenAI-compatible adapter:
 

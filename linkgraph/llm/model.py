@@ -25,8 +25,9 @@ What a provider does for itself, and another may not do at all (a task budget,
 server-side clearing of old tool results, a fallback on refusal), is passed through in
 `options` for the adapter that understands it and ignored by the rest.
 
-A model is named by a spec. A Claude model is its id, as ever. Any other is
-`provider:model`, split at the first colon because model names hold colons too:
+A model is named by a spec: `provider:model`, split at the first colon because model
+names hold colons too. A Claude model may also be named by its bare id, as before, so
+`anthropic:claude-sonnet-5-5` and `claude-sonnet-5-5` are the same model. Others:
 `openrouter:qwen/qwen3-max`, `ollama:qwen3:32b`. Such a model needs no entry here. What
 the application must know about it is how much it holds, and a model run on this
 machine holds what its server was started with, which only whoever started it knows:
@@ -197,6 +198,9 @@ class ModelConfigError(ValueError):
 def resolve(spec: str, context: int | None = None) -> tuple[str, str, Profile | None]:
     """The provider, the model's id as that provider knows it, and its profile. `context` is the input tokens the model
     holds, for a model with no profile here; left out, it is read from LINKGRAPH_LLM_CONTEXT_TOKENS."""
+    provider, _, name = spec.partition(":")
+    if provider == "anthropic" and name:
+        return "anthropic", name, PROFILES.get(name)
     if spec in PROFILES:
         return PROFILES[spec].provider, spec, PROFILES[spec]
     provider, _, name = spec.partition(":")

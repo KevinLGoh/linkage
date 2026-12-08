@@ -94,6 +94,10 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(self.resolve("claude-x"), ("anthropic", "claude-x", None))
         self.assertEqual(self.resolve("nobody:model"), ("anthropic", "nobody:model", None))
 
+    def test_the_anthropic_prefix_names_the_same_model(self):
+        self.assertEqual(self.resolve("anthropic:claude-sonnet-5-5"), self.resolve("claude-sonnet-5-5"))
+        self.assertEqual(self.resolve("anthropic:claude-x"), ("anthropic", "claude-x", None))
+
     def test_a_local_model_needs_its_context(self):
         with self.assertRaises(ModelConfigError):
             self.resolve("ollama:qwen3:32b")
