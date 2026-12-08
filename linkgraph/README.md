@@ -8,14 +8,15 @@ The filing pipeline uses the exact versions of `lxml` and `edgartools` in [`requ
 
 ## Optional dependencies
 
-Most of the package uses the Python standard library. Optional features have separate requirements files.
+Most of the package uses the Python standard library. The default install is `requirements-structured.txt` and
+[`requirements-anthropic.txt`](requirements-anthropic.txt), the SDK for Claude models. Optional features have
+separate requirements files.
 
 | File | Needed for |
 | --- | --- |
 | [`requirements-dense.txt`](requirements-dense.txt) | Semantic search |
 | [`requirements-communities.txt`](requirements-communities.txt) | Leiden communities in Gephi exports. Without it, exports use Louvain |
 | [`requirements-research.txt`](requirements-research.txt) | Research and validation tools |
-| [`requirements-anthropic.txt`](requirements-anthropic.txt) | Claude models, such as `anthropic:claude-sonnet-5-5` |
 
 Install the semantic search model after installing its dependencies.
 
