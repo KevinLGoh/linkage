@@ -497,7 +497,7 @@ def main(argv: list[str] | None = None) -> int:
         return {**(registrants(at) if registrants else {}), **anchors}
 
     data = write(store, cutoffs, out, args.include_owns, args.communities, filings(args.manifest),
-                 f"Company links · {args.db.stem}", args.jobs, semantic, lambda at: industries(master, submissions, at),
+                 f"Company links - {args.db.stem}", args.jobs, semantic, lambda at: industries(master, submissions, at),
                  not args.whole_graph, BUILT, known, company_ciks, submissions, args.company_logos)
     for snapshot in data["snapshots"]:
         print(f"{snapshot['cutoff'][:10]}: {len(snapshot['nodes'])} nodes, {len(snapshot['edges'])} edges, "
