@@ -269,7 +269,8 @@ function ClaimCard({ viewer, id }: { viewer: Viewer; id: number }) {
       <div className="claim-head">
         <span className="claim-icon"><DockIcon name="Evidence" /></span>
         <div>
-          <b>{doc.company || claim.raw_issuer || claim.document_id} · {file.type || doc.form || "Filing"}</b>
+          <div className="claim-title"><b>{doc.company || claim.raw_issuer || claim.document_id}</b>
+            <span className="form-tag">{file.type || doc.form || "Filing"}</span></div>
           <div className="claim-meta">
             {doc.published_at && <time dateTime={doc.published_at}>{day(doc.published_at)}</time>}
             {doc.accession && <span>{doc.accession}</span>}
