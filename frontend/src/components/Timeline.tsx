@@ -129,12 +129,6 @@ export function Timeline({ viewer, collapseOnOpen = false }: { viewer: Viewer; c
               spellCheck={false} aria-label={ui.single ? "Filing year" : "Last filing year"} aria-invalid={Boolean(error)} disabled={!typeable}
               onKeyDown={onKeyDown} onInput={(event) => onInput(event.currentTarget)} onFocus={(event) => event.currentTarget.select()} />
           </span>
-          <div className="mode" role="group" aria-label="Choose by">
-            <Button variant="ghost" size="sm" id="mode-single" aria-pressed={ui.single} disabled={!ranged}
-              onClick={() => viewer.setSingle(true)}>Single year</Button>
-            <Button variant="ghost" size="sm" id="mode-range" aria-pressed={!ui.single} disabled={!ranged}
-              onClick={() => viewer.setSingle(false)}>Year range</Button>
-          </div>
           <span id="years-error" className="years-error" role="alert" hidden={!error}>{error}</span>
           <span id="years-help" className="visually-hidden">Type four-digit years, then press Enter.</span>
         </div>
@@ -156,6 +150,12 @@ export function Timeline({ viewer, collapseOnOpen = false }: { viewer: Viewer; c
         <div className="ticks" id="ticks" aria-hidden="true">
           {data.snapshots.slice(0, max + 1).map((snap, i) => (i % every && i !== max) ? null
             : <span key={i} style={{ left: `${(i / Math.max(1, max)) * 100}%` }}>{snap.cutoff.slice(0, 4)}</span>)}
+        </div>
+        <div className="mode" role="group" aria-label="Choose by">
+          <Button variant="ghost" size="sm" id="mode-single" aria-pressed={ui.single} disabled={!ranged}
+            onClick={() => viewer.setSingle(true)}>Single year</Button>
+          <Button variant="ghost" size="sm" id="mode-range" aria-pressed={!ui.single} disabled={!ranged}
+            onClick={() => viewer.setSingle(false)}>Year range</Button>
         </div>
       </div>
       <div className="timeline-controls">

@@ -49,6 +49,11 @@ function PairEvidence({ pair, viewer, company, onClose }: { pair: CompanyPair; v
 interface Point { pair: CompanyPair; id: string; x: number; y: number; side: "left" | "right" | "centre" }
 const PLOT_LIMIT = 12;
 const FLOW_LIMIT = PLOT_LIMIT / 2;
+const KEY_STATUSES = [
+  { status: "active", label: "Active", line: "Solid line" },
+  { status: "stale", label: "Stale", line: "Dashed line" },
+  { status: "other", label: "Other statuses", line: "Dotted line" },
+];
 
 export function CompanyFocus({ viewer, onPick }: { viewer: Viewer; onPick(): void }) {
   const { ui } = useViewer(viewer);
@@ -106,9 +111,21 @@ export function CompanyFocus({ viewer, onPick }: { viewer: Viewer; onPick(): voi
             aria-pressed={selection.isPicked(pair)} onClick={() => selection.open(pair, company)}>{viewer.label(id)}</Button>)}
         </div>
       </div>
-      <div className="focus-key"><span>Solid · Active</span><span>Dashed · Stale</span><span>Dotted · Other statuses</span>
-        {directed && <span>→ {type === "owns" ? "Owner to subsidiary" : "Supplier to customer"}</span>}
-        {points.length < all.length && <span>{points.length} of {all.length} links drawn</span>}</div>
+      <div className="focus-key">
+        <ul className="focus-key-statuses" aria-label="Connection statuses">
+          {KEY_STATUSES.map(({ status, label, line }) => <li key={status}>
+            <svg data-status={status} viewBox="0 0 27 12" role="img" aria-label={line}><path d="M0 6H27" /></svg>
+            {label}
+          </li>)}
+        </ul>
+        {directed && <span className="focus-key-direction">
+          {type === "owns" ? "Owner" : "Supplier"}
+          <svg viewBox="0 0 20 12" aria-hidden="true"><path d="M0 6H19M14 3L19 6L14 9" /></svg>
+          <span className="visually-hidden"> to </span>
+          {type === "owns" ? "Subsidiary" : "Customer"}
+        </span>}
+        {points.length < all.length && <span className="focus-key-count">{points.length} of {all.length} links drawn</span>}
+      </div>
       <details className="focus-connections"><summary>All connections ({all.length})</summary>
         <div>{groups.filter((group) => group.pairs.length).map((group) => <section key={group.title}>
           <h3>{group.title}</h3><ul>{group.pairs.map((pair) => <li key={pair.key}>
