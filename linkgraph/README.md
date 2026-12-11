@@ -131,8 +131,21 @@ python -m linkgraph.checks.graph_checks --db linkgraph/annotation/graph/semis_al
 
 ## Interactive viewer
 
-From `frontend/`, use `npm run page` to build the frontend and generate the
-page in one step. Evidence links open the SEC filing at the relevant quote
+From `frontend/`, list existing pages and rebuild one by filename.
+
+```bash
+npm run page -- --list-pages
+npm run page -- semis_all_view.html
+```
+
+The filename selects the matching SQLite graph. Pages ending in
+`_semantic_view.html` use a stored semantic check. If the graph has several
+runs, select one with `--semantic MODEL@PROMPT`. For a custom database or
+output path, use `--db` and `--out` with paths relative to the repository root.
+Running `npm run page` without arguments still uses the default `semis.sqlite`
+graph.
+
+Evidence links open the SEC filing at the relevant quote
 when its location is available. Company details use annual filing covers
 available at the cutoff and label SEC reference fields separately. Saved lists
 and tracked companies live in the browser. Import and export them under

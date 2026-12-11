@@ -1,7 +1,8 @@
 """Write the graph as knowable at a series of cutoffs to one self-contained HTML page: an interactive network with a time
 slider, and for every link the quoted evidence visible at the chosen cutoff.
 
-    python -m linkgraph.store.view [--db PATH] [--out FILE.html] [--cutoffs YYYY-MM-DD ...] [--include-owns]
+    python -m linkgraph.store.view [PAGE | --list-pages] [--db PATH] [--out FILE.html]
+                                   [--cutoffs YYYY-MM-DD ...] [--include-owns]
                                    [--communities auto|leiden|louvain] [--whole-graph] [--manifest FILE.json ...] [--jobs N]
                                    [--semantic [MODEL] | --no-semantic]
 
@@ -28,6 +29,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
@@ -47,6 +49,8 @@ from .temporal import STALE_AFTER, Semantic, Store, read_unnamed
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 BUILT = FRONTEND / "dist" / "index.html"
+VIEW_SUFFIX = "_view.html"
+SEMANTIC_VIEW_SUFFIX = "_semantic_view.html"
 DEFAULT_MANIFESTS = (ANNOTATION / "semis_manifest.json", ANNOTATION / "semis_all_manifest.json")
 DEFAULT_LOGO_CATALOGUE = ANNOTATION / "company_logos.json"
 COMMUNITY_TYPES = SUPPLY_TYPES
@@ -442,9 +446,18 @@ def write(store: Store, cutoffs: list[datetime], out: Path, include_owns: bool =
     return data
 
 
+def _database_for_page(page: Path) -> Path:
+    suffix = SEMANTIC_VIEW_SUFFIX if page.name.endswith(SEMANTIC_VIEW_SUFFIX) else VIEW_SUFFIX
+    return page.with_name(f"{page.name.removesuffix(suffix)}.sqlite")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--db", type=Path, default=DEFAULT_DB)
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("page", nargs="?", metavar="PAGE", help="viewer filename in the graph directory")
+    selection.add_argument("--list-pages", action="store_true", help="list existing viewer pages with a matching database")
+    parser.add_argument("--build-frontend", action="store_true", help="build the frontend before exporting the page")
+    parser.add_argument("--db", type=Path, help="graph database (default: semis.sqlite in the graph directory)")
     parser.add_argument("--out", type=Path, help="default: <database name>_view.html next to the database")
     parser.add_argument("--cutoffs", nargs="+", help="YYYY-MM-DD (start of day, UTC) or ISO times; default: each 1 January")
     parser.add_argument("--include-owns", action="store_true", help="also show Exhibit 21 ownership edges")
@@ -461,22 +474,52 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--company-logos", type=Path, default=DEFAULT_LOGO_CATALOGUE if DEFAULT_LOGO_CATALOGUE.is_file() else None,
                         help="JSON catalogue of filing-sourced company logos (default: the bundled catalogue if present)")
     add_semantic_options(parser)
+    unspecified_semantic = object()
+    parser.set_defaults(semantic=unspecified_semantic)
     args = parser.parse_args(argv)
+    if args.list_pages:
+        for page_path in sorted(DEFAULT_DB.parent.glob(f"*{VIEW_SUFFIX}")):
+            if page_path.is_file() and _database_for_page(page_path).is_file():
+                print(page_path.name)
+        return 0
+    semantic_page = False
+    if args.page is not None:
+        if Path(args.page).name != args.page or not args.page.endswith(VIEW_SUFFIX):
+            parser.error("PAGE must be a viewer filename ending in _view.html; use --list-pages to see existing pages")
+        if args.db is not None or args.out is not None:
+            parser.error("PAGE selects the database and output; omit --db and --out")
+        args.out = DEFAULT_DB.with_name(args.page)
+        args.db = _database_for_page(args.out)
+        semantic_page = args.page.endswith(SEMANTIC_VIEW_SUFFIX)
+    else:
+        args.db = args.db or DEFAULT_DB
+    wanted_semantic = args.semantic
+    if wanted_semantic is unspecified_semantic:
+        wanted_semantic = "" if semantic_page or args.page is None else None
+    if args.page is not None and semantic_page != (wanted_semantic is not None):
+        parser.error("use --semantic only with a _semantic_view.html page and --no-semantic only with an unfiltered page")
     if args.jobs < 1:
         parser.error("--jobs must be at least 1")
     if not args.db.exists():
         print(f"{args.db} not found; build it with python -m linkgraph.store.load", file=sys.stderr)
         return 1
+    if args.build_frontend:
+        result = subprocess.run(["npm", "run", "build"], cwd=FRONTEND, check=False)
+        if result.returncode:
+            return result.returncode
     if not BUILT.exists():
         print(unbuilt(BUILT), file=sys.stderr)
         return 1
     store = Store(str(args.db))
-    semantic = chosen_semantic(store, args.semantic) if args.semantic is not None else None
+    semantic = chosen_semantic(store, wanted_semantic) if wanted_semantic is not None else None
+    if semantic_page and semantic is None:
+        parser.error("the selected page needs a stored semantic check run")
     cutoffs = [parse_cutoff(text) for text in args.cutoffs] if args.cutoffs else default_cutoffs(store)
     if not cutoffs:
         print(f"{args.db} holds no documents", file=sys.stderr)
         return 1
-    out = args.out or args.db.with_name(f"{args.db.stem}{'_semantic' if semantic else ''}_view.html")
+    suffix = SEMANTIC_VIEW_SUFFIX if semantic else VIEW_SUFFIX
+    out = args.out or args.db.with_name(f"{args.db.stem}{suffix}")
     master, submissions = company_master.load(), company_master.submission_histories()
     registrants = registrants_of(store)
     if registrants is None:

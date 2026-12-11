@@ -5,7 +5,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
-    "page": "npm run build && cd .. && .venv/bin/python -m linkgraph.store.view"
+    "page": "cd .. && .venv/bin/python -m linkgraph.store.view --build-frontend"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
