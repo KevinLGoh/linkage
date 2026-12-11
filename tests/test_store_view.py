@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from linkgraph.store import Store
-from linkgraph.store.temporal import STALE_AFTER, Provenance
+from linkgraph.store.temporal import STALE_AFTER, CheckOutcome, Provenance
 from linkgraph.store.export import known_as, registrant_known
 from linkgraph.store.master import build as build_master
 from linkgraph.store.view import BUILT, PALETTE_SIZE, CentralColours, _lineage, aliases_of, default_cutoffs, filings, main, page, payload
@@ -398,6 +398,38 @@ class CommandTest(Built):
             self.assertIn("no counterparty is marked as a registrant", warned.getvalue())
             with redirect_stderr(io.StringIO()):
                 self.assertEqual(main(["--db", str(Path(folder) / "none.sqlite")]), 1)
+
+    def test_selecting_a_viewer_filename_rebuilds_only_that_page(self):
+        with tempfile.TemporaryDirectory() as folder:
+            graph = Path(folder)
+            self.store.record_check_outcomes([CheckOutcome(
+                self.early, "semantic", "test", "fail", ("verdict not_stated",), "model", "prompt",
+            )])
+            with sqlite3.connect(graph / "sample.sqlite") as db:
+                self.store.db.commit()
+                self.store.db.backup(db)
+            unfiltered = graph / "sample_view.html"
+            filtered = graph / "sample_semantic_view.html"
+            for path in (unfiltered, filtered, graph / "orphan_view.html"):
+                path.write_text("previous export", encoding="utf-8")
+            with mock.patch("linkgraph.store.view.DEFAULT_DB", graph / "default.sqlite"), \
+                    mock.patch("linkgraph.store.view.BUILT", TEMPLATE), \
+                    mock.patch("linkgraph.store.view.subprocess.run") as build, \
+                    mock.patch("linkgraph.annotation.resolve_semis.NAMES", graph / "sec_names"), \
+                    redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()) as printed:
+                self.assertEqual(main(["--build-frontend", "--list-pages"]), 0)
+                self.assertEqual(printed.getvalue().splitlines(), [filtered.name, unfiltered.name])
+                build.assert_not_called()
+                options = ["--communities", "louvain", "--company-logos", str(graph / "logos.json"), "--manifest"]
+                self.assertEqual(main([unfiltered.name, *options]), 0)
+                unfiltered_html = unfiltered.read_text(encoding="utf-8")
+                self.assertIn("We buy wafers from TSMC.", unfiltered_html)
+                self.assertEqual(filtered.read_text(encoding="utf-8"), "previous export")
+                self.assertEqual(main([filtered.name, "--semantic", "model@prompt", *options]), 0)
+                filtered_html = filtered.read_text(encoding="utf-8")
+                self.assertIn("Amkor assembles our chips.", filtered_html)
+                self.assertNotIn("We buy wafers from TSMC.", filtered_html)
+                self.assertEqual(unfiltered.read_text(encoding="utf-8"), unfiltered_html)
 
 
 if __name__ == "__main__":

@@ -51,7 +51,7 @@ export function GraphCanvas({ viewer }: { viewer: Viewer }) {
         <b>{viewer.label(hovered.data.source)} {DIRECTED.has(hovered.data.type) ? "→" : "↔"} {viewer.label(hovered.data.target)}</b>
         <span>{relationshipLabel(hovered.data)}</span></>}
     </div>
-    <span className="visually-hidden" id="graph-help">Drag to pan and use the mouse wheel to zoom. Hover to preview, and click to select.
+    <span className="visually-hidden" id="graph-help">Drag to pan. Pinch with two fingers or use the mouse wheel to zoom. Hover to preview, and tap or click to select.
       Press question mark for keyboard shortcuts, or use Browse as lists to reach every company and relationship without the canvas.</span></>;
 }
 

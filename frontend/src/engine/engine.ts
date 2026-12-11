@@ -20,9 +20,18 @@ const LABEL_MARGIN = 6;
 export interface Camera { x: number; y: number; scale: number }
 // How long a company found by search keeps its ring.
 const FLASH_MS = 1400;
+interface Point { x: number; y: number }
 interface Pointer {
-  down: { x: number; y: number } | null; origin: { x: number; y: number } | null; moved: boolean;
+  down: Point | null; origin: Point | null; moved: boolean;
   candidate: SceneNode | null; dragging: SceneNode | null; panning: boolean;
+}
+
+function pinchFrame(first: Point, second: Point) {
+  return {
+    x: (first.x + second.x) / 2,
+    y: (first.y + second.y) / 2,
+    distance: Math.max(1, Math.hypot(first.x - second.x, first.y - second.y)),
+  };
 }
 
 interface SceneTransition {
@@ -747,18 +756,50 @@ export class GraphEngine {
   private listen() {
     const { canvas, pointer, view } = this;
     const options = { signal: this.listeners.signal };
+    const touches = new Map<number, Point>();
+    let dragId: number | null = null;
+    const endDrag = () => {
+      dragId = null;
+      pointer.down = null; pointer.origin = null; pointer.candidate = null; pointer.dragging = null; pointer.panning = false;
+      canvas.classList.remove("dragging");
+    };
     canvas.addEventListener("pointerdown", (event) => {
+      const position = { x: event.clientX, y: event.clientY };
+      if (event.pointerType === "touch") {
+        if (dragId !== null && !touches.has(dragId)) return;
+        touches.set(event.pointerId, position);
+      } else if (dragId !== null || touches.size) return;
       this.pointerType = event.pointerType || "mouse";
       this.cameraMove += 1;
       canvas.setPointerCapture(event.pointerId);
-      pointer.down = { x: event.clientX, y: event.clientY };
-      pointer.origin = { ...pointer.down }; pointer.moved = false;
+      if (touches.size > 1) {
+        endDrag();
+        return;
+      }
+      dragId = event.pointerId;
+      pointer.down = position;
+      pointer.origin = position; pointer.moved = false;
       const hit = this.hitTest(event.clientX, event.clientY);
       if (hit && hit.kind === "node") pointer.candidate = hit.data;
       else pointer.panning = true;
       canvas.classList.add("dragging");
     }, options);
     canvas.addEventListener("pointermove", (event) => {
+      if (touches.has(event.pointerId)) {
+        const [first, second] = touches.values();
+        touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (second) {
+          const [nextFirst, nextSecond] = touches.values();
+          if (first === nextFirst && second === nextSecond) return;
+          const previous = pinchFrame(first, second), current = pinchFrame(nextFirst, nextSecond);
+          const rect = canvas.getBoundingClientRect();
+          view.x += current.x - previous.x;
+          view.y += current.y - previous.y;
+          this.zoomBy(current.distance / previous.distance, current.x - rect.left, current.y - rect.top);
+          return;
+        }
+      } else if (touches.size || event.pointerType === "touch") return;
+      if (dragId !== null && event.pointerId !== dragId) return;
       this.pointerType = event.pointerType || "mouse";
       if (pointer.down) {
         const dx = event.clientX - pointer.down.x, dy = event.clientY - pointer.down.y;
@@ -780,16 +821,24 @@ export class GraphEngine {
       }
     }, options);
     const release = (event: PointerEvent) => {
-      if (!pointer.down) return;
-      // A cancelled pointer was taken over by the browser, so it is no click.
-      if (!pointer.moved && event.type === "pointerup") this.events.pick(this.hitTest(event.clientX, event.clientY));
-      pointer.down = null; pointer.origin = null; pointer.candidate = null; pointer.dragging = null; pointer.panning = false;
-      canvas.classList.remove("dragging");
+      const releasedTouch = touches.delete(event.pointerId);
+      if (event.pointerId === dragId) {
+        if (!pointer.moved && event.type === "pointerup") this.events.pick(this.hitTest(event.clientX, event.clientY));
+        endDrag();
+      } else if (releasedTouch && touches.size === 1) {
+        // The remaining finger can pan, but lifting it must not select anything.
+        const [[id, position]] = touches;
+        dragId = id;
+        pointer.down = position;
+        pointer.origin = position; pointer.moved = true; pointer.panning = true;
+        canvas.classList.add("dragging");
+      }
     };
     canvas.addEventListener("pointerup", release, options);
     canvas.addEventListener("pointercancel", release, options);
+    canvas.addEventListener("lostpointercapture", release, options);
     canvas.addEventListener("pointerleave", () => {
-      if (pointer.down) return;
+      if (dragId !== null || touches.size) return;
       if (this.hovered || this.highlight.hover) {
         this.hovered = null; canvas.classList.remove("hovering"); this.invalidate(); this.events.hover(null);
       }
