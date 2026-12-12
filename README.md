@@ -7,7 +7,7 @@
   </picture>
 </p>
 
-[![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Python 3.11, 3.12 and 3.13](https://img.shields.io/badge/Python-3.11%20%7C%203.12%20%7C%203.13-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Data from SEC EDGAR](https://img.shields.io/badge/data-SEC%20EDGAR-1F4E79)](https://www.sec.gov/search-filings)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
 
@@ -73,7 +73,7 @@ be traced to a quote and dated to the moment they became public.
 
 ## Install
 
-Use Python 3.12 and run these commands from the repository root.
+Use Python 3.11, 3.12 or 3.13 and run these commands from the repository root.
 
 ```bash
 python3.12 -m venv .venv
@@ -105,6 +105,10 @@ Replace `MODEL` with the model's provider and name, and set that provider's key.
 | OpenAI | `openai:gpt-5.6-sol` | `OPENAI_API_KEY` |
 | Anthropic | `anthropic:claude-sonnet-5-5` | `ANTHROPIC_API_KEY`, or sign in with `ant auth login` |
 
+The `models` stage calls a paid API unless you use a local model. A first full
+run sends tens of millions of input tokens, so check your provider's prices
+first. Answers are cached, so reruns only pay for new or changed passages.
+
 The graph is written to `linkgraph/annotation/graph/semis_all.sqlite`. You can
 rerun a stage to reuse downloaded data and cached model responses. See the
 [runbook notes](linkgraph/README.md#runbook) to preview the full run, build a
@@ -112,7 +116,7 @@ graph for another industry or troubleshoot the SEC survey.
 
 ## Open the interactive viewer
 
-Install Node.js, then build the viewer and generate a standalone HTML file.
+Install Node.js 24, then build the viewer and generate a standalone HTML file.
 
 ```bash
 npm --prefix frontend install

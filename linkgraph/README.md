@@ -2,7 +2,7 @@
 
 `linkgraph` builds a point-in-time network of company relationships from SEC filings. It fetches filings, turns them into traceable passages, extracts and checks company links, resolves company names, and stores the results in a bitemporal SQLite graph. The graph can be exported to Gephi or viewed as an interactive page.
 
-Run commands from the repository root so Python can import the package. The project requires Python 3.12. See the [main README](../README.md) for installation and graph-building instructions.
+Run commands from the repository root so Python can import the package. The project supports Python 3.11, 3.12 and 3.13. See the [main README](../README.md) for installation and graph-building instructions.
 
 The filing pipeline uses the exact versions of `lxml` and `edgartools` in [`requirements-structured.txt`](requirements-structured.txt). These versions are pinned because changes can affect source locations, section names, table headers, and facts.
 
@@ -14,7 +14,7 @@ separate requirements files.
 
 | File | Needed for |
 | --- | --- |
-| [`requirements-dense.txt`](requirements-dense.txt) | Semantic search |
+| [`requirements-dense.txt`](requirements-dense.txt) | Semantic search. Needs Python 3.12 or newer |
 | [`requirements-communities.txt`](requirements-communities.txt) | Leiden communities in Gephi exports. Without it, exports use Louvain |
 | [`requirements-research.txt`](requirements-research.txt) | Research and validation tools |
 
