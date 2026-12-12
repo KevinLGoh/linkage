@@ -109,6 +109,9 @@ button, select { cursor: pointer; }
 .relationship-selector { height: 34px; background-color: var(--background); }
 
 .controls { display: flex; align-items: center; gap: 8px; justify-content: flex-end; min-width: 0; }
+.undo-button { flex: none; width: 40px; height: 40px; }
+.undo-button svg { width: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.view-notice { grid-column: 1 / -1; margin: 0; color: var(--conflicted); font-size: 12px; }
 .search-control, .filter-menu > summary {
   height: 40px; border: 1px solid var(--border); background: var(--background); border-radius: 7px;
   display: flex; align-items: center; transition: border-color .18s, background .18s; backdrop-filter: blur(12px);
@@ -197,33 +200,11 @@ button, select { cursor: pointer; }
 .graph-hint span { color: var(--muted-foreground); font-size: 11.5px; line-height: 1.45; }
 .graph-hint button { width: 28px; height: 28px; padding: 0; margin: -4px -4px 0 0; color: var(--muted-foreground); font-size: 18px; }
 
-.trail {
-  position: absolute; z-index: 4; top: 16px; left: 20px; width: max-content; max-width: calc(100% - 230px); min-height: 42px;
-  /* A grid, not a wrapping row, so a long trail shortens its steps instead of dropping the actions to a second line. */
-  padding: 3px 4px; display: grid; grid-template-columns: auto minmax(0, max-content) auto; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: calc(var(--radius) - 2px);
-  background: var(--popover); backdrop-filter: blur(12px); font-size: 12px;
-}
-.trail-history { display: flex; padding-right: 4px; border-right: 1px solid var(--border); }
-.trail-history button { width: 32px; height: 34px; font-size: 18px; color: var(--muted-foreground); }
-.trail ol { min-width: 0; margin: 0; padding: 0 4px; display: flex; align-items: center; list-style: none; overflow: hidden; }
-.trail li { display: flex; align-items: center; min-width: 0; white-space: nowrap; }
-.trail li + li::before { content: "›"; padding: 0 7px; color: var(--dim); }
-.trail li > * { overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
-.trail li button { padding: 4px 2px; border: 0; background: none; color: var(--ring); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgb(145 178 255 / 35%); }
-.trail li span { color: var(--foreground); }
-.trail-notice { grid-column: 1 / -1; margin: 0; padding: 4px 8px 5px; border-top: 1px solid var(--border); color: var(--conflicted); font-size: 11.5px; white-space: normal; }
-.trail-actions { display: flex; gap: 2px; padding-left: 6px; border-left: 1px solid var(--border); }
-.trail-actions button { height: 34px; color: var(--muted-foreground); }
-.trail-actions svg { width: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .graph-shell.lists-open .graph-hint { left: 392px; }
-.graph-shell.lists-open .trail { left: 392px; max-width: calc(100% - 592px); }
 .graph-shell.lists-open .graph-hint { display: none; }
-/* On a short desktop window the details panel would squeeze the lists to their tabs, so it steps aside while they are open,
-   as it does on phones. The graph and the trail still show what is selected. */
+/* On a short desktop window the details panel would squeeze the lists to their tabs. */
 @media (min-width: 761px) and (max-height: 760px) { .app-shell:has(.graph-shell.lists-open) .information-dock { display: none; } }
 .graph-shell { container-type: inline-size; }
-/* Beside the lists there is no room for the trail on a narrow graph; the lists show the selection instead. */
-@container (max-width: 980px) { .graph-shell.lists-open .trail { display: none; } }
 
 .lists {
   --lists-content-inset: 14px;
@@ -475,7 +456,7 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px soli
 .information-dock {
   --dock-content-inset: 28px;
   --dock-available-height: max(0px, calc(100dvh - 300px - 51px));
-  /* Leaves the graph about 130px when expanded, enough for the trail and the zoom controls. */
+  /* Leaves the graph about 130px when expanded, enough for the zoom controls. */
   --dock-expanded-available-height: max(0px, calc(100dvh - 290px - 51px));
   --dock-standard-height: min(clamp(220px, 32dvh, 380px), var(--dock-available-height));
   --dock-expanded-height: min(clamp(420px, 62dvh, 720px), var(--dock-expanded-available-height));
@@ -655,15 +636,12 @@ button.filing-date-card:hover { background: color-mix(in oklch, var(--accent) 62
 }
 
 .relationship-view { height: 100%; overflow: auto; padding: 14px 20px 20px; scrollbar-color: #35445a transparent; }
-.relationship-view > .trail { position: static; width: fit-content; max-width: 100%; margin-bottom: 12px; }
 .graph-shell.lists-open .relationship-view { padding-left: 392px; }
-.graph-shell.lists-open .relationship-view .trail { max-width: 100%; }
 .focus-view { max-width: 1240px; margin-inline: auto; }
 .relation-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; margin: 0 0 12px; }
 .relation-heading h2 { margin: 0; font: 500 clamp(18px, 3vw, 26px)/1.2 var(--heading-font); overflow-wrap: anywhere; }
 .relation-heading p, .relation-empty { margin: 4px 0 0; color: var(--muted-foreground); font-size: 13px; }
 .relation-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.relation-actions select { --select-inset: 8px; height: 32px; }
 .relation-scroll { overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); scrollbar-color: #35445a transparent; }
 .focus-view { --relation-accent: #a5bfff; }
 .focus-view.competition { --relation-accent: #eea1c3; }
@@ -706,6 +684,45 @@ button.filing-date-card:hover { background: color-mix(in oklch, var(--accent) 62
 .focus-connections button { white-space: normal; width: 100%; height: auto; min-height: 34px; padding-block: 4px; justify-content: space-between; text-align: left; }
 .focus-connections small, .pair-evidence small { color: var(--muted-foreground); }
 .focus-connections button[aria-pressed="true"] { background: var(--accent); }
+.focus-side-tabs {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px;
+  padding: 4px; border: 1px solid var(--border); border-radius: var(--radius); background: #101826;
+}
+.focus-side-tabs button {
+  min-width: 0; min-height: 44px; height: auto; justify-content: space-between;
+  padding: 4px 8px; border-color: var(--border); white-space: normal; overflow-wrap: anywhere;
+}
+.focus-side-tabs button[aria-selected="true"] {
+  border-color: var(--relation-accent); background: var(--accent);
+}
+.focus-side-tabs button span {
+  flex: none; min-width: 24px; padding: 2px 4px; border-radius: 5px; text-align: center;
+  color: var(--muted-foreground); background: var(--card); font-variant-numeric: tabular-nums;
+}
+.focus-side-tabs button[aria-selected="true"] span { color: var(--foreground); background: var(--secondary); }
+.focus-side-heading {
+  display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 12px;
+  margin: 12px 0 8px; overflow-wrap: anywhere;
+}
+.focus-side-heading h3 { margin: 0; font: 500 15px var(--heading-font); }
+.focus-side-heading p { margin: 0; color: var(--muted-foreground); font-size: 12px; }
+.focus-side-heading p > span[aria-hidden] { color: var(--relation-accent); }
+.focus-side-rows { display: grid; gap: 5px; padding: 0; margin: 0; list-style: none; }
+.focus-side-rows > li { min-width: 0; }
+.focus-side-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) fit-content(38%) auto; gap: 7px;
+  width: 100%; min-height: 44px; height: auto; padding: 6px 9px; border-color: var(--border);
+  background: var(--card); white-space: normal; overflow-wrap: anywhere; text-align: start;
+}
+.focus-side-company { display: flex; align-items: center; gap: 7px; }
+.focus-side-company::before { content: ""; flex: 0 0 11px; border-top: 2px dotted var(--muted-foreground); }
+.focus-side-row[data-status="active"] .focus-side-company::before { border-top: 2px solid var(--active); }
+.focus-side-row[data-status="stale"] .focus-side-company::before { border-top: 2px dashed var(--stale); }
+.focus-side-row small { color: var(--muted-foreground); text-transform: capitalize; }
+.focus-side-arrow { color: var(--muted-foreground); }
+.focus-side-row[aria-pressed="true"] { background: var(--accent); border-color: var(--relation-accent); }
+.focus-side-panel .pair-evidence { overflow-wrap: anywhere; }
+.focus-side-panel .pair-evidence button { max-width: 100%; text-align: start; }
 .pair-evidence { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); font-size: 13px; }
 .pair-evidence > div, .pair-evidence ul { display: flex; flex-wrap: wrap; gap: 6px; }
 .pair-evidence > div { align-items: center; justify-content: space-between; }
@@ -724,7 +741,7 @@ button.filing-date-card:hover { background: color-mix(in oklch, var(--accent) 62
 @media (max-width: 760px), (max-height: 600px) and (pointer: coarse) {
   .topbar { min-height: 64px; padding: 8px 12px; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; }
   .brand { width: 108px; }
-  .controls { gap: 6px; justify-content: flex-end; }
+  .controls { gap: 5px; justify-content: flex-end; }
   .search-wrapper { flex: 0 0 40px; width: 40px; min-width: 40px; }
   .search-control { position: relative; width: 40px; max-width: none; padding: 0; justify-content: center; }
   .search-control svg { margin: 0; }
@@ -746,29 +763,6 @@ button.filing-date-card:hover { background: color-mix(in oklch, var(--accent) 62
   .legend > summary::before { width: 12px; height: 8px; margin: 0; }
   .lists-button { width: 40px; padding: 0; font-size: 0; gap: 0; }
   .lists-button[aria-expanded="true"] { border-color: var(--border); background: var(--background); color: var(--muted-foreground); }
-  .trail {
-    top: 16px; left: 64px; right: 64px; max-width: none; width: auto; padding: 4px;
-    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px;
-  }
-  .trail-history { grid-column: 1; grid-row: 1; padding-right: 0; border-right: 0; }
-  .trail-history button { width: 28px; }
-  .trail-history button:nth-child(2) { display: none; }
-  .trail ol { grid-column: 2; grid-row: 1; padding: 0; }
-  .trail li:first-child:not(:last-child) { display: none; }
-  .trail li:first-child:not(:last-child) + li::before { display: none; }
-  .trail li + li::before { padding: 0 5px; }
-  .trail li > * { max-width: 100px; }
-  .trail li:last-child { flex: 1; }
-  .trail li:last-child > * { max-width: none; }
-  .trail-actions {
-    grid-column: 3; grid-row: 1; padding: 0; border-left: 0;
-  }
-  .trail-actions button { height: 32px; padding: 0 7px; font-size: 0; }
-  .trail-actions svg { display: none; }
-  .trail-actions button[title="Clear selection (Esc)"]::after { content: "Clear"; font-size: 11.5px; }
-  .trail-actions button[title="Clear the selection, filters, period and search"]::after { content: "Reset"; font-size: 11.5px; }
-  .trail-actions:has(button[title="Clear selection (Esc)"]) button[title="Clear the selection, filters, period and search"] { display: none; }
-  .trail-notice { grid-column: 1 / -1; grid-row: 2; }
   .lists {
     top: 0; left: 0; right: 0; bottom: 0; width: auto;
     border: 0; border-top: 1px solid var(--border); border-radius: 0; box-shadow: none; background: var(--card); backdrop-filter: none;
@@ -808,9 +802,8 @@ button.filing-date-card:hover { background: color-mix(in oklch, var(--accent) 62
     -webkit-box-orient: vertical; -webkit-line-clamp: 2;
   }
   .lists-rows { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
-  .graph-shell.lists-open .graph-toolbar, .graph-shell.lists-open .trail, .graph-shell.lists-open .legend { display: none; }
+  .graph-shell.lists-open .graph-toolbar, .graph-shell.lists-open .legend { display: none; }
   .relationship-view, .graph-shell.lists-open .relationship-view { padding: 10px 12px 14px; }
-  .relationship-view > .trail { width: auto; }
   .app-shell:has(.information-dock.dock-collapsed) .relationship-view { padding-bottom: calc(var(--viewer-dock-height, 84px) + 14px); }
   .legend-panel { width: min(340px, calc(100vw - 32px)); }
   .information-dock, .information-dock:not(.dock-collapsed) {
@@ -905,7 +898,6 @@ button.filing-date-card:hover { background: color-mix(in oklch, var(--accent) 62
   .app-shell:has(.graph-shell.lists-open) .information-dock { display: none; }
   .app-shell:has(.information-dock:not(.dock-collapsed)) .graph-canvas { opacity: .48; }
   .app-shell:has(.information-dock:not(.dock-collapsed)) .graph-toolbar,
-  .app-shell:has(.information-dock:not(.dock-collapsed)) .trail,
   .app-shell:has(.information-dock:not(.dock-collapsed)) .legend { display: none; }
   .company-overview .facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .company-overview .facts dt {

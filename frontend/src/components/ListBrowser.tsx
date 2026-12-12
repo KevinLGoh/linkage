@@ -29,6 +29,7 @@ const SORTS: Record<BrowseTab, [string, string][]> = {
  */
 export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; library: CompanyLibrary; onClose(): void }) {
   const { ui, scene, version } = useViewer(viewer);
+  const relationshipTypes = viewer.relationshipTypes;
   const [tab, setTab] = useState<Tab>("companies");
   const browsing = tab === "companies" || tab === "relationships";
   const [text, setText] = useState("");
@@ -51,7 +52,7 @@ export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; libr
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
-  useEffect(() => { if (type !== "all" && !ui.types.has(type)) setType("all"); }, [type, ui.types]);
+  useEffect(() => { if (type !== "all" && !relationshipTypes.has(type)) setType("all"); }, [type, relationshipTypes]);
   useEffect(() => { if (status !== "all" && !scene.edges.some((edge) => edge.status === status)) setStatus("all"); }, [status, scene]);
   const changeTab = (next: Tab) => {
     setTab(next);
@@ -165,7 +166,7 @@ export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; libr
             <option value="counterparty">Mentioned in filings</option></select>
             : <>
               <select className="ui-select" aria-label="Relationship type" value={type} onChange={(event) => setType(event.currentTarget.value)}>
-                <option value="all">All types</option>{[...ui.types].map((t) => <option key={t} value={t}>{TYPE_LABEL[t] || t}</option>)}</select>
+                <option value="all">All types</option>{[...relationshipTypes].map((t) => <option key={t} value={t}>{TYPE_LABEL[t] || t}</option>)}</select>
               <select className="ui-select" aria-label="Status" value={status} onChange={(event) => setStatus(event.currentTarget.value)}>
                 <option value="all">All statuses</option>{statuses.map((s) => <option key={s} value={s}>{s}</option>)}</select>
             </>}
@@ -184,7 +185,7 @@ export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; libr
                 <option value="counterparty">Mentioned in filings</option></select></label>
                 : <><label><span>Relationship type</span><select className="ui-select" aria-label="Relationship type" value={type}
                   onChange={(event) => setType(event.currentTarget.value)}>
-                  <option value="all">All types</option>{[...ui.types].map((t) => <option key={t} value={t}>{TYPE_LABEL[t] || t}</option>)}</select></label>
+                  <option value="all">All types</option>{[...relationshipTypes].map((t) => <option key={t} value={t}>{TYPE_LABEL[t] || t}</option>)}</select></label>
                   <label><span>Status</span><select className="ui-select" aria-label="Status" value={status}
                     onChange={(event) => setStatus(event.currentTarget.value)}>
                     <option value="all">All statuses</option>{statuses.map((s) => <option key={s} value={s}>{s}</option>)}</select></label></>}

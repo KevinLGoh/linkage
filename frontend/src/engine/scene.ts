@@ -2,7 +2,7 @@ import { hash } from "../data";
 import type { RangedEdge, Scene, SceneEdge, SceneNode, Snapshot } from "../types";
 
 export interface SceneFilter {
-  types: Set<string>; statuses: Set<string> | null;
+  types: ReadonlySet<string>; statuses: Set<string> | null;
   minimumEvidence: number; scope: "all" | "within" | "between";
   changedEdges: Set<number> | null;
   /** The view's range start in milliseconds, or null for a single cutoff. */

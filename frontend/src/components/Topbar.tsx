@@ -19,12 +19,18 @@ export function Topbar({ viewer, search, listsOpen, onLists, onLayout }: {
   const statusChanged = status !== "active stale";
   const filterCount = Number(statusChanged) + Number(ui.minimumEvidence > 1) + Number(ui.scope !== "all")
     + Number(ui.changesOnly) + Number(ui.community !== null);
+  const companyFocus = viewer.showsCompanyFocus;
   const allTypes = ui.types.size === data.types.length;
-  const relationship = ui.types.size === 1 ? [...ui.types][0] : allTypes ? "all" : "custom";
+  const networkRelationship = ui.types.size === 1 ? [...ui.types][0] : allTypes ? "all" : "custom";
+  const relationship = companyFocus ? viewer.focusRelationshipType ?? "" : networkRelationship;
   return (
     <nav className="topbar" aria-label="Graph navigation">
       <img className="brand" src={logo} alt="Linkage" width={132} height={33} />
       <div className="controls">
+        <Button variant="ghost" size="icon" className="undo-button" onClick={() => viewer.undo()}
+          disabled={!viewer.canUndo()} aria-label="Undo" title="Undo last change (Ctrl or Command + Z)">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 4 4 8l4 4M4 8h8a4 4 0 0 1 0 8h-3" /></svg>
+        </Button>
         <SearchBox viewer={viewer} input={search} />
         <Button variant="ghost" className="lists-button" id="lists-button" aria-label="Browse as lists" aria-expanded={listsOpen} aria-controls="lists"
           onClick={onLists}>
@@ -72,19 +78,25 @@ export function Topbar({ viewer, search, listsOpen, onLists, onLayout }: {
               <Button variant="ghost" size="sm" onClick={() => viewer.setCommunity(null)}>Show all</Button></div>}
             {filterCount > 0 && <Button variant="outline" size="sm" className="reset-filters"
               onClick={() => viewer.resetFilters({ keepRelationshipType: true })}>Reset filters</Button>}
+            <Button variant="ghost" size="sm" className="reset-filters" onClick={() => viewer.startOver()}>Start over</Button>
           </div>
         </details>
       </div>
+      {ui.notice && <p className="view-notice">{ui.notice}</p>}
       <div className="view-controls">
         <div className="view-layouts" role="group" aria-label="Graph layout">
-          {LAYOUTS.map(([layout, label]) => <Button key={layout} variant="ghost" size="sm" aria-pressed={(ui.focus ? "focus" : "network") === layout}
+          {LAYOUTS.map(([layout, label]) => <Button key={layout} variant="ghost" size="sm" aria-pressed={(companyFocus ? "focus" : "network") === layout}
             onClick={() => onLayout(layout)}>{label}</Button>)}
         </div>
-        <Select className="relationship-selector" aria-label="Relationship type" value={relationship}
-          onChange={(event) => viewer.setTypes(event.currentTarget.value === "all" ? data.types : [event.currentTarget.value])}>
-          {relationship === "custom" && <option value="custom" disabled>{ui.types.size ? "Custom relationships" : "No relationships"}</option>}
+        <Select className="relationship-selector" aria-label="Relationship type" value={relationship} disabled={companyFocus && !data.types.length}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            if (companyFocus) viewer.setLayoutType(value);
+            else viewer.setTypes(value === "all" ? data.types : [value]);
+          }}>
+          {!companyFocus && relationship === "custom" && <option value="custom" disabled>{ui.types.size ? "Custom relationships" : "No relationships"}</option>}
           {data.types.map((type) => <option key={type} value={type}>{TYPE_LABEL[type] || type}</option>)}
-          {data.types.length !== 1 && <option value="all">All relationships</option>}
+          {!companyFocus && data.types.length !== 1 && <option value="all">All relationships</option>}
         </Select>
       </div>
     </nav>

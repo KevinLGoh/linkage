@@ -1,25 +1,15 @@
-import { useMemo, useState } from "react";
-import { DIRECTED, TYPE_LABEL } from "../data";
+import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
+import { DIRECTED } from "../data";
 import { companyPairs, type CompanyPair } from "../relationship-view";
 import { useViewer, type Viewer } from "../viewer";
 import { Button } from "./ui/button";
-import { Select } from "./ui/select";
-
-function useRelationship(viewer: Viewer) {
-  const { ui, scene } = useViewer(viewer);
-  const types = viewer.data.types.filter((type) => ui.types.has(type));
-  const type = ui.layoutType && ui.types.has(ui.layoutType) ? ui.layoutType : types[0];
-  const pairs = useMemo(() => companyPairs(scene.edges, type), [scene, type]);
-  const selector = types.length > 1 && <Select aria-label="Relationship in this layout" value={type}
-    onChange={(event) => viewer.setLayoutType(event.currentTarget.value)}>
-    {types.map((item) => <option key={item} value={item}>{TYPE_LABEL[item] || item}</option>)}
-  </Select>;
-  return { type, pairs, selector };
-}
 
 const status = (pair: CompanyPair) => pair.statuses.length === 1 ? pair.statuses[0] : "mixed";
+const statusOrder = (pair: CompanyPair) => pair.statuses.includes("active") ? 0 : pair.statuses.includes("stale") ? 1 : 2;
 const statements = (count: number) => `${count} filing ${count === 1 ? "statement" : "statements"}`;
 const kind = (type: string) => type === "competes_with" ? "Competitors" : type === "partners_with" ? "Partners" : "Connections";
+const otherCompany = (pair: CompanyPair, company: string) => pair.source === company ? pair.target : pair.source;
+const PORTRAIT_FOCUS = "(max-width: 760px) and (orientation: portrait)";
 
 function usePairSelection(viewer: Viewer, pairs: Map<string, CompanyPair>) {
   const [choice, setChoice] = useState<string>();
@@ -46,6 +36,63 @@ function PairEvidence({ pair, viewer, company, onClose }: { pair: CompanyPair; v
   </section>;
 }
 
+interface ConnectionGroup { title: string; pairs: CompanyPair[] }
+
+function PortraitConnections({ groups, viewer, company, selection }: {
+  groups: ConnectionGroup[]; viewer: Viewer; company: string; selection: ReturnType<typeof usePairSelection>;
+}) {
+  const id = useId();
+  const [tab, setTab] = useState<{ index: number; edgeId?: number }>();
+  const edgeId = viewer.ui.pinned?.kind === "edge" ? viewer.ui.pinned.data.id : undefined;
+  const selectedGroup = groups.findIndex((group) => group.pairs.some((pair) => pair.edges.some((edge) => edge.id === edgeId)));
+  const active = tab && tab.edgeId === edgeId ? tab.index : selectedGroup >= 0 ? selectedGroup : groups.findIndex((group) => group.pairs.length);
+  const hasTabs = groups.length > 1;
+  const tabId = (index: number) => `${id}-side-${index}`;
+  const panelId = (index: number) => `${id}-connections-${index}`;
+  const changeTab = (index: number) => {
+    if (index === active) return;
+    selection.close();
+    setTab({ index, edgeId });
+  };
+  const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey || event.metaKey || event.ctrlKey) return;
+    const next = { ArrowLeft: (active + groups.length - 1) % groups.length, ArrowRight: (active + 1) % groups.length,
+      Home: 0, End: groups.length - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    changeTab(next);
+    document.getElementById(tabId(next))?.focus();
+  };
+  const companyLabel = viewer.scene.byId.get(company)?.ticker || viewer.label(company);
+
+  return <div className="focus-portrait">
+    {hasTabs && <div className="focus-side-tabs" role="tablist" aria-label="Connection direction" onKeyDown={onTabKey}>
+      {groups.map(({ title, pairs }, index) => <Button key={title} variant="ghost" role="tab" id={tabId(index)}
+        tabIndex={active === index ? 0 : -1} aria-selected={active === index} aria-controls={panelId(index)} onClick={() => changeTab(index)}>
+        {title} <span>{pairs.length}</span>
+      </Button>)}
+    </div>}
+    {groups.map(({ title, pairs }, index) => <section key={title} id={panelId(index)} className="focus-side-panel"
+      role={hasTabs ? "tabpanel" : undefined} aria-labelledby={hasTabs ? tabId(index) : `${id}-heading`}
+      hidden={index !== active} tabIndex={pairs.length ? undefined : 0}>
+      {index === active && <>
+        <div className="focus-side-heading"><h3 id={`${id}-heading`}>{title}</h3>
+          {hasTabs && <p>{index === 0 ? title : companyLabel} <span aria-hidden="true">→</span>
+            <span className="visually-hidden"> to </span> {index === 0 ? companyLabel : title}</p>}</div>
+        {pairs.length ? <ul className="focus-side-rows">{pairs.map((pair) => <li key={pair.key}>
+          <Button variant="outline" className="focus-side-row" data-status={status(pair)} aria-pressed={selection.isPicked(pair)}
+            aria-expanded={pair.edges.length > 1 ? selection.options === pair : undefined} onClick={() => selection.open(pair, company)}>
+            <span className="focus-side-company">{viewer.label(otherCompany(pair, company))}</span>
+            <small>{pair.statuses.join(" and ")}</small><span className="focus-side-arrow" aria-hidden="true">›</span>
+          </Button>
+          {selection.options === pair && <PairEvidence pair={pair} viewer={viewer} company={company} onClose={selection.close} />}
+        </li>)}</ul> : <p className="relation-empty">No {title.toLowerCase()} match the current filters and period.</p>}
+      </>}
+    </section>)}
+  </div>;
+}
+
 interface Point { pair: CompanyPair; id: string; x: number; y: number; side: "left" | "right" | "centre" }
 const PLOT_LIMIT = 12;
 const FLOW_LIMIT = PLOT_LIMIT / 2;
@@ -56,9 +103,18 @@ const KEY_STATUSES = [
 ];
 
 export function CompanyFocus({ viewer, onPick }: { viewer: Viewer; onPick(): void }) {
-  const { ui } = useViewer(viewer);
-  const { type, pairs, selector } = useRelationship(viewer);
+  const { ui, scene, focusRelationshipType } = useViewer(viewer);
+  const type = focusRelationshipType ?? "";
+  const pairs = useMemo(() => companyPairs(scene.edges, type), [scene, type]);
   const selection = usePairSelection(viewer, pairs);
+  const [portrait, setPortrait] = useState(() => window.matchMedia(PORTRAIT_FOCUS).matches);
+  useEffect(() => {
+    const media = window.matchMedia(PORTRAIT_FOCUS);
+    const update = () => setPortrait(media.matches);
+    media.addEventListener("change", update);
+    update();
+    return () => media.removeEventListener("change", update);
+  }, []);
   const company = ui.focus!.id;
   const all = [...pairs.values()].sort((a, b) => b.statements - a.statements || a.key.localeCompare(b.key));
   const directed = DIRECTED.has(type);
@@ -68,7 +124,8 @@ export function CompanyFocus({ viewer, onPick }: { viewer: Viewer; onPick(): voi
     { title: type === "owns" ? "Parents" : "Suppliers", pairs: incoming },
     { title: type === "owns" ? "Subsidiaries" : "Customers", pairs: outgoing },
   ] : [{ title: kind(type), pairs: all }];
-  const other = (pair: CompanyPair) => pair.source === company ? pair.target : pair.source;
+  const listedGroups = groups.map(({ title, pairs }) => ({ title, pairs: [...pairs].sort((a, b) => statusOrder(a) - statusOrder(b)) }));
+  const other = (pair: CompanyPair) => otherCompany(pair, company);
   const radial = all.slice(0, PLOT_LIMIT).map((pair, index, visible): Point => {
     const angle = (index / visible.length - .25) * 2 * Math.PI;
     const side = Math.cos(angle);
@@ -82,11 +139,12 @@ export function CompanyFocus({ viewer, onPick }: { viewer: Viewer; onPick(): voi
   const accent = type === "competes_with" ? "competition" : type === "partners_with" ? "partnership" : "supply";
   return <section className={`focus-view ${accent}`} aria-label="Company focus">
     <div className="relation-heading"><div><h2>{viewer.label(company)}</h2>
-      {all.length > 0 && <p>{groups.map((group) => `${group.pairs.length} ${group.title.toLowerCase()}`).join(" · ")}</p>}</div>
-      <div className="relation-actions">{selector}<Button variant="outline" size="sm" onClick={onPick}>Change company</Button>
+      {all.length > 0 && <p>{groups.map((group) => `${group.pairs.length} ${group.title.toLowerCase()}`).join(" & ")}</p>}</div>
+      <div className="relation-actions"><Button variant="outline" size="sm" onClick={onPick}>Change company</Button>
         <Button variant="ghost" size="sm" disabled={!viewer.canExpand()} onClick={() => viewer.expand()}>Expand neighbours</Button></div>
     </div>
-    {!all.length ? <p className="relation-empty">No links for this company match the selected relationships, filters and period.</p> : <>
+    {!all.length ? <p className="relation-empty">No links for this company match the selected relationships, filters and period.</p>
+      : portrait ? <PortraitConnections key={JSON.stringify([company, type])} groups={listedGroups} viewer={viewer} company={company} selection={selection} /> : <>
       {selection.options && <PairEvidence pair={selection.options} viewer={viewer} company={company} onClose={selection.close} />}
       <div className="relation-scroll" tabIndex={0} aria-label="Connection diagram">
         <div className={`focus-plot ${directed ? "focus-flow" : "focus-radial"}`}>
@@ -127,7 +185,7 @@ export function CompanyFocus({ viewer, onPick }: { viewer: Viewer; onPick(): voi
         {points.length < all.length && <span className="focus-key-count">{points.length} of {all.length} links drawn</span>}
       </div>
       <details className="focus-connections"><summary>All connections ({all.length})</summary>
-        <div>{groups.filter((group) => group.pairs.length).map((group) => <section key={group.title}>
+        <div>{listedGroups.filter((group) => group.pairs.length).map((group) => <section key={group.title}>
           <h3>{group.title}</h3><ul>{group.pairs.map((pair) => <li key={pair.key}>
             <Button variant="ghost" size="sm" aria-pressed={selection.isPicked(pair)} onClick={() => selection.open(pair, company)}>
               <span>{viewer.label(other(pair))}</span><small>{pair.statuses.join(" and ")} · {statements(pair.statements)}</small>

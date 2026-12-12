@@ -413,7 +413,7 @@ function GraphSummary({ viewer }: { viewer: Viewer }) {
   const summary = useRef<HTMLDetailsElement>(null);
   useCloseOnOutside(summary);
   const cutoff = viewer.snapshot().cutoff;
-  const shownTypes = [...ui.types].map((type) => TYPE_LABEL[type] || type).join(", ");
+  const shownTypes = [...viewer.relationshipTypes].map((type) => TYPE_LABEL[type] || type).join(", ");
   return <details className="dock-graph-summary" ref={summary} data-dismiss-on-escape>
     <summary title="Graph summary" aria-label="Graph summary">{scene.nodes.length} {scene.nodes.length === 1 ? "company" : "companies"} <span aria-hidden="true">ⓘ</span></summary>
     <div className="dock-stats">

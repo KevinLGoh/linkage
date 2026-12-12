@@ -18,6 +18,7 @@ const savedTimelineState = () => {
 export function Timeline({ viewer, collapseOnOpen = false }: { viewer: Viewer; collapseOnOpen?: boolean }) {
   const { ui, data } = useViewer(viewer);
   const fromBox = useRef<HTMLInputElement>(null), toBox = useRef<HTMLInputElement>(null), fill = useRef<HTMLDivElement>(null);
+  const drag = useRef<number | null>(null);
   const [error, setError] = useState("");
   const [collapsed, setCollapsed] = useState(() => collapseOnOpen || savedTimelineState());
   const ranged = ui.from !== null;
@@ -34,6 +35,19 @@ export function Timeline({ viewer, collapseOnOpen = false }: { viewer: Viewer; c
   }, [viewer]);
   useEffect(() => { showYears(); });
   useEffect(() => { if (collapseOnOpen) setCollapsed(true); }, [collapseOnOpen]);
+  useEffect(() => {
+    const finish = (event: globalThis.PointerEvent) => {
+      if (event.pointerId !== drag.current) return;
+      drag.current = null;
+      viewer.finishPeriodDrag();
+    };
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+    return () => {
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+    };
+  }, [viewer]);
   useEffect(() => {
     try { localStorage.setItem("linkage:timeline-collapsed-v3", collapsed ? "1" : "0"); } catch { /* File URLs may deny storage. */ }
   }, [collapsed]);
@@ -85,6 +99,12 @@ export function Timeline({ viewer, collapseOnOpen = false }: { viewer: Viewer; c
   // Only the thumbs take the pointer, so a press on the bare track moves a handle there: in a range, the one on that
   // side of the selected years, or the nearer one inside them.
   const onTrack = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.target instanceof HTMLInputElement && event.target.type === "range") {
+      if (drag.current !== null || event.button !== 0) return;
+      drag.current = event.pointerId;
+      viewer.beginPeriodDrag();
+      return;
+    }
     if (event.target !== event.currentTarget && event.target !== fill.current) return;
     viewer.stopPlay();
     const box = event.currentTarget.getBoundingClientRect(), inset = 8;

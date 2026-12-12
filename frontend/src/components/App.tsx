@@ -9,7 +9,6 @@ import { Inspector } from "./Inspector";
 import { ListBrowser } from "./ListBrowser";
 import { Shortcuts } from "./Shortcuts";
 import { Topbar } from "./Topbar";
-import { Trail } from "./Trail";
 
 /** Keys typed here belong to the control, not to the page's shortcuts. */
 const ownsKeys = (element: Element | null) => Boolean(element && (["INPUT", "SELECT", "TEXTAREA"].includes(element.tagName)
@@ -23,7 +22,7 @@ export function App({ data }: { data: Payload }) {
   const [listsOpen, setListsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const canvas = useSyncExternalStore(viewer.subscribe, () => viewer.ui.focus?.hops !== 1);
+  const canvas = useSyncExternalStore(viewer.subscribe, () => !viewer.showsCompanyFocus);
   const closeLists = () => { setListsOpen(false); document.getElementById("lists-button")?.focus(); };
   const changeLayout = (layout: Layout) => { if (!viewer.setLayout(layout)) setPickerOpen(true); };
 
@@ -60,7 +59,14 @@ export function App({ data }: { data: Payload }) {
     const onKey = (event: KeyboardEvent) => {
       const command = event.metaKey || event.ctrlKey;
       if (command && !event.altKey && event.key.toLowerCase() === "k") { event.preventDefault(); search.current?.focus(); return; }
-      if (ownsKeys(document.activeElement) || document.querySelector("dialog[open]")) return;
+      if (document.querySelector("dialog[open]")) return;
+      const active = document.activeElement;
+      if (command && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "z") {
+        const editing = active?.matches('input:not([type="range"]), textarea') || (active as HTMLElement | null)?.isContentEditable;
+        if (!editing && viewer.canUndo()) { event.preventDefault(); viewer.undo(); }
+        return;
+      }
+      if (ownsKeys(active)) return;
       if (event.altKey && !command && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
         // At either end of the trail the browser's own Back and Forward take over.
         const back = event.key === "ArrowLeft";
@@ -108,7 +114,6 @@ export function App({ data }: { data: Payload }) {
           {canvas ? <>
             <GraphCanvas viewer={viewer} />
             <HintWhileIdle viewer={viewer} />
-            <Trail viewer={viewer} />
             <div className="graph-corner">
               <DisplayControls viewer={viewer} onShortcuts={() => setShortcutsOpen(true)} />
               <Legend viewer={viewer} />
@@ -116,7 +121,6 @@ export function App({ data }: { data: Payload }) {
             <ZoomControls viewer={viewer} />
             <EmptyState viewer={viewer} />
           </> : <div className="relationship-view" id="relationship-view" tabIndex={-1}>
-            <Trail viewer={viewer} />
             <CompanyFocus viewer={viewer} onPick={() => setPickerOpen(true)} />
           </div>}
           {listsOpen && <ListBrowser viewer={viewer} library={library} onClose={closeLists} />}

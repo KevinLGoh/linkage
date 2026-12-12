@@ -10,6 +10,7 @@ const SHORTCUTS: [string[], string][] = [
   [["E"], "Explore the selected company's connections, or return to the full graph"],
   [["X"], "Reach one more link out while exploring"],
   [["Alt ←", "Alt →"], "Back or forward through earlier selections"],
+  [["Ctrl Z", "⌘ Z"], "Undo the last change to the view"],
   [["Esc"], "Clear the selection"],
   [["+", "−"], "Zoom in or out"],
   [["0"], "Fit the graph"],
