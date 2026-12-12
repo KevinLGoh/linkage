@@ -93,6 +93,21 @@ If the SEC survey flags a company, check its record in EDGAR and correct the
 company list if needed. Once you confirm the flagged entries are right, rerun
 the `sec` stage with `--accept-survey`.
 
+### Local models
+
+You can use Ollama, LM Studio, llama.cpp or vLLM instead of a paid API. Use the
+prefix `ollama:`, `lmstudio:`, `llamacpp:` or `vllm:`.
+
+1. Run the `sec` stage if you haven't already.
+2. Load your model with a context of at least 64,000 tokens.
+3. Test it on a small sheet.
+
+   ```bash
+   LINKGRAPH_LLM_CONTEXT_TOKENS=64000 python -m linkgraph.extract.hybrid linkgraph/annotation/labels/relations_dev.csv --model ollama:MODEL
+   ```
+
+4. Run the scoring command it prints to see how accurate the model is.
+
 ### Another industry
 
 To build a graph for another industry, give the company list a corpus name with
