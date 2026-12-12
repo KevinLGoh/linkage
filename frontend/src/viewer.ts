@@ -14,9 +14,13 @@ export type Reach = "shown" | "filters" | "period";
 
 /** One step of navigation: what was selected and explored, and where the camera was when it was left. */
 interface Entry { selection: Selection | null; focus: Focus | null; origin: string | null; camera: Camera | null }
+type UndoView = Pick<UI, "selection" | "focus" | "origin" | "index" | "from" | "single" | "lastRange" | "types"
+  | "statuses" | "minimumEvidence" | "scope" | "changesOnly" | "community" | "layoutType" | "labelDensity" | "query">;
+interface UndoStep { view: UndoView; key: string; camera: Camera | null }
 
 const DEFAULT_STATUSES = "active stale";
 const MAX_HOPS = 3;
+const UNDO_LIMIT = 50;
 const RECENT_KEY = "linkage:recent-companies";
 const sameSelection = (a: Selection | null, b: Selection | null) => a?.kind === b?.kind && a?.id === b?.id;
 const sameFocus = (a: Focus | null, b: Focus | null) => a?.id === b?.id && a?.hops === b?.hops;
@@ -82,11 +86,17 @@ export class Viewer {
   private holdCamera = false;
   private readonly listeners = new Set<() => void>();
   private readonly companies: SearchEntry[];
+  private readonly allTypes: ReadonlySet<string>;
   private engine: GraphEngine | null = null;
   private insets = { top: 150, bottom: 120 };
+  private readonly undoSteps: UndoStep[] = [];
+  private changingView = false;
+  private periodDrag: UndoStep | null = null;
+  private cameraOnAttach: Camera | null = null;
 
   constructor(data: Payload) {
     this.data = data;
+    this.allTypes = new Set(data.types);
     this.companies = combinedSearchIndex(data.snapshots);
     this.claimTime = claimTimes(data);
     this.yearly = data.snapshots.every((snap) => isNewYear(snap.cutoff));
@@ -112,6 +122,7 @@ export class Viewer {
   readonly getRevision = () => this.revision;
 
   private emit() {
+    if (this.changingView) return;
     this.revision += 1;
     this.engine?.invalidate();
     this.syncHash();
@@ -123,15 +134,18 @@ export class Viewer {
     engine.setInsets(this.insets.top, this.insets.bottom, false);
     engine.setScene(this.scene, this.placed);
     engine.settle();
-    if (this.ui.pinned) engine.reveal(this.ui.pinned);
+    if (this.cameraOnAttach) {
+      engine.setCamera(this.cameraOnAttach, false);
+      this.cameraOnAttach = null;
+    } else if (this.ui.pinned) engine.reveal(this.ui.pinned);
   }
 
   detach(engine: GraphEngine) {
     if (this.engine === engine) this.engine = null;
   }
 
-  zoomBy(factor: number) { this.engine?.zoomBy(factor, undefined, undefined, true); }
-  fit() { this.engine?.fit(true); }
+  zoomBy(factor: number) { this.changeView(() => this.engine?.zoomBy(factor, undefined, undefined, true)); }
+  fit() { this.changeView(() => this.engine?.fit(true)); }
   /** After the view changes, a selected item stays where it is, brought into view if need be; otherwise the graph is refitted. */
   private refit() { if (this.holdCamera) return; if (this.ui.pinned) this.engine?.revealSoon(this.ui.pinned); else this.engine?.fitSoon(); }
   /** How much of the canvas the header and the timeline cover; a change refits the graph into what is left. */
@@ -186,6 +200,74 @@ export class Viewer {
 
   // ---- changing the view --------------------------------------------------------------------------------------------
 
+  get showsCompanyFocus() { return this.ui.focus?.hops === 1; }
+
+  get focusRelationshipType(): string | undefined {
+    const { types } = this.data;
+    return this.ui.layoutType ?? types.find((type) => this.ui.types.has(type)) ?? types[0];
+  }
+
+  /** The Company Focus picker can reach every relationship included in the export. */
+  get relationshipTypes(): ReadonlySet<string> { return this.showsCompanyFocus ? this.allTypes : this.ui.types; }
+
+  private undoKey() { return JSON.stringify([this.hash(), this.ui.labelDensity, this.ui.query, this.ui.lastRange]); }
+
+  private captureUndo(): UndoStep {
+    const { selection, focus, origin, index, from, single, lastRange, types, statuses, minimumEvidence, scope, changesOnly,
+      community, layoutType, labelDensity, query } = this.ui;
+    return { view: { selection, focus, origin, index, from, single, lastRange, types, statuses, minimumEvidence, scope,
+      changesOnly, community, layoutType, labelDensity, query }, key: this.undoKey(), camera: this.engine?.camera() ?? null };
+  }
+
+  private rememberUndo(step: UndoStep) {
+    this.undoSteps.push(step);
+    if (this.undoSteps.length > UNDO_LIMIT) this.undoSteps.shift();
+  }
+
+  /** Treats the filter and period changes triggered by one action as a single undo step. */
+  private changeView(action: () => boolean | void) {
+    if (this.changingView) { action(); return; }
+    this.finishPeriodDrag();
+    const before = this.captureUndo();
+    this.changingView = true;
+    try {
+      if (action() || this.undoKey() !== before.key) this.rememberUndo(before);
+    } finally {
+      this.changingView = false;
+      this.emit();
+    }
+  }
+
+  beginPeriodDrag() { this.periodDrag ??= this.captureUndo(); }
+
+  finishPeriodDrag() {
+    const before = this.periodDrag;
+    this.periodDrag = null;
+    if (!before || this.undoKey() === before.key) return;
+    this.rememberUndo(before);
+    this.emit();
+  }
+
+  canUndo() { return this.undoSteps.length > 0; }
+
+  undo() {
+    this.finishPeriodDrag();
+    const step = this.undoSteps.pop();
+    if (!step) return;
+    this.stopPlay();
+    const { ui } = this;
+    const changedLocation = !sameSelection(ui.selection, step.view.selection) || !sameFocus(ui.focus, step.view.focus)
+      || ui.origin !== step.view.origin;
+    if (changedLocation) this.entries[this.cursor].camera = this.engine?.camera() ?? null;
+    Object.assign(ui, step.view, { hover: null, notice: "", found: step.view.query.trim() ? new Set<string>() : null });
+    this.buildScene();
+    if (changedLocation) this.pushNavigation();
+    if (step.camera && this.engine) this.engine.setCamera(step.camera, false);
+    else this.cameraOnAttach = step.camera;
+    ui.announcement = `Undid the last change. ${this.describe()}`;
+    this.emit();
+  }
+
   private buildScene() {
     const { ui, data } = this;
     // A range keeps the view knowable at its end and shows only evidence that became public on or after its start, so
@@ -199,7 +281,7 @@ export class Viewer {
       return !old || old.status !== edge.status || old.evidence_count !== edge.evidence_count || old.claims.length !== edge.claims.length;
     }).map((edge) => edge.id)) : null;
     const built = buildScene(snap, {
-      types: ui.types, statuses: ui.statuses, minimumEvidence: ui.minimumEvidence, scope: ui.scope,
+      types: this.relationshipTypes, statuses: ui.statuses, minimumEvidence: ui.minimumEvidence, scope: ui.scope,
       changedEdges, start, focus: ui.focus, community: ui.community,
     }, this.claimTime, this.nodeCache);
     this.scene = built.scene;
@@ -223,15 +305,18 @@ export class Viewer {
    * filing year i runs from cutoff i to cutoff i + 1, so a range of one year has `index === from + 1`.
    */
   setView(index: number, from: number | null, refit: boolean) {
-    const { ui } = this;
-    if (from === null) ui.index = clamp(index, 0, this.lastIndex());
-    else {
-      ui.from = clamp(from, 0, this.lastIndex() - 1);
-      ui.index = clamp(index, ui.from + 1, this.lastIndex());
-    }
-    this.buildScene();
-    this.emit();
-    if (refit) this.refit();
+    const apply = () => {
+      const { ui } = this;
+      if (from === null) ui.index = clamp(index, 0, this.lastIndex());
+      else {
+        ui.from = clamp(from, 0, this.lastIndex() - 1);
+        ui.index = clamp(index, ui.from + 1, this.lastIndex());
+      }
+      this.buildScene();
+      this.emit();
+      if (refit) this.refit();
+    };
+    if (this.periodDrag || this.ui.playing) apply(); else this.changeView(apply);
   }
 
   setIndex(index: number, refit: boolean) { this.setView(index, this.ui.from, refit); }
@@ -258,13 +343,14 @@ export class Viewer {
   setSingle(single: boolean) {
     const { ui } = this;
     if (single === ui.single || ui.from === null) return;
-    this.stopPlay();
-    ui.single = single;
-    if (single) {
-      ui.lastRange = { index: ui.index, from: ui.from };
-      this.setView(ui.index, ui.index - 1, false);
-    } else if (ui.lastRange) this.setView(ui.lastRange.index, ui.lastRange.from, false);
-    else this.emit();
+    this.changeView(() => {
+      this.stopPlay();
+      ui.single = single;
+      if (single) {
+        ui.lastRange = { index: ui.index, from: ui.from! };
+        this.setView(ui.index, ui.index - 1, false);
+      } else if (ui.lastRange) this.setView(ui.lastRange.index, ui.lastRange.from, false);
+    });
   }
 
   /** Applies typed years, or returns why it cannot. */
@@ -277,59 +363,67 @@ export class Viewer {
   }
 
   setTypes(types: Iterable<string>) {
-    this.ui.types = new Set(types);
-    this.buildScene(); this.emit(); this.refit();
+    this.changeView(() => {
+      this.ui.types = new Set(types);
+      this.buildScene(); this.refit();
+    });
   }
 
   setLayoutType(type: string) {
-    this.ui.layoutType = type;
-    this.emit();
+    if (!this.allTypes.has(type)) return;
+    this.changeView(() => { this.ui.layoutType = type; });
   }
 
   setStatuses(value: string) {
-    this.ui.statuses = value ? new Set(value.split(" ")) : null;
-    this.buildScene();
-    this.emit();
+    this.changeView(() => {
+      this.ui.statuses = value ? new Set(value.split(" ")) : null;
+      this.buildScene();
+    });
   }
 
   setMinimumEvidence(value: number) {
-    this.ui.minimumEvidence = Math.max(1, value);
-    this.buildScene(); this.emit(); this.refit();
+    this.changeView(() => {
+      this.ui.minimumEvidence = Math.max(1, value);
+      this.buildScene(); this.refit();
+    });
   }
 
   setScope(scope: UI["scope"]) {
-    this.ui.scope = scope;
-    this.buildScene(); this.emit(); this.refit();
+    this.changeView(() => {
+      this.ui.scope = scope;
+      this.buildScene(); this.refit();
+    });
   }
 
   toggleChangesOnly() {
-    this.ui.changesOnly = !this.ui.changesOnly;
-    this.buildScene(); this.emit(); this.refit();
+    this.changeView(() => {
+      this.ui.changesOnly = !this.ui.changesOnly;
+      this.buildScene(); this.refit();
+    });
   }
 
   setCommunity(colour: number | null) {
-    this.ui.community = this.ui.community === colour ? null : colour;
-    this.buildScene();
-    this.emit();
-    this.refit();
+    this.changeView(() => {
+      this.ui.community = this.ui.community === colour ? null : colour;
+      this.buildScene(); this.refit();
+    });
   }
 
   toggleLabelDensity() {
-    this.ui.labelDensity = this.ui.labelDensity === "key" ? "more" : "key";
-    this.emit();
+    this.changeView(() => { this.ui.labelDensity = this.ui.labelDensity === "key" ? "more" : "key"; });
   }
 
   /** Resets the data filters. Navigation (what is selected or explored) and the period stay as they are. */
   resetFilters({ keepRelationshipType = false } = {}) {
-    this.ui.statuses = new Set(DEFAULT_STATUSES.split(" "));
-    if (!keepRelationshipType) this.ui.types = new Set(this.data.community_types);
-    this.ui.minimumEvidence = 1;
-    this.ui.scope = "all";
-    this.ui.changesOnly = false;
-    this.ui.community = null;
-    this.buildScene();
-    this.emit();
-    this.refit();
+    this.changeView(() => {
+      this.ui.statuses = new Set(DEFAULT_STATUSES.split(" "));
+      if (!keepRelationshipType) this.ui.types = new Set(this.data.community_types);
+      this.ui.minimumEvidence = 1;
+      this.ui.scope = "all";
+      this.ui.changesOnly = false;
+      this.ui.community = null;
+      this.buildScene(); this.refit();
+    });
   }
 
   /** Whether any data filter differs from how the page opens. */
@@ -396,6 +490,10 @@ export class Viewer {
    * company. Company focus keeps the current period and filters when changing companies.
    */
   findCompany(id: string) {
+    this.changeView(() => this.revealCompany(id));
+  }
+
+  private revealCompany(id: string) {
     const { ui } = this;
     if (ui.focus) {
       rememberRecent(id);
@@ -452,15 +550,20 @@ export class Viewer {
       if (ui.pinned && move === "centre" && ui.pinned.kind === "node") { this.engine?.centreOn(ui.pinned.data); this.engine?.flash(ui.pinned.data.id); }
       return;
     }
-    current.camera = this.engine?.camera() ?? null;
-    this.apply(next);
+    this.changeView(() => {
+      current.camera = this.engine?.camera() ?? null;
+      this.apply(next);
+      this.pushNavigation();
+      this.moveTo(move, current.focus);
+    });
+  }
+
+  private pushNavigation() {
     this.entries.splice(this.cursor + 1);
     this.entries.push(this.entry());
     this.cursor = this.entries.length - 1;
     try { history.pushState({ linkage: this.cursor, load: this.load }, "", this.hash() || location.pathname + location.search); }
     catch { this.browserHistory = false; }
-    this.moveTo(move, current.focus);
-    this.emit();
   }
 
   private apply(next: Omit<Entry, "camera">) {
@@ -561,18 +664,19 @@ export class Viewer {
 
   /** Clears the selection, the exploration, the search, the filters and the period, and fits the whole graph. */
   startOver() {
-    const { ui } = this;
-    this.stopPlay();
-    ui.query = ""; ui.single = false; ui.lastRange = null;
-    ui.statuses = new Set(DEFAULT_STATUSES.split(" ")); ui.types = new Set(this.data.community_types);
-    ui.minimumEvidence = 1; ui.scope = "all"; ui.changesOnly = false; ui.community = null;
-    ui.index = this.lastIndex(); ui.from = this.data.snapshots.length > 1 ? 0 : null;
-    ui.focus = null; ui.layoutType = null; ui.found = null;
-    this.buildScene();
-    this.navigate({ selection: null, focus: null, origin: null });
-    ui.announcement = "Started over with the full graph.";
-    this.emit();
-    this.engine?.fitSoon();
+    this.changeView(() => {
+      const { ui } = this;
+      this.stopPlay();
+      ui.query = ""; ui.single = false; ui.lastRange = null;
+      ui.statuses = new Set(DEFAULT_STATUSES.split(" ")); ui.types = new Set(this.data.community_types);
+      ui.minimumEvidence = 1; ui.scope = "all"; ui.changesOnly = false; ui.community = null;
+      ui.index = this.lastIndex(); ui.from = this.data.snapshots.length > 1 ? 0 : null;
+      ui.focus = null; ui.layoutType = null; ui.found = null;
+      this.buildScene();
+      this.navigate({ selection: null, focus: null, origin: null });
+      ui.announcement = "Started over with the full graph.";
+      this.engine?.fitSoon();
+    });
   }
 
   back() { this.go(-1); }
@@ -586,14 +690,15 @@ export class Viewer {
 
   /** Returns to a recorded step and to the camera it was left with. */
   private restore(index: number) {
-    const entry = this.entries[index];
-    this.entries[this.cursor].camera = this.engine?.camera() ?? null;
-    const previousFocus = this.ui.focus;
-    this.cursor = index;
-    this.apply(entry);
-    if (entry.camera) this.engine?.setCamera(entry.camera, sameFocus(previousFocus, entry.focus));
-    else this.moveTo("reveal", previousFocus);
-    this.emit();
+    this.changeView(() => {
+      const entry = this.entries[index];
+      this.entries[this.cursor].camera = this.engine?.camera() ?? null;
+      const previousFocus = this.ui.focus;
+      this.cursor = index;
+      this.apply(entry);
+      if (entry.camera) this.engine?.setCamera(entry.camera, sameFocus(previousFocus, entry.focus));
+      else this.moveTo("reveal", previousFocus);
+    });
   }
 
   /** Follows the browser's Back and Forward, and links edited or pasted into the address bar. */
@@ -604,6 +709,9 @@ export class Viewer {
       if (state?.load === this.load && typeof state.linkage === "number" && this.entries[state.linkage]) { this.restore(state.linkage); return; }
       // A link pasted or edited in the address bar starts a fresh trail.
       this.readHash(location.hash);
+      this.undoSteps.length = 0;
+      this.periodDrag = null;
+      this.cameraOnAttach = null;
       this.entries = [this.entry()];
       this.cursor = 0;
       try { history.replaceState({ linkage: 0, load: this.load }, "", location.href); } catch { /* File pages may refuse. */ }
@@ -624,7 +732,7 @@ export class Viewer {
     if (ui.selection) params.set(ui.selection.kind === "node" ? "company" : "link", String(ui.selection.id));
     if (ui.selection?.kind === "edge" && ui.origin) params.set("via", ui.origin);
     if (ui.focus) { params.set("explore", ui.focus.id); if (ui.focus.hops > 1) params.set("hops", String(ui.focus.hops)); }
-    if (ui.layoutType && ui.types.has(ui.layoutType) && ui.types.size > 1) params.set("layout-type", ui.layoutType);
+    if (ui.layoutType && this.allTypes.size > 1) params.set("layout-type", ui.layoutType);
     if (ui.from === null) { if (ui.index !== this.lastIndex()) params.set("cutoff", data.snapshots[ui.index].cutoff.slice(0, 10)); }
     else if (ui.from !== 0 || ui.index !== this.lastIndex() || ui.single) {
       params.set("years", this.yearly ? this.yearTexts().join("-") : `${ui.from}-${ui.index}`);
@@ -686,7 +794,7 @@ export class Viewer {
     const known = (id: string | null) => Boolean(id && this.companies.some((node) => node.id === id));
     const explore = params.get("explore");
     const layoutType = params.get("layout-type");
-    ui.layoutType = layoutType && ui.types.has(layoutType) ? layoutType : null;
+    ui.layoutType = layoutType && this.allTypes.has(layoutType) ? layoutType : null;
     ui.focus = explore && known(explore) ? { id: explore, hops: clamp(Number(params.get("hops")) || 1, 1, MAX_HOPS) } : null;
     const company = params.get("company"), link = Number(params.get("link"));
     ui.selection = known(company) ? { kind: "node", id: company! }
@@ -710,6 +818,11 @@ export class Viewer {
   togglePlay() {
     const { ui } = this;
     if (ui.playing) { this.stopPlay(ui.replay !== null); return; }
+    this.changeView(() => { this.startPlayback(); return true; });
+  }
+
+  private startPlayback() {
+    const { ui } = this;
     if (ui.replay || (ui.from !== null && ui.index - 1 > ui.from)) {
       // A range of years replays its filings as they came: its first year alone, then each next year added, until it
       // stops on the whole range it started from. A paused replay carries on from where it stopped.
@@ -726,7 +839,6 @@ export class Viewer {
         this.emit();
         if (ui.playhead >= end) this.stopPlay();
       }, 1500);
-      this.emit();
       return;
     }
     // A point steps through the cutoffs and a single year slides forward, each from the start again once at the end.
@@ -737,7 +849,6 @@ export class Viewer {
       this.step(1);
       if (ui.index >= this.lastIndex()) this.stopPlay();
     }, 1500);
-    this.emit();
   }
 }
 

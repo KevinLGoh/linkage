@@ -604,7 +604,7 @@ export class GraphEngine {
 
   fit(animate: boolean, selection: SceneNode[] = []) {
     const nodes = selection.length ? selection : this.scene.nodes, { view } = this;
-    if (!nodes.length || !view.width) return;
+    if (!nodes.length || !view.width) return false;
     const xs = nodes.map((n) => n.x), ys = nodes.map((n) => n.y);
     const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     // Leave room for the controls that float over the canvas.
@@ -614,11 +614,16 @@ export class GraphEngine {
     const padding = selection.length ? 36 : 120;
     const scale = Math.max(0.12, Math.min(selection.length ? 2.4 : 1.6, horizontal / (maxX - minX + padding), vertical / (maxY - minY + padding)));
     const target = { x: view.width / 2 - (minX + maxX) / 2 * scale, y: top + (view.height - top - bottom) / 2 - (minY + maxY) / 2 * scale, scale };
+    const changed = target.x !== view.x || target.y !== view.y || target.scale !== view.scale;
     this.moveCamera(target, animate);
+    return changed;
   }
 
   /** Fits on the next frame, once the scene just set has been laid out at least once. */
-  fitSoon() { requestAnimationFrame(() => { if (this.alive) this.fit(true); }); }
+  fitSoon() {
+    const move = this.cameraMove;
+    requestAnimationFrame(() => { if (this.alive && move === this.cameraMove) this.fit(true); });
+  }
 
   setInsets(top: number, bottom: number, refit = true) {
     this.insets = { top, bottom };
@@ -653,7 +658,10 @@ export class GraphEngine {
   setCamera(camera: Camera, animate = true) { this.moveCamera(camera, animate); }
 
   /** Reveals an item on the next frame, once the scene just set has been laid out at least once. */
-  revealSoon(item: Item) { requestAnimationFrame(() => { if (this.alive) this.reveal(item); }); }
+  revealSoon(item: Item) {
+    const move = this.cameraMove;
+    requestAnimationFrame(() => { if (this.alive && move === this.cameraMove) this.reveal(item); });
+  }
 
   centreOn(node: SceneNode) {
     const { view } = this, area = this.area();
@@ -687,9 +695,11 @@ export class GraphEngine {
     const { view } = this;
     const wx = (sx - view.x) / view.scale, wy = (sy - view.y) / view.scale;
     const scale = clamp(view.scale * factor, 0.12, 4);
+    const changed = scale !== view.scale;
     const target = { x: sx - wx * scale, y: sy - wy * scale, scale };
     if (animate) this.moveCamera(target, true);
     else { this.cameraMove += 1; Object.assign(view, target); this.invalidate(); }
+    return changed;
   }
 
   // ---- pointer -------------------------------------------------------------------------------------------------------
