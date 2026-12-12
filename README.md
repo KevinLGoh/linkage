@@ -105,6 +105,10 @@ Replace `MODEL` with the model's provider and name, and set that provider's key.
 | OpenAI | `openai:gpt-5.6-sol` | `OPENAI_API_KEY` |
 | Anthropic | `anthropic:claude-sonnet-5-5` | `ANTHROPIC_API_KEY`, or sign in with `ant auth login` |
 
+The `models` stage calls a paid API unless you use a local model. A first full
+run sends tens of millions of input tokens, so check your provider's prices
+first. Answers are cached, so reruns only pay for new or changed passages.
+
 The graph is written to `linkgraph/annotation/graph/semis_all.sqlite`. You can
 rerun a stage to reuse downloaded data and cached model responses. See the
 [runbook notes](linkgraph/README.md#runbook) to preview the full run, build a
@@ -112,7 +116,7 @@ graph for another industry or troubleshoot the SEC survey.
 
 ## Open the interactive viewer
 
-Install Node.js, then build the viewer and generate a standalone HTML file.
+Install Node.js 24, then build the viewer and generate a standalone HTML file.
 
 ```bash
 npm --prefix frontend install
