@@ -7,7 +7,7 @@
   </picture>
 </p>
 
-[![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Python 3.11, 3.12 and 3.13](https://img.shields.io/badge/Python-3.11%20%7C%203.12%20%7C%203.13-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Data from SEC EDGAR](https://img.shields.io/badge/data-SEC%20EDGAR-1F4E79)](https://www.sec.gov/search-filings)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
 
@@ -73,7 +73,7 @@ be traced to a quote and dated to the moment they became public.
 
 ## Install
 
-Use Python 3.12 and run these commands from the repository root.
+Use Python 3.11, 3.12 or 3.13 and run these commands from the repository root.
 
 ```bash
 python3.12 -m venv .venv
