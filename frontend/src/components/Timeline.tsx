@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from "react";
+import { flushSync } from "react-dom";
 import { clamp, day } from "../data";
+import { timelineLabelIndices } from "../timeline";
+import type { Snapshot } from "../types";
 import { useViewer, type Viewer } from "../viewer";
 import { Button } from "./ui/button";
 
@@ -10,6 +13,38 @@ const savedTimelineState = () => {
   } catch { /* File URLs may deny storage. */ }
   return false;
 };
+
+function TimelineTicks({ snapshots, last }: { snapshots: Snapshot[]; last: number }) {
+  const ruler = useRef<HTMLDivElement>(null), measure = useRef<HTMLSpanElement>(null);
+  const [size, setSize] = useState({ width: 0, labelWidth: 0 });
+  useLayoutEffect(() => {
+    const axis = ruler.current!, probe = measure.current!;
+    const readSize = () => ({ width: axis.getBoundingClientRect().width, labelWidth: probe.getBoundingClientRect().width });
+    let previous = readSize();
+    setSize(previous);
+    const observer = new ResizeObserver(() => {
+      const next = readSize();
+      if (next.width === previous.width && next.labelWidth === previous.labelWidth) return;
+      previous = next;
+      // ResizeObserver runs before paint, so a narrower ruler never shows the previous set of labels.
+      flushSync(() => setSize(next));
+    });
+    observer.observe(axis);
+    observer.observe(probe);
+    return () => observer.disconnect();
+  }, []);
+
+  const years = snapshots.slice(0, last + 1).map((snap) => snap.cutoff.slice(0, 4));
+  const first = Number(years[0]);
+  const consecutive = years.every((year, i) => Number(year) === first + i);
+  const labels = new Set(timelineLabelIndices(last, size.width, size.labelWidth, consecutive ? first : 0));
+  return <div className="ticks" id="ticks" ref={ruler} aria-hidden="true">
+    <span className="tick-measure" ref={measure}>0000</span>
+    {years.map((year, i) => <span className="tick" key={i} style={{ left: `${i / Math.max(1, last) * 100}%` }}>
+      {labels.has(i) && <span className="tick-label">{year}</span>}
+    </span>)}
+  </div>;
+}
 
 /**
  * The play button, the year boxes and the slider. The year boxes are uncontrolled: they show the selected years unless
@@ -120,7 +155,6 @@ export function Timeline({ viewer, collapseOnOpen = false }: { viewer: Viewer; c
   const last = Math.max(1, max);
   const start = ranged ? ui.from! / last : 0, end = (ranged ? ui.index - 1 : ui.index) / last;
   const playhead = ranged && ui.playhead !== null ? (ui.playhead - 1) / last : null;
-  const every = Math.ceil((max + 1) / 9);
   // One cutoff opens no year, and cutoffs off 1 January have no year to type; the handles still work.
   const typeable = ranged && viewer.yearly;
   const groupTitle = !ranged ? "There is only one cutoff, so there are no years to choose."
@@ -130,12 +164,12 @@ export function Timeline({ viewer, collapseOnOpen = false }: { viewer: Viewer; c
   const step = (by: number) => { viewer.stopPlay(); viewer.step(by); };
   return (
     <div className={collapsed ? "timeline collapsed" : "timeline"}>
-      <div className="timeline-summary" data-period-format={typeable ? "year" : "date"} hidden={!collapsed}>
-        <span>{ranged ? "Filed in" : "Knowable at"}</span><b>{period}</b>
-      </div>
-      <Button variant="outline" size="icon" id="play" className={ui.playing ? "play playing" : "play"} aria-label={play} title={play}
-        onClick={() => viewer.togglePlay()}><span></span></Button>
-      <div className="timeline-track">
+      <div className="timeline-layout">
+        <div className="timeline-summary" data-period-format={typeable ? "year" : "date"} hidden={!collapsed}>
+          <span>{ranged ? "Filed in" : "Knowable at"}</span><b>{period}</b>
+        </div>
+        <Button variant="outline" size="icon" id="play" className={ui.playing ? "play playing" : "play"} aria-label={play} title={play}
+          onClick={() => viewer.togglePlay()}><span></span></Button>
         <div className="timeline-head">
           <label className="eyebrow" id="cutoff-eyebrow" htmlFor={hasStart ? "years-from" : "years-to"}>{ranged ? "Filed in" : "Knowable at"}</label>
           <span className={typeable ? "years" : ranged ? "years years-dates" : "years years-cutoff"}
@@ -167,18 +201,13 @@ export function Timeline({ viewer, collapseOnOpen = false }: { viewer: Viewer; c
           <input id="cutoff" type="range" min={0} max={max} step={1} value={ranged ? ui.index - 1 : ui.index}
             aria-label={ui.single ? "Filing year" : "Last filing year"} onChange={(event) => onEnd(Number(event.currentTarget.value))} />
         </div>
-        <div className="ticks" id="ticks" aria-hidden="true">
-          {data.snapshots.slice(0, max + 1).map((snap, i) => (i % every && i !== max) ? null
-            : <span key={i} style={{ left: `${(i / Math.max(1, max)) * 100}%` }}>{snap.cutoff.slice(0, 4)}</span>)}
-        </div>
+        <TimelineTicks snapshots={data.snapshots} last={max} />
         <div className="mode" role="group" aria-label="Choose by">
           <Button variant="ghost" size="sm" id="mode-single" aria-pressed={ui.single} disabled={!ranged}
             onClick={() => viewer.setSingle(true)}>Single year</Button>
           <Button variant="ghost" size="sm" id="mode-range" aria-pressed={!ui.single} disabled={!ranged}
             onClick={() => viewer.setSingle(false)}>Year range</Button>
         </div>
-      </div>
-      <div className="timeline-controls">
         <div className="timeline-steps" role="group" aria-label="Move the selected period">
           <Button variant="ghost" size="icon" aria-label="Previous period" title="Previous period (, or ←)"
             disabled={!viewer.canStep(-1)} onClick={() => step(-1)}>
