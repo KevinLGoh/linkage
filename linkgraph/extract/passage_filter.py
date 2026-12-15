@@ -234,9 +234,23 @@ def draw(anchors: Iterable[str], count: int, seed: int, exclude: Iterable[str] =
     return random.Random(seed).sample(pool, min(count, len(pool)))
 
 
+def fit(root: Path, db: Path, manifest: str, anchors: Iterable[str], coverage: float = COVERAGE) -> tuple[PassageFilter, list[Read]]:
+    """The filter fitted on the anchors' 10-Ks, read in full, with those reads."""
+    from ..annotation.resolve_semis import NAMES
+    with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as connection:
+        names = KnownNames(sec_names(NAMES / "company_tickers.json"), graph_names(connection))
+    reads = sample_reads(root, anchors, manifest)
+    similarity = Similarity.fit([r.text for r in reads], [any(unnamed_with_figure(l) for l in r.links) for r in reads])
+    return PassageFilter(names, similarity, choose_cutoff(reads, names, similarity, coverage)), reads
+
+
+def fit_anchors(root: Path, manifest: str, companies: int = 8, seed: int = 20261215) -> list[str]:
+    from ..annotation.fetch_semis import _load_manifest
+    return draw({e["anchor"] for e in _load_manifest(root, manifest)["slots"].values() if e.get("status") == "ok"}, companies, seed)
+
+
 def main(argv: list[str] | None = None) -> int:
     from ..annotation.fetch_semis import ALL_MANIFEST_NAME, _load_manifest
-    from ..annotation.resolve_semis import NAMES
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--db", type=Path, required=True, help="the built graph whose names are known, opened read-only")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent / "annotation")
@@ -248,15 +262,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, help="write the report as JSON here")
     args = parser.parse_args(argv)
     anchors = {e["anchor"] for e in _load_manifest(args.root, args.manifest)["slots"].values() if e.get("status") == "ok"}
-    fit_anchors = draw(anchors, args.companies, args.fit_seed)
-    test_anchors = draw(anchors, args.companies, args.test_seed, exclude=fit_anchors)
-    db = sqlite3.connect(f"file:{args.db}?mode=ro", uri=True)
-    names = KnownNames(sec_names(NAMES / "company_tickers.json"), graph_names(db))
-    fit_reads = sample_reads(args.root, fit_anchors, args.manifest)
-    similarity = Similarity.fit([r.text for r in fit_reads], [any(unnamed_with_figure(l) for l in r.links) for r in fit_reads])
-    cutoff = choose_cutoff(fit_reads, names, similarity, args.coverage)
-    keep = PassageFilter(names, similarity, cutoff)
-    report = {"fit": {"companies": fit_anchors, "cutoff": round(cutoff, 6), "coverage": args.coverage, **measure(fit_reads, keep)},
+    fitted_on = fit_anchors(args.root, args.manifest, args.companies, args.fit_seed)
+    test_anchors = draw(anchors, args.companies, args.test_seed, exclude=fitted_on)
+    keep, fit_reads = fit(args.root, args.db, args.manifest, fitted_on, args.coverage)
+    report = {"fit": {"companies": fitted_on, "cutoff": round(keep.cutoff, 6), "coverage": args.coverage, **measure(fit_reads, keep)},
               "test": {"companies": test_anchors, **measure(sample_reads(args.root, test_anchors, args.manifest), keep)}}
     text = json.dumps(report, indent=1)
     if args.out:
