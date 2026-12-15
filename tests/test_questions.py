@@ -97,7 +97,7 @@ class EvidenceTest(Case):
         self.assertEqual(out["route"], questions.NARRATIVE)
         prose = next(r for r in out["evidence"] if r["kind"] == "paragraph")
         self.assertEqual(prose["quote"], GROSS_MARGIN_SENTENCE)
-        self.assertEqual(prose["matched_terms"], ["gross", "margin", "gross margin"])
+        self.assertEqual(prose["matched_terms"], ["gross", "margin"])  # in so small a filing "gross" is common, so no phrase
         self.assertEqual(prose["section"], "item_7")
 
     def test_the_place_of_a_prose_passage_in_the_text_stream_holds_the_quoted_words(self):
@@ -250,9 +250,12 @@ class QuoteTest(unittest.TestCase):
         quote = quotes.from_text("First one. Second one.", {})
         self.assertEqual((quote.text, quote.matched_terms), ("First one.", ()))
 
-    def test_function_words_do_not_choose_quotes(self):
-        self.assertEqual(quotes.content_terms(("Why", "did", "gross", "margin", "change?")), ("gross", "margin", "change?"))
-        self.assertEqual(quotes.content_terms(("What", "is", "it")), ("What", "is", "it"))
+    def test_rare_words_choose_quotes_over_common_ones(self):
+        text = "Why did the board meet? It met twice. Gross margin fell."
+        spans = self.spans(text, ["Why", "did", "the", "margin"])
+        self.assertEqual(quotes.from_text(text, spans).text, "Why did the board meet?")
+        weights = {"Why": 0.1, "did": 0.1, "the": 0.05, "margin": 2.0}
+        self.assertEqual(quotes.from_text(text, spans, weights).text, "Gross margin fell.")
 
     def test_a_table_line_with_a_figure_beats_a_label(self):
         lines = ["Gross margin percentage:", "", "Gross margin $ 5,146 $ 4,238"]
