@@ -215,7 +215,7 @@ when an image is missing or unverified.
 | `validate.py` | Deterministic checks against the source index and form structure |
 | `recover.py` | Suggested locations for unresolved sections using a caller-provided sentence encoder |
 | `search/` | BM25 over filing passages, with adjoining question words also matched as phrases, and optional semantic search |
-| `extract/` | Rule-based, model-based, and hybrid relationship extraction |
+| `extract/` | Rule-based, model-based, and hybrid relationship extraction, and the filter that chooses which passages a model reads |
 | `checks/` | Source, entity, temporal, and graph checks |
 | `questions/` | Evidence retrieval for questions about a filing |
 | `llm/` | Hosted and local model interfaces with prompt-based caching |
