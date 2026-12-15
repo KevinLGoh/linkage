@@ -72,6 +72,20 @@ evidence(
 )
 ```
 
+To ask one question of a company's latest filing and of every linked company that files, as known at a date, run
+`questions.neighbours`. It follows the graph's current links at the cutoff, reads each company's latest 10-K that was
+public by then, and prints the best quoted passages from each. A filing that cannot be read is reported and does not stop
+the rest. Set `SEC_USER_AGENT` first, and pass `--out` to keep the full report as JSON.
+
+```bash
+python -m linkgraph.questions.neighbours \
+  --db linkgraph/annotation/graph/semis_all_2026.sqlite \
+  --company nvidia \
+  --question "inventory and lead times" \
+  --cutoff 2026-06-01 \
+  --out nvidia-inventory.json
+```
+
 ## Runbook
 
 To preview all three stages, print the commands with `--dry-run`.
