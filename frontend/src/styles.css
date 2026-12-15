@@ -915,3 +915,6 @@ button.filing-date-card:hover { background: color-mix(in oklch, var(--accent) 62
   :root { --border: oklch(1 0 0 / 26%); --muted-foreground: #ced7e5; --dim: #b7c3d5; }
   .graph-stage::before { opacity: .2; }
 }
+.naming-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 10px; align-items: start; }
+.naming-group .link-list button { gap: 6px; }
+.naming-group .text-toggle { font-size: 11px; color: var(--dim); }

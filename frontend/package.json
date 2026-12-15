@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
     "build": "tsc --noEmit && vite build",
     "page": "cd .. && .venv/bin/python -m linkgraph.store.view --build-frontend"
   },

@@ -43,7 +43,7 @@ jobs:
       # The build runs tsc first, and the viewer page tests skip without a built page.
       - name: Build the viewer
         working-directory: frontend
-        run: npm ci && npm run build
+        run: npm ci && npm run build && npm test
 
       - name: Unit tests
         run: python -m unittest discover -s tests -t .

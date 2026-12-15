@@ -2,6 +2,7 @@ import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type K
 import type { CompanyLibrary } from "../company-library";
 import { clamp, colourOf, companyInitials, companyLogo, day, DIRECTED, filedCompanyDetails, swatchColour, TYPE_LABEL } from "../data";
 import type { Community, FilingDocument, PayloadEdge, RangedEdge, SceneNode, Snapshot, Unnamed } from "../types";
+import { namingView, type Naming, type NamingView } from "../naming";
 import { useViewer, type Viewer } from "../viewer";
 import { CompanyActions } from "./CompanyLibrary";
 import { Timeline } from "./Timeline";
@@ -153,6 +154,51 @@ function UnnamedSection({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
   );
 }
 
+const SHOWN_NAMINGS = 6;
+const article = (word: string) => (/^[aeiou]/.test(word) ? "an " : "a ") + word;
+const series = (words: string[]) => words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+
+function NamingList({ viewer, title, rows, describe, oneSidedTitle }: {
+  viewer: Viewer; title: string; rows: Naming[]; describe(row: Naming): string; oneSidedTitle(name: string): string;
+}) {
+  const [all, setAll] = useState(false);
+  if (!rows.length) return null;
+  const shown = all ? rows : rows.slice(0, SHOWN_NAMINGS);
+  return <section className="connection-group naming-group">
+    <h3>{title}<small>{rows.length}</small></h3>
+    <ul className="link-list">{shown.map((row) => {
+      const name = nodeName(viewer, row.other);
+      return <li key={row.other}><button type="button" title={`Select ${name}`} onClick={() => viewer.selectCompany(row.other)}>
+        <span className="name">{name}</span>
+        {row.oneSided && <span className="form-tag" title={oneSidedTitle(name)}>One-sided</span>}
+        <span className="count">{`${describe(row)} · ${plural(row.statements, "statement")}`}</span></button></li>;
+    })}</ul>
+    {rows.length > SHOWN_NAMINGS && <button type="button" className="text-toggle" aria-expanded={all} onClick={() => setAll(!all)}>
+      {all ? "Show fewer" : `Show all ${rows.length}`}</button>}
+  </section>;
+}
+
+/** Who the company's own filings name, and whose filings name it: direct and indirect information side by side. */
+function NamingSection({ viewer, node, view }: { viewer: Viewer; node: SceneNode; view: NamingView }) {
+  const withFilings = view.names.filter((row) => viewer.scene.byId.get(row.other)?.kind === "issuer").length;
+  return <>
+    <h2>Names and named by</h2>
+    <p>{node.kind === "issuer"
+      ? `Companies ${node.label}’s own filings name, and companies whose filings name ${node.label}. Ownership is left out.`
+      : `${node.label} has no filings in the graph, so every link here comes from other companies’ filings.`}</p>
+    {view.names.length > 0 && <p className="provenance">
+      {`${withFilings} of ${view.names.length} named companies have filings of their own here, so only they can name ${node.label} back.`}</p>}
+    <div className="naming-columns">
+      <NamingList viewer={viewer} title="Names" rows={view.names} describe={(row) => row.roles.join(", ")}
+        oneSidedTitle={(name) => `${name} has filings here but does not name ${node.label} back in the links shown.`} />
+      <NamingList viewer={viewer} title="Named by" rows={view.namedBy}
+        describe={(row) => `Calls it ${article(series(row.roles))}`}
+        oneSidedTitle={(name) => `${node.label} does not name ${name} back in the links shown.`} />
+    </div>
+    {!view.names.length && !view.namedBy.length && <p>No filing in the links shown says who named whom.</p>}
+  </>;
+}
+
 type Group = [string, (e: RangedEdge) => boolean, (e: RangedEdge) => string];
 
 function NodePanel({ viewer, node, tab, onTab, library }: {
@@ -167,6 +213,8 @@ function NodePanel({ viewer, node, tab, onTab, library }: {
     ["Partners", (e) => e.type === "partners_with", (e) => (e.source === node.id ? e.target : e.source)],
   ];
   const mine = viewer.scene.adjacency.get(node.id) || [];
+  const naming = namingView(node.id, mine, viewer.data.claims, (id) => viewer.scene.byId.get(id)?.kind === "issuer",
+    (id) => nodeName(viewer, id));
   const connections = groups.flatMap(([title, test, other]) => {
     const list = mine.filter(test)
       .sort((x, y) => y.evidence_count - x.evidence_count || nodeName(viewer, other(x)).localeCompare(nodeName(viewer, other(y))));
@@ -200,6 +248,8 @@ function NodePanel({ viewer, node, tab, onTab, library }: {
         {exchanges.length > 0 && <><dt>{filedListings ? "Exchange" : "Exchange (SEC reference)"}</dt>
           <dd>{exchanges.join(", ")}</dd></>}
         {reference?.industry && <><dt>Industry (SEC reference)</dt><dd>{reference.industry}</dd></>}
+        {(naming.names.length > 0 || naming.namedBy.length > 0) && <><dt>Names / named by</dt>
+          <dd>{`${naming.names.length} / ${naming.namedBy.length} companies`}</dd></>}
         {latestFiling && <><dt>Latest linked filing</dt><dd>{latestFiling.form || "SEC filing"} · {day(latestFiling.published_at)}</dd></>}
       </dl>
       <div className="dock-actions">
@@ -218,6 +268,8 @@ function NodePanel({ viewer, node, tab, onTab, library }: {
       </div>
     </section>;
   const links = <section className="note-body">
+    {tab === "Connections" && <NamingSection viewer={viewer} node={node} view={naming} />}
+    {tab === "Connections" && connections.length > 0 && <h2>By relationship</h2>}
     {tab === "Summary" && <h2>Key relationships</h2>}
     {connections.length ? connections.map(({ title, list, other }) => <section className="connection-group" key={title}>
       <h3>{title}<small>{list.length}</small></h3>
