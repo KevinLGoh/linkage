@@ -918,3 +918,4 @@ button.filing-date-card:hover { background: color-mix(in oklch, var(--accent) 62
 .naming-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 10px; align-items: start; }
 .naming-group .link-list button { gap: 6px; }
 .naming-group .text-toggle { font-size: 11px; color: var(--dim); }
+.focus-naming small { display: inline-flex; align-items: center; gap: 6px; text-align: right; }

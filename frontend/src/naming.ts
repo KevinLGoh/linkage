@@ -12,6 +12,14 @@ export interface Naming {
 
 export interface NamingView { names: Naming[]; namedBy: Naming[] }
 
+const article = (word: string) => (/^[aeiou]/.test(word) ? "an " : "a ") + word;
+const series = (words: string[]) => words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+
+/** What the company's own filings call the other party, such as "customer, supplier". */
+export const namesLabel = (row: Pick<Naming, "roles">) => row.roles.join(", ");
+/** What the other party's filings call the company, such as "Calls it a competitor and partner". */
+export const namedByLabel = (row: Pick<Naming, "roles">) => `Calls it ${article(series(row.roles))}`;
+
 /**
  * The company whose filing stated a claim. The edge type fixes which end issued it (SCHEMA.md, Edge types and direction):
  * a named customer comes from the supplier's filing, a named supplier from the customer's, and every other role from the

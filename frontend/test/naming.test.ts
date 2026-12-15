@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { namingView, reporterOf } from "../src/naming.ts";
+import { namedByLabel, namesLabel, namingView, reporterOf } from "../src/naming.ts";
 import type { RangedEdge } from "../src/types.ts";
 
 const edge = (id: number, type: string, source: string, target: string, range: number[]): RangedEdge => ({
@@ -41,4 +41,11 @@ test("ownership and claims outside the range are left out", () => {
   const view = namingView("parent", [edge(1, "owns", "parent", "child", [40]), edge(2, "partners_with", "parent", "ally", [])],
     { 40: { role: "subsidiary" } }, () => true, label);
   assert.deepEqual(view, { names: [], namedBy: [] });
+});
+
+test("roles read as a short phrase on each side", () => {
+  assert.equal(namesLabel({ roles: ["customer", "supplier"] }), "customer, supplier");
+  assert.equal(namedByLabel({ roles: ["customer"] }), "Calls it a customer");
+  assert.equal(namedByLabel({ roles: ["competitor", "customer", "partner"] }), "Calls it a competitor, customer and partner");
+  assert.equal(namedByLabel({ roles: ["owner"] }), "Calls it an owner");
 });

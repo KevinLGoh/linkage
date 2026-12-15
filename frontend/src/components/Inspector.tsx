@@ -2,7 +2,7 @@ import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type K
 import type { CompanyLibrary } from "../company-library";
 import { clamp, colourOf, companyInitials, companyLogo, day, DIRECTED, filedCompanyDetails, swatchColour, TYPE_LABEL } from "../data";
 import type { Community, FilingDocument, PayloadEdge, RangedEdge, SceneNode, Snapshot, Unnamed } from "../types";
-import { namingView, type Naming, type NamingView } from "../naming";
+import { namedByLabel, namesLabel, namingView, type Naming, type NamingView } from "../naming";
 import { useViewer, type Viewer } from "../viewer";
 import { CompanyActions } from "./CompanyLibrary";
 import { Timeline } from "./Timeline";
@@ -155,8 +155,6 @@ function UnnamedSection({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
 }
 
 const SHOWN_NAMINGS = 6;
-const article = (word: string) => (/^[aeiou]/.test(word) ? "an " : "a ") + word;
-const series = (words: string[]) => words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 
 function NamingList({ viewer, title, rows, describe, oneSidedTitle }: {
   viewer: Viewer; title: string; rows: Naming[]; describe(row: Naming): string; oneSidedTitle(name: string): string;
@@ -189,10 +187,10 @@ function NamingSection({ viewer, node, view }: { viewer: Viewer; node: SceneNode
     {view.names.length > 0 && <p className="provenance">
       {`${withFilings} of ${view.names.length} named companies have filings of their own here, so only they can name ${node.label} back.`}</p>}
     <div className="naming-columns">
-      <NamingList viewer={viewer} title="Names" rows={view.names} describe={(row) => row.roles.join(", ")}
+      <NamingList viewer={viewer} title="Names" rows={view.names} describe={namesLabel}
         oneSidedTitle={(name) => `${name} has filings here but does not name ${node.label} back in the links shown.`} />
       <NamingList viewer={viewer} title="Named by" rows={view.namedBy}
-        describe={(row) => `Calls it ${article(series(row.roles))}`}
+        describe={namedByLabel}
         oneSidedTitle={(name) => `${node.label} does not name ${name} back in the links shown.`} />
     </div>
     {!view.names.length && !view.namedBy.length && <p>No filing in the links shown says who named whom.</p>}
