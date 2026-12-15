@@ -83,7 +83,8 @@ def evidence(*, accession: str, question: str, ticker: str | None = None, cik: s
     indexed = [dataclasses.replace(p, text="\n".join(tables[p.narrative_id])) if p.narrative_id in tables else p
                for p in loaded.result.blocks]
     found = search(indexed, question, limit=limit)
-    chosen = quotes.content_terms(terms)
+    # A phrase pair counts as a term of its own, so a sentence that says "lead times" is quoted before one with the words apart.
+    chosen = (*quotes.content_terms(terms), *found.phrases)
     candidates = []
     for hit in found.hits:
         passage = loaded.by_id[hit.passage.narrative_id]
@@ -110,7 +111,7 @@ def evidence(*, accession: str, question: str, ticker: str | None = None, cik: s
     if not found.hits:
         notes.append("no passage or table of this filing contains any of the question's words, so there is no evidence to return")
     return {**header, "notes": notes, "question": question, "route": route, "route_basis": basis,
-            "search": {"method": METHOD, "terms": list(found.terms), "quote_terms": list(chosen), "indexed": INDEXED,
+            "search": {"method": METHOD, "terms": list(found.terms), "phrases": list(found.phrases), "quote_terms": list(chosen), "indexed": INDEXED,
                        "total_matches": found.total_matches, "limit": limit},
             "evidence": records, "dropped": dropped, "calculation": None,
             "calculation_note": STRUCTURED_CALCULATION_NOTE if route == routing.STRUCTURED else NARRATIVE_CALCULATION_NOTE,

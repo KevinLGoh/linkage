@@ -97,7 +97,7 @@ class EvidenceTest(Case):
         self.assertEqual(out["route"], questions.NARRATIVE)
         prose = next(r for r in out["evidence"] if r["kind"] == "paragraph")
         self.assertEqual(prose["quote"], GROSS_MARGIN_SENTENCE)
-        self.assertEqual(prose["matched_terms"], ["gross", "margin"])
+        self.assertEqual(prose["matched_terms"], ["gross", "margin", "gross margin"])
         self.assertEqual(prose["section"], "item_7")
 
     def test_the_place_of_a_prose_passage_in_the_text_stream_holds_the_quoted_words(self):
@@ -150,7 +150,7 @@ class EvidenceTest(Case):
         self.assertEqual([s["name"] for s in out["sources"]], [PRIMARY_NAME])
         self.assertEqual(out["content_notice"], filing.CONTENT_NOTICE)
         self.assertIn("not that it is true", out["evidence_notice"])
-        self.assertEqual((out["search"]["method"], out["search"]["terms"]), ("bm25_v1", ["Who", "supplies", "lens", "glass?"]))
+        self.assertEqual((out["search"]["method"], out["search"]["terms"]), ("bm25_v2", ["Who", "supplies", "lens", "glass?"]))
         self.assertEqual(out["evidence"][0]["section"], "item_1a")
 
     def test_nothing_is_fetched_beyond_the_filing_load(self):

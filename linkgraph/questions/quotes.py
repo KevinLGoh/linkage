@@ -12,18 +12,11 @@ from dataclasses import dataclass
 from typing import Sequence
 
 from ..search import DEFAULT_SETTINGS
-from ..search.bm25 import match_expression
+from ..search.bm25 import is_function_word, match_expression
 
 MAX_SENTENCES = 2
 MAX_QUOTE_CHARACTERS = 400
 
-# Words a question needs but a quote should not be chosen for. They still reach the search, which weighs them itself.
-FUNCTION_WORDS = frozenset("""
-a an the and or but of in on at to for by with from as into over under about during than then so if not no
-is are was were be been being do does did has have had will would shall should can could may might
-what why how when where which who whom whose that this these those it its their there they them we our us you your i me my
-much many any some
-""".split())
 
 _BEGIN, _END = "", ""
 _SENTENCE_BREAK = re.compile(r"(?<=[.!?])[\"'”’)\]]*\s+")
@@ -37,7 +30,7 @@ class Quote:
 
 def content_terms(terms: Sequence[str]) -> tuple[str, ...]:
     """The query's terms less function words, or all of them when nothing else is left."""
-    kept = tuple(t for t in terms if t.casefold().strip("?!.,;:'\"()") not in FUNCTION_WORDS)
+    kept = tuple(t for t in terms if not is_function_word(t))
     return kept or tuple(terms)
 
 
