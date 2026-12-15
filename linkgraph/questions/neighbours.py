@@ -3,13 +3,18 @@ a cutoff, so what the company says sits beside what its customers, suppliers, ri
 
     python -m linkgraph.questions.neighbours --db GRAPH --company nvidia --question "inventory and lead times"
         [--cutoff YYYY-MM-DD] [--statuses active stale] [--types supplies_to competes_with partners_with] [--limit 3]
-        [--jobs 4] [--out FILE.json] [--semantic [MODEL] | --no-semantic]
+        [--jobs 4] [--include-former] [--submissions DIR] [--out FILE.json] [--semantic [MODEL] | --no-semantic]
 
 The links are the graph's at the cutoff, with the stored semantic check applied as in the viewer, and a filing counts only
 if it was available by the cutoff, so nothing is read that was not yet public. Each filing is read by `evidence`, which
 fetches it from SEC EDGAR through the HTTP cache and returns only quotes that pass the source check. A filing that cannot
 be read is reported with its error and does not stop the others. Ownership links are left out: a subsidiary files nothing
-of its own here."""
+of its own here.
+
+A linked company that had stopped filing by the cutoff is named but not asked, since its last 10-K says nothing about the
+cutoff's present. It counts as stopped when its saved SEC submission history shows a Form 15 after that 10-K and by the
+cutoff; with no history saved, when its latest 10-K is older than the graph's stale window. `--include-former` asks them
+too."""
 
 from __future__ import annotations
 
@@ -23,6 +28,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from ..annotation.relations_sheet import business
+from ..annotation.successions import SUBMISSIONS, is_deregistration
 from ..store import Store
 from ..store.export import Edge, add_semantic_options, chosen_semantic, edges, parse_cutoff
 from ..store.temporal import STALE_AFTER
@@ -47,6 +53,13 @@ class FilingRef:
     url: str | None = None
 
 
+@dataclass(frozen=True)
+class Former:
+    """Why a linked company counts as no longer filing at the cutoff, and since when, where that is known."""
+    since: str | None
+    basis: str
+
+
 @dataclass
 class Answer:
     """What one filing says, or why it could not be read."""
@@ -57,6 +70,7 @@ class Answer:
     evidence: list[dict[str, Any]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     error: str | None = None
+    former: Former | None = None
 
 
 def node_of(company: str) -> str:
@@ -106,12 +120,42 @@ def manifest_slots(paths: Iterable[Path]) -> dict[str, dict[str, Any]]:
     return out
 
 
+def deregistrations(histories: Iterable[Mapping[str, Any]]) -> dict[str, list[tuple[str, str]]]:
+    """Each saved registrant's Form 15 filings, as (date, form) by ten-digit CIK, oldest first. A registrant with a saved
+    history but none of these is a key with an empty list, so "never deregistered" differs from "not known"."""
+    out: dict[str, list[tuple[str, str]]] = {}
+    for history in histories:
+        recent = (history.get("filings") or {}).get("recent") or {}
+        out[str(history["cik"]).zfill(10)] = sorted((on, form) for form, on in zip(recent.get("form", []), recent.get("filingDate", []))
+                                                   if is_deregistration(form))
+    return out
+
+
+def read_histories(folder: Path) -> list[dict[str, Any]]:
+    return [json.loads(path.read_text(encoding="utf-8")) for path in sorted(folder.glob("CIK*.json"))] if folder.is_dir() else []
+
+
+def former_status(filing: FilingRef, deregistered: Mapping[str, list[tuple[str, str]]], cutoff: datetime) -> Former | None:
+    """Whether the filer had stopped filing by the cutoff: a Form 15 after this 10-K and by the cutoff, or, where no history
+    is saved, a 10-K older than the stale window."""
+    last, until = filing.available_at[:10], cutoff.date().isoformat()
+    if filing.cik in deregistered:
+        stopped = [(on, form) for on, form in deregistered[filing.cik] if last <= on <= until]
+        return Former(stopped[0][0], f"Form {stopped[0][1]} filed {stopped[0][0]}") if stopped else None
+    if cutoff - parse_cutoff(filing.available_at) > STALE_AFTER:
+        return Former(None, f"no 10-K in the {STALE_AFTER.days} days before the cutoff, and no SEC history is saved to say why")
+    return None
+
+
 Ask = Callable[..., dict[str, Any]]
 
 
-def _answer(ask: Ask, question: str, limit: int, node: str, side: str, relations: list[str], filing: FilingRef | None) -> Answer:
+def _answer(ask: Ask, question: str, limit: int, node: str, side: str, relations: list[str], filing: FilingRef | None,
+            former: Former | None = None, skip: bool = False) -> Answer:
     if filing is None:
         return Answer(node, side, relations, None, error="no filing of this company was available by the cutoff")
+    if skip:
+        return Answer(node, side, relations, filing, former=former)
     try:
         # A filing often repeats a sentence in several sections, so ask for a few more and keep each quote once.
         found = ask(accession=filing.accession, cik=filing.cik, question=question, limit=min(MAX_LIMIT, limit + REPEAT_SPARE))
@@ -128,19 +172,22 @@ def _answer(ask: Ask, question: str, limit: int, node: str, side: str, relations
     notes = list(found.get("notes", []))
     if repeats:
         notes.append(f"{repeats} passage{'s' if repeats != 1 else ''} left out because {'they repeat' if repeats != 1 else 'it repeats'} a quote already given")
-    return Answer(node, side, relations, filing, kept, notes)
+    return Answer(node, side, relations, filing, kept, notes, former=former)
 
 
 def ask_around(company: str, related: Mapping[str, list[str]], filings: Mapping[str, FilingRef], question: str, *,
-               limit: int = 3, jobs: int = DEFAULT_JOBS, ask: Ask | None = None) -> tuple[list[Answer], list[str]]:
+               limit: int = 3, jobs: int = DEFAULT_JOBS, ask: Ask | None = None,
+               former: Mapping[str, Former] | None = None, include_former: bool = False) -> tuple[list[Answer], list[str]]:
     """The company's own answer first, then one per linked company with a filing, in name order; and the linked companies
-    without a filing in the graph, which are only named. Filings are read in up to `jobs` threads, since reading waits on
-    the network."""
+    without a filing in the graph, which are only named. A linked company in `former` is named with why it stopped filing,
+    and asked only with `include_former`. Filings are read in up to `jobs` threads, since reading waits on the network."""
+    former = former or {}
     if not 1 <= limit <= MAX_LIMIT:
         raise ValueError(f"limit must be from 1 to {MAX_LIMIT}")
     reader = ask or evidence  # looked up per call, so a test can stand in for the network
     filers = [node for node in related if node in filings]
-    tasks = [(company, "own", [], filings.get(company)), *((node, "neighbour", related[node], filings[node]) for node in filers)]
+    tasks = [(company, "own", [], filings.get(company), None, False),
+             *((node, "neighbour", related[node], filings[node], former.get(node), node in former and not include_former) for node in filers)]
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
         answers = list(pool.map(lambda task: _answer(reader, question, limit, *task), tasks))
     return answers, [node for node in related if node not in filings]
@@ -166,7 +213,9 @@ def summary(result: Mapping[str, Any]) -> str:
         role = "own filing" if answer["side"] == "own" else ", ".join(answer["relations"])
         lines.append(f"{who} ({role})" + (f", 10-K available {filing['available_at'][:10]}" if filing else "")
                      + (f", older than {result['stale_after_days']} days" if filing and filing["older_than_stale_window"] else ""))
-        if answer["error"]:
+        if answer["former"] and not answer["evidence"] and not answer["error"]:
+            lines.append(f"  stopped filing ({answer['former']['basis']}), so not asked; pass --include-former to ask it")
+        elif answer["error"]:
             lines.append(f"  not read: {answer['error']}")
         elif not answer["evidence"]:
             lines.append("  no passage bears on the question")
@@ -191,6 +240,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--limit", type=int, default=3, help=f"passages per filing, 1 to {MAX_LIMIT}")
     parser.add_argument("--jobs", type=int, default=DEFAULT_JOBS, help="filings read at once")
     parser.add_argument("--manifest", type=Path, nargs="*", default=list(DEFAULT_MANIFESTS))
+    parser.add_argument("--submissions", type=Path, default=SUBMISSIONS,
+                        help="saved SEC submission histories, read for Form 15 deregistrations")
+    parser.add_argument("--include-former", action="store_true", help="also ask linked companies that had stopped filing")
     parser.add_argument("--out", type=Path, help="write the full report as JSON here")
     add_semantic_options(parser)
     args = parser.parse_args(argv)
@@ -206,7 +258,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if company not in filings and not related:
         print(f"{company} has no filing and no links in {args.db} by {cutoff.date()}", file=sys.stderr)
         return 1
-    answers, unfiled = ask_around(company, related, filings, args.question, limit=args.limit, jobs=args.jobs)
+    deregistered = deregistrations(read_histories(args.submissions))
+    former = {node: found for node in related if node in filings
+              if (found := former_status(filings[node], deregistered, cutoff)) is not None}
+    answers, unfiled = ask_around(company, related, filings, args.question, limit=args.limit, jobs=args.jobs, former=former,
+                                  include_former=args.include_former)
     result = report(company, args.question, cutoff, answers, unfiled)
     if args.out:
         args.out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
