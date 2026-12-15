@@ -2,6 +2,7 @@ import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type K
 import type { CompanyLibrary } from "../company-library";
 import { clamp, colourOf, companyInitials, companyLogo, day, DIRECTED, filedCompanyDetails, swatchColour, TYPE_LABEL } from "../data";
 import type { Community, FilingDocument, PayloadEdge, RangedEdge, SceneNode, Snapshot, Unnamed } from "../types";
+import { companyChanges, describeChange, type Change } from "../changes";
 import { namedByLabel, namesLabel, namingView, type Naming, type NamingView } from "../naming";
 import { useViewer, type Viewer } from "../viewer";
 import { CompanyActions } from "./CompanyLibrary";
@@ -13,7 +14,7 @@ import { useCloseOnOutside } from "./ui/useCloseOnOutside";
 
 const Swatch = ({ colour }: { colour: number }) => <i className="dot" style={{ background: swatchColour(colour) }} />;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-const tabs = ["Summary", "Connections", "Evidence", "Community"] as const;
+const tabs = ["Summary", "Connections", "Changes", "Evidence", "Community"] as const;
 type Tab = typeof tabs[number];
 type DockSize = "collapsed" | "standard" | "expanded";
 const dockHeight = (size: Exclude<DockSize, "collapsed">, viewportHeight: number) => {
@@ -26,6 +27,7 @@ const dockHeight = (size: Exclude<DockSize, "collapsed">, viewportHeight: number
 const iconPaths = {
   Summary: "M5 3h7l4 4v10H5zM12 3v5h4M8 11h5m-5 3h5",
   Connections: "M10 7v4m-5 2 5-2 5 2M7.5 5a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0ZM2.5 15a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0Zm10 0a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0Z",
+  Changes: "M4 4v12h12M7 13l3-3 2 2 4-5",
   Evidence: "M4 3h8l4 4v10H4zM12 3v5h4M7 11h6m-6 3h4",
   Community: "M12 7a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0ZM5 16v-1a4.5 4.5 0 0 1 9 0v1m1-11a2.5 2.5 0 0 1 0 4.5m1 2a4 4 0 0 1 2 3.5v1",
 };
@@ -197,6 +199,53 @@ function NamingSection({ viewer, node, view }: { viewer: Viewer; node: SceneNode
   </>;
 }
 
+const SHOWN_CHANGES = 40;
+const SIDES = [["all", "All"], ["own", "Its filings"], ["others", "Others’ filings"]] as const;
+const SIDE_TAG = { own: "Own filing", others: "Their filing" } as const;
+
+/** What changed around a company, newest first: its own filings beside what its neighbours' filings say. */
+function ChangesPanel({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
+  const [side, setSide] = useState<typeof SIDES[number][0]>("all");
+  const [confirmations, setConfirmations] = useState(false);
+  const [limit, setLimit] = useState(SHOWN_CHANGES);
+  const { data, ui } = viewer;
+  const start = ui.from === null ? null : Date.parse(data.snapshots[ui.from].cutoff);
+  const all = companyChanges(node.id, viewer.scene.adjacency.get(node.id) || [], data.claims, viewer.claimTime,
+    { start, staleAfterDays: data.stale_after_days });
+  const counted = confirmations ? all : all.filter((change) => change.kind !== "confirmed");
+  const own = counted.filter((change) => change.side === "own").length, others = counted.filter((change) => change.side === "others").length;
+  const shown = counted.filter((change) => side === "all" || change.side === side);
+  const open = (change: Change) => {
+    const edge = viewer.scene.edgeById.get(change.edgeId);
+    if (!edge) return;
+    viewer.pin({ kind: "edge", data: edge }, node.id);
+    if (change.claim !== null) requestAnimationFrame(() => requestAnimationFrame(() =>
+      document.getElementById(`claim-${change.claim}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" })));
+  };
+  return <section className="note-body changes-panel">
+    <h2>What changed around {node.label}<small>{ui.from === null ? `to ${day(data.snapshots[ui.index].cutoff)}` : viewer.rangeLabel()}</small></h2>
+    <p>{`${plural(own, "change")} from ${node.label}’s own filings and ${plural(others, "change")} from the filings of companies linked to it. Each opens its quote.`}</p>
+    <div className="changes-controls" role="group" aria-label="Whose filings">
+      {SIDES.map(([value, label]) => <Button key={value} variant="ghost" size="sm" aria-pressed={side === value}
+        onClick={() => { setSide(value); setLimit(SHOWN_CHANGES); }}>{label}</Button>)}
+      <label className="changes-toggle"><input type="checkbox" checked={confirmations} onChange={(event) => setConfirmations(event.target.checked)} />
+        Include repeat statements</label>
+    </div>
+    {shown.length ? <ol className="change-list">{shown.slice(0, limit).map((change) => {
+      const date = new Date(change.time).toISOString();
+      return <li key={`${change.edgeId}:${change.kind}:${change.claim ?? change.time}`}>
+        <button type="button" className={`change-row k-${change.kind}`} onClick={() => open(change)}>
+          <time dateTime={date}>{day(date)}</time>
+          <span className="change-text">{describeChange(change, node.label, nodeName(viewer, change.other), TYPE_LABEL[change.type] || change.type,
+            data.stale_after_days)}</span>
+          <span className="form-tag">{change.side ? SIDE_TAG[change.side] : "No filing"}</span>
+        </button></li>;
+    })}</ol> : <p>No changes in the links shown for this period.</p>}
+    {shown.length > limit && <Button variant="ghost" size="sm" onClick={() => setLimit(limit + SHOWN_CHANGES)}>
+      {`Show ${Math.min(SHOWN_CHANGES, shown.length - limit)} more of ${shown.length - limit}`}</Button>}
+  </section>;
+}
+
 type Group = [string, (e: RangedEdge) => boolean, (e: RangedEdge) => string];
 
 function NodePanel({ viewer, node, tab, onTab, library }: {
@@ -225,6 +274,7 @@ function NodePanel({ viewer, node, tab, onTab, library }: {
     return doc && (!latest || Date.parse(doc.available_at) > Date.parse(latest.available_at)) ? doc : latest;
   }, undefined);
   const latestUrl = filingLink(latestFiling?.url);
+  if (tab === "Changes") return <ChangesPanel viewer={viewer} node={node} />;
   if (tab === "Community") return <div className="note-body">
     {group ? <CommunitySection viewer={viewer} node={node} /> : <p>No network community for this company in this period.</p>}
   </div>;
@@ -510,7 +560,8 @@ export function Inspector({ viewer, library }: { viewer: Viewer; library: Compan
     if (next === "Evidence") setSize("expanded");
   };
   // A company's links already lead to their quotes, so only a relationship has an Evidence tab.
-  const shownTabs: readonly Tab[] = active?.kind === "edge" ? tabs : tabs.filter((name) => name !== "Evidence");
+  // A relationship has no Changes tab: its own timeline is on the Evidence tab.
+  const shownTabs: readonly Tab[] = tabs.filter((name) => name !== (active?.kind === "edge" ? "Changes" : "Evidence"));
   const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const current = shownTabs.indexOf(tab);
     const next = { ArrowLeft: shownTabs[(current + shownTabs.length - 1) % shownTabs.length],

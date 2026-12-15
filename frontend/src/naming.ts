@@ -12,7 +12,8 @@ export interface Naming {
 
 export interface NamingView { names: Naming[]; namedBy: Naming[] }
 
-const article = (word: string) => (/^[aeiou]/.test(word) ? "an " : "a ") + word;
+/** "a customer", "an owner". */
+export const article = (word: string) => (/^[aeiou]/.test(word) ? "an " : "a ") + word;
 const series = (words: string[]) => words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 
 /** What the company's own filings call the other party, such as "customer, supplier". */
