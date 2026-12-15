@@ -868,7 +868,9 @@ button.filing-date-card:hover { background: color-mix(in oklch, var(--accent) 62
   .dock-graph-summary { display: none; }
   .dock-heading h1 { font-size: 17px; }
   .dock-heading .dock-meta { display: none; }
-  .dock-tabs button { padding: 0 8px; }
+  /* Five company tabs fit a 375px screen only with tight spacing. */
+  .dock-tabs { gap: 2px; padding-inline: 10px; }
+  .dock-tabs button { padding: 0 5px; }
   .dock-tabs .dock-icon { display: none; }
   .claim-head { grid-template-columns: auto minmax(0, 1fr); }
   .claim-check { grid-column: 2; }
@@ -931,3 +933,16 @@ button.filing-date-card:hover { background: color-mix(in oklch, var(--accent) 62
 .change-row.k-denied .change-text { color: var(--conflicted); }
 .change-row.k-stale .change-text { color: var(--muted-foreground); }
 @media (max-width: 760px) { .change-row { grid-template-columns: 1fr auto; } .change-row time { grid-column: 1 / -1; } }
+.exposure-panel h3 { margin: 12px 0 4px; color: var(--ring); font-size: 13px; font-weight: 550; }
+.exposure-panel h3 small { margin-left: 8px; color: var(--muted-foreground); font-weight: 400; }
+.exposure-list { list-style: none; margin: 0 0 6px; padding: 0; }
+.exposure-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; grid-template-areas: "bar name share" "bar note note"; align-items: center;
+  gap: 0 10px; width: 100%; padding: 6px 8px; margin: 0 -8px; border: 0; border-radius: 6px; background: transparent; color: #d9e0ea;
+  text-align: left; font-size: 13px; }
+button.exposure-row { cursor: pointer; }
+button.exposure-row:hover, button.exposure-row:focus-visible { background: rgba(255,255,255,.045); }
+.exposure-bar { grid-area: bar; height: 6px; border-radius: 3px; background: rgb(255 255 255 / 8%); overflow: hidden; }
+.exposure-bar i { display: block; height: 100%; background: var(--ring); }
+.exposure-name { grid-area: name; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exposure-share { grid-area: share; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.exposure-note { grid-area: note; color: var(--dim); font-size: 11px; }
