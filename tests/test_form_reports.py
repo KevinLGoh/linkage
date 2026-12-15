@@ -31,12 +31,17 @@ class FormReportsTest(unittest.TestCase):
         self.assertTrue(any("Apple" in p.text and p.section != "ex-99.1" for p in found))
         self.assertTrue(any("14%" in p.text and p.section == "ex-99.1" for p in found))
 
-    def test_the_filter_chooses_rows(self) -> None:
+    def test_the_filter_chooses_rows_of_a_quarterly_report(self) -> None:
         keep = pf.PassageFilter(pf.KnownNames({("apple",)}, {}), pf.Similarity({}, 0.0, {}), 1.0)
-        everything = fr.form_rows(self.root, [self.entry])
-        kept = fr.form_rows(self.root, [self.entry], keep)
+        quarterly = dict(self.entry, form="10-Q")
+        everything = fr.form_rows(self.root, [quarterly])
+        kept = fr.form_rows(self.root, [quarterly], keep)
         self.assertGreater(len(everything), len(kept))
         self.assertTrue(kept and all("Apple" in r["text"] for r in kept))
+
+    def test_a_current_report_is_read_whole(self) -> None:
+        keep = pf.PassageFilter(pf.KnownNames(set(), {}), pf.Similarity({}, 0.0, {}), 1.0)
+        self.assertEqual(fr.form_rows(self.root, [self.entry], keep), fr.form_rows(self.root, [self.entry]))
 
     def test_entries_are_chosen_by_anchor(self) -> None:
         other = dict(self.entry, slot="other_8k_a-2", anchor="other")

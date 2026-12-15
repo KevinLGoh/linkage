@@ -8,8 +8,10 @@ Each document of a filing is parsed as the filing's form, and every passage is r
 exhibit's passages carry its SEC type, such as ex-99.1, as their section. The model, prompt and cache are model_arm's, so a
 passage is asked once whichever command reads it, and model_arm's code and cache keys do not change.
 
-With --filtered only the passages the passage filter keeps are asked, the filter fitted on 10-Ks as passage_filter fits it.
-Without it every passage is asked: the shadow read. --check reads only cached answers and asks no model. It measures, form
+With --filtered only the passages the passage filter keeps are asked, the filter fitted on 10-Ks as passage_filter fits it,
+except in a current report (8-K or 6-K), which is always read whole. The filter knows only names an earlier filing gave, and a
+current report is where a new partner is first announced: on the pilot's full read most named links the filter missed were
+such first mentions. Without --filtered every passage is asked: the shadow read. --check reads only cached answers and asks no model. It measures, form
 by form, what the filter would have left unread of what the full read found."""
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ import sys
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
+from ..annotation.fetch_forms import CURRENT_REPORTS
 from . import llm_arm, model_arm, passage_filter
 from .model_arm import Passage
 
@@ -49,11 +52,11 @@ def chosen_entries(root: Path, only: Iterable[str] | None, manifest: str) -> lis
 
 def form_rows(root: Path, entries: Iterable[Mapping[str, Any]],
               keep: passage_filter.PassageFilter | None = None) -> list[dict[str, str]]:
-    """The rows to ask: every passage, or with `keep` those it keeps."""
+    """The rows to ask: every passage, or with `keep` those it keeps, save in a current report, which is read whole."""
     rows = []
     for entry in entries:
-        day = filing_day(entry)
-        rows += [p.row(entry["company"]) for p in filing_passages(root, entry) if keep is None or keep.reason(p.text, day)]
+        day, whole = filing_day(entry), keep is None or entry["form"].upper() in CURRENT_REPORTS
+        rows += [p.row(entry["company"]) for p in filing_passages(root, entry) if whole or keep.reason(p.text, day)]
     return rows
 
 
