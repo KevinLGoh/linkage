@@ -74,6 +74,16 @@ class NeighboursTest(unittest.TestCase):
         self.assertEqual(answers[2].evidence, [{"quote": "r-21 says inventory rose"}])
         self.assertEqual(unfiled, ["name:tsmc"])
 
+    def test_a_quote_repeated_in_one_filing_is_given_once(self) -> None:
+        def ask(*, accession: str, cik: str, question: str, limit: int) -> dict:
+            quotes = ["Due to lengthy lead times, we order early.", "Due to lengthy  lead times, we order early.", "Inventory rose.", "Extra."]
+            return {"evidence": [{"quote": quote} for quote in quotes[:limit]], "notes": []}
+
+        filings = neighbours.latest_filings(self.slots, self.available, at(2022))
+        answers, _ = neighbours.ask_around("business:nvidia", {}, filings, "lead times", ask=ask, limit=2)
+        self.assertEqual([record["quote"] for record in answers[0].evidence], ["Due to lengthy lead times, we order early.", "Inventory rose."])
+        self.assertIn("1 passage left out because it repeats a quote already given", answers[0].notes)
+
     def test_a_company_without_a_filing_by_the_cutoff_says_so(self) -> None:
         answers, _ = neighbours.ask_around("business:nvidia", {}, {}, "inventory", ask=mock.Mock())
         self.assertIsNone(answers[0].filing)

@@ -32,6 +32,7 @@ ANNOTATION = Path(__file__).resolve().parent.parent / "annotation"
 DEFAULT_MANIFESTS = (ANNOTATION / "semis_manifest.json", ANNOTATION / "semis_all_manifest.json")
 TYPES = ("supplies_to", "competes_with", "partners_with")
 DEFAULT_JOBS = 4
+REPEAT_SPARE = 3
 
 
 @dataclass(frozen=True)
@@ -112,10 +113,22 @@ def _answer(ask: Ask, question: str, limit: int, node: str, side: str, relations
     if filing is None:
         return Answer(node, side, relations, None, error="no filing of this company was available by the cutoff")
     try:
-        found = ask(accession=filing.accession, cik=filing.cik, question=question, limit=limit)
+        # A filing often repeats a sentence in several sections, so ask for a few more and keep each quote once.
+        found = ask(accession=filing.accession, cik=filing.cik, question=question, limit=min(MAX_LIMIT, limit + REPEAT_SPARE))
     except Exception as failure:  # one unreadable filing must not stop the rest; it is reported, never dropped
         return Answer(node, side, relations, filing, error=f"{type(failure).__name__}: {failure}")
-    return Answer(node, side, relations, filing, list(found.get("evidence", [])), list(found.get("notes", [])))
+    kept, seen, repeats = [], set(), 0
+    for record in found.get("evidence", []):
+        text = " ".join(str(record.get("quote", "")).split())
+        if text in seen:
+            repeats += 1
+        elif len(kept) < limit:
+            seen.add(text)
+            kept.append(record)
+    notes = list(found.get("notes", []))
+    if repeats:
+        notes.append(f"{repeats} passage{'s' if repeats != 1 else ''} left out because {'they repeat' if repeats != 1 else 'it repeats'} a quote already given")
+    return Answer(node, side, relations, filing, kept, notes)
 
 
 def ask_around(company: str, related: Mapping[str, list[str]], filings: Mapping[str, FilingRef], question: str, *,
