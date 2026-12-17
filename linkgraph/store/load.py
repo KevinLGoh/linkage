@@ -29,7 +29,7 @@ from ..annotation import short_forms
 from ..annotation.relations_sheet import business, rules_sha256
 from ..parsing.tree import decode
 from ..reference import gleif, legal_forms
-from ..reference.names import legal_form, same_firm, words
+from ..reference.names import first_word, legal_form, same_firm, words
 from ..annotation import corpora
 from .master import MANIFEST_NAMES, STATE_SUFFIX, STILL_FILING_WITHIN, SUBMISSIONS, registrant_names
 from ..extract import llm_arm, verify
@@ -39,6 +39,7 @@ from .temporal import (NO_SEMANTIC_RUN, SEMANTIC_SOURCES, CheckOutcome, Extracti
 
 ANNOTATION = Path(__file__).resolve().parent.parent / "annotation"
 DEFAULT_DB = ANNOTATION / "graph" / "semis.sqlite"
+TICKERS = ANNOTATION / "sec_names" / "company_tickers.json"
 DEFAULT_LINKS = ANNOTATION / "semis_links.json"
 DEFAULT_MANIFEST = ANNOTATION / "semis_manifest.json"
 ANNUAL_FORMS = frozenset({"10-K", "20-F", "40-F"})
@@ -153,12 +154,14 @@ def form_family(name: str) -> str | None:
 class Resolver:
     """Maps a counterparty name to a node id. A customer, supplier, competitor or partner is a corpus business when `same_firm`
     matches one of its names that holds on the mentioning filing's date (`issuer_names`); when several businesses match, only
-    an identical normalised name decides, else it stays a name node. The match is dropped, leaving a name node, when the
+    an identical normalised name decides, else it stays a name node. A one-word mention that only begins a business's name
+    matches it only when that word begins one listed firm's name, or the business once registered under that word alone:
+    "Micron" is Micron Technology, while "Taiwan", "United" or "Banks" begin several (`shared_first_words`). The match is dropped, leaving a name node, when the
     mention's legal form is of the other family from every name the business has had, on any date. A subsidiary is a legal entity: it is a corpus business
     only when its name, legal form included, equals one of that business's names, on any date, and the business is not the
     parent itself."""
 
-    def __init__(self, issuers: Iterable[IssuerName]) -> None:
+    def __init__(self, issuers: Iterable[IssuerName], shared: Collection[str] = frozenset()) -> None:
         names: dict[str, list[tuple[tuple[str, ...], IssuerName]]] = defaultdict(list)
         entities: dict[str, set[tuple[str, ...]]] = defaultdict(set)
         families: dict[str, set[str | None]] = defaultdict(set)
@@ -168,6 +171,7 @@ class Resolver:
                 entities[issuer.business].add(entity_words(issuer.name))
                 families[issuer.business].add(form_family(issuer.name))
         self.names, self.entities, self.families = dict(names), dict(entities), dict(families)
+        self.shared = frozenset(shared)
         self.ambiguous: Counter[str] = Counter()
         self.other_form: Counter[str] = Counter()
         self.spelled: dict[str, tuple[str, ...]] = {}
@@ -195,7 +199,13 @@ class Resolver:
         if not name:
             return None
         held = {key: {form for form, issuer in forms if issuer.holds_on(on[:10])} for key, forms in self.names.items()}
-        loose = sorted(key for key, forms in held.items() if any(same_firm(" ".join(name), " ".join(f)) for f in forms))
+        # A shared word still names a business, under a name it holds on the date, that once registered under exactly that
+        # word: "Sony" for SONY CORP, now Sony Group.
+        loose = sorted(key for key, forms in held.items()
+                       if any(same_firm(" ".join(name), " ".join(f)) and (len(f) <= len(name) or not self.too_short(name))
+                              for f in forms)
+                       or forms and self.too_short(name) and any(f == name for f, _ in self.names[key])
+                       and any(same_firm(" ".join(name), " ".join(f)) for f in forms))
         exact = [key for key in loose if name in held[key]]
         if len(loose) == 1:
             return self._business(loose[0], counterparty, name)
@@ -204,6 +214,31 @@ class Resolver:
                 return self._business(exact[0], counterparty, name)
             self.ambiguous[" ".join(name)] += 1
         return self._name(name)
+
+    def too_short(self, name: Sequence[str]) -> bool:
+        """Whether name words are one word that begins several listed firms' names, too little to name one firm."""
+        return len(name) == 1 and first_word(name[0]) in self.shared
+
+
+def _too_loose(resolver: Resolver, short: str, role: str, parent: str, on: str) -> bool:
+    """Whether the short form is one shared word that names no corpus business by itself, so reading the name as it would
+    merge it with every other firm the word begins. The resolver's counts of what it found are left as they were."""
+    if not resolver.too_short(words(short)):
+        return False
+    counted = resolver.ambiguous.copy(), resolver.other_form.copy()
+    node = resolver.node(short, role, parent, on)
+    resolver.ambiguous, resolver.other_form = counted
+    return not (node or "").startswith("business:")
+
+
+def shared_first_words(tickers: Path) -> frozenset[str]:
+    """The first words, in the singular, that begin more than one name in SEC's company_tickers.json: none where the file
+    is not saved."""
+    if not tickers.is_file():
+        return frozenset()
+    counts = Counter(first_word(" ".join(name)) for name in
+                     {words(entry["title"]) for entry in json.loads(tickers.read_text(encoding="utf-8")).values()} if name)
+    return frozenset(word for word, count in counts.items() if word and count > 1)
 
 
 def letters(node: str) -> str:
@@ -388,7 +423,7 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
          entities: Mapping[str, Mapping[str, Mapping[str, str]]] | None = None,
          matches: Mapping[str, Mapping[str, Any]] | None = None,
          source_extractions: Mapping[str, Extraction] | None = None,
-         forms: Mapping[str, str] | None = None) -> Counter[str]:
+         forms: Mapping[str, str] | None = None, shared: Collection[str] = frozenset()) -> Counter[str]:
     """Write one document per slot and one assertion per loadable link; returns counts of what was written and skipped.
     `slots` has the shape of semis_links.json, `acceptance` maps each slot to EDGAR's acceptanceDateTime (UTC), and
     `submissions` holds saved EDGAR submission histories by 10-digit CIK, for dated former names. Each assertion's ordinal
@@ -407,8 +442,8 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
     `entities` and `matches`, each business name's GLEIF match, the name nodes of one LEI are one `lei:` node
     (`lei_nodes`), and each of its assertions keeps the name node it took on its filing date (`Store.record_name`)."""
     issuers = issuer_names(slots, acceptance, submissions, filed_elsewhere, forms)
-    resolver = Resolver(issuers)
-    joined = lei_nodes(slots, acceptance, Resolver(issuers), entities, matches) if entities and matches else {}
+    resolver = Resolver(issuers, shared)
+    joined = lei_nodes(slots, acceptance, Resolver(issuers, shared), entities, matches) if entities and matches else {}
     earlier = defined_before(slots, acceptance, definitions) if definitions is not None else None
     verdicts = [{**run, "name_kinds": name_kinds(slots, run)} for run in verdicts]
     semantic_runs = {(run["model"], run["prompt_version"]): run for run in verdicts}
@@ -472,7 +507,12 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
                 named = short_forms.expanded(named, definitions(slot))
                 if named == written:
                     named = short_forms.expanded(named, earlier(words(named), acceptance[slot]))
+                full = named
                 named = short_forms.shortened(named, {**earlier(words(named), acceptance[slot]), **definitions(slot)})
+                # A short form names the firm more briefly only where it is not looser than the name it stands for: "United
+                # SiC" for United Silicon Carbide reads as "United", which begins many firms' names.
+                if named != full and _too_loose(resolver, named, link["role"], parent, acceptance[slot]):
+                    named = full
                 counts["named by a form the filings define"] += named != written
             counterparty = resolver.node(named, link["role"], parent, acceptance[slot])
             if counterparty is None:
@@ -669,7 +709,7 @@ def main(argv: list[str] | None = None) -> int:
         counts = load(store, slots, acceptance, args.ingested_at or datetime.now(timezone.utc).replace(microsecond=0),
                       submissions, verdicts=verdicts, definitions=filing_definitions(manifest, roots),
                       filed_elsewhere=pinned_filings(), entities=entities, matches=matches,
-                      source_extractions=extractions, forms=forms)
+                      source_extractions=extractions, forms=forms, shared=shared_first_words(TICKERS))
     except BaseException:
         store.db.close()
         building.unlink(missing_ok=True)

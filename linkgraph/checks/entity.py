@@ -23,7 +23,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Any, Callable, Iterable, Mapping
+from typing import Any, Callable, Collection, Iterable, Mapping
 
 from ..annotation.relations_sheet import business
 from ..reference.names import legal_form, same_firm, words
@@ -114,7 +114,7 @@ class NameIndex:
     Marvell Technology, Inc.'s 2022 Exhibit 21 lists Marvell Technology Group Ltd, the business's earlier registrant."""
 
     def __init__(self, names: Iterable[IssuerName], registrants: Mapping[str, Iterable[IssuerName]] | None = None,
-                 incorporated: Mapping[str, str] | None = None) -> None:
+                 incorporated: Mapping[str, str] | None = None, shared: Collection[str] = frozenset()) -> None:
         self.names = tuple(names)
         # Each registrant's place of incorporation by anchor, as EDGAR states it today: "DE", "Cayman Islands".
         self.incorporated = {anchor: place for anchor, place in (incorporated or {}).items() if place}
@@ -123,7 +123,7 @@ class NameIndex:
             by_business[name.business].append(name)
         self.by_business = dict(by_business)
         self.registrants = {anchor: list(held) for anchor, held in (registrants or {}).items()}
-        self.resolver = Resolver(self.names)
+        self.resolver = Resolver(self.names, shared)
 
     def of(self, key: str) -> list[IssuerName]:
         return self.by_business.get(key, [])

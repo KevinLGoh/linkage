@@ -25,11 +25,11 @@ from collections import Counter, defaultdict
 from dataclasses import astuple
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Collection, Iterable, Mapping
 
 from ..annotation import corpora
 from ..annotation.fetch_forms import FORMS_MANIFEST_NAME
-from ..store.load import ANNOTATION, issuer_names, pinned_filings
+from ..store.load import ANNOTATION, TICKERS, issuer_names, pinned_filings, shared_first_words
 from ..store.master import MANIFEST_NAMES, SUBMISSIONS
 from ..store.temporal import CheckOutcome, has_table, write_check_outcomes
 from . import entity, temporal
@@ -58,7 +58,8 @@ def open_read_only(path: Path) -> sqlite3.Connection:
 def store_issuer_names(db: sqlite3.Connection, ciks: Mapping[str, str] | None = None,
                        submissions: Mapping[str, Mapping[str, Any]] | None = None,
                        forms: Mapping[str, str] | None = None,
-                       filed_elsewhere: Mapping[str, Iterable[str]] | None = None) -> NameIndex:
+                       filed_elsewhere: Mapping[str, Iterable[str]] | None = None,
+                       shared: Collection[str] = frozenset()) -> NameIndex:
     """The dated names load.py matched counterparties against, rebuilt from the graph: one slot per document, its issuer the
     raw issuer of its assertions and its date the publication date. `ciks` maps a slot to its 10-digit CIK, which finds its
     submission history; a slot without one keeps its current name, dated only by its 10-Ks."""
@@ -84,7 +85,7 @@ def store_issuer_names(db: sqlite3.Connection, ciks: Mapping[str, str] | None = 
     for anchor, own in by_anchor.items():
         history = (submissions or {}).get(next((e["links"][0]["issuer_cik"] for e in own.values() if e["links"]), ""), {})
         incorporated[anchor] = history.get("stateOfIncorporationDescription") or history.get("stateOfIncorporation") or ""
-    return NameIndex(issuer_names(slots, acceptance, submissions, filed_elsewhere, forms), registrants, incorporated)
+    return NameIndex(issuer_names(slots, acceptance, submissions, filed_elsewhere, forms), registrants, incorporated, shared)
 
 
 def annotation_inputs(root: Path) -> tuple[dict[str, str], dict[str, dict[str, Any]], dict[str, str]]:
@@ -219,7 +220,8 @@ def main(argv: Iterable[str] | None = None) -> int:
     names = None
     if not args.no_names:
         ciks, submissions, forms = annotation_inputs(args.annotation)
-        names = store_issuer_names(db, ciks, submissions, forms, pinned_filings(args.annotation))
+        names = store_issuer_names(db, ciks, submissions, forms, pinned_filings(args.annotation),
+                                   shared_first_words(args.annotation / TICKERS.relative_to(ANNOTATION)))
         documents = [row[0] for row in db.execute("SELECT id FROM documents")]
         print(f"dated names: {len(names.names)} for {len(names.by_business)} businesses; "
               f"{sum(d not in ciks for d in documents)} of {len(documents)} documents without a CIK in the manifests; "

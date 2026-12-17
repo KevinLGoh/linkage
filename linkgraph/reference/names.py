@@ -56,6 +56,12 @@ def _singular(name: str) -> tuple[str, ...]:
     return tuple(w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words(name))
 
 
+def first_word(name: str) -> str | None:
+    """The name's first word in the singular, as `same_firm` compares it: "Banks" gives "bank"."""
+    singular = _singular(name)
+    return singular[0] if singular else None
+
+
 def same_firm(a: str, b: str) -> bool:
     """One name is the other, or its first words, ignoring a trailing plural "s": a filing that writes both "Applied
     Material" and "Applied Materials" means one firm."""
