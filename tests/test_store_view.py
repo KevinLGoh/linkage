@@ -15,7 +15,8 @@ from linkgraph.store import Store
 from linkgraph.store.temporal import STALE_AFTER, CheckOutcome, Provenance
 from linkgraph.store.export import known_as, registrant_known
 from linkgraph.store.master import build as build_master
-from linkgraph.store.view import BUILT, PALETTE_SIZE, CentralColours, _lineage, aliases_of, default_cutoffs, filings, main, page, payload
+from linkgraph.store.view import (BUILT, PALETTE_SIZE, CentralColours, _lineage, aliases_of, default_cutoffs,
+                                  filings, main, page, payload, place_claims)
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 # The built viewer's shape, so these tests run without Node or a build.
@@ -93,6 +94,28 @@ class PointInTimeTest(Built):
         self.assertEqual(data["documents"]["nvidia_2014"]["accession"], "0001045810-14-000001")
         self.assertEqual(data["documents"]["nvidia_2014"]["available_at"], "2014-02-20T21:30:00+00:00")
         self.assertNotIn("url", data["documents"]["nvidia_2016"])
+
+
+class FormEvidenceTest(unittest.TestCase):
+    def test_places_press_release_quote_in_the_exhibit_and_defaults_to_primary(self):
+        slot = "nvidia_8k-0001045810-24-000010"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            quote = "Contoso made wafers for us."
+            (root / "release.htm").write_text(f"<p>{quote}</p>")
+            (root / "current.htm").write_text("<p>The earnings release is attached.</p>")
+            docs = [{"type": form, "path": path, "url": f"https://www.sec.gov/{path}"}
+                    for form, path in (("EX-99.1", "release.htm"), ("8-K", "current.htm"))]
+            manifest = root / "manifest.json"
+            manifest.write_text(json.dumps({"slots": {slot: {"form": "8-K", "documents": docs}}}))
+            known = filings([manifest])
+            claims = {1: {"document_id": slot, "quote": quote, "method": "llm"},
+                      2: {"document_id": slot, "quote": "Unlocated quote", "method": "llm"}}
+            self.assertEqual(place_claims(claims, known), [])
+        self.assertEqual(known[slot]["form"], "8-K")
+        self.assertEqual(known[slot]["url"], docs[1]["url"])
+        self.assertEqual((claims[1]["file"], claims[1]["located"]), (0, True))
+        self.assertEqual((claims[2]["file"], claims[2]["located"]), (1, False))
 
 
 class PassageLinkTest(Built):

@@ -1,8 +1,8 @@
 """Load the semiconductor corpus links (semis_links.json) into the point-in-time store.
 
-    python -m linkgraph.store.load [--db PATH] [--links FILE] [--manifest FILE] [--replace] [--verdicts FILE ...] [--entities FILE [--gleif [FOLDER]]]
+    python -m linkgraph.store.load [--db PATH] [--links FILE ...] [--manifest FILE ...] [--replace] [--verdicts FILE ...] [--entities FILE ... [--gleif [FOLDER]]]
 
-One document per 10-K slot, one relationship per (source, target, type) and one assertion per extracted link, so a link
+One document per filing slot, one relationship per (source, target, type) and one assertion per extracted link, so a link
 repeated across filings or within one filing adds evidence, not edges. Until entity resolution exists, a corpus business is
 `business:<key>` and any other counterparty is `name:<normalised words>` (`reference.names`). Offline: it reads the two JSON
 files, the pinned ISO 20275 legal forms (`reference.legal_forms`) and whatever submission histories `resolve_semis --fetch`
@@ -23,7 +23,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping, Sequence
+from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from ..annotation import short_forms
 from ..annotation.relations_sheet import business, rules_sha256
@@ -34,12 +34,14 @@ from ..annotation import corpora
 from .master import MANIFEST_NAMES, STATE_SUFFIX, STILL_FILING_WITHIN, SUBMISSIONS, registrant_names
 from ..extract import llm_arm, verify
 from .fragments import document_text
-from .temporal import SEMANTIC_SOURCES, CheckOutcome, Extraction, Provenance, Store, Unnamed, _iso, available_from_acceptance
+from .temporal import (NO_SEMANTIC_RUN, SEMANTIC_SOURCES, CheckOutcome, Extraction, Provenance, Store, Unnamed,
+                       _iso, available_from_acceptance)
 
 ANNOTATION = Path(__file__).resolve().parent.parent / "annotation"
 DEFAULT_DB = ANNOTATION / "graph" / "semis.sqlite"
 DEFAULT_LINKS = ANNOTATION / "semis_links.json"
 DEFAULT_MANIFEST = ANNOTATION / "semis_manifest.json"
+ANNUAL_FORMS = frozenset({"10-K", "20-F", "40-F"})
 
 # A proposal is stored but never reads as active: see `state()`.
 KIND = {"current": "asserts", "past": "asserts", "unclear": "asserts", "terminated": "terminates", "negated": "negates",
@@ -82,7 +84,8 @@ def _earlier(a: str | None, b: str | None) -> str | None:
 
 def issuer_names(slots: Mapping[str, Mapping[str, Any]], acceptance: Mapping[str, str],
                  submissions: Mapping[str, Mapping[str, Any]] | None = None,
-                 filed_elsewhere: Mapping[str, Iterable[str]] | None = None) -> list[IssuerName]:
+                 filed_elsewhere: Mapping[str, Iterable[str]] | None = None,
+                 forms: Mapping[str, str] | None = None) -> list[IssuerName]:
     """The dated names of every registrant in `slots`, which `Resolver` matches counterparties against.
 
     Links carry EDGAR's current name, which can belong to a later owner: IDT's filings all read "Renesas Electronics America",
@@ -95,16 +98,25 @@ def issuer_names(slots: Mapping[str, Mapping[str, Any]], acceptance: Mapping[str
 
     `filed_elsewhere` gives, by anchor, the dates of the registrant's other pinned 10-Ks, as the other fetch manifests
     list them: a sample that skips some of a registrant's filings would otherwise leave its name held by nobody between
-    the ones it keeps, as Broadcom Inc. between April 2018 and December 2019 in the sampled corpus."""
+    the ones it keeps, as Broadcom Inc. between April 2018 and December 2019 in the sampled corpus. Other forms supply
+    dates only for a registrant without annual filings."""
     filed: dict[str, list[str]] = defaultdict(list)
+    other_dates: dict[str, list[str]] = defaultdict(list)
     current: dict[str, tuple[str, str]] = {}
+    other_names: dict[str, tuple[str, str]] = {}
     for slot, entry in slots.items():
-        filed[slot.rsplit("_", 1)[0]].append(acceptance[slot][:10])
+        annual = (forms or {}).get(slot, "10-K").upper().split("/", 1)[0] in ANNUAL_FORMS
+        (filed if annual else other_dates)[slot.rsplit("_", 1)[0]].append(acceptance[slot][:10])
         for link in entry["links"][:1]:
-            current[link["anchor"]] = (link["issuer"], str(link.get("issuer_cik") or "").zfill(10))
+            (current if annual else other_names)[link["anchor"]] = (link["issuer"], str(link.get("issuer_cik") or "").zfill(10))
     for anchor, dates in (filed_elsewhere or {}).items():
-        if anchor in filed:
+        if dates and (anchor in filed or anchor in other_dates):
             filed[anchor] = sorted({*filed[anchor], *(d[:10] for d in dates)})
+    annual_latest = max((d for dates in filed.values() for d in dates), default=None)
+    annual_newest = date.fromisoformat(annual_latest) if annual_latest else None
+    annual_anchors = filed.keys()
+    filed = {**other_dates, **filed}
+    current = {**other_names, **current}
     if not filed:
         return []
     newest = date.fromisoformat(max(d for dates in filed.values() for d in dates))
@@ -117,7 +129,8 @@ def issuer_names(slots: Mapping[str, Mapping[str, Any]], acceptance: Mapping[str
         for anchor in sorted(anchors):
             first, last = min(filed[anchor]), max(filed[anchor])
             start = None if anchor == first_registrant else first
-            still_filing = date.fromisoformat(last) >= newest - STILL_FILING_WITHIN
+            reference_date = annual_newest if annual_newest and anchor in annual_anchors else newest
+            still_filing = date.fromisoformat(last) >= reference_date - STILL_FILING_WITHIN
             end = None if still_filing else (date.fromisoformat(last) + STILL_FILING_WITHIN).isoformat()
             name, cik = current[anchor]
             for used, since, until, _ in registrant_names(name, (submissions or {}).get(cik)):
@@ -335,28 +348,35 @@ def semantic_outcome(link: Mapping[str, Any], verdict: Mapping[str, str] | None)
     return ("pass" if verdict["verdict"] == verify.SUPPORTED and named else "fail"), reasons
 
 
-def read_verdicts(path: Path, links_sha256: str) -> dict[str, Any]:
+def matches_links(digest: str | None, expected: str | Collection[str]) -> bool:
+    return digest == expected if isinstance(expected, str) else digest in expected
+
+
+def read_verdicts(path: Path, links_sha256: str | Collection[str]) -> dict[str, Any]:
     """A complete verify_corpus run over exactly these links.
 
     Raises:
         SystemExit: the run stopped before asking about every link, or it judged another links file."""
     raw = path.read_bytes()
     verdicts = json.loads(raw)
-    if verdicts.get("links_sha256") != links_sha256:
+    if not matches_links(verdicts.get("links_sha256"), links_sha256):
         raise SystemExit(f"{path} judged another links file ({verdicts.get('links')}); run verify_corpus on these links")
     if not verdicts.get("complete"):
         raise SystemExit(f"{path} stopped before asking about every link; run verify_corpus again to finish it")
     return {**verdicts, "sha256": hashlib.sha256(raw).hexdigest()}
 
 
-def read_entities(path: Path, links_sha256: str) -> dict[str, dict[str, dict[str, str]]]:
+def read_entities(path: Path, links_sha256: str | Mapping[str, Collection[str]]) -> dict[str, dict[str, dict[str, str]]]:
     """A name_entities run's answers over exactly these links, by slot and then ordinal.
 
     Raises:
         SystemExit: the run named the entities of another links file."""
     run = json.loads(path.read_text(encoding="utf-8"))
-    if run.get("links_sha256") != links_sha256:
+    digest = run.get("links_sha256")
+    if not matches_links(digest, links_sha256):
         raise SystemExit(f"{path} named the entities of another links file ({run.get('links')}); run name_entities on these links")
+    if not isinstance(links_sha256, str) and run["entities"].keys() - links_sha256[digest]:
+        raise SystemExit(f"{path} contains entities outside the links file it names")
     return run["entities"]
 
 
@@ -366,7 +386,9 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
          definitions: Callable[[str], dict[tuple[str, ...], set[str]]] | None = None,
          filed_elsewhere: Mapping[str, Iterable[str]] | None = None,
          entities: Mapping[str, Mapping[str, Mapping[str, str]]] | None = None,
-         matches: Mapping[str, Mapping[str, Any]] | None = None) -> Counter[str]:
+         matches: Mapping[str, Mapping[str, Any]] | None = None,
+         source_extractions: Mapping[str, Extraction] | None = None,
+         forms: Mapping[str, str] | None = None) -> Counter[str]:
     """Write one document per slot and one assertion per loadable link; returns counts of what was written and skipped.
     `slots` has the shape of semis_links.json, `acceptance` maps each slot to EDGAR's acceptanceDateTime (UTC), and
     `submissions` holds saved EDGAR submission histories by 10-digit CIK, for dated former names. Each assertion's ordinal
@@ -384,21 +406,23 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
     one node; one it found no single business behind makes no node. The name as written stays in the assertion. With
     `entities` and `matches`, each business name's GLEIF match, the name nodes of one LEI are one `lei:` node
     (`lei_nodes`), and each of its assertions keeps the name node it took on its filing date (`Store.record_name`)."""
-    issuers = issuer_names(slots, acceptance, submissions, filed_elsewhere)
+    issuers = issuer_names(slots, acceptance, submissions, filed_elsewhere, forms)
     resolver = Resolver(issuers)
     joined = lei_nodes(slots, acceptance, Resolver(issuers), entities, matches) if entities and matches else {}
     earlier = defined_before(slots, acceptance, definitions) if definitions is not None else None
     verdicts = [{**run, "name_kinds": name_kinds(slots, run)} for run in verdicts]
+    semantic_runs = {(run["model"], run["prompt_version"]): run for run in verdicts}
     at_load = extraction_at_load(slots, links_sha256)
     counts: Counter[str] = Counter()
     outcomes: list[CheckOutcome] = []
     unnamed: list[Unnamed] = []
 
-    def reported(link: Mapping[str, Any], slot: str, ordinal: int, parent: str) -> list[Unnamed]:
+    def reported(link: Mapping[str, Any], slot: str, ordinal: int, parent: str,
+                 runs: Sequence[Mapping[str, Any]]) -> list[Unnamed]:
         """The unnamed firm a link that makes no node still reports, for each check run that finds one (`reported_unnamed`)."""
         return [Unnamed(slot, f"business:{parent}", link["role"], link["counterparty"], link["source"], link["quote"],
                         link.get("exposure") or None, run["model"], run["prompt_version"])
-                for run in verdicts if reported_unnamed(link, run["verdicts"].get(slot, {}).get(str(ordinal)))]
+                for run in runs if reported_unnamed(link, run["verdicts"].get(slot, {}).get(str(ordinal)))]
 
     for slot in sorted(slots):
         published = datetime.fromisoformat(acceptance[slot].replace("Z", "+00:00"))
@@ -407,8 +431,11 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
             raise ValueError(f"{slot}: links disagree on available_at: {sorted(available)}")
         available_at = datetime.fromisoformat(available.pop()) if available else available_from_acceptance(acceptance[slot])
         store.document(slot, published, available_at, ingested_at, availability_observed=False)
-        extraction = extraction_of(slots[slot], at_load)
+        source_info = source_extractions[slot] if source_extractions is not None else at_load
+        extraction = extraction_of(slots[slot], source_info)
         store.record_extraction(slot, extraction, ingested_at)
+        runs = [run for run in verdicts if source_extractions is None or run["links_sha256"] == source_info.links_sha256]
+        missing = semantic_runs.keys() - {(run["model"], run["prompt_version"]) for run in runs}
         counts["documents"] += 1
         counts[f"extraction recorded at {extraction.recorded}"] += 1
         for found in slots[slot].get("unnamed", []):
@@ -424,7 +451,7 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
             # would join every filer's unnamed customers into one; it is recorded only where a check run finds one firm
             # the filing reports a figure for (`reported_unnamed`).
             if link["counterparty"].strip().lower() == llm_arm.UNNAMED:
-                for run in verdicts:
+                for run in runs:
                     if reported_unnamed(link, run["verdicts"].get(slot, {}).get(str(ordinal))):
                         unnamed.append(Unnamed(slot, f"business:{parent}", link["role"], link["quote"], link["source"],
                                                link["quote"], link.get("exposure") or None, run["model"], run["prompt_version"]))
@@ -433,7 +460,7 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
             answer = (entities or {}).get(slot, {}).get(str(ordinal)) if link["role"] != "subsidiary" else None
             if answer is not None and not answer["entity"]:
                 counts[f"skipped as {answer['kind']}"] += 1
-                unnamed.extend(reported(link, slot, ordinal, parent))
+                unnamed.extend(reported(link, slot, ordinal, parent, runs))
                 continue
             named = answer["entity"] if answer is not None else short_forms.before_aside(link["counterparty"])
             counts["named by its entity"] += answer is not None
@@ -469,7 +496,7 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
             if dated is not None:
                 store.record_name(assertion, dated)
                 counts["assertions joined by LEI"] += 1
-            for run in verdicts:
+            for run in runs:
                 verdict = run["verdicts"].get(slot, {}).get(str(ordinal))
                 majority = run["name_kinds"].get(words(short_forms.before_aside(link["counterparty"])))
                 if verdict and majority and verdict.get("kind") == verify.COMPANY:
@@ -483,6 +510,13 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
                 if reported_unnamed(link, run["verdicts"].get(slot, {}).get(str(ordinal))):
                     unnamed.append(Unnamed(slot, f"business:{parent}", link["role"], link["counterparty"], link["source"],
                                            link["quote"], link.get("exposure") or None, run["model"], run["prompt_version"]))
+            if link["source"] in SEMANTIC_SOURCES:
+                for model, prompt in sorted(missing):
+                    run = semantic_runs[model, prompt]
+                    outcomes.append(CheckOutcome(assertion, "semantic", run["code_tag"], "not_checked",
+                                                 (NO_SEMANTIC_RUN,), model=model,
+                                                 prompt_version=prompt, checked_at=_iso(ingested_at)))
+                    counts[f"semantic {model} not_checked"] += 1
             # The key names are those llm_arm.py writes into each cached answer.
             if link["source"] == "llm" and (link.get("model") or link.get("prompt_version")):
                 store.record_model(assertion, link.get("model") or None, link.get("prompt_version") or None)
@@ -539,7 +573,8 @@ def pinned_filings(root: Path = ANNOTATION) -> dict[str, list[str]]:
     return dict(out)
 
 
-def filing_definitions(manifest: Mapping[str, Mapping[str, Any]], folder: Path) -> Callable[[str], dict[tuple[str, ...], set[str]]]:
+def filing_definitions(manifest: Mapping[str, Mapping[str, Any]], folder: Path | Mapping[str, Path]
+                       ) -> Callable[[str], dict[tuple[str, ...], set[str]]]:
     """A reader of the short forms each slot's primary document defines, reading each saved filing once and only when asked.
     A filing that is not saved defines none."""
     read: dict[str, dict[tuple[str, ...], set[str]]] = {}
@@ -547,23 +582,52 @@ def filing_definitions(manifest: Mapping[str, Mapping[str, Any]], folder: Path) 
     def defined(slot: str) -> dict[tuple[str, ...], set[str]]:
         if slot not in read:
             documents = (manifest.get(slot) or {}).get("documents") or []
-            path = folder / documents[0]["path"] if documents and documents[0].get("path") else None
+            root = folder if isinstance(folder, Path) else folder.get(slot)
+            path = root / documents[0]["path"] if root and documents and documents[0].get("path") else None
             read[slot] = short_forms.defined(document_text(decode(path.read_bytes())[0])) if path and path.exists() else {}
         return read[slot]
     return defined
 
 
+def link_inputs(paths: Sequence[Path]) -> tuple[dict[str, dict[str, Any]], dict[str, Extraction], dict[str, set[str]]]:
+    """Join disjoint filing slots and keep the exact input digest for extraction and model verdicts."""
+    slots, extractions, slot_sets = {}, {}, {}
+    for path in paths:
+        raw = path.read_bytes()
+        part = json.loads(raw)
+        digest = hashlib.sha256(raw).hexdigest()
+        repeated = slots.keys() & part.keys()
+        if repeated:
+            raise SystemExit(f"{path.name}: repeated filing slot {min(repeated)}")
+        slots.update(part)
+        slot_sets[digest] = set(part)
+        extraction = extraction_at_load(part, digest)
+        extractions.update(dict.fromkeys(part, extraction))
+    return slots, extractions, slot_sets
+
+
+def manifest_inputs(paths: Sequence[Path]) -> tuple[dict[str, dict[str, Any]], dict[str, Path]]:
+    """Read filing metadata and retain the root relative to which each document was pinned."""
+    slots, roots = {}, {}
+    for path in paths:
+        for slot, entry in json.loads(path.read_text(encoding="utf-8"))["slots"].items():
+            if slot in slots and (slots[slot] != entry or roots[slot] != path.parent):
+                raise SystemExit(f"{path.name}: conflicting manifest entries for {slot}")
+            slots[slot], roots[slot] = entry, path.parent
+    return slots, roots
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
-    parser.add_argument("--links", type=Path, default=DEFAULT_LINKS)
-    parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    parser.add_argument("--links", type=Path, nargs="+", default=[DEFAULT_LINKS])
+    parser.add_argument("--manifest", type=Path, nargs="+", default=[DEFAULT_MANIFEST])
     parser.add_argument("--replace", action="store_true", help="delete an existing database first; it is never appended to")
     parser.add_argument("--ingested-at", type=datetime.fromisoformat, help="ISO time with zone; default: now")
     parser.add_argument("--verdicts", type=Path, nargs="+", default=[],
                         help="complete verify_corpus runs on these links, each stored as semantic check outcomes")
-    parser.add_argument("--entities", type=Path,
-                        help="a name_entities run on these links: each counterparty is named by the business it gives")
+    parser.add_argument("--entities", type=Path, nargs="+", default=[],
+                        help="name_entities runs on these links: each counterparty is named by the business it gives")
     parser.add_argument("--gleif", type=Path, nargs="?", const=gleif.ROOT, metavar="FOLDER",
                         help="with --entities, join the name nodes of one LEI, from the GLEIF lookups saved in FOLDER "
                              f"(default {gleif.ROOT}); a name without a saved lookup joins nothing")
@@ -573,15 +637,27 @@ def main(argv: list[str] | None = None) -> int:
     if args.db.exists() and not args.replace:
         print(f"{args.db} exists; documents are written once, so pass --replace to rebuild it", file=sys.stderr)
         return 1
-    raw = args.links.read_bytes()
-    slots = json.loads(raw)
-    manifest = json.loads(args.manifest.read_text())["slots"]
+    slots, extractions, slot_sets = link_inputs(args.links)
+    manifest, roots = manifest_inputs(args.manifest)
+    for slot in slots:
+        if not (manifest.get(slot) or {}).get("acceptance_datetime"):
+            parser.error(f"no filing acceptance time in the supplied manifests for {slot}")
     acceptance = {slot: manifest[slot]["acceptance_datetime"] for slot in slots}
+    forms = {slot: entry.get("form") or "10-K" for slot, entry in manifest.items()}
     submissions = {path.stem.removeprefix("CIK"): json.loads(path.read_text(encoding="utf-8"))
                    for path in sorted((ANNOTATION / SUBMISSIONS).glob("CIK*.json"))}
-    links_sha256 = hashlib.sha256(raw).hexdigest()
-    verdicts = [read_verdicts(path, links_sha256) for path in args.verdicts]
-    entities = read_entities(args.entities, links_sha256) if args.entities else None
+    verdicts = []
+    for path in args.verdicts:
+        run = read_verdicts(path, slot_sets.keys())
+        if run["verdicts"].keys() - slot_sets[run["links_sha256"]]:
+            parser.error(f"{path.name} contains verdicts outside the links file it names")
+        verdicts.append(run)
+    entities = {}
+    for path in args.entities:
+        named = read_entities(path, slot_sets)
+        if entities.keys() & named.keys():
+            parser.error(f"{path.name} repeats entity names for a slot")
+        entities.update(named)
     matches = gleif.matched(gleif.entity_names({"entities": entities}), args.gleif) if args.gleif else None
     # The new graph is built beside the old one and takes its place only once complete, so a bad input never costs the
     # graph that was there.
@@ -591,9 +667,9 @@ def main(argv: list[str] | None = None) -> int:
     store = Store(str(building))
     try:
         counts = load(store, slots, acceptance, args.ingested_at or datetime.now(timezone.utc).replace(microsecond=0),
-                      submissions, links_sha256=links_sha256, verdicts=verdicts,
-                      definitions=filing_definitions(manifest, args.manifest.parent), filed_elsewhere=pinned_filings(),
-                      entities=entities, matches=matches)
+                      submissions, verdicts=verdicts, definitions=filing_definitions(manifest, roots),
+                      filed_elsewhere=pinned_filings(), entities=entities, matches=matches,
+                      source_extractions=extractions, forms=forms)
     except BaseException:
         store.db.close()
         building.unlink(missing_ok=True)
@@ -601,7 +677,8 @@ def main(argv: list[str] | None = None) -> int:
     store.db.close()
     os.replace(building, args.db)
     print(f"links read: {sum(len(s['links']) for s in slots.values())}")
-    print(f"links file sha256: {links_sha256}")
+    for digest in slot_sets:
+        print(f"links file sha256: {digest}")
     for key in sorted(counts):
         print(f"{key}: {counts[key]}")
     print(f"wrote {args.db}")

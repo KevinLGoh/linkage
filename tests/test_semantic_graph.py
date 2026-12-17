@@ -21,7 +21,7 @@ from linkgraph.store import Store
 from linkgraph.store.export import chosen_semantic, edges
 from linkgraph.store.load import load, read_verdicts, semantic_outcome
 from linkgraph.store.load import main as load_main
-from linkgraph.store.temporal import CheckOutcome, Provenance, chosen_run, semantic_runs
+from linkgraph.store.temporal import NO_SEMANTIC_RUN, CheckOutcome, Provenance, chosen_run, semantic_runs
 from tests.test_store_load import INGESTED, link
 from tests.test_verify import FakeClient
 
@@ -281,6 +281,44 @@ class ReadVerdictsTest(unittest.TestCase):
             load_main(["--db", str(db), "--links", str(self.links), "--manifest", str(manifest), "--replace", "--verdicts", str(bad)])
         self.assertEqual(db.read_bytes(), b"the graph that was there")
         self.assertFalse(db.with_name("g.sqlite.building").exists())
+
+    def test_new_form_evidence_uses_its_own_links_file_and_availability(self):
+        annual = {"nvidia_2024": {"links": [link("nvidia_2024", "Dell")]}}
+        annual_run = self.write(run_file(annual, {0: verdict("supported")}))
+        self.links.write_text(json.dumps(annual))
+        slot = "nvidia_8k-0001045810-24-000010"
+        form = {slot: {"links": [link(slot, "Dell", status="terminated", source="llm",
+                                      available_at="2024-07-01T20:30:00+00:00")]}}
+        form_links = self.root / "form.json"
+        form_links.write_text(json.dumps(form))
+        form_run = {**run_file(form, {}), "verdicts": {slot: {"0": verdict("supported")}}}
+        checked_form = self.write(form_run, "form-verdicts.json")
+        annual_manifest, form_manifest, db = (self.root / name for name in ("annual.json", "current.json", "g.sqlite"))
+        annual_manifest.write_text(json.dumps({"slots": {"nvidia_2024": {"acceptance_datetime": "2024-02-20T21:00:00Z"}}}))
+        form_manifest.write_text(json.dumps({"slots": {slot: {"acceptance_datetime": "2024-07-01T20:00:00Z", "form": "8-K"}}}))
+        args = ["--db", str(db), "--links", str(self.links), str(form_links), "--manifest", str(annual_manifest),
+                str(form_manifest), "--verdicts", str(annual_run)]
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(load_main(args), 0)
+        early = datetime(2024, 6, 30, tzinfo=timezone.utc)
+        store = Store(str(db))
+        self.assertEqual(store.snapshot(early)[0].status, "active")
+        self.assertEqual(store.snapshot(CUTOFF)[0].status, "ended")
+        self.assertEqual(store.snapshot(CUTOFF, RUN)[0].status, "active")
+        self.assertEqual(dict(store.db.execute("SELECT document_id, links_sha256 FROM document_extractions")),
+                         {"nvidia_2024": hashlib.sha256(self.links.read_bytes()).hexdigest(), slot: form_run["links_sha256"]})
+        self.assertEqual([json.loads(row[0]) for row in store.db.execute(
+            "SELECT reasons FROM check_outcomes WHERE outcome = 'not_checked'")], [[NO_SEMANTIC_RUN]])
+        store.db.close()
+
+        mismatched = self.write({**form_run, "links_sha256": hashlib.sha256(self.links.read_bytes()).hexdigest()}, "wrong.json")
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+            load_main(args + [str(mismatched), "--replace"])
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(load_main(args + [str(checked_form), "--replace"]), 0)
+        store = Store(str(db))
+        self.assertEqual(store.snapshot(CUTOFF, RUN)[0].status, "ended")
+        store.db.close()
 
     def test_the_runbook_loads_only_complete_runs_of_the_current_links(self):
         book = runbook.Runbook(root=self.root)

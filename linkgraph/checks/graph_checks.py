@@ -27,7 +27,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-from ..store.load import ANNOTATION, issuer_names
+from ..annotation import corpora
+from ..annotation.fetch_forms import FORMS_MANIFEST_NAME
+from ..store.load import ANNOTATION, issuer_names, pinned_filings
 from ..store.master import MANIFEST_NAMES, SUBMISSIONS
 from ..store.temporal import CheckOutcome, has_table, write_check_outcomes
 from . import entity, temporal
@@ -54,7 +56,9 @@ def open_read_only(path: Path) -> sqlite3.Connection:
 
 
 def store_issuer_names(db: sqlite3.Connection, ciks: Mapping[str, str] | None = None,
-                       submissions: Mapping[str, Mapping[str, Any]] | None = None) -> NameIndex:
+                       submissions: Mapping[str, Mapping[str, Any]] | None = None,
+                       forms: Mapping[str, str] | None = None,
+                       filed_elsewhere: Mapping[str, Iterable[str]] | None = None) -> NameIndex:
     """The dated names load.py matched counterparties against, rebuilt from the graph: one slot per document, its issuer the
     raw issuer of its assertions and its date the publication date. `ciks` maps a slot to its 10-digit CIK, which finds its
     submission history; a slot without one keeps its current name, dated only by its 10-Ks."""
@@ -74,26 +78,33 @@ def store_issuer_names(db: sqlite3.Connection, ciks: Mapping[str, str] | None = 
     for slot, entry in slots.items():
         by_anchor[slot.rsplit("_", 1)[0]][slot] = entry
     # One registrant at a time, so each keeps only its own names; its dates on its own filings are the same either way.
-    registrants = {anchor: issuer_names(own, acceptance, submissions) for anchor, own in by_anchor.items()}
+    registrants = {anchor: issuer_names(own, acceptance, submissions, filed_elsewhere, forms)
+                   for anchor, own in by_anchor.items()}
     incorporated = {}
     for anchor, own in by_anchor.items():
         history = (submissions or {}).get(next((e["links"][0]["issuer_cik"] for e in own.values() if e["links"]), ""), {})
         incorporated[anchor] = history.get("stateOfIncorporationDescription") or history.get("stateOfIncorporation") or ""
-    return NameIndex(issuer_names(slots, acceptance, submissions), registrants, incorporated)
+    return NameIndex(issuer_names(slots, acceptance, submissions, filed_elsewhere, forms), registrants, incorporated)
 
 
-def annotation_inputs(root: Path) -> tuple[dict[str, str], dict[str, dict[str, Any]]]:
-    """Slot CIKs from the fetch manifests and the saved submission histories, by 10-digit CIK. Either may be empty."""
+def annotation_inputs(root: Path) -> tuple[dict[str, str], dict[str, dict[str, Any]], dict[str, str]]:
+    """Slot CIKs and forms from the fetch manifests, and saved submission histories by CIK."""
     ciks: dict[str, str] = {}
-    for name in MANIFEST_NAMES:
+    forms: dict[str, str] = {}
+    for name in (*MANIFEST_NAMES, FORMS_MANIFEST_NAME, "semis_8k_manifest.json", "semis_10q_manifest.json",
+                 "wave1_current_manifest.json", "wave1_quarterly_manifest.json",
+                 "wave1_pilot_current_manifest.json", "wave1_pilot_quarterly_manifest.json",
+                 *corpora.manifest_names(root)):
         path = root / name
         if path.is_file():
             for slot, entry in json.loads(path.read_text(encoding="utf-8")).get("slots", {}).items():
                 if entry.get("cik"):
                     ciks.setdefault(slot, str(entry["cik"]).zfill(10))
+                if entry.get("form"):
+                    forms.setdefault(slot, entry["form"])
     submissions = {path.stem.removeprefix("CIK"): json.loads(path.read_text(encoding="utf-8"))
                    for path in sorted((root / SUBMISSIONS).glob("CIK*.json"))}
-    return ciks, submissions
+    return ciks, submissions, forms
 
 
 def verdicts(claim: Claim, names: NameIndex | None) -> tuple[Verdict, Verdict]:
@@ -207,8 +218,8 @@ def main(argv: Iterable[str] | None = None) -> int:
     db = open_read_only(args.db)
     names = None
     if not args.no_names:
-        ciks, submissions = annotation_inputs(args.annotation)
-        names = store_issuer_names(db, ciks, submissions)
+        ciks, submissions, forms = annotation_inputs(args.annotation)
+        names = store_issuer_names(db, ciks, submissions, forms, pinned_filings(args.annotation))
         documents = [row[0] for row in db.execute("SELECT id FROM documents")]
         print(f"dated names: {len(names.names)} for {len(names.by_business)} businesses; "
               f"{sum(d not in ciks for d in documents)} of {len(documents)} documents without a CIK in the manifests; "
