@@ -13,7 +13,7 @@ from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
-from linkgraph.annotation import corpus_links, runbook, verify_corpus
+from linkgraph.annotation import corpus_links, rollout_forms, runbook, verify_corpus
 from linkgraph.core.errors import LinkgraphError
 from linkgraph.extract import verify
 from linkgraph.llm.model import ModelError
@@ -150,6 +150,47 @@ class RetryVerdictsTest(unittest.TestCase):
         self.assertIn("Dell 22%", again.requests[0])
         self.assertEqual(json.loads(self.out.read_text())["failed"], 0)
         self.assertFalse(checkpoint.is_file())
+
+
+class FormsRolloutTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.model = "test-model"
+        annual = self.root / "annual.json"
+        annual.write_bytes(b"{}")
+        self.annual_verdicts = self.root / "annual_verdicts.json"
+        identity = {"model": self.model, "prompt_version": verify.PROMPT_VERSION}
+        self.annual_verdicts.write_text(json.dumps({**identity, "links_sha256": hashlib.sha256(b"{}").hexdigest()}))
+        (self.root / "semis_8k_manifest.json").write_text(json.dumps({"slots": {"filing": {"status": "ok"}}}))
+        raw = json.dumps({"filing": {"model_extraction": {"unanswered": 0}}}).encode()
+        (self.root / "semis_8k_links.json").write_bytes(raw)
+        for form in ("8k", "10q"):
+            path = self.root / f"semis_{form}_links.verdicts.{self.model}.{verify.PROMPT_VERSION}.json"
+            path.write_text(json.dumps({**identity, "links_sha256": hashlib.sha256(raw).hexdigest(), "complete": True,
+                                        "failed": 1, "verdicts": {"filing": {"0": verdict("failed")}}}))
+
+    def test_the_8k_exclusion_skips_retries_and_keeps_the_10q_gate(self):
+        with patch.object(rollout_forms, "load_dotenv"), patch.dict(rollout_forms.os.environ, {"SEC_USER_AGENT": "Test test@example.com"}), \
+                patch.object(rollout_forms.subprocess, "run") as run, redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(SystemExit, "1 10-Q claims await semantic verdicts"):
+                rollout_forms.rollout(self.root, "annual.json", self.annual_verdicts, self.model, False, exclude_unresolved_8k=1)
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(commands[0][2], "linkgraph.store.load")
+        self.assertIn(str(self.root / "graph/semis_through_8k.sqlite"), commands[0])
+        self.assertEqual(commands[1][2], "linkgraph.annotation.fetch_forms")
+        self.assertIn("10-Q", commands[1])
+        self.assertEqual(commands[-1][2], "linkgraph.annotation.verify_corpus")
+        self.assertIn("semis_10q_links.json", commands[-1])
+        self.assertEqual(sum("linkgraph.store.load" in command for command in commands), 1)
+
+    def test_the_exclusion_limit_is_checked_before_building(self):
+        with patch.object(rollout_forms, "load_dotenv"), patch.dict(rollout_forms.os.environ, {"SEC_USER_AGENT": "Test test@example.com"}), \
+                patch.object(rollout_forms.subprocess, "run") as run:
+            with self.assertRaisesRegex(SystemExit, "exclusion limit is 0"):
+                rollout_forms.rollout(self.root, "annual.json", self.annual_verdicts, self.model, False, exclude_unresolved_8k=0)
+        run.assert_not_called()
 
 
 class CitedPassagesTest(unittest.TestCase):

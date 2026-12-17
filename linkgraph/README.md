@@ -178,6 +178,28 @@ python -m linkgraph.checks.compare_forms \
   --semantic gpt-6-luna@verify-fed008a29b9b
 ```
 
+### Roll out 8-Ks and 10-Qs
+
+The annual corpus has 50 businesses across 53 SEC registrants. The rollout uses
+all 53 registrants and the study window from 2009. It reads 8-Ks and their EX-99
+exhibits in full, then uses the resulting graph for the 10-Q passage filter.
+Each form has its own manifest and links file. The final graph is
+`linkgraph/annotation/graph/semis_through_10q.sqlite`.
+
+```bash
+python -m linkgraph.annotation.rollout_forms --model gpt-6-luna \
+  --annual-verdicts linkgraph/annotation/semis_all_2026_links.verdicts.gpt-6-luna.verify-fed008a29b9b.json
+```
+
+Add `--dry-run` to see the commands. The full run needs EDGAR access,
+`SEC_USER_AGENT`, a supported Python environment and credentials for the
+recorded model. Rerunning uses the pinned filings and the model and verifier
+caches.
+
+Once the 8-K extraction reports zero unanswered passages, add
+`--resume-from-8k-links` to build and verify the 8-K links from the saved answers,
+then continue with the 10-Qs.
+
 ### Checks
 
 Links from prose, tables and XBRL tags use cached model responses. On a fresh

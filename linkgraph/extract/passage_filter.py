@@ -31,7 +31,6 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 from ..reference.names import words
-from . import llm_arm, model_arm
 
 MAX_NAME_WORDS = 6
 COVERAGE = 0.99                 # the share of figure-bearing unnamed links in the fitting sample the cutoff must keep
@@ -148,12 +147,12 @@ class Read:
 
 
 def unnamed_with_figure(link: tuple[str, str, str]) -> bool:
-    return link[0] == llm_arm.UNNAMED and any(c.isdigit() for c in link[2])
+    return link[0] == "unnamed" and any(c.isdigit() for c in link[2])
 
 
 def named(link: tuple[str, str, str]) -> bool:
     # A counterparty the model gave in lower case ("customers") is not a company, so it is not counted.
-    return link[0] != llm_arm.UNNAMED and link[0][:1].isupper()
+    return link[0] != "unnamed" and link[0][:1].isupper()
 
 
 def choose_cutoff(reads: Sequence[Read], names: KnownNames, similarity: Similarity, coverage: float = COVERAGE) -> float:
@@ -212,6 +211,7 @@ def measure(reads: Iterable[Read], keep: PassageFilter) -> dict[str, Any]:
 def sample_reads(root: Path, anchors: Iterable[str], manifest: str) -> list[Read]:
     """Every routed passage of every 10-K of the anchors, with its cached answer; a passage awaiting one is left out."""
     from ..annotation.fetch_semis import _load_manifest
+    from . import llm_arm, model_arm
     cache, model = model_arm.cache_folder(root), model_arm.extracting_model(root)
     chosen = set(anchors)
     out: list[Read] = []

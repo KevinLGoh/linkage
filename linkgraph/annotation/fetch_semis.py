@@ -315,7 +315,8 @@ def fetch(root: Path) -> int:
     return 1 if failed else 0
 
 
-def fetch_all_years(root: Path, anchors: tuple[Anchor, ...] = ANCHORS, name: str = ALL_MANIFEST_NAME) -> int:
+def fetch_all_years(root: Path, anchors: tuple[Anchor, ...] = ANCHORS, name: str = ALL_MANIFEST_NAME,
+                    *, years: tuple[int, int] | None = None) -> int:
     """Every 10-K and 10-KT of all_years() for each anchor, pinned in the named manifest. Each run lists the anchor's filings again, so a
     filing that failed, or one filed since, is picked up; a filing pinned in either manifest keeps its slot and its pins."""
     sampled = {e["accession"]: e for e in _load_manifest(root)["slots"].values() if e.get("status") == "ok"}
@@ -326,7 +327,7 @@ def fetch_all_years(root: Path, anchors: tuple[Anchor, ...] = ANCHORS, name: str
         try:
             entity = _entity(anchor)
             _check_name(anchor, entity)
-            filings = select_all_years(_ten_ks(entity["cik"], transition=True))
+            filings = select_all_years(_ten_ks(entity["cik"], transition=True), years)
         except LinkgraphError as exc:
             failed += 1
             print(f"FAILED  {anchor.key:18} {exc}", flush=True)
