@@ -1,16 +1,18 @@
 """Model extraction in production: passages routed by section, tables read as rows, answers cached per passage by a paid
 run, and the offline corpus pass reading only that cache."""
 
+import io
 import re
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 from linkgraph.annotation import corpus_links, verify_corpus
 from linkgraph.extract import model_arm
-from linkgraph.llm.model import END, TOOL_CALLS, ModelTurn, Tokens, ToolCall
+from linkgraph.llm.model import END, TOOL_CALLS, ModelError, ModelTurn, Tokens, ToolCall
 from linkgraph.parsing.document import NarrativeBlock
 
 ISSUER = "Example Corp"
@@ -117,6 +119,27 @@ class ExtractTest(unittest.TestCase):
             result = model_arm.extract(self.rows, client, "fake-model", self.cache)
             self.assertEqual(result["failed"], 3)
             self.assertIsNone(model_arm.answer(self.cache, "fake-model", self.rows[1]))
+
+    def test_a_refused_batch_is_reported_and_only_unanswered_passages_are_asked_on_resume(self):
+        class Filtered(FakeClient):
+            def turn(self, request, callbacks):
+                if APPLE in request.history[0]["text"]:
+                    raise ModelError("blocked", "flagged")
+                return super().turn(request, callbacks)
+
+        self.rows[1]["slot"] = "example_8k"
+        output = io.StringIO()
+        with redirect_stderr(output):
+            result = model_arm.extract(self.rows, Filtered(apple), "fake-model", self.cache, limit=1, jobs=3)
+        self.assertEqual((result["requests"], result["failed"]), (3, 1))
+        self.assertIn("1 unanswered passage(s) (model refused the request): example_8k/n1", output.getvalue())
+        self.assertNotIn(APPLE, output.getvalue())
+        self.assertEqual(model_arm.unanswered(self.rows, self.cache, "fake-model"), [self.rows[1]])
+
+        again = FakeClient(apple)
+        result = model_arm.extract(self.rows, again, "fake-model", self.cache)
+        self.assertEqual((result["requests"], result["failed"]), (1, 0))
+        self.assertIn(APPLE, again.requests[0])
 
     def test_a_passage_number_written_as_text_counts_and_one_outside_the_batch_caches_nothing(self):
         class Numbered(FakeClient):

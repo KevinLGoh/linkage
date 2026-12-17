@@ -29,9 +29,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import sys
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from ..annotation.check_relations import DEFAULT_SHEET, ROLES, STATUSES, read_sheet
 from ..llm.judge import prompt_version
@@ -120,6 +122,8 @@ OUTPUT_PER_CLAIM = 60            # for the dry run: a verdict and its one-line r
 MAX_OUTPUT_PER_CLAIM = 150
 MAX_OUTPUT_BASE = 200
 Claims = dict[str, list[dict[str, str]]]
+TRANSPORT_RETRY_DELAYS = (2, 6)
+log = logging.getLogger(__name__)
 
 
 def passage_text(row: dict[str, str], claims: list[dict[str, str]]) -> str:
@@ -243,7 +247,9 @@ def applied(claim: dict[str, str], verdict: dict[str, str]) -> dict[str, str] | 
 
 
 def verify(rows: list[dict[str, str]], predictions: Claims, client: ModelClient, model: str,
-           cache: Path = llm_arm.CACHE, size: int = BATCH_SIZE, jobs: int = llm_arm.JOBS) -> dict[str, Any]:
+           cache: Path = llm_arm.CACHE, size: int = BATCH_SIZE, jobs: int = llm_arm.JOBS, *,
+           retry_transport: bool = False,
+           on_verdicts: Callable[[str, list[dict[str, str] | None]], None] | None = None) -> dict[str, Any]:
     """Kept claims for every passage on the sheet (empty where none survive), each claim's verdict with its reason, the
     requests made, `jobs` at a time. `failed` counts the claims without a valid verdict. They are dropped, so a run with
     any is partial."""
@@ -251,22 +257,35 @@ def verify(rows: list[dict[str, str]], predictions: Claims, client: ModelClient,
     work = claims_for(rows, predictions)
     verdicts: dict[str, list[dict[str, str] | None]] = {}
     to_ask = []
+
+    def record(row_id: str, mine: list[dict[str, str] | None]) -> None:
+        verdicts[row_id] = mine
+        if on_verdicts is not None:
+            on_verdicts(row_id, mine)
+
     for row, claims in work:
         path = cache / f"{cache_key(model, row, claims)}.json"
         if path.exists():
-            verdicts[row["row_id"]] = json.loads(path.read_text(encoding="utf-8"))["verdicts"]
+            record(row["row_id"], json.loads(path.read_text(encoding="utf-8"))["verdicts"])
         else:
             to_ask.append((row, claims))
 
     def ask(batch: list[tuple[dict[str, str], list[dict[str, str]]]]) -> Any:
-        try:
-            return client.turn(TurnRequest(model=model, system=SYSTEM, tools=[TOOL], history=[user(batch_text(batch))],
-                                           max_output_tokens=max_output(batch)), Callbacks())
-        except ModelError as exc:
-            # A filter refuses the same text every time, so only its batch fails; any other error still stops the run.
-            if exc.kind == "blocked":
-                return None
-            raise
+        request = TurnRequest(model=model, system=SYSTEM, tools=[TOOL], history=[user(batch_text(batch))],
+                              max_output_tokens=max_output(batch))
+        for delay in (*TRANSPORT_RETRY_DELAYS, None) if retry_transport else (None,):
+            try:
+                return client.turn(request, Callbacks())
+            except ModelError as exc:
+                if exc.kind == "blocked":
+                    return None
+                if not retry_transport or exc.kind != "unreachable":
+                    raise
+                if delay is None:
+                    log.warning("Verification batch still unreachable after retries. Leaving its claims unresolved.")
+                    return None
+                log.warning("Verification connection dropped. Retrying the batch in %ds.", delay)
+                time.sleep(delay)
 
     requests = 0
     for batch, turn in llm_arm.asked(batches(to_ask, size), ask, jobs):
@@ -280,7 +299,7 @@ def verify(rows: list[dict[str, str]], predictions: Claims, client: ModelClient,
             continue
         key = hashlib.sha256(batch_text(batch).encode()).hexdigest()
         for (row, claims), mine in zip(batch, parse_verdicts(call.input.get("verdicts"), batch)):
-            verdicts[row["row_id"]] = mine
+            record(row["row_id"], mine)
             if all(mine):
                 entry = {"prompt_version": PROMPT_VERSION, "model": model, "row_id": row["row_id"], "claims": claims,
                          "verdicts": mine, "request_sha256": key, "request_passages": len(batch), "request_tokens": vars(turn.tokens)}

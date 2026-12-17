@@ -4,21 +4,26 @@ and the snapshot, export and runbook that read them."""
 import hashlib
 import io
 import json
+import re
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from importlib.util import find_spec
 from pathlib import Path
+from unittest.mock import patch
 
 from linkgraph.annotation import corpus_links, runbook, verify_corpus
 from linkgraph.core.errors import LinkgraphError
+from linkgraph.extract import verify
+from linkgraph.llm.model import ModelError
 from linkgraph.store import Store
 from linkgraph.store.export import chosen_semantic, edges
 from linkgraph.store.load import load, read_verdicts, semantic_outcome
 from linkgraph.store.load import main as load_main
 from linkgraph.store.temporal import CheckOutcome, Provenance, chosen_run, semantic_runs
 from tests.test_store_load import INGESTED, link
+from tests.test_verify import FakeClient
 
 CUTOFF = datetime(2025, 1, 1, tzinfo=timezone.utc)
 RUN = ("test-model", "verify_v1")
@@ -73,6 +78,78 @@ class WorkTest(unittest.TestCase):
         self.assertEqual(by_link["nvidia_2024"]["2"]["corrected_status"], "past")
         self.assertEqual({k: v["verdict"] for k, v in by_link["nvidia_2024"].items()},
                          {"0": "supported", "1": "wrong_role", "2": "wrong_status"})
+
+
+class RetryVerdictsTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.out = self.root / "verdicts.json"
+        self.work = verify_corpus.work(slots())
+        self.kept = {**verdict("not_stated"), "reason": "Keep the original reason."}
+        self.saved = {**run_file(slots(), {0: self.kept, 1: verdict("failed"), 2: verdict("failed")}),
+                      "model": "m", "prompt_version": verify.PROMPT_VERSION, "failed": 2}
+        self.out.write_text(json.dumps(self.saved))
+
+    def run_retry(self, client, size=10):
+        with redirect_stdout(io.StringIO()):
+            verify_corpus.retry_failed(self.out, self.saved["links_sha256"], self.work, client, "m", self.root / "cache", size, 1)
+
+    def test_retries_disconnects_and_resends_only_unresolved_claims(self):
+        class Flaky(FakeClient):
+            def __init__(self):
+                super().__init__(lambda p, c: {"verdict": "not_stated", "flow": "not_stated", "kind": "company"})
+                self.attempts = []
+
+            def turn(self, request, callbacks):
+                text = request.history[0]["text"]
+                self.attempts.append([json.loads(claim)["quote"] for claim in re.findall(r"(?m)^claim \d+: (.+)$", text)])
+                if len(self.attempts) == 1:
+                    raise ModelError("unreachable", "connection dropped")
+                if len(self.attempts) == 2:
+                    self.verdicts = [{"passage": 1, "claim": 1, "verdict": "not_stated", "flow": "not_stated", "kind": "company"}]
+                else:
+                    self.verdicts = None
+                return super().turn(request, callbacks)
+
+        client = Flaky()
+        with self.assertLogs(verify.__name__, level="WARNING"), patch.object(verify.time, "sleep") as sleep:
+            self.run_retry(client)
+        sleep.assert_called_once_with(verify.TRANSPORT_RETRY_DELAYS[0])
+        self.assertEqual(client.attempts, [["Milpitas quote", "Dell 22%"], ["Milpitas quote", "Dell 22%"], ["Dell 22%"]])
+        saved = json.loads(self.out.read_text())
+        self.assertEqual((saved["failed"], saved["counts"], saved["verdicts"]["nvidia_2024"]["0"]),
+                         (0, {"not_stated": 3}, self.kept))
+
+    def test_checkpoint_recovers_progress_when_a_later_batch_stops_the_run(self):
+        def valid(passage, claim):
+            return {"verdict": "not_stated", "flow": "not_stated", "kind": "company"}
+
+        class Interrupted(FakeClient):
+            def turn(self, request, callbacks):
+                if self.requests:
+                    raise ModelError("rejected", "account unavailable")
+                return super().turn(request, callbacks)
+
+        def in_order(batches, ask, jobs):
+            for batch in batches:
+                yield batch, ask(batch)
+
+        with patch.object(verify.llm_arm, "asked", in_order), self.assertRaises(ModelError):
+            self.run_retry(Interrupted(valid), size=1)
+        self.assertEqual(json.loads(self.out.read_text()), self.saved)
+        checkpoint = self.out.with_suffix(".retry.jsonl")
+        self.assertTrue(checkpoint.is_file())
+        # A restart can recover the finished claim from its checkpoint alone.
+        for path in (self.root / "cache").glob("*.json"):
+            path.unlink()
+        again = FakeClient(valid)
+        self.run_retry(again, size=1)
+        self.assertEqual(len(again.requests), 1)
+        self.assertIn("Dell 22%", again.requests[0])
+        self.assertEqual(json.loads(self.out.read_text())["failed"], 0)
+        self.assertFalse(checkpoint.is_file())
 
 
 class CitedPassagesTest(unittest.TestCase):
