@@ -390,7 +390,7 @@ def registrants_of(store: Store) -> Callable[[datetime], dict[str, str]] | None:
     if not all((resolve_semis.NAMES / name).is_file() for name in SEC_NAME_LISTS):
         return None
 
-    found = securities.resolved_mentions(securities.name_nodes(store))
+    found = securities.checked_mentions(store)
     registrant_map = securities.RegistrantMap({}, found, securities.filing_lives())
     cache: dict[datetime, dict[str, str]] = {}
 

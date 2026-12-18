@@ -262,8 +262,12 @@ def judgement_folder(question: judge.Question = QUESTION) -> Path:
     return ROOT / "llm_cache" / question.family
 
 
+def _submissions_path(cik: str) -> Path:
+    return NAMES / "submissions" / f"CIK{cik}.json"
+
+
 def _submissions(cik: str) -> dict[str, Any] | None:
-    path = NAMES / "submissions" / f"CIK{cik}.json"
+    path = _submissions_path(cik)
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
