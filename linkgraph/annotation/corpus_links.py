@@ -18,9 +18,13 @@ import signal
 import sys
 import time
 from collections import Counter, defaultdict
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from contextlib import closing
 from datetime import date, datetime
+from functools import partial
+from itertools import islice
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable, Iterator
 
 from ..checks import check_citations
 from ..checks.source import MAX_CITATIONS
@@ -211,16 +215,21 @@ def _resume(partial: Path, identity: dict[str, str | None]) -> dict[str, Any]:
     passage ids of another index, are refused, never mixed in."""
     if not partial.exists():
         return {}
-    header, *lines = partial.read_text(encoding="utf-8").splitlines()
-    if json.loads(header) != identity:
-        raise SystemExit(f"{partial} was written from another model's answers or on another index; delete it to start again")
     done = {}
-    for line in lines:
-        try:
-            record = json.loads(line)
-        except json.JSONDecodeError:
-            break           # a line cut short by the crash; its filing is run again
-        done[record["slot"]] = record["result"]
+    with partial.open("r+", encoding="utf-8") as saved:
+        header = saved.readline()
+        if json.loads(header) != identity:
+            raise SystemExit(f"{partial} was written from another model's answers or on another index; delete it to start again")
+        needs_newline = not header.endswith("\n")
+        for line in saved:
+            needs_newline = not line.endswith("\n")
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue       # an interrupted append left this filing to retry
+            done[record["slot"]] = record["result"]
+        if needs_newline:
+            saved.write("\n")
     return done
 
 
@@ -237,10 +246,45 @@ def _alarm(signum: int, frame: Any) -> None:
     raise FilingTimeout
 
 
+def _process_filing(filing: tuple[str, dict[str, Any]], *, root: Path, process: Any,
+                    limit: int) -> tuple[str, dict[str, Any] | None]:
+    slot, entry = filing
+    started = time.perf_counter()
+    previous = signal.signal(signal.SIGALRM, _alarm)
+    signal.alarm(limit)
+    try:
+        result = process(root, entry)
+    except FilingTimeout:
+        return slot, None
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+    result["economics"]["total_seconds"] = round(time.perf_counter() - started, 2)
+    return slot, result
+
+
+def _filing_results(pending: Iterable[tuple[str, dict[str, Any]]], *, root: Path, process: Any, limit: int,
+                    jobs: int) -> Iterator[tuple[str, dict[str, Any] | None]]:
+    build = partial(_process_filing, root=root, process=process, limit=limit)
+    if jobs == 1:
+        yield from map(build, pending)
+        return
+    remaining = iter(pending)
+    with ProcessPoolExecutor(max_workers=jobs) as pool:
+        active = {pool.submit(build, filing) for filing in islice(remaining, jobs)}
+        while active:
+            finished, active = wait(active, return_when=FIRST_COMPLETED)
+            for future in finished:
+                yield future.result()
+                filing = next(remaining, None)
+                if filing is not None:
+                    active.add(pool.submit(build, filing))
+
+
 def run(root: Path, manifest_name: str, links_name: str, process: Any = filing_links,
-        limit: int = FILING_SECONDS) -> dict[str, Any]:
-    """Every pinned filing's links, saved one filing at a time to `<links>.partial.jsonl`, so a crash loses at most the
-    filing in hand and a rerun carries on. The links file is written, and the partial file removed, only when all are done."""
+        limit: int = FILING_SECONDS, *, jobs: int = 1) -> dict[str, Any]:
+    """Save each completed filing to `<links>.partial.jsonl` from the main process so a rerun can resume.
+    The links file is written and the partial file removed once every filing finishes."""
     manifest = json.loads((root / manifest_name).read_text(encoding="utf-8"))
     # Both holdouts: the first one's businesses and the prototype registrants kept for the fresh one.
     held = holdout_businesses() | fresh_businesses()
@@ -257,24 +301,16 @@ def run(root: Path, manifest_name: str, links_name: str, process: Any = filing_l
         print(f"Resuming: {len(filings)} filing(s) already done in {partial}", flush=True)
     else:
         partial.write_text(json.dumps(identity) + "\n", encoding="utf-8")
-    with partial.open("a", encoding="utf-8") as saved:
-        for slot, entry in sorted(manifest["slots"].items()):
-            if entry.get("status") != "ok" or slot in filings:
-                continue
-            started = time.perf_counter()
-            previous = signal.signal(signal.SIGALRM, _alarm)
-            signal.alarm(limit)
-            try:
-                result = process(root, entry)
-            except FilingTimeout:
+    pending = ((slot, entry) for slot, entry in sorted(manifest["slots"].items())
+               if entry.get("status") == "ok" and slot not in filings)
+    results = _filing_results(pending, root=root, process=process, limit=limit, jobs=jobs)
+    with partial.open("a", encoding="utf-8") as saved, closing(results):
+        for slot, result in results:
+            if result is None:
                 timed_out.append(slot)
                 print(f"{slot:24} TIMEOUT after {limit}s: skipped; a rerun tries it again", flush=True)
                 continue
-            finally:
-                signal.alarm(0)
-                signal.signal(signal.SIGALRM, previous)
-            result["economics"]["total_seconds"] = round(time.perf_counter() - started, 2)
-            result["holdout"] = business(entry["anchor"]) in held
+            result["holdout"] = business(manifest["slots"][slot]["anchor"]) in held
             result["extraction"] = dict(extraction)
             filings[slot] = result
             saved.write(json.dumps({"slot": slot, "result": result}) + "\n")

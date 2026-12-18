@@ -293,8 +293,9 @@ _VISIBLE = ("SELECT a.relationship_id, a.id, a.kind, a.supersedes, a.valid_from,
 # Semantic reason codes that hide an assertion: the passage does not state the link with this counterparty and role, the
 # counterparty is not a company the passage names, or the check was asked and never gave a valid verdict, so nothing
 # shows the link stands. A wrong status, a link the check does not cover (XBRL) and an Exhibit 21 line are never hidden.
+NO_SEMANTIC_RUN = "no run for this links input"
 DENYING_REASONS = ("verdict wrong_counterparty", "verdict wrong_role", "verdict not_stated", "kind not_a_company",
-                   "kind unnamed_company", "verdict failed")
+                   "kind unnamed_company", "verdict failed", NO_SEMANTIC_RUN)
 _NOT_DENIED = ("AND NOT EXISTS (SELECT 1 FROM check_outcomes c, json_each(c.reasons) j WHERE c.assertion_id = a.id "
                "AND c.check_name = 'semantic' AND c.model = ? AND c.prompt_version = ? "
                f"AND j.value IN ({', '.join('?' * len(DENYING_REASONS))}))")
@@ -381,8 +382,8 @@ def _derive(relationship_id: int, cutoff: datetime, visible: list[sqlite3.Row]) 
 
 
 class Store:
-    def __init__(self, path: str = ":memory:") -> None:
-        self.db = sqlite3.connect(path)
+    def __init__(self, path: str = ":memory:", *, uri: bool = False) -> None:
+        self.db = sqlite3.connect(path, uri=uri)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
         if not self.db.execute("SELECT 1 FROM sqlite_master WHERE name = 'assertions'").fetchone():

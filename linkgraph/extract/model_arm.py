@@ -9,8 +9,8 @@ The passages are routed by the section the parser placed them in (`ROUTED_ITEMS`
 none of whose passages lies in those items (its sections could not be placed) is read whole. Passages are sent several to a
 request under hybrid.py's batched prompt, and each passage's answer is cached on its own under llm_cache/model_arm/, keyed
 by the prompt version, the model and the passage as the model reads it, so a change to one passage, or to how passages are
-batched, never loses the answers to the others. A reply cut off, without the tool call, or with a relationship given to no passage of the request caches nothing, and the passages
-are asked again next run. The run records the model it asked.
+batched, never loses the answers to the others. A refused request or an unusable reply leaves its passages unanswered.
+The run reports those passages and continues with the other requests. The run records the model it asked.
 
 corpus_links reads only this cache: a passage no model has answered gives no links and is counted as awaiting. A
 relationship whose quote is not in its passage is dropped there (llm_arm.checked)."""
@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-from ..llm.model import END, TOOL_CALLS, Callbacks, ModelClient, Tokens, TurnRequest, user
+from ..llm.model import END, REFUSED, TOOL_CALLS, Callbacks, ModelClient, ModelError, ModelTurn, Tokens, TurnRequest, user
 from ..structured.table_view import row_text
 from . import hybrid, llm_arm
 from .rules import Candidate
@@ -163,26 +163,42 @@ def extract(rows: list[dict[str, str]], client: ModelClient, model: str, cache: 
     (cache / MODEL_RECORD).write_text(json.dumps({"model": model, "prompt_version": PROMPT_VERSION}) + "\n", encoding="utf-8")
     to_ask = unanswered(rows, cache, model)
 
-    def ask(batch: list[dict[str, str]]) -> Any:
-        return client.turn(TurnRequest(model=model, system=SYSTEM, tools=[TOOL], history=[user(hybrid.batch_text(batch))],
-                                       max_output_tokens=MAX_OUTPUT), Callbacks())
+    def ask(batch: list[dict[str, str]]) -> ModelTurn | None:
+        try:
+            return client.turn(TurnRequest(model=model, system=SYSTEM, tools=[TOOL], history=[user(hybrid.batch_text(batch))],
+                                           max_output_tokens=MAX_OUTPUT), Callbacks())
+        except ModelError as error:
+            if error.kind == "blocked":
+                return None
+            raise
 
     requests, failed = 0, 0
+
+    def report_unanswered(batch: list[dict[str, str]], reason: str) -> None:
+        nonlocal failed
+        failed += len(batch)
+        passages = ", ".join(
+            f"{row.get('slot', row['issuer'])}/{row.get('row_id') or cache_key(model, row)}" for row in batch
+        )
+        print(f"{len(batch)} unanswered passage(s) ({reason}): {passages}", file=sys.stderr, flush=True)
+
     for batch, turn in llm_arm.asked(batches(to_ask, limit), ask, jobs):
-        text = hybrid.batch_text(batch)
         requests += 1
+        if turn is None or turn.stop == REFUSED:
+            report_unanswered(batch, "model refused the request")
+            continue
         call = next((c for c in turn.tool_calls if c.name == TOOL["name"]), None)
         # A reply with the call stops with TOOL_CALLS; one cut off at the output limit is a failure even if it parsed.
         if call is None or call.input is None or turn.stop not in (END, TOOL_CALLS) or turn.notes.get("finish_reason") == "length":
-            failed += len(batch)
+            report_unanswered(batch, "no usable reply")
             continue
         found = call.input.get("relationships")
         found = found if isinstance(found, list) else []
         # A relationship given to no passage of the batch would leave a passage cached without it for good.
         if any(passage_number(r) not in range(1, len(batch) + 1) for r in found):
-            failed += len(batch)
+            report_unanswered(batch, "invalid passage number")
             continue
-        request = hashlib.sha256(text.encode()).hexdigest()
+        request = hashlib.sha256(hybrid.batch_text(batch).encode()).hexdigest()
         for number, row in enumerate(batch, 1):
             mine = [r for r in found if passage_number(r) == number]
             entry = {"prompt_version": PROMPT_VERSION, "model": model, "relationships": mine, "request_sha256": request,

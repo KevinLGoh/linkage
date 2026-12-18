@@ -39,6 +39,7 @@ from typing import Any, Callable, Iterable, Mapping
 
 from . import fragments
 from ..annotation import corpora
+from ..annotation.fetch_forms import FORMS_MANIFEST_NAME
 from . import master as company_master
 from .company_reference import filing_profile, load_logos, sec_reference
 from .communities import PRESENT_STATUSES, SUPPLY_TYPES, describe, present_supply_pairs, supply_communities
@@ -51,7 +52,7 @@ FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 BUILT = FRONTEND / "dist" / "index.html"
 VIEW_SUFFIX = "_view.html"
 SEMANTIC_VIEW_SUFFIX = "_semantic_view.html"
-DEFAULT_MANIFESTS = (ANNOTATION / "semis_manifest.json", ANNOTATION / "semis_all_manifest.json")
+DEFAULT_MANIFESTS = tuple(ANNOTATION / name for name in (*company_master.MANIFEST_NAMES, FORMS_MANIFEST_NAME))
 DEFAULT_LOGO_CATALOGUE = ANNOTATION / "company_logos.json"
 COMMUNITY_TYPES = SUPPLY_TYPES
 # A few other names are enough to find a company by; the label is always searched.
@@ -82,7 +83,8 @@ def filings(manifests: Iterable[Path]) -> dict[str, dict[str, Any]]:
             continue
         for slot, entry in json.loads(path.read_text(encoding="utf-8")).get("slots", {}).items():
             documents = entry.get("documents") or []
-            primary = next((d for d in documents if str(d.get("type", "")).startswith("10-K")), documents[0] if documents else {})
+            form = entry.get("form") or "10-K"
+            primary = next((d for d in documents if (d.get("type") or "").startswith(form)), documents[0] if documents else {})
             out[slot] = {key: value for key, value in (("company", entry.get("company")), ("accession", entry.get("accession")),
                                                          ("url", primary.get("url")), ("form", primary.get("type")))
                          if value}
@@ -95,11 +97,11 @@ def _sec(url: str | None) -> bool:
     return isinstance(url, str) and url.startswith("https://www.sec.gov/")
 
 
-def _place_filing(task: tuple[str, list[tuple[int, str, str | None]], list[tuple[int, str, str | None]]]
+def _place_filing(task: tuple[str, str, list[tuple[int, str, str | None]], list[tuple[int, str, str | None]]]
                   ) -> tuple[str, list[tuple[int, int, str | None, bool | None]], str | None]:
     """One filing's claims placed in its documents: for each claim, the document index, the text directive and whether it
     was checked; or the error that stopped the filing. Runs in a worker process, so it takes and returns plain values."""
-    document, files, held = task
+    document, form, files, held = task
     texts: dict[str, tuple[str, str] | None] = {}
 
     def text_of(path: str | None) -> tuple[str, str] | None:
@@ -114,7 +116,7 @@ def _place_filing(task: tuple[str, list[tuple[int, str, str | None]], list[tuple
     try:
         out = []
         for claim_id, quote, method in held:
-            preferred = "EX-21" if method == "ex21" else "10-K"
+            preferred = "EX-21" if method == "ex21" else form
             order = sorted(files, key=lambda file: (not file[1].startswith(preferred), file[0]))
             if method == "xbrl":
                 # An XBRL claim quotes a member name, which is not text on the page; its link opens the filing itself.
@@ -139,7 +141,7 @@ def _place_filing(task: tuple[str, list[tuple[int, str, str | None]], list[tuple
 def place_claims(claims: dict[int, dict[str, Any]], known: dict[str, dict[str, Any]], jobs: int = 1) -> list[str]:
     """Give each claim the filing document its quote is in (`file`, an index into its filing's `files`) and the text
     directive that opens it there (`fragment`, with `located` false when no selector was checked against the saved copy).
-    An Exhibit 21 row is looked for in the EX-21 first, anything else in the 10-K first. Filings run in `jobs` processes,
+    An Exhibit 21 row is looked for in the EX-21 first, anything else in the primary filing first. Filings run in `jobs` processes,
     one task each, and results are applied by claim id, so the output does not depend on `jobs`. Returns each filing that
     failed, with its error; its claims keep no link."""
     by_document: dict[str, list[tuple[int, str, str | None]]] = {}
@@ -147,10 +149,11 @@ def place_claims(claims: dict[int, dict[str, Any]], known: dict[str, dict[str, A
         by_document.setdefault(claim["document_id"], []).append((claim_id, claim["quote"], claim.get("method")))
     tasks = []
     for document, held in sorted(by_document.items()):
-        files = [(i, str(f.get("type", "")), f.get("path")) for i, f in enumerate(known.get(document, {}).get("files", []))
+        filing = known.get(document, {})
+        files = [(i, str(f.get("type", "")), f.get("path")) for i, f in enumerate(filing.get("files", []))
                  if _sec(f.get("url"))]
         if files:
-            tasks.append((document, files, held))
+            tasks.append((document, filing.get("form") or "10-K", files, held))
     failures = []
     results = None
     if jobs > 1 and len(tasks) > 1:
