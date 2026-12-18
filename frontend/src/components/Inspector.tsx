@@ -93,6 +93,7 @@ function LinkRow({ viewer, edge, otherId, originId }: { viewer: Viewer; edge: Ra
   );
 }
 
+const companies = (count: number) => `${count} ${count === 1 ? "company" : "companies"}`;
 const nodeName = (viewer: Viewer, id: string) => viewer.scene.byId.get(id)?.label || id.split(":").slice(1).join(":");
 
 const SHOWN_INDUSTRIES = 4;
@@ -389,9 +390,10 @@ function NodePanel({ viewer, node, tab, onTab, library }: {
         {exchanges.length > 0 && <><dt>{filedListings ? "Exchange" : "Exchange (SEC reference)"}</dt>
           <dd>{exchanges.join(", ")}</dd></>}
         {reference?.industry && <><dt>Industry (SEC reference)</dt><dd>{reference.industry}</dd></>}
-        {(naming.names.length > 0 || naming.namedBy.length > 0) && <><dt>Names / named by</dt>
-          <dd>{`${naming.names.length} / ${naming.namedBy.length} companies`}</dd></>}
-        {latestFiling && <><dt>Latest linked filing</dt><dd>{latestFiling.form || "SEC filing"} · {day(latestFiling.published_at)}</dd></>}
+        {(naming.names.length > 0 || naming.namedBy.length > 0) && <>
+          {node.kind === "issuer" && <><dt>Names in its filings</dt><dd>{companies(naming.names.length)}</dd></>}
+          <dt>Named in filings by</dt><dd>{companies(naming.namedBy.length)}</dd></>}
+        {latestFiling && <><dt>Latest linked filing</dt><dd>{latestFiling.form || "SEC filing"}, {day(latestFiling.published_at)}</dd></>}
       </dl>
       <div className="dock-actions">
         {latestUrl && <a className="ui-button ui-button-sm" href={latestUrl} target="_blank" rel="noopener noreferrer">Open linked SEC filing ↗</a>}

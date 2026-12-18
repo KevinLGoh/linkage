@@ -110,7 +110,7 @@ function FocusNaming({ viewer, company, type, pairs, selection }: {
     { title: "Named by", rows: view.namedBy, describe: namedByLabel, note: (other: string) => `${name} does not name ${other} back.` },
   ].filter((side) => side.rows.length);
   return <KeptDetails viewer={viewer} slot="focus.naming" className="focus-connections focus-naming">
-    <summary>Names and named by ({view.names.length} / {view.namedBy.length})</summary>
+    <summary>Names {view.names.length}, named by {view.namedBy.length}</summary>
     <div>{sides.map((side) => <section key={side.title}>
       <h3>{side.title}</h3><ul>{side.rows.map((row) => {
         const pair = pairWith.get(row.other), other = viewer.label(row.other);
