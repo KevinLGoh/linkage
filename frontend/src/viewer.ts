@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { clamp, claimTimes, day, isNewYear, keyOf } from "./data";
 import type { Camera, GraphEngine } from "./engine/engine";
 import { buildScene, EMPTY_SCENE } from "./engine/scene";
+import { sentence } from "./naming";
 import { companyIndex, search, type SearchEntry, type SearchHit } from "./search";
 import type { Highlight, Item, Payload, Scene, SceneNode, Snapshot } from "./types";
 
@@ -638,10 +639,10 @@ export class Viewer {
     const { ui } = this;
     const parts: string[] = [];
     if (ui.pinned?.kind === "node") parts.push(`Selected ${ui.pinned.data.label}, ${ui.pinned.data.degree} links shown.`);
-    else if (ui.pinned?.kind === "edge") parts.push(`Selected the link from ${this.label(ui.pinned.data.source)} to ${this.label(ui.pinned.data.target)}.`);
+    else if (ui.pinned?.kind === "edge") parts.push(sentence(`Selected the link from ${this.label(ui.pinned.data.source)} to ${this.label(ui.pinned.data.target)}`));
     else if (ui.selection) parts.push("The selection is not shown in this view.");
     else parts.push("Selection cleared.");
-    if (ui.focus) parts.push(`Exploring ${ui.focus.hops === 1 ? "the direct links" : `${ui.focus.hops} links out`} from ${this.label(ui.focus.id)}.`);
+    if (ui.focus) parts.push(sentence(`Exploring ${ui.focus.hops === 1 ? "the direct links" : `${ui.focus.hops} links out`} from ${this.label(ui.focus.id)}`));
     return parts.join(" ");
   }
 

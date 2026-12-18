@@ -4,7 +4,7 @@ import { clamp, colourOf, companyInitials, companyLogo, day, DIRECTED, filedComp
 import type { Community, FilingDocument, PayloadEdge, RangedEdge, SceneNode, Snapshot, Unnamed } from "../types";
 import { companyChanges, describeChange, type Change } from "../changes";
 import { exposureCsv, exposureView, shareText, type ExposureRow, type ExposureView } from "../exposure";
-import { namedByLabel, namesLabel, namingView, type Naming, type NamingView } from "../naming";
+import { namedByLabel, namesLabel, namingView, sentence, type Naming, type NamingView } from "../naming";
 import { useViewer, type Viewer } from "../viewer";
 import { CompanyActions } from "./CompanyLibrary";
 import { Timeline } from "./Timeline";
@@ -132,7 +132,7 @@ function CommunitySection({ viewer, node }: { viewer: Viewer; node: SceneNode })
     <>
       <h2>Network community<small>{`${group.size} members`}</small></h2>
       <p>{industries}</p>
-      <p>{`The most connected members are ${group.central.map((id) => labelIn(snap, id)).join(", ")}.`}</p>
+      <p>{sentence(`The most connected members are ${group.central.map((id) => labelIn(snap, id)).join(", ")}`)}</p>
       {group.links.length ? <ul className="link-list">{group.links.map(linkItem)}</ul> : null}
       {before ? <><h2>Previous period<small>{day(before.cutoff)}</small></h2><ul className="lineage">{lineage}</ul></> : null}
       {split.length ? <><p>Other members from the previous community moved to these groups.</p><ul className="lineage">{split}</ul></> : null}
@@ -186,7 +186,7 @@ function NamingSection({ viewer, node, view }: { viewer: Viewer; node: SceneNode
   return <>
     <h2>Names and named by</h2>
     <p>{node.kind === "issuer"
-      ? `Companies ${node.label}’s own filings name, and companies whose filings name ${node.label}. Ownership is left out.`
+      ? `Companies ${node.label}’s own filings name, and companies whose filings name ${sentence(node.label)} Ownership is left out.`
       : `${node.label} has no filings in the graph, so every link here comes from other companies’ filings.`}</p>
     {view.names.length > 0 && <p className="provenance">
       {`${withFilings} of ${view.names.length} named companies have filings of their own here, so only they can name ${node.label} back.`}</p>}
@@ -260,7 +260,7 @@ function ExposurePanel({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
   return <section className="note-body exposure-panel">
     <h2>Stated exposure<small>{viewer.ui.from === null ? `to ${day(viewer.snapshot().cutoff)}` : viewer.rangeLabel()}</small></h2>
     <p>{`Shares of revenue, receivables or purchases as each filing states them. A figure such as “10% or more” is a reporting threshold, not the share itself. Table entries without a number are left out.`}</p>
-    {empty ? <p>No filing in the links shown states a share for {node.label}.</p> : <>
+    {empty ? <p>{sentence(`No filing in the links shown states a share for ${node.label}`)}</p> : <>
       {view.latest && <>
         <h3>{`${node.label}’s latest filing with figures`}<small>{day(new Date(view.latest.time).toISOString())}</small></h3>
         <ExposureList viewer={viewer} node={node} rows={view.latest.rows} reading={ownReading} />
