@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { clamp, day } from "../data";
 import { timelineLabelIndices } from "../timeline";
 import type { Snapshot } from "../types";
+import { usePanel } from "../panels";
 import { useViewer, type Viewer } from "../viewer";
 import { Button } from "./ui/button";
 
@@ -55,7 +56,8 @@ export function Timeline({ viewer, collapseOnOpen = false }: { viewer: Viewer; c
   const fromBox = useRef<HTMLInputElement>(null), toBox = useRef<HTMLInputElement>(null), fill = useRef<HTMLDivElement>(null);
   const drag = useRef<number | null>(null);
   const [error, setError] = useState("");
-  const [collapsed, setCollapsed] = useState(() => collapseOnOpen || savedTimelineState());
+  const [{ collapsed, docked }, setShape] = usePanel(viewer, "timeline.shape",
+    () => ({ collapsed: collapseOnOpen || savedTimelineState(), docked: collapseOnOpen }));
   const ranged = ui.from !== null;
   const hasStart = ranged && !ui.single;
   // The slider runs over filing years, one fewer than the cutoffs, since the last cutoff opens no year.
@@ -69,7 +71,10 @@ export function Timeline({ viewer, collapseOnOpen = false }: { viewer: Viewer; c
     viewer.yearTexts().forEach((text, i) => { all[i].value = text; });
   }, [viewer]);
   useEffect(() => { showYears(); });
-  useEffect(() => { if (collapseOnOpen) setCollapsed(true); }, [collapseOnOpen]);
+  // Opening the details collapses the timeline once, after which it can be opened beside them.
+  useEffect(() => {
+    if (collapseOnOpen !== docked) setShape({ collapsed: collapseOnOpen || collapsed, docked: collapseOnOpen }, false);
+  }, [collapseOnOpen, docked, collapsed, setShape]);
   useEffect(() => {
     const finish = (event: globalThis.PointerEvent) => {
       if (event.pointerId !== drag.current) return;
@@ -220,7 +225,7 @@ export function Timeline({ viewer, collapseOnOpen = false }: { viewer: Viewer; c
         </div>
         <Button variant="ghost" size="icon" className="timeline-toggle" title={collapsed ? "Expand timeline" : "Collapse timeline"}
           aria-label={collapsed ? "Expand timeline" : "Collapse timeline"} aria-expanded={!collapsed}
-          onClick={() => setCollapsed(!collapsed)}>
+          onClick={() => setShape({ collapsed: !collapsed, docked })}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d={collapsed ? "M12.5 4l-6 6 6 6" : "M7.5 4l6 6-6 6"} /></svg>
           <span className="timeline-toggle-label" aria-hidden="true">{collapsed ? "Change period" : "Done"}</span>
         </Button>
