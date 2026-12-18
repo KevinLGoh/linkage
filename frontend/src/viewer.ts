@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { clamp, claimTimes, day, isNewYear, keyOf } from "./data";
 import type { Camera, GraphEngine } from "./engine/engine";
 import { buildScene, EMPTY_SCENE } from "./engine/scene";
-import { combinedSearchIndex, search, type SearchEntry, type SearchHit } from "./search";
+import { companyIndex, search, type SearchEntry, type SearchHit } from "./search";
 import type { Highlight, Item, Payload, Scene, SceneNode, Snapshot } from "./types";
 
 /** What is selected, by id, so a selection outlives a filter or a period that hides it. */
@@ -85,8 +85,11 @@ export class Viewer {
   /** Set while a search brings a company back, so the steps on the way do not each move the camera. */
   private holdCamera = false;
   private readonly listeners = new Set<() => void>();
-  private readonly companies: SearchEntry[];
+  private readonly baseCompanies: SearchEntry[];
   private readonly allTypes: ReadonlySet<string>;
+  /** Every type but ownership, whose data is read only once a view asks for it. */
+  private readonly baseTypes: ReadonlySet<string>;
+  private ownership: { companies: SearchEntry[]; snapshots: Map<number, Snapshot> } | null = null;
   private engine: GraphEngine | null = null;
   private insets = { top: 150, bottom: 120 };
   private readonly undoSteps: UndoStep[] = [];
@@ -97,8 +100,9 @@ export class Viewer {
   constructor(data: Payload) {
     this.data = data;
     this.allTypes = new Set(data.types);
-    this.companies = combinedSearchIndex(data.snapshots);
-    this.claimTime = claimTimes(data);
+    this.baseTypes = new Set(data.types.filter((type) => !(data.owns && type === "owns")));
+    this.baseCompanies = companyIndex(data.companies);
+    this.claimTime = claimTimes(data.claim_blocks, data.documents);
     this.yearly = data.snapshots.every((snap) => isNewYear(snap.cutoff));
     this.yearIndex = new Map(data.snapshots.slice(0, -1).map((snap, i) => [Number(snap.cutoff.slice(0, 4)), i]));
     this.ui = { index: data.snapshots.length - 1, from: data.snapshots.length > 1 ? 0 : null, query: "",
@@ -158,7 +162,46 @@ export class Viewer {
   // ---- reading the view ---------------------------------------------------------------------------------------------
 
   snapshotIndex() { return this.ui.playhead ?? this.ui.index; }
-  snapshot(): Snapshot { return this.data.snapshots[this.snapshotIndex()]; }
+  snapshot(): Snapshot { return this.snapshotAt(this.snapshotIndex(), this.showsOwnership); }
+
+  /** A cutoff's snapshot, with its ownership links only when the view shows them. */
+  private snapshotAt(index: number, owned: boolean): Snapshot {
+    const base = this.data.snapshots[index];
+    if (!owned) return base;
+    const held = this.readOwnership().snapshots;
+    let merged = held.get(index);
+    if (!merged) {
+      const extra = this.data.owns!.snapshot(index);
+      merged = { cutoff: base.cutoff, communities_by: base.communities_by, communities: base.communities,
+        nodes: [...base.nodes, ...extra.nodes], edges: [...base.edges, ...extra.edges] };
+      held.set(index, merged);
+    }
+    return merged;
+  }
+
+  private readOwnership() {
+    if (!this.ownership) {
+      const { companies, documents } = this.data, owns = this.data.owns!;
+      this.ownership = { companies: companyIndex(companies, owns.companies), snapshots: new Map() };
+      for (const [id, time] of claimTimes(owns.claim_blocks, documents)) this.claimTime.set(id, time);
+    }
+    return this.ownership;
+  }
+
+  /** Whether the view shows ownership links, the only time their data is needed. */
+  private get showsOwnership() {
+    return Boolean(this.data.owns) && (this.showsCompanyFocus ? this.focusRelationshipType === "owns" : this.ui.types.has("owns"));
+  }
+
+  private companiesWith(owned: boolean) { return owned ? this.readOwnership().companies : this.baseCompanies; }
+  private get companies() { return this.companiesWith(this.showsOwnership); }
+
+  /** Whether this page has the company at any cutoff, through any link. */
+  holds(id: string) {
+    const listed = (companies: SearchEntry[]) => companies.some((company) => company.id === id);
+    return listed(this.baseCompanies) || Boolean(this.data.owns) && listed(this.companiesWith(true));
+  }
+
   lastIndex() { return this.data.snapshots.length - 1; }
   firstYear() { return Number(this.data.snapshots[0].cutoff.slice(0, 4)); }
   lastYear() { return Number(this.data.snapshots[this.lastIndex() - 1].cutoff.slice(0, 4)); }
@@ -208,7 +251,9 @@ export class Viewer {
   }
 
   /** The Company Focus picker can reach every relationship included in the export. */
-  get relationshipTypes(): ReadonlySet<string> { return this.showsCompanyFocus ? this.allTypes : this.ui.types; }
+  get relationshipTypes(): ReadonlySet<string> {
+    return !this.showsCompanyFocus ? this.ui.types : this.showsOwnership ? this.allTypes : this.baseTypes;
+  }
 
   private undoKey() { return JSON.stringify([this.hash(), this.ui.labelDensity, this.ui.query, this.ui.lastRange]); }
 
@@ -274,8 +319,8 @@ export class Viewer {
     // every claim it can show was already in the end cutoff's snapshot.
     const start = ui.from === null ? null : Date.parse(data.snapshots[ui.from].cutoff);
     const snap = this.snapshot();
-    const previous = data.snapshots[this.snapshotIndex() - 1];
-    const before = new Map((previous?.edges || []).map((edge) => [edge.id, edge]));
+    const at = this.snapshotIndex();
+    const before = new Map((ui.changesOnly && at > 0 ? this.snapshotAt(at - 1, this.showsOwnership).edges : []).map((edge) => [edge.id, edge]));
     const changedEdges = ui.changesOnly ? new Set(snap.edges.filter((edge) => {
       const old = before.get(edge.id);
       return !old || old.status !== edge.status || old.evidence_count !== edge.evidence_count || old.claims.length !== edge.claims.length;
@@ -371,7 +416,11 @@ export class Viewer {
 
   setLayoutType(type: string) {
     if (!this.allTypes.has(type)) return;
-    this.changeView(() => { this.ui.layoutType = type; });
+    this.changeView(() => {
+      const owned = this.showsOwnership;
+      this.ui.layoutType = type;
+      if (this.showsOwnership !== owned) this.buildScene();
+    });
   }
 
   setStatuses(value: string) {
@@ -513,9 +562,11 @@ export class Viewer {
       changes.push("reset the filters");
     }
     if (!this.scene.byId.has(id)) {
-      ui.statuses = null; ui.types = new Set(this.data.types);
+      const owned = !this.baseCompanies.some((company) => company.id === id);
+      ui.statuses = null; ui.types = new Set(owned ? this.allTypes : this.baseTypes);
       this.buildScene();
-      changes.push("showed every status and relationship type");
+      changes.push(owned || !this.data.owns ? "showed every status and relationship type"
+        : "showed every status and every relationship type except ownership");
     }
     this.holdCamera = false;
     if (!this.scene.byId.has(id)) return;
@@ -790,11 +841,12 @@ export class Viewer {
     ui.changesOnly = params.get("changes") === "1";
     const community = params.get("community");
     ui.community = community !== null && /^\d+$/.test(community) ? Number(community) : null;
-    const snap = this.snapshot();
-    const known = (id: string | null) => Boolean(id && this.companies.some((node) => node.id === id));
     const explore = params.get("explore");
     const layoutType = params.get("layout-type");
     ui.layoutType = layoutType && this.allTypes.has(layoutType) ? layoutType : null;
+    const owned = Boolean(data.owns) && (ui.types.has("owns") || ui.layoutType === "owns");
+    const snap = this.snapshotAt(this.snapshotIndex(), owned), companies = this.companiesWith(owned);
+    const known = (id: string | null) => Boolean(id && companies.some((node) => node.id === id));
     ui.focus = explore && known(explore) ? { id: explore, hops: clamp(Number(params.get("hops")) || 1, 1, MAX_HOPS) } : null;
     const company = params.get("company"), link = Number(params.get("link"));
     ui.selection = known(company) ? { kind: "node", id: company! }

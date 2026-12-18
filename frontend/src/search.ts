@@ -1,6 +1,6 @@
-// Company search over one snapshot. A company is found by its name, the slug of its id, its initials or a near spelling of
+// Company search over one snapshot or the whole page. A company is found by its name, the slug of its id, its initials or a near spelling of
 // either, and by its tickers and other names only as a whole or from their start.
-import type { NodeKind, Snapshot } from "./types";
+import type { Company, NodeKind, Snapshot } from "./types";
 
 /** How well a query matched, best first. */
 export const Tier = { Exact: 0, Prefix: 1, Words: 2, Initials: 3, Contains: 4, Near: 5 } as const;
@@ -26,7 +26,14 @@ const words = (text: string) => text.normalize("NFKD").replace(/[̀-ͯ]/g, "").t
 const core = (all: string[]) => { const kept = all.filter((word) => !SUFFIXES.has(word)); return kept.length ? kept : all; };
 
 const indexes = new WeakMap<Snapshot, SearchEntry[]>();
-const combinedIndexes = new WeakMap<Snapshot[], SearchEntry[]>();
+
+function entryOf({ id, label, kind, cik, aliases }: Pick<Company, "id" | "label" | "kind" | "cik"> & { aliases?: string[] }, degree: number): SearchEntry {
+  const all = words(label), kept = core(all);
+  const initials = [...new Set([all.map((word) => word[0]).join(""), kept.map((word) => word[0]).join("")])];
+  return { id, label, kind, cik, degree, name: kept.join(" "),
+    words: kept, slug: words(id.split(":").slice(1).join(":")).join(" "), compact: kept.join(""), initials,
+    aliases: (aliases ?? []).map((name) => { const text = core(words(name)); return { name, text: text.join(" "), compact: text.join("") }; }) };
+}
 
 /** One entry per company in the snapshot, with its links counted from the snapshot rather than from the view. */
 export function searchIndex(snap: Snapshot): SearchEntry[] {
@@ -34,36 +41,24 @@ export function searchIndex(snap: Snapshot): SearchEntry[] {
   if (cached) return cached;
   const degree = new Map<string, number>();
   for (const edge of snap.edges) for (const id of [edge.source, edge.target]) degree.set(id, (degree.get(id) || 0) + 1);
-  const entries = snap.nodes.map((node) => {
-    const all = words(node.label);
-    const kept = core(all);
-    const initials = [...new Set([all.map((word) => word[0]).join(""), kept.map((word) => word[0]).join("")])];
-    return { id: node.id, label: node.label, kind: node.kind, cik: node.cik, degree: degree.get(node.id) || 0, name: kept.join(" "),
-      words: kept, slug: words(node.id.split(":").slice(1).join(":")).join(" "), compact: kept.join(""), initials,
-      aliases: (node.aliases ?? []).map((name) => { const text = core(words(name)); return { name, text: text.join(" "), compact: text.join("") }; }) };
-  });
+  const entries = snap.nodes.map((node) => entryOf(node, degree.get(node.id) || 0));
   indexes.set(snap, entries);
   return entries;
 }
 
 /**
- * One search index for the whole page. The latest name and kind win, while degree keeps the largest value seen so a
- * company outside the current period still has a useful result summary. Other names from every period are kept, so a
- * company is still found by a name it has since dropped.
+ * One search index for the whole page. Each company keeps its most links at any cutoff, so one outside the current period
+ * still has a useful result summary, and its other names from every period, so it is still found by a name it has since
+ * dropped. A company in several lists is described by the first.
  */
-export function combinedSearchIndex(snapshots: Snapshot[]): SearchEntry[] {
-  const cached = combinedIndexes.get(snapshots);
-  if (cached) return cached;
+export function companyIndex(...lists: Company[][]): SearchEntry[] {
   const entries = new Map<string, SearchEntry>();
-  for (const snapshot of snapshots) for (const entry of searchIndex(snapshot)) {
-    const before = entries.get(entry.id);
-    const aliases = new Map((before?.aliases ?? []).map((alias) => [alias.compact, alias]));
-    for (const alias of entry.aliases) aliases.set(alias.compact, alias);
-    entries.set(entry.id, { ...entry, degree: Math.max(before?.degree ?? 0, entry.degree), aliases: [...aliases.values()] });
+  for (const company of lists.flat()) {
+    if (entries.has(company.id)) continue;
+    const entry = entryOf(company, company.degree);
+    entries.set(company.id, { ...entry, aliases: [...new Map(entry.aliases.map((alias) => [alias.compact, alias])).values()] });
   }
-  const out = [...entries.values()];
-  combinedIndexes.set(snapshots, out);
-  return out;
+  return [...entries.values()];
 }
 
 /** Edits between two strings, counting a swap of neighbours as one, or `limit + 1` once it is clearly more. */

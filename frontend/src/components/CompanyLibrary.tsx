@@ -54,7 +54,7 @@ export function CompanyLibraryPanel({ library, viewer, mode }: { library: Compan
   const [message, setMessage] = useState("");
   const file = useRef<HTMLInputElement>(null);
   const showCompany = (company: SavedCompany) => {
-    const available = viewer.data.snapshots.some(snapshot => snapshot.nodes.some(node => node.id === company.id));
+    const available = viewer.holds(company.id);
     return <Button variant="ghost" size="sm" disabled={!available} title={available ? undefined : "Company missing from this export"}
       onClick={() => viewer.findCompany(company.id)}>{company.name}</Button>;
   };
