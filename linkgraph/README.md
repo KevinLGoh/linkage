@@ -214,7 +214,7 @@ when an image is missing or unverified.
 | `loading.py` | Loading primary documents and requested exhibits from the SEC |
 | `validate.py` | Deterministic checks against the source index and form structure |
 | `recover.py` | Suggested locations for unresolved sections using a caller-provided sentence encoder |
-| `search/` | BM25 and optional semantic search over filing passages |
+| `search/` | BM25 over filing passages, with adjoining question words also matched as phrases, and optional semantic search |
 | `extract/` | Rule-based, model-based, and hybrid relationship extraction |
 | `checks/` | Source, entity, temporal, and graph checks |
 | `questions/` | Evidence retrieval for questions about a filing |

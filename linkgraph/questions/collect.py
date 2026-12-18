@@ -38,10 +38,10 @@ def _table_lines(loaded: Any) -> tuple[dict[str, list[str]], int]:
     return tables, unread
 
 
-def _quote(passage: Any, lines: list[str] | None, terms: tuple[str, ...]) -> tuple[quotes.Quote | None, str]:
+def _quote(passage: Any, lines: list[str] | None, terms: tuple[str, ...], weights: dict[str, float]) -> tuple[quotes.Quote | None, str]:
     if lines is not None:
-        return quotes.from_lines(lines, quotes.term_spans(lines, terms)), "table_row"
-    return quotes.from_text(passage.text, quotes.term_spans([passage.text], terms)[0]), "text"
+        return quotes.from_lines(lines, quotes.term_spans(lines, terms), weights), "table_row"
+    return quotes.from_text(passage.text, quotes.term_spans([passage.text], terms)[0], weights), "text"
 
 
 def _record(hit: Any, passage: Any, ruleset: str, quote: quotes.Quote, source: str) -> dict[str, Any]:
@@ -83,11 +83,13 @@ def evidence(*, accession: str, question: str, ticker: str | None = None, cik: s
     indexed = [dataclasses.replace(p, text="\n".join(tables[p.narrative_id])) if p.narrative_id in tables else p
                for p in loaded.result.blocks]
     found = search(indexed, question, limit=limit)
-    chosen = quotes.content_terms(terms)
+    # A phrase counts as a term of its own, and each term by its rarity in the filing, so a sentence that says "lead times"
+    # is quoted before one with the words apart, and "the" or "did" barely counts.
+    chosen, weights = (*terms, *found.phrases), dict(found.weights)
     candidates = []
     for hit in found.hits:
         passage = loaded.by_id[hit.passage.narrative_id]
-        quote, source = _quote(passage, tables.get(passage.narrative_id), chosen)
+        quote, source = _quote(passage, tables.get(passage.narrative_id), chosen, weights)
         if quote is None:
             notes.append(f"passage {passage.narrative_id} (rank {hit.rank}) has no line with a word or number to quote, so it is left out")
             continue
@@ -110,7 +112,7 @@ def evidence(*, accession: str, question: str, ticker: str | None = None, cik: s
     if not found.hits:
         notes.append("no passage or table of this filing contains any of the question's words, so there is no evidence to return")
     return {**header, "notes": notes, "question": question, "route": route, "route_basis": basis,
-            "search": {"method": METHOD, "terms": list(found.terms), "quote_terms": list(chosen), "indexed": INDEXED,
+            "search": {"method": METHOD, "terms": list(found.terms), "phrases": list(found.phrases), "quote_terms": list(chosen), "indexed": INDEXED,
                        "total_matches": found.total_matches, "limit": limit},
             "evidence": records, "dropped": dropped, "calculation": None,
             "calculation_note": STRUCTURED_CALCULATION_NOTE if route == routing.STRUCTURED else NARRATIVE_CALCULATION_NOTE,
