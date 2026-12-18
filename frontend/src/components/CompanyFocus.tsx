@@ -28,12 +28,12 @@ function usePairSelection(viewer: Viewer, pairs: Map<string, CompanyPair>) {
 
 function PairEvidence({ pair, viewer, company, onClose }: { pair: CompanyPair; viewer: Viewer; company: string; onClose(): void }) {
   return <section className="pair-evidence" aria-label="Filing evidence for this pair">
-    <div><strong>{viewer.label(pair.source)} · {viewer.label(pair.target)}</strong>
+    <div><strong>{viewer.label(pair.source)} and {viewer.label(pair.target)}</strong>
       <Button variant="ghost" size="sm" onClick={onClose}>Close</Button></div>
     <ul>{pair.edges.map((edge) => <li key={edge.id}>
       <Button variant="outline" size="sm" onClick={() => viewer.select({ kind: "edge", data: edge }, company)}>
         <span>{DIRECTED.has(edge.type) ? viewer.label(edge.source) : `Filed by ${viewer.label(edge.source)}`}</span>
-        <small>{edge.status} · {statements(edge.range.length)}</small>
+        <small>{edge.status}, {statements(edge.range.length)}</small>
       </Button>
     </li>)}</ul>
   </section>;
@@ -119,7 +119,7 @@ function FocusNaming({ viewer, company, type, pairs, selection }: {
             onClick={() => pair && selection.open(pair, company)}>
             <span>{other}</span>
             <small>{row.oneSided && <b className="form-tag" title={side.note(other)}>One-sided</b>}
-              {`${side.describe(row)} · ${statements(row.statements)}`}</small>
+              {`${side.describe(row)} (${statements(row.statements)})`}</small>
           </Button>
         </li>;
       })}</ul></section>)}</div>
@@ -221,7 +221,7 @@ export function CompanyFocus({ viewer, onPick }: { viewer: Viewer; onPick(): voi
         <div>{listedGroups.filter((group) => group.pairs.length).map((group) => <section key={group.title}>
           <h3>{group.title}</h3><ul>{group.pairs.map((pair) => <li key={pair.key}>
             <Button variant="ghost" size="sm" aria-pressed={selection.isPicked(pair)} onClick={() => selection.open(pair, company)}>
-              <span>{viewer.label(other(pair))}</span><small>{pair.statuses.join(" and ")} · {statements(pair.statements)}</small>
+              <span>{viewer.label(other(pair))}</span><small>{pair.statuses.join(" and ")}, {statements(pair.statements)}</small>
             </Button>
           </li>)}</ul>
         </section>)}</div>

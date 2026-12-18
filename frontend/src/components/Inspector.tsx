@@ -176,7 +176,7 @@ function NamingList({ viewer, title, rows, describe, oneSidedTitle }: {
       return <li key={row.other}><button type="button" title={`Select ${name}`} onClick={() => viewer.selectCompany(row.other)}>
         <span className="name">{name}</span>
         {row.oneSided && <span className="form-tag" title={oneSidedTitle(name)}>One-sided</span>}
-        <span className="count">{`${describe(row)} · ${plural(row.statements, "statement")}`}</span></button></li>;
+        <span className="count">{`${describe(row)} (${plural(row.statements, "statement")})`}</span></button></li>;
     })}</ul>
     {rows.length > SHOWN_NAMINGS && <button type="button" className="text-toggle" aria-expanded={all} onClick={() => setAll(!all)}>
       {all ? "Show fewer" : `Show all ${rows.length}`}</button>}
@@ -231,10 +231,10 @@ function ExposureList({ viewer, node, rows, dated = false, reading }: {
       <span className="exposure-bar" aria-hidden="true"><i style={{ width: `${Math.min(100, row.figure.value)}%` }} /></span>
       <span className="exposure-name">{row.label}</span>
       <span className="exposure-share">{shareText(row.figure)}</span>
-      <span className="exposure-note">{reading(row)}{dated && <> · <time dateTime={date}>{day(date)}</time></>}
-        {row.also?.length ? ` · also ${row.also.map((value) => `${value}%`).join(", ")}` : ""}
+      <span className="exposure-note">{reading(row)}{dated && <>, <time dateTime={date}>{day(date)}</time></>}
+        {row.also?.length ? `, also ${row.also.map((value) => `${value}%`).join(", ")}` : ""}
         {row.repeats?.length ? <span title={`The same share, stated without a name:\n${row.repeats.map((text) => `“${text}”`).join("\n")}`}>
-          {` · stated ${row.repeats.length + 1} times`}</span> : null}</span>
+          {`, stated ${row.repeats.length + 1} times`}</span> : null}</span>
     </>;
     return <li key={`${row.label}:${row.document}:${index}`}>{edgeOf(row)
       ? <button type="button" className="exposure-row" title={`“${row.figure.text}”. Open the quote.`} onClick={() => open(row)}>{body}</button>
