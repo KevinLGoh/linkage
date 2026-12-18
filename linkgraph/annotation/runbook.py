@@ -93,12 +93,13 @@ SUCCESSIONS = "linkgraph.annotation.successions"
 MODEL_ARM = "linkgraph.extract.model_arm"
 RESOLVE_JUDGE = "linkgraph.annotation.resolve_judge"
 NAME_ENTITIES = "linkgraph.annotation.name_entities"
+MATCH_JUDGE = "linkgraph.annotation.match_judge"
 # The model runs of the production chain: XBRL members, EX-21, successions, model_arm, the
-# resolver, verify_corpus and name_entities.
-CHAIN_RUNS = 7
+# resolver, verify_corpus, name_entities and match_judge.
+CHAIN_RUNS = 8
 # The warning prefixes of the model runs, whose answers are cached, so a partial one is finished by running again.
 PAID = ("hybrid", "llm_arm", "verify", "xbrl_members:", "ex21_judge:", "successions:", "model_arm:", "resolve_judge:",
-        "name_entities:")
+        "name_entities:", "match_judge:")
 
 # A registrant whose first 10-K came more than seven years into the study period is either young or a newer registrant
 # that took over the ticker; either way the owner looks before fetching it.
@@ -493,6 +494,9 @@ class Runbook:
                            f"{CORPUS} --manifest {self.manifest} --links {self.links}` and run models again")
         self.paid_run(NAME_ENTITIES, "--links", self.links, *self.asked)
         self.build_graph()
+        # Last, as it asks about the built graph's nodes; the viewer and the research code read its answers.
+        if self.dry_run or (self.root / SEC_NAMES).exists():
+            self.paid_run(MATCH_JUDGE, "--db", self.db, *self.asked)
 
     def ask_successions(self) -> None:
         """successions fetches each ambiguous filing's text, so it asks only with SEC_USER_AGENT; otherwise
