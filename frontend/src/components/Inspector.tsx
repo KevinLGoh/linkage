@@ -229,7 +229,9 @@ function ExposureList({ viewer, node, rows, dated = false, reading }: {
       <span className="exposure-name">{row.label}</span>
       <span className="exposure-share">{shareText(row.figure)}</span>
       <span className="exposure-note">{reading(row)}{dated && <> · <time dateTime={date}>{day(date)}</time></>}
-        {row.also?.length ? ` · the same filing also states ${row.also.map((value) => `${value}%`).join(", ")}` : ""}</span>
+        {row.also?.length ? ` · the same filing also states ${row.also.map((value) => `${value}%`).join(", ")}` : ""}
+        {row.repeats?.length ? <span title={row.repeats.map((text) => `“${text}”`).join("\n")}>
+          {` · ${plural(row.repeats.length, "other statement")} in this filing ${row.repeats.length === 1 ? "gives" : "give"} the same share without a name`}</span> : null}</span>
     </>;
     return <li key={`${row.label}:${row.document}:${index}`}>{edgeOf(row)
       ? <button type="button" className="exposure-row" title={`“${row.figure.text}”. Open the quote.`} onClick={() => open(row)}>{body}</button>

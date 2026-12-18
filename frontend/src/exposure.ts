@@ -14,6 +14,8 @@ export interface ExposureRow {
   other: string | null; label: string; role: string; figure: Figure; time: number; document: string; claim: number | null;
   /** Other shares the same filing states for this counterparty and measure, often for earlier years. */
   also?: number[];
+  /** Other statements of the same share in the same filing that give no name or label, so they may be this counterparty. */
+  repeats?: string[];
 }
 
 export interface ExposureView {
@@ -41,6 +43,22 @@ export const METRIC_LABEL: Record<Metric, string> = { revenue: "of revenue", rec
 export const shareText = (figure: Figure) =>
   [`${figure.value}%${figure.atLeast ? " or more" : ""}`, METRIC_LABEL[figure.metric]].filter(Boolean).join(" ");
 
+/**
+ * Joins a statement that gives no name to a row of the same filing with the same role, measure and exact share. A threshold
+ * is never joined, since many customers can pass one, and neither is a statement that gives several shares of its own.
+ */
+function joinRepeats(rows: ExposureRow[], nameless: Set<string>): ExposureRow[] {
+  const isNameless = (row: ExposureRow) => row.other === null && nameless.has(row.label);
+  const kept = new Map<string, ExposureRow>(), out: ExposureRow[] = [];
+  for (const row of [...rows].sort((x, y) => Number(isNameless(x)) - Number(isNameless(y)))) {
+    const key = JSON.stringify([row.role, row.figure.metric, row.figure.value]), first = kept.get(key);
+    if (first && isNameless(row) && !row.figure.atLeast && !row.also?.length) { (first.repeats ??= []).push(row.label); continue; }
+    if (!first && !row.figure.atLeast) kept.set(key, row);
+    out.push(row);
+  }
+  return out;
+}
+
 const byShare = (x: ExposureRow, y: ExposureRow) => y.figure.value - x.figure.value || x.label.localeCompare(y.label);
 
 /**
@@ -52,6 +70,7 @@ export function exposureView(nodeId: string, edges: RangedEdge[], claims: Record
   opts: { start: number | null; cutoff: number }): ExposureView {
   const inRange = (time: number) => Number.isFinite(time) && time <= opts.cutoff && (opts.start === null || time >= opts.start);
   const own: ExposureRow[] = [];
+  const nameless = new Set<string>();
   const others = new Map<string, ExposureRow>();
   for (const edge of edges) {
     if (edge.type !== "supplies_to" || (edge.source !== nodeId && edge.target !== nodeId)) continue;
@@ -68,8 +87,10 @@ export function exposureView(nodeId: string, edges: RangedEdge[], claims: Record
   }
   for (const record of unnamed) {
     const figure = parseExposure(record.exposure), time = available(record.document_id);
-    if (record.issuer === nodeId && figure && inRange(time))
-      own.push({ other: null, label: record.label, role: record.role, figure, time, document: record.document_id, claim: null });
+    if (record.issuer !== nodeId || !figure || !inRange(time)) continue;
+    own.push({ other: null, label: record.label, role: record.role, figure, time, document: record.document_id, claim: null });
+    // The store labels a counterparty with its whole quote when the filing gives it no name or label.
+    if (record.label === record.quote) nameless.add(record.label);
   }
   if (!own.length) return { latest: null, earlier: [], others: [...others.values()].sort(byShare) };
   const time = Math.max(...own.map((row) => row.time));
@@ -80,11 +101,11 @@ export function exposureView(nodeId: string, edges: RangedEdge[], claims: Record
     const key = JSON.stringify([row.other ?? `unnamed:${row.label}`, row.figure.metric]);
     groups.set(key, [...(groups.get(key) ?? []), row]);
   }
-  const rows = [...groups.values()].map((group) => {
+  const rows = joinRepeats([...groups.values()].map((group) => {
     const first = group.find((row) => !row.figure.atLeast) ?? group[0];
     const also = [...new Set(group.filter((row) => !row.figure.atLeast && row.figure.value !== first.figure.value).map((row) => row.figure.value))];
     return { ...first, also };
-  });
+  }), nameless);
   const document = rows[0].document;
   const named = new Set(rows.flatMap((row) => (row.other ? [row.other] : [])));
   const earlier = new Map<string, ExposureRow>();
@@ -105,9 +126,9 @@ const cell = (value: string | number | boolean) => {
 
 /** The view as CSV, one row per stated share, with the filing date and document it comes from. */
 export function exposureCsv(company: string, view: ExposureView, date: (time: number) => string): string {
-  const header = ["company", "side", "counterparty", "role", "share_percent", "at_least", "measure", "as_stated", "also_stated_percent", "filed", "document"];
+  const header = ["company", "side", "counterparty", "role", "share_percent", "at_least", "measure", "as_stated", "also_stated_percent", "also_stated_as", "filed", "document"];
   const line = (side: string, row: ExposureRow) => [company, side, row.label, row.role, row.figure.value, row.figure.atLeast,
-    row.figure.metric, row.figure.text, (row.also ?? []).join("; "), date(row.time), row.document].map(cell).join(",");
+    row.figure.metric, row.figure.text, (row.also ?? []).join("; "), (row.repeats ?? []).join("; "), date(row.time), row.document].map(cell).join(",");
   return [header.join(","), ...(view.latest?.rows ?? []).map((row) => line("latest own filing", row)),
     ...view.earlier.map((row) => line("earlier own filing", row)), ...view.others.map((row) => line("counterparty filing", row))].join("\n") + "\n";
 }
