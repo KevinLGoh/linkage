@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
 import { DIRECTED } from "../data";
+import { namedByLabel, namesLabel, namingView } from "../naming";
 import { companyPairs, type CompanyPair } from "../relationship-view";
 import { useViewer, type Viewer } from "../viewer";
 import { Button } from "./ui/button";
@@ -91,6 +92,37 @@ function PortraitConnections({ groups, viewer, company, selection }: {
       </>}
     </section>)}
   </div>;
+}
+
+/** The focused type's links split by whose filing states them; a row opens the pair's evidence, as the other lists do. */
+function FocusNaming({ viewer, company, type, pairs, selection }: {
+  viewer: Viewer; company: string; type: string; pairs: CompanyPair[]; selection: ReturnType<typeof usePairSelection>;
+}) {
+  const { scene, data } = viewer;
+  const view = namingView(company, scene.edges.filter((edge) => edge.type === type), data.claims,
+    (id) => scene.byId.get(id)?.kind === "issuer", (id) => viewer.label(id));
+  if (!view.names.length && !view.namedBy.length) return null;
+  const pairWith = new Map(pairs.map((pair) => [otherCompany(pair, company), pair]));
+  const name = viewer.label(company);
+  const sides = [
+    { title: "Names", rows: view.names, describe: namesLabel, note: (other: string) => `${other} has filings here but does not name ${name} back.` },
+    { title: "Named by", rows: view.namedBy, describe: namedByLabel, note: (other: string) => `${name} does not name ${other} back.` },
+  ].filter((side) => side.rows.length);
+  return <details className="focus-connections focus-naming">
+    <summary>Names and named by ({view.names.length} / {view.namedBy.length})</summary>
+    <div>{sides.map((side) => <section key={side.title}>
+      <h3>{side.title}</h3><ul>{side.rows.map((row) => {
+        const pair = pairWith.get(row.other), other = viewer.label(row.other);
+        return <li key={row.other}>
+          <Button variant="ghost" size="sm" disabled={!pair} aria-pressed={pair ? selection.isPicked(pair) : undefined}
+            onClick={() => pair && selection.open(pair, company)}>
+            <span>{other}</span>
+            <small>{row.oneSided && <b className="form-tag" title={side.note(other)}>One-sided</b>}
+              {`${side.describe(row)} · ${statements(row.statements)}`}</small>
+          </Button>
+        </li>;
+      })}</ul></section>)}</div>
+  </details>;
 }
 
 interface Point { pair: CompanyPair; id: string; x: number; y: number; side: "left" | "right" | "centre" }
@@ -194,6 +226,7 @@ export function CompanyFocus({ viewer, onPick }: { viewer: Viewer; onPick(): voi
         </section>)}</div>
       </details>
     </>}
+    {all.length > 0 && <FocusNaming viewer={viewer} company={company} type={type} pairs={all} selection={selection} />}
   </section>;
 }
 
