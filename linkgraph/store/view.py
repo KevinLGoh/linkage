@@ -40,7 +40,6 @@ from typing import Any, Callable, Iterable, Mapping
 
 from . import fragments
 from ..annotation import corpora
-from ..annotation.fetch_forms import FORMS_MANIFEST_NAME
 from . import master as company_master
 from .company_reference import filing_profile, load_logos, sec_reference
 from .communities import PRESENT_STATUSES, SUPPLY_TYPES, describe, present_supply_pairs, supply_communities
@@ -54,7 +53,6 @@ FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 BUILT = FRONTEND / "dist" / "index.html"
 VIEW_SUFFIX = "_view.html"
 SEMANTIC_VIEW_SUFFIX = "_semantic_view.html"
-DEFAULT_MANIFESTS = tuple(ANNOTATION / name for name in (*company_master.MANIFEST_NAMES, FORMS_MANIFEST_NAME))
 DEFAULT_LOGO_CATALOGUE = ANNOTATION / "company_logos.json"
 COMMUNITY_TYPES = SUPPLY_TYPES
 # A few other names are enough to find a company by; the label is always searched.
@@ -495,9 +493,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--whole-graph", action="store_true",
                         help="find communities on the whole present supply graph, not on its 2-core with leaves attached after")
     parser.add_argument("--manifest", type=Path, nargs="*",
-                        default=[*DEFAULT_MANIFESTS, *(ANNOTATION / name for name in corpora.manifest_names(ANNOTATION))],
-                        help="fetch manifests that name each filing's accession and address (default: the semiconductor "
-                             "ones and every corpus_*_manifest.json)")
+                        help="fetch manifests that name each filing's accession and address (default: every *_manifest.json "
+                             "in the annotation folder)")
     parser.add_argument("--jobs", type=int, default=DEFAULT_JOBS,
                         help="processes that read the filings to place each quote (default: %(default)s)")
     parser.add_argument("--company-logos", type=Path, default=DEFAULT_LOGO_CATALOGUE if DEFAULT_LOGO_CATALOGUE.is_file() else None,
@@ -549,6 +546,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     suffix = SEMANTIC_VIEW_SUFFIX if semantic else VIEW_SUFFIX
     out = args.out or args.db.with_name(f"{args.db.stem}{suffix}")
+    manifests = corpora.saved_manifests(ANNOTATION) if args.manifest is None else args.manifest
     master, submissions = company_master.load(), company_master.submission_histories()
     registrants = registrants_of(store)
     if registrants is None:
@@ -568,7 +566,7 @@ def main(argv: list[str] | None = None) -> int:
         anchors = {node: next(iter(ciks)) for node, ciks in matches.items() if len(ciks) == 1}
         return {**(registrants(at) if registrants else {}), **anchors}
 
-    data = write(store, cutoffs, out, args.include_owns, args.communities, filings(args.manifest),
+    data = write(store, cutoffs, out, args.include_owns, args.communities, filings(manifests),
                  f"Company links - {args.db.stem}", args.jobs, semantic, lambda at: industries(master, submissions, at),
                  not args.whole_graph, BUILT, known, company_ciks, submissions, args.company_logos)
     for snapshot in data["snapshots"]:
@@ -580,6 +578,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"passage links: {sum(1 for claim in placed if claim['located'])} checked, "
           f"{sum(1 for claim in placed if not claim['located'])} unchecked, "
           f"{sum(1 for claim in claims if 'file' in claim and 'fragment' not in claim)} to the filing only")
+    unlisted = sum("url" not in document for document in data["documents"].values())
+    if unlisted:
+        print(f"warning: no manifest names {unlisted} of {len(data['documents'])} filings, so their evidence has no link to "
+              "sec.gov", file=sys.stderr)
     for failure in data["failures"]:
         print(f"warning: {failure}", file=sys.stderr)
     print(f"wrote {out} ({out.stat().st_size / 1e6:.1f} MB)")
