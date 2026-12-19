@@ -3,12 +3,12 @@ import { reachOf, separate } from "./spacing";
 
 // Leaves sit on a sunflower spiral, which stays evenly spaced at any count and never moves the leaves already placed.
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
-const SPIRAL_STEP = 8.6;
+const SPIRAL_STEP = 10.4;
 // The first leaf's distance from the hub, clear of the largest hub's corners.
-const INNER_RADIUS = 31;
-const LEAF_REACH = 7;
-const FLOWER_MARGIN = 7;
-const GROUP_GAP = 80;
+const INNER_RADIUS = 35;
+const LEAF_REACH = 8.5;
+const FLOWER_MARGIN = 8.5;
+const GROUP_GAP = 96;
 const GROUP_PULL = 0.02;
 const GROUP_PUSH = 0.12;
 const CENTRE_PULL = 0.006;

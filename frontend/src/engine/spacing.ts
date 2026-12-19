@@ -4,8 +4,8 @@ export type SpacedNode = Pick<SceneNode, "x" | "y" | "vx" | "vy" | "radius" | "k
 
 // Issuers are drawn as rounded squares, whose corners reach further than their radius.
 const CORNER_REACH = 1.3;
-const ISSUER_MARGIN = 9;
-const COUNTERPARTY_MARGIN = 2.5;
+const ISSUER_MARGIN = 11;
+const COUNTERPARTY_MARGIN = 4;
 // Pairs this close to their full distance count as apart, so packed groups stop instead of creeping.
 const TOLERANCE = 0.05;
 const CELL = 16;
