@@ -71,7 +71,11 @@ export interface Payload {
   company_logos?: Record<string, CompanyLogo>;
 }
 
-export interface SceneNode extends PayloadNode { x: number; y: number; vx: number; vy: number; degree: number; radius: number }
+export interface SceneNode extends PayloadNode {
+  x: number; y: number; vx: number; vy: number; degree: number; radius: number;
+  /** The place around its only neighbour that the layout last gave it, or null once laid out without one. */
+  slot?: { hub: string; index: number } | null;
+}
 
 /** An edge with the claims its view's range keeps. */
 export interface RangedEdge extends PayloadEdge { range: number[] }
