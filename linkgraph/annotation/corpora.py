@@ -67,6 +67,12 @@ def manifest_names(root: Path) -> tuple[str, ...]:
                         if NAME.fullmatch(path.name[len(PREFIX):-len(MANIFEST_SUFFIX)])))
 
 
+def saved_manifests(root: Path) -> tuple[Path, ...]:
+    """Every fetch manifest saved under `root`, by name: the semiconductor ones, every corpus, and each other form or wave.
+    For looking up filings a graph already names. Building from them all would take in trial fetches too."""
+    return tuple(sorted(Path(root).glob(f"*{MANIFEST_SUFFIX}")))
+
+
 def survey_names(root: Path) -> tuple[str, ...]:
     return tuple(name[:-len(MANIFEST_SUFFIX)] + "_survey.json" for name in manifest_names(root)
                  if (Path(root) / (name[:-len(MANIFEST_SUFFIX)] + "_survey.json")).is_file())

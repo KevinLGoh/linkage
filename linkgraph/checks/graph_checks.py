@@ -28,9 +28,8 @@ from pathlib import Path
 from typing import Any, Collection, Iterable, Mapping
 
 from ..annotation import corpora
-from ..annotation.fetch_forms import FORMS_MANIFEST_NAME
 from ..store.load import ANNOTATION, TICKERS, issuer_names, pinned_filings, shared_first_words
-from ..store.master import MANIFEST_NAMES, SUBMISSIONS
+from ..store.master import SUBMISSIONS
 from ..store.temporal import CheckOutcome, has_table, write_check_outcomes
 from . import entity, temporal
 from .entity import OUTCOMES, Claim, NameIndex, Verdict
@@ -92,17 +91,12 @@ def annotation_inputs(root: Path) -> tuple[dict[str, str], dict[str, dict[str, A
     """Slot CIKs and forms from the fetch manifests, and saved submission histories by CIK."""
     ciks: dict[str, str] = {}
     forms: dict[str, str] = {}
-    for name in (*MANIFEST_NAMES, FORMS_MANIFEST_NAME, "semis_8k_manifest.json", "semis_10q_manifest.json",
-                 "wave1_current_manifest.json", "wave1_quarterly_manifest.json",
-                 "wave1_pilot_current_manifest.json", "wave1_pilot_quarterly_manifest.json",
-                 *corpora.manifest_names(root)):
-        path = root / name
-        if path.is_file():
-            for slot, entry in json.loads(path.read_text(encoding="utf-8")).get("slots", {}).items():
-                if entry.get("cik"):
-                    ciks.setdefault(slot, str(entry["cik"]).zfill(10))
-                if entry.get("form"):
-                    forms.setdefault(slot, entry["form"])
+    for path in corpora.saved_manifests(root):
+        for slot, entry in json.loads(path.read_text(encoding="utf-8")).get("slots", {}).items():
+            if entry.get("cik"):
+                ciks.setdefault(slot, str(entry["cik"]).zfill(10))
+            if entry.get("form"):
+                forms.setdefault(slot, entry["form"])
     submissions = {path.stem.removeprefix("CIK"): json.loads(path.read_text(encoding="utf-8"))
                    for path in sorted((root / SUBMISSIONS).glob("CIK*.json"))}
     return ciks, submissions, forms

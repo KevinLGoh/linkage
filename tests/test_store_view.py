@@ -471,6 +471,22 @@ class CommandTest(Built):
             with redirect_stderr(io.StringIO()):
                 self.assertEqual(main(["--db", str(Path(folder) / "none.sqlite")]), 1)
 
+    def test_main_finds_the_manifests_itself_and_says_which_filings_none_names(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.store.db.commit()
+            with sqlite3.connect(root / "graph.sqlite") as on_disk:
+                self.store.db.backup(on_disk)
+            url = "https://www.sec.gov/Archives/10k.htm"
+            (root / "next_wave_manifest.json").write_text(json.dumps({"slots": {"nvidia_2014": {
+                "accession": "acc", "documents": [{"type": "10-K", "url": url}]}}}))
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as warned, \
+                    mock.patch("linkgraph.store.view.BUILT", TEMPLATE), mock.patch("linkgraph.store.view.ANNOTATION", root), \
+                    mock.patch("linkgraph.annotation.resolve_semis.NAMES", root / "sec_names"):
+                self.assertEqual(main(["--db", str(root / "graph.sqlite"), "--communities", "louvain", "--no-semantic"]), 0)
+            self.assertEqual(held((root / "graph_view.html").read_text())["documents"]["nvidia_2014"]["url"], url)
+            self.assertIn("no manifest names 1 of 2 filings", warned.getvalue())
+
     def test_selecting_a_viewer_filename_rebuilds_only_that_page(self):
         with tempfile.TemporaryDirectory() as folder:
             graph = Path(folder)
