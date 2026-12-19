@@ -11,7 +11,8 @@ after the last. The first sees nothing and the last sees every filing, so a year
 every filing. Each cutoff's edges, statuses, evidence counts and exposures are
 `export.edges()` at that cutoff, and its evidence is the claims of that cutoff's `State`, so moving the slider back never
 shows a later filing. Customer and supplier edges always appear; rivals and partners named in prose are in the page behind a
-switch, and `owns` edges only with `--include-owns`. Communities are found, as in the Gephi export, on the active and
+switch, and `owns` edges only with `--include-owns`, behind the same switch. The data is compressed, and each part is read
+only when the view needs it (`view_pack.py`). Communities are found, as in the Gephi export, on the active and
 stale customer and supplier edges alone, afresh at each cutoff; a community takes the colour of its most central company,
 which keeps that colour while it stays in the graph, so a colour follows a company through time without using later data,
 and each community records which earlier ones its members came from. Each is described by its filers' SEC industries, its most connected members and its central
@@ -45,13 +46,13 @@ from .communities import PRESENT_STATUSES, SUPPLY_TYPES, describe, present_suppl
 from .export import (Edge, add_semantic_options, chosen_semantic, edges, industries, known_as, names, parse_cutoff,
                      registrant_known)
 from .load import ANNOTATION, DEFAULT_DB
-from .temporal import STALE_AFTER, Semantic, Store, read_unnamed
+from .temporal import STALE_AFTER, Semantic, State, Store, read_unnamed
+from .view_pack import pack
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 BUILT = FRONTEND / "dist" / "index.html"
 VIEW_SUFFIX = "_view.html"
 SEMANTIC_VIEW_SUFFIX = "_semantic_view.html"
-DEFAULT_MANIFESTS = (ANNOTATION / "semis_manifest.json", ANNOTATION / "semis_all_manifest.json")
 DEFAULT_LOGO_CATALOGUE = ANNOTATION / "company_logos.json"
 COMMUNITY_TYPES = SUPPLY_TYPES
 # A few other names are enough to find a company by; the label is always searched.
@@ -82,7 +83,8 @@ def filings(manifests: Iterable[Path]) -> dict[str, dict[str, Any]]:
             continue
         for slot, entry in json.loads(path.read_text(encoding="utf-8")).get("slots", {}).items():
             documents = entry.get("documents") or []
-            primary = next((d for d in documents if str(d.get("type", "")).startswith("10-K")), documents[0] if documents else {})
+            form = entry.get("form") or "10-K"
+            primary = next((d for d in documents if (d.get("type") or "").startswith(form)), documents[0] if documents else {})
             out[slot] = {key: value for key, value in (("company", entry.get("company")), ("accession", entry.get("accession")),
                                                          ("url", primary.get("url")), ("form", primary.get("type")))
                          if value}
@@ -95,11 +97,11 @@ def _sec(url: str | None) -> bool:
     return isinstance(url, str) and url.startswith("https://www.sec.gov/")
 
 
-def _place_filing(task: tuple[str, list[tuple[int, str, str | None]], list[tuple[int, str, str | None]]]
+def _place_filing(task: tuple[str, str, list[tuple[int, str, str | None]], list[tuple[int, str, str | None]]]
                   ) -> tuple[str, list[tuple[int, int, str | None, bool | None]], str | None]:
     """One filing's claims placed in its documents: for each claim, the document index, the text directive and whether it
     was checked; or the error that stopped the filing. Runs in a worker process, so it takes and returns plain values."""
-    document, files, held = task
+    document, form, files, held = task
     texts: dict[str, tuple[str, str] | None] = {}
 
     def text_of(path: str | None) -> tuple[str, str] | None:
@@ -114,7 +116,7 @@ def _place_filing(task: tuple[str, list[tuple[int, str, str | None]], list[tuple
     try:
         out = []
         for claim_id, quote, method in held:
-            preferred = "EX-21" if method == "ex21" else "10-K"
+            preferred = "EX-21" if method == "ex21" else form
             order = sorted(files, key=lambda file: (not file[1].startswith(preferred), file[0]))
             if method == "xbrl":
                 # An XBRL claim quotes a member name, which is not text on the page; its link opens the filing itself.
@@ -139,7 +141,7 @@ def _place_filing(task: tuple[str, list[tuple[int, str, str | None]], list[tuple
 def place_claims(claims: dict[int, dict[str, Any]], known: dict[str, dict[str, Any]], jobs: int = 1) -> list[str]:
     """Give each claim the filing document its quote is in (`file`, an index into its filing's `files`) and the text
     directive that opens it there (`fragment`, with `located` false when no selector was checked against the saved copy).
-    An Exhibit 21 row is looked for in the EX-21 first, anything else in the 10-K first. Filings run in `jobs` processes,
+    An Exhibit 21 row is looked for in the EX-21 first, anything else in the primary filing first. Filings run in `jobs` processes,
     one task each, and results are applied by claim id, so the output does not depend on `jobs`. Returns each filing that
     failed, with its error; its claims keep no link."""
     by_document: dict[str, list[tuple[int, str, str | None]]] = {}
@@ -147,10 +149,11 @@ def place_claims(claims: dict[int, dict[str, Any]], known: dict[str, dict[str, A
         by_document.setdefault(claim["document_id"], []).append((claim_id, claim["quote"], claim.get("method")))
     tasks = []
     for document, held in sorted(by_document.items()):
-        files = [(i, str(f.get("type", "")), f.get("path")) for i, f in enumerate(known.get(document, {}).get("files", []))
+        filing = known.get(document, {})
+        files = [(i, str(f.get("type", "")), f.get("path")) for i, f in enumerate(filing.get("files", []))
                  if _sec(f.get("url"))]
         if files:
-            tasks.append((document, files, held))
+            tasks.append((document, filing.get("form") or "10-K", files, held))
     failures = []
     results = None
     if jobs > 1 and len(tasks) > 1:
@@ -265,8 +268,10 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
             known: Callable[[datetime], Mapping[str, tuple[list[str], list[str]]]] | None = None,
             registrants: Callable[[datetime], Mapping[str, str]] | None = None,
             submissions: Mapping[str, Mapping[str, Any]] | None = None) -> dict[str, Any]:
-    """Everything the page shows; with `semantic`, from only the assertions that semantic check run does not deny. Snapshots hold, per cutoff, the nodes and edges visible then; every quote, document and
-    claim is stored once and named by id, and only those some snapshot cites are included. `failures` names each filing
+    """Everything the page shows; with `semantic`, from only the assertions that semantic check run does not deny. Snapshots
+    hold, per cutoff, the nodes and edges visible then, but never ownership: `include_owns` adds that as `owns`, with its own
+    claims and, per cutoff, its edges and the nodes only they reach. Every quote, document and claim is stored once and named
+    by id, and only those some snapshot cites are included. `failures` names each filing
     whose quotes could not be placed. `industry` gives each filer's SIC code and description at a cutoff (`industries`)
     to describe communities with; without it they are described by their members alone. `peel` is as in
     `supply_communities`. Each node's `aliases`, left out when it has none, are the other names it can be searched by at
@@ -275,14 +280,17 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
     maps a counterparty node to the SEC registrant it is at a cutoff (`cik:` id), written as its `cik`, so the page can tell a
     registrant whose filings are not loaded from a company that is not one."""
     types = {row[0] for row in store.db.execute("SELECT DISTINCT type FROM relationships")}
-    snapshots, cited = [], set()
+    snapshots, cited, owned, owned_cited = [], set(), [], set()
     previous: dict[str, int] = {}
     palette = CentralColours()
     for cutoff in sorted(cutoffs):
         states = {state.relationship_id: state for state in store.snapshot(cutoff, semantic)}
-        links: list[Edge] = edges(store, cutoff, include_owns, include_prose=True, semantic=semantic)
-        nodes = sorted({n for link in links for n in (link.source, link.target)})
-        label, spelled = names(store, cutoff, set(nodes))
+        visible = edges(store, cutoff, include_owns, include_prose=True, semantic=semantic)
+        links = [link for link in visible if link.type != "owns"]
+        owns = [link for link in visible if link.type == "owns"]
+        nodes = sorted(_ends(links))
+        only_owned = sorted(_ends(owns) - set(nodes))
+        label, spelled = names(store, cutoff, {*nodes, *only_owned})
         other_names = known(cutoff) if known else {}
         cik_of = registrants(cutoff) if registrants else {}
         community, found_by = supply_communities(links, method, peel)
@@ -304,14 +312,13 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
         for index, summary in sorted(described.items()):
             groups.append({"id": index, "colour": colours[index], **summary,
                            "links": [link_id[tuple(pair)] for pair in summary["links"]], **lineage[index]})
-        rows = []
-        for link in sorted(links, key=lambda e: (e.source, e.target, e.type)):
-            state = states[link.relationship_id]
-            cited.update(state.claims)
-            rows.append({"id": link.relationship_id, "source": link.source, "target": link.target, "type": link.type,
-                         "status": link.status, "evidence_count": link.evidence_count, "exposure": link.exposure,
-                         "valid_from": state.valid_from, "valid_to": state.valid_to,
-                         "last_confirmed_at": link.last_confirmed_at, "claims": list(state.claims)})
+        rows = _rows(links, states)
+        cited.update(claim for row in rows for claim in row["claims"])
+        if include_owns:
+            # Kept apart from the snapshot, so the page without it is the same page, down to its communities' colours.
+            owned.append({"nodes": [_node(node, label[node], None, None, other_names.get(node), spelled[node], cik_of.get(node))
+                                    for node in only_owned], "edges": _rows(owns, states)})
+            owned_cited.update(claim for row in owned[-1]["edges"] for claim in row["claims"])
         snapshots.append({
             "cutoff": cutoff.astimezone(timezone.utc).isoformat(timespec="seconds"), "communities_by": found_by,
             "communities": groups, "nodes": [_node(node, label[node], community.get(node), colour_of.get(node),
@@ -319,7 +326,7 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
                                               for node in nodes],
             "edges": rows})
     claims, used_documents = {}, set()
-    for chunk in _chunks(sorted(cited), 500):
+    for chunk in _chunks(sorted(cited | owned_cited), 500):
         marks = ",".join("?" * len(chunk))
         for row in store.db.execute(
                 "SELECT a.id, a.document_id, a.kind, a.method, a.role, a.source_status, a.exposure, a.quote, a.source_check, "
@@ -343,14 +350,33 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
             if cover:
                 filing["profile"] = cover
             docs[row["id"]] = {"published_at": row["published_at"], "available_at": row["available_at"], **filing}
-    used_ciks = {node["cik"] for snapshot in snapshots for node in snapshot["nodes"] if "cik" in node}
+    used_ciks = {node["cik"] for snapshot in [*snapshots, *owned] for node in snapshot["nodes"] if "cik" in node}
     references = {cik: fields for cik in sorted(used_ciks)
                   if (fields := sec_reference((submissions or {}).get(cik, {})))}
+    by_id = {str(k): v for k, v in sorted(claims.items())}
     return {"types": sorted(t for t in types if include_owns or t != "owns"),
             "community_types": list(COMMUNITY_TYPES), "snapshots": snapshots,
-            "claims": {str(k): v for k, v in sorted(claims.items())}, "documents": docs, "failures": failures, "unnamed": unnamed,
+            "claims": {k: v for k, v in by_id.items() if int(k) in cited}, "documents": docs, "failures": failures, "unnamed": unnamed,
+            **({"owns": {"snapshots": owned, "claims": {k: v for k, v in by_id.items() if int(k) in owned_cited}}}
+               if include_owns else {}),
             **({"company_reference": references} if references else {}),
             "stale_after_days": STALE_AFTER.days}
+
+
+def _ends(links: Iterable[Edge]) -> set[str]:
+    return {node for link in links for node in (link.source, link.target)}
+
+
+def _rows(links: Iterable[Edge], states: Mapping[int, State]) -> list[dict[str, Any]]:
+    """Each link as the page holds it, with the claims visible at its cutoff."""
+    rows = []
+    for link in sorted(links, key=lambda e: (e.source, e.target, e.type)):
+        state = states[link.relationship_id]
+        rows.append({"id": link.relationship_id, "source": link.source, "target": link.target, "type": link.type,
+                     "status": link.status, "evidence_count": link.evidence_count, "exposure": link.exposure,
+                     "valid_from": state.valid_from, "valid_to": state.valid_to,
+                     "last_confirmed_at": link.last_confirmed_at, "claims": list(state.claims)})
+    return rows
 
 
 def registrants_of(store: Store) -> Callable[[datetime], dict[str, str]] | None:
@@ -364,7 +390,7 @@ def registrants_of(store: Store) -> Callable[[datetime], dict[str, str]] | None:
     if not all((resolve_semis.NAMES / name).is_file() for name in SEC_NAME_LISTS):
         return None
 
-    found = securities.resolved_mentions(securities.name_nodes(store))
+    found = securities.checked_mentions(store)
     registrant_map = securities.RegistrantMap({}, found, securities.filing_lives())
     cache: dict[datetime, dict[str, str]] = {}
 
@@ -401,8 +427,8 @@ def unbuilt(template: Path) -> str:
 
 
 def page(data: dict[str, Any], title: str, template: Path = BUILT) -> str:
-    """The built viewer with its title and data filled in. Every `<` in the data is written as `\\u003c`, so no quote
-    from a filing can close or comment out the script element that holds it.
+    """The built viewer with its title and compressed data (`view_pack`) filled in. Every `<` in the data is written as
+    `\\u003c`, so no quote from a filing can close or comment out the script element that holds it.
 
     Raises:
         FileNotFoundError: the viewer has not been built.
@@ -411,7 +437,7 @@ def page(data: dict[str, Any], title: str, template: Path = BUILT) -> str:
     if not template.exists():
         raise FileNotFoundError(unbuilt(template))
     html = template.read_text(encoding="utf-8")
-    encoded = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+    encoded = json.dumps(pack(data), ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     # The data goes in first: with every `<` escaped it cannot hold the title marker, while a title could hold `/*DATA*/`.
     parts = {"/*DATA*/": encoded, "<!--TITLE-->": title.replace("&", "&amp;").replace("<", "&lt;")}
     for marker in parts:
@@ -432,7 +458,7 @@ def write(store: Store, cutoffs: list[datetime], out: Path, include_owns: bool =
     data = payload(store, cutoffs, include_owns, method, documents, jobs, semantic, industry, peel, known, registrants, submissions)
     if logo_catalogue is not None:
         companies: dict[str, set[str]] = {}
-        for snapshot in data["snapshots"]:
+        for snapshot in [*data["snapshots"], *data.get("owns", {}).get("snapshots", [])]:
             for node in snapshot["nodes"]:
                 ciks = companies.setdefault(node["id"], set())
                 if "cik" in node:
@@ -460,15 +486,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--db", type=Path, help="graph database (default: semis.sqlite in the graph directory)")
     parser.add_argument("--out", type=Path, help="default: <database name>_view.html next to the database")
     parser.add_argument("--cutoffs", nargs="+", help="YYYY-MM-DD (start of day, UTC) or ISO times; default: each 1 January")
-    parser.add_argument("--include-owns", action="store_true", help="also show Exhibit 21 ownership edges")
+    parser.add_argument("--include-owns", action="store_true",
+                        help="also hold Exhibit 21 ownership, which the page loads only when that link type is shown")
     parser.add_argument("--communities", choices=("auto", "leiden", "louvain"), default="auto",
                         help="auto: Leiden when igraph and leidenalg are installed, else Louvain (default: %(default)s)")
     parser.add_argument("--whole-graph", action="store_true",
                         help="find communities on the whole present supply graph, not on its 2-core with leaves attached after")
     parser.add_argument("--manifest", type=Path, nargs="*",
-                        default=[*DEFAULT_MANIFESTS, *(ANNOTATION / name for name in corpora.manifest_names(ANNOTATION))],
-                        help="fetch manifests that name each filing's accession and address (default: the semiconductor "
-                             "ones and every corpus_*_manifest.json)")
+                        help="fetch manifests that name each filing's accession and address (default: every *_manifest.json "
+                             "in the annotation folder)")
     parser.add_argument("--jobs", type=int, default=DEFAULT_JOBS,
                         help="processes that read the filings to place each quote (default: %(default)s)")
     parser.add_argument("--company-logos", type=Path, default=DEFAULT_LOGO_CATALOGUE if DEFAULT_LOGO_CATALOGUE.is_file() else None,
@@ -520,6 +546,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     suffix = SEMANTIC_VIEW_SUFFIX if semantic else VIEW_SUFFIX
     out = args.out or args.db.with_name(f"{args.db.stem}{suffix}")
+    manifests = corpora.saved_manifests(ANNOTATION) if args.manifest is None else args.manifest
     master, submissions = company_master.load(), company_master.submission_histories()
     registrants = registrants_of(store)
     if registrants is None:
@@ -539,17 +566,22 @@ def main(argv: list[str] | None = None) -> int:
         anchors = {node: next(iter(ciks)) for node, ciks in matches.items() if len(ciks) == 1}
         return {**(registrants(at) if registrants else {}), **anchors}
 
-    data = write(store, cutoffs, out, args.include_owns, args.communities, filings(args.manifest),
+    data = write(store, cutoffs, out, args.include_owns, args.communities, filings(manifests),
                  f"Company links - {args.db.stem}", args.jobs, semantic, lambda at: industries(master, submissions, at),
                  not args.whole_graph, BUILT, known, company_ciks, submissions, args.company_logos)
     for snapshot in data["snapshots"]:
         print(f"{snapshot['cutoff'][:10]}: {len(snapshot['nodes'])} nodes, {len(snapshot['edges'])} edges, "
               f"communities by {snapshot['communities_by']}")
-    print(f"{len(data['claims'])} quoted claims from {len(data['documents'])} filings")
-    placed = [claim for claim in data["claims"].values() if "fragment" in claim]
+    claims = [*data["claims"].values(), *data.get("owns", {}).get("claims", {}).values()]
+    print(f"{len(claims)} quoted claims from {len(data['documents'])} filings")
+    placed = [claim for claim in claims if "fragment" in claim]
     print(f"passage links: {sum(1 for claim in placed if claim['located'])} checked, "
           f"{sum(1 for claim in placed if not claim['located'])} unchecked, "
-          f"{sum(1 for claim in data['claims'].values() if 'file' in claim and 'fragment' not in claim)} to the filing only")
+          f"{sum(1 for claim in claims if 'file' in claim and 'fragment' not in claim)} to the filing only")
+    unlisted = sum("url" not in document for document in data["documents"].values())
+    if unlisted:
+        print(f"warning: no manifest names {unlisted} of {len(data['documents'])} filings, so their evidence has no link to "
+              "sec.gov", file=sys.stderr)
     for failure in data["failures"]:
         print(f"warning: {failure}", file=sys.stderr)
     print(f"wrote {out} ({out.stat().st_size / 1e6:.1f} MB)")

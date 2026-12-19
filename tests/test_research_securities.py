@@ -144,7 +144,7 @@ class MapRules(unittest.TestCase):
         self.assertIn(date(2016, 2, 29), days)
 
 
-class Graph(unittest.TestCase):
+class GraphFixture(unittest.TestCase):
     """A graph built in a temporary file, with SEC's name lists and saved histories in a temporary directory."""
 
     def setUp(self):
@@ -184,6 +184,8 @@ class Graph(unittest.TestCase):
         mentions = securities.resolved_mentions(securities.name_nodes(store))
         return store, RegistrantMap(BROADCOM, mentions, securities.filing_lives())
 
+
+class Graph(GraphFixture):
     def test_the_graph_is_opened_read_only_and_never_created(self):
         self.link("a_2015", "2015-02-01", "business:broadcom", "name:acme")
         store = securities.open_graph(self.db)

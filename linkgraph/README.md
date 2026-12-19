@@ -72,6 +72,22 @@ evidence(
 )
 ```
 
+To ask one question of a company's latest filing and of every linked company that files, as known at a date, run
+`questions.neighbours`. It follows the graph's current links at the cutoff, reads each company's latest 10-K that was
+public by then, and prints the best quoted passages from each. A filing that cannot be read is reported and does not stop
+the rest. A linked company that had stopped filing by then, shown by a Form 15 in its saved SEC history, is named with the
+date it stopped but not asked; pass `--include-former` to ask it too. Set `SEC_USER_AGENT` first, and pass `--out` to keep
+the full report as JSON.
+
+```bash
+python -m linkgraph.questions.neighbours \
+  --db linkgraph/annotation/graph/semis_all_2026.sqlite \
+  --company nvidia \
+  --question "inventory and lead times" \
+  --cutoff 2026-06-01 \
+  --out nvidia-inventory.json
+```
+
 ## Runbook
 
 To preview all three stages, print the commands with `--dry-run`.
@@ -82,7 +98,7 @@ python -m linkgraph.annotation.runbook all --model MODEL --dry-run
 
 Name a Claude model as `anthropic:claude-sonnet-5-5`. The bare id
 `claude-sonnet-5-5` also works. The model always comes from `--model`, never from `.env`. The
-`models` stage makes 16 model runs, or 22 when the extra evaluation sheets are
+`models` stage makes 17 model runs, or 23 when the extra evaluation sheets are
 present.
 
 The `sec` stage fetches the core semiconductor list and the prototype list.
@@ -92,6 +108,23 @@ To use a different prototype list, create a file in the same format and pass
 If the SEC survey flags a company, check its record in EDGAR and correct the
 company list if needed. Once you confirm the flagged entries are right, rerun
 the `sec` stage with `--accept-survey`.
+
+### Registrant matches
+
+The viewer and the research code match each company name to an SEC registrant. A
+name only one registrant has used can still mean another company, so the `models`
+stage ends by asking the model whether each match fits the filing's passages. The
+matches it refuses are left out, and a match not asked yet stays with a warning.
+
+To check the matches of a graph you built yourself, count the questions, then
+ask them. Answers are saved, so a rerun asks only about new matches. `--report`
+lists the refused and unclear matches with their reasons. An unclear match stays.
+
+```bash
+python -m linkgraph.annotation.match_judge --db GRAPH --dry-run
+python -m linkgraph.annotation.match_judge --db GRAPH --model MODEL
+python -m linkgraph.annotation.match_judge --db GRAPH --report
+```
 
 ### Local models
 
@@ -131,6 +164,59 @@ To measure them on your corpus, draw a sheet with
 by hand. The next `models` run scores
 every arm on it in `linkgraph/annotation/labels/runs/compare_arms.md`.
 
+### 10-Q and 8-K pilot
+
+With the annual links, the saved forms pilot and the annual semantic verdicts
+in place, build both graphs and compare them offline. The loader keeps each
+links file's hash, so its verdicts apply only to the claims they cover. New
+claims without a verdict appear in the raw graph and are excluded by the
+semantic filter.
+
+```bash
+annotation=linkgraph/annotation
+annual_verdicts="$annotation/semis_all_2026_links.verdicts.gpt-6-luna.verify-fed008a29b9b.json"
+
+python -m linkgraph.store.load \
+  --db "$annotation/graph/forms_pilot_baseline.sqlite" \
+  --links "$annotation/semis_all_2026_links.json" \
+  --manifest "$annotation/semis_all_manifest.json" \
+  --verdicts "$annual_verdicts"
+
+python -m linkgraph.store.load \
+  --db "$annotation/graph/forms_pilot_combined.sqlite" \
+  --links "$annotation/semis_all_2026_links.json" "$annotation/semis_forms_links.json" \
+  --manifest "$annotation/semis_all_manifest.json" "$annotation/semis_forms_manifest.json" \
+  --verdicts "$annual_verdicts"
+
+python -m linkgraph.checks.compare_forms \
+  "$annotation/graph/forms_pilot_baseline.sqlite" \
+  "$annotation/graph/forms_pilot_combined.sqlite" \
+  "$annotation/semis_forms_manifest.json" \
+  --semantic gpt-6-luna@verify-fed008a29b9b
+```
+
+### Roll out 8-Ks and 10-Qs
+
+The annual corpus has 50 businesses across 53 SEC registrants. The rollout uses
+all 53 registrants and the study window from 2009. It reads 8-Ks and their EX-99
+exhibits in full, then uses the resulting graph for the 10-Q passage filter.
+Each form has its own manifest and links file. The final graph is
+`linkgraph/annotation/graph/semis_through_10q.sqlite`.
+
+```bash
+python -m linkgraph.annotation.rollout_forms --model gpt-6-luna \
+  --annual-verdicts linkgraph/annotation/semis_all_2026_links.verdicts.gpt-6-luna.verify-fed008a29b9b.json
+```
+
+Add `--dry-run` to see the commands. The full run needs EDGAR access,
+`SEC_USER_AGENT`, a supported Python environment and credentials for the
+recorded model. Rerunning uses the pinned filings and the model and verifier
+caches.
+
+Once the 8-K extraction reports zero unanswered passages, add
+`--resume-from-8k-links` to build and verify the 8-K links from the saved answers,
+then continue with the 10-Qs.
+
 ### Checks
 
 Links from prose, tables and XBRL tags use cached model responses. On a fresh
@@ -159,6 +245,11 @@ runs, select one with `--semantic MODEL@PROMPT`. For a custom database or
 output path, use `--db` and `--out` with paths relative to the repository root.
 Running `npm run page` without arguments still uses the default `semis.sqlite`
 graph.
+
+The page is one file that opens without a server. Its data is compressed, and the
+browser reads each snapshot, block of quotes and set of ownership links only when
+the view needs it. Add `--include-owns` to include Exhibit 21 subsidiaries, which
+load when you pick **Owns** or **All relationships**.
 
 Evidence links open the SEC filing at the relevant quote
 when its location is available. Company details use annual filing covers
@@ -198,8 +289,8 @@ when an image is missing or unverified.
 | `loading.py` | Loading primary documents and requested exhibits from the SEC |
 | `validate.py` | Deterministic checks against the source index and form structure |
 | `recover.py` | Suggested locations for unresolved sections using a caller-provided sentence encoder |
-| `search/` | BM25 and optional semantic search over filing passages |
-| `extract/` | Rule-based, model-based, and hybrid relationship extraction |
+| `search/` | BM25 over filing passages, with adjoining question words also matched as phrases, and optional semantic search |
+| `extract/` | Rule-based, model-based, and hybrid relationship extraction, and the filter that chooses which passages a model reads |
 | `checks/` | Source, entity, temporal, and graph checks |
 | `questions/` | Evidence retrieval for questions about a filing |
 | `llm/` | Hosted and local model interfaces with prompt-based caching |

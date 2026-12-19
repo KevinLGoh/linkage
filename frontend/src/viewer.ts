@@ -2,7 +2,9 @@ import { useSyncExternalStore } from "react";
 import { clamp, claimTimes, day, isNewYear, keyOf } from "./data";
 import type { Camera, GraphEngine } from "./engine/engine";
 import { buildScene, EMPTY_SCENE } from "./engine/scene";
-import { combinedSearchIndex, search, type SearchEntry, type SearchHit } from "./search";
+import { sentence } from "./naming";
+import { applyScroll, readScroll, withoutGroup, type Panels } from "./panels";
+import { companyIndex, search, type SearchEntry, type SearchHit } from "./search";
 import type { Highlight, Item, Payload, Scene, SceneNode, Snapshot } from "./types";
 
 /** What is selected, by id, so a selection outlives a filter or a period that hides it. */
@@ -16,7 +18,7 @@ export type Reach = "shown" | "filters" | "period";
 interface Entry { selection: Selection | null; focus: Focus | null; origin: string | null; camera: Camera | null }
 type UndoView = Pick<UI, "selection" | "focus" | "origin" | "index" | "from" | "single" | "lastRange" | "types"
   | "statuses" | "minimumEvidence" | "scope" | "changesOnly" | "community" | "layoutType" | "labelDensity" | "query">;
-interface UndoStep { view: UndoView; key: string; camera: Camera | null }
+interface UndoStep { view: UndoView; key: string; camera: Camera | null; panels: Panels; scroll: ReturnType<typeof readScroll> }
 
 const DEFAULT_STATUSES = "active stale";
 const MAX_HOPS = 3;
@@ -69,6 +71,7 @@ export class Viewer {
   // The view is the filing years from `from` to `index - 1`: knowable at cutoff `index`, kept to claims available on or
   // after cutoff `from`. It opens on every year. With a single cutoff there is no year, and `from` is null: that cutoff alone.
   readonly ui: UI;
+  panels: Panels = {};
   scene: Scene = EMPTY_SCENE;
   /** Counts scene builds, so the inspector redraws its panel only when what it shows may have changed. */
   version = 0;
@@ -85,8 +88,11 @@ export class Viewer {
   /** Set while a search brings a company back, so the steps on the way do not each move the camera. */
   private holdCamera = false;
   private readonly listeners = new Set<() => void>();
-  private readonly companies: SearchEntry[];
+  private readonly baseCompanies: SearchEntry[];
   private readonly allTypes: ReadonlySet<string>;
+  /** Every type but ownership, whose data is read only once a view asks for it. */
+  private readonly baseTypes: ReadonlySet<string>;
+  private ownership: { companies: SearchEntry[]; snapshots: Map<number, Snapshot> } | null = null;
   private engine: GraphEngine | null = null;
   private insets = { top: 150, bottom: 120 };
   private readonly undoSteps: UndoStep[] = [];
@@ -97,8 +103,9 @@ export class Viewer {
   constructor(data: Payload) {
     this.data = data;
     this.allTypes = new Set(data.types);
-    this.companies = combinedSearchIndex(data.snapshots);
-    this.claimTime = claimTimes(data);
+    this.baseTypes = new Set(data.types.filter((type) => !(data.owns && type === "owns")));
+    this.baseCompanies = companyIndex(data.companies);
+    this.claimTime = claimTimes(data.claim_blocks, data.documents);
     this.yearly = data.snapshots.every((snap) => isNewYear(snap.cutoff));
     this.yearIndex = new Map(data.snapshots.slice(0, -1).map((snap, i) => [Number(snap.cutoff.slice(0, 4)), i]));
     this.ui = { index: data.snapshots.length - 1, from: data.snapshots.length > 1 ? 0 : null, query: "",
@@ -135,7 +142,7 @@ export class Viewer {
     engine.setScene(this.scene, this.placed);
     engine.settle();
     if (this.cameraOnAttach) {
-      engine.setCamera(this.cameraOnAttach, false);
+      engine.holdCamera(this.cameraOnAttach);
       this.cameraOnAttach = null;
     } else if (this.ui.pinned) engine.reveal(this.ui.pinned);
   }
@@ -158,7 +165,46 @@ export class Viewer {
   // ---- reading the view ---------------------------------------------------------------------------------------------
 
   snapshotIndex() { return this.ui.playhead ?? this.ui.index; }
-  snapshot(): Snapshot { return this.data.snapshots[this.snapshotIndex()]; }
+  snapshot(): Snapshot { return this.snapshotAt(this.snapshotIndex(), this.showsOwnership); }
+
+  /** A cutoff's snapshot, with its ownership links only when the view shows them. */
+  private snapshotAt(index: number, owned: boolean): Snapshot {
+    const base = this.data.snapshots[index];
+    if (!owned) return base;
+    const held = this.readOwnership().snapshots;
+    let merged = held.get(index);
+    if (!merged) {
+      const extra = this.data.owns!.snapshot(index);
+      merged = { cutoff: base.cutoff, communities_by: base.communities_by, communities: base.communities,
+        nodes: [...base.nodes, ...extra.nodes], edges: [...base.edges, ...extra.edges] };
+      held.set(index, merged);
+    }
+    return merged;
+  }
+
+  private readOwnership() {
+    if (!this.ownership) {
+      const { companies, documents } = this.data, owns = this.data.owns!;
+      this.ownership = { companies: companyIndex(companies, owns.companies), snapshots: new Map() };
+      for (const [id, time] of claimTimes(owns.claim_blocks, documents)) this.claimTime.set(id, time);
+    }
+    return this.ownership;
+  }
+
+  /** Whether the view shows ownership links, the only time their data is needed. */
+  private get showsOwnership() {
+    return Boolean(this.data.owns) && (this.showsCompanyFocus ? this.focusRelationshipType === "owns" : this.ui.types.has("owns"));
+  }
+
+  private companiesWith(owned: boolean) { return owned ? this.readOwnership().companies : this.baseCompanies; }
+  private get companies() { return this.companiesWith(this.showsOwnership); }
+
+  /** Whether this page has the company at any cutoff, through any link. */
+  holds(id: string) {
+    const listed = (companies: SearchEntry[]) => companies.some((company) => company.id === id);
+    return listed(this.baseCompanies) || Boolean(this.data.owns) && listed(this.companiesWith(true));
+  }
+
   lastIndex() { return this.data.snapshots.length - 1; }
   firstYear() { return Number(this.data.snapshots[0].cutoff.slice(0, 4)); }
   lastYear() { return Number(this.data.snapshots[this.lastIndex() - 1].cutoff.slice(0, 4)); }
@@ -208,7 +254,9 @@ export class Viewer {
   }
 
   /** The Company Focus picker can reach every relationship included in the export. */
-  get relationshipTypes(): ReadonlySet<string> { return this.showsCompanyFocus ? this.allTypes : this.ui.types; }
+  get relationshipTypes(): ReadonlySet<string> {
+    return !this.showsCompanyFocus ? this.ui.types : this.showsOwnership ? this.allTypes : this.baseTypes;
+  }
 
   private undoKey() { return JSON.stringify([this.hash(), this.ui.labelDensity, this.ui.query, this.ui.lastRange]); }
 
@@ -216,7 +264,8 @@ export class Viewer {
     const { selection, focus, origin, index, from, single, lastRange, types, statuses, minimumEvidence, scope, changesOnly,
       community, layoutType, labelDensity, query } = this.ui;
     return { view: { selection, focus, origin, index, from, single, lastRange, types, statuses, minimumEvidence, scope,
-      changesOnly, community, layoutType, labelDensity, query }, key: this.undoKey(), camera: this.engine?.camera() ?? null };
+      changesOnly, community, layoutType, labelDensity, query }, key: this.undoKey(), camera: this.engine?.camera() ?? null,
+      panels: this.panels, scroll: readScroll() };
   }
 
   private rememberUndo(step: UndoStep) {
@@ -228,6 +277,7 @@ export class Viewer {
   private changeView(action: () => boolean | void) {
     if (this.changingView) { action(); return; }
     this.finishPeriodDrag();
+    this.engine?.releaseCamera();
     const before = this.captureUndo();
     this.changingView = true;
     try {
@@ -237,6 +287,17 @@ export class Viewer {
       this.emit();
     }
   }
+
+  /** Sets choices made inside the panels together, as one undo step unless `step` is false. */
+  setPanels(values: Panels, step = true) {
+    const changed = Object.entries(values).some(([slot, value]) => this.panels[slot] !== value);
+    if (!changed) return;
+    const apply = () => { this.panels = { ...this.panels, ...values }; return true; };
+    if (step) this.changeView(apply); else { apply(); this.emit(); }
+  }
+
+  /** Closes the lists and forgets what was chosen in them, so they open afresh. */
+  closeLists() { this.changeView(() => { this.panels = withoutGroup(this.panels, "lists"); return true; }); }
 
   beginPeriodDrag() { this.periodDrag ??= this.captureUndo(); }
 
@@ -260,12 +321,15 @@ export class Viewer {
       || ui.origin !== step.view.origin;
     if (changedLocation) this.entries[this.cursor].camera = this.engine?.camera() ?? null;
     Object.assign(ui, step.view, { hover: null, notice: "", found: step.view.query.trim() ? new Set<string>() : null });
+    this.panels = step.panels;
     this.buildScene();
     if (changedLocation) this.pushNavigation();
-    if (step.camera && this.engine) this.engine.setCamera(step.camera, false);
+    if (step.camera && this.engine) this.engine.holdCamera(step.camera);
     else this.cameraOnAttach = step.camera;
     ui.announcement = `Undid the last change. ${this.describe()}`;
     this.emit();
+    // The panels are drawn again by the next frame, so only then is there anything to scroll.
+    requestAnimationFrame(() => applyScroll(step.scroll));
   }
 
   private buildScene() {
@@ -274,8 +338,8 @@ export class Viewer {
     // every claim it can show was already in the end cutoff's snapshot.
     const start = ui.from === null ? null : Date.parse(data.snapshots[ui.from].cutoff);
     const snap = this.snapshot();
-    const previous = data.snapshots[this.snapshotIndex() - 1];
-    const before = new Map((previous?.edges || []).map((edge) => [edge.id, edge]));
+    const at = this.snapshotIndex();
+    const before = new Map((ui.changesOnly && at > 0 ? this.snapshotAt(at - 1, this.showsOwnership).edges : []).map((edge) => [edge.id, edge]));
     const changedEdges = ui.changesOnly ? new Set(snap.edges.filter((edge) => {
       const old = before.get(edge.id);
       return !old || old.status !== edge.status || old.evidence_count !== edge.evidence_count || old.claims.length !== edge.claims.length;
@@ -371,7 +435,11 @@ export class Viewer {
 
   setLayoutType(type: string) {
     if (!this.allTypes.has(type)) return;
-    this.changeView(() => { this.ui.layoutType = type; });
+    this.changeView(() => {
+      const owned = this.showsOwnership;
+      this.ui.layoutType = type;
+      if (this.showsOwnership !== owned) this.buildScene();
+    });
   }
 
   setStatuses(value: string) {
@@ -405,6 +473,7 @@ export class Viewer {
   setCommunity(colour: number | null) {
     this.changeView(() => {
       this.ui.community = this.ui.community === colour ? null : colour;
+      if (!this.ui.selection) this.panels = withoutGroup(this.panels, "inspector");
       this.buildScene(); this.refit();
     });
   }
@@ -513,9 +582,11 @@ export class Viewer {
       changes.push("reset the filters");
     }
     if (!this.scene.byId.has(id)) {
-      ui.statuses = null; ui.types = new Set(this.data.types);
+      const owned = !this.baseCompanies.some((company) => company.id === id);
+      ui.statuses = null; ui.types = new Set(owned ? this.allTypes : this.baseTypes);
       this.buildScene();
-      changes.push("showed every status and relationship type");
+      changes.push(owned || !this.data.owns ? "showed every status and relationship type"
+        : "showed every status and every relationship type except ownership");
     }
     this.holdCamera = false;
     if (!this.scene.byId.has(id)) return;
@@ -569,6 +640,8 @@ export class Viewer {
   private apply(next: Omit<Entry, "camera">) {
     const { ui } = this;
     const rebuild = !sameFocus(ui.focus, next.focus);
+    if (rebuild) this.panels = withoutGroup(this.panels, "focus");
+    if (!sameSelection(ui.selection, next.selection)) this.panels = withoutGroup(this.panels, "inspector");
     ui.selection = next.selection; ui.focus = next.focus; ui.origin = next.origin; ui.hover = null; ui.notice = "";
     if (rebuild) this.buildScene(); else ui.pinned = this.resolve(ui.selection);
     ui.announcement = this.describe();
@@ -587,10 +660,10 @@ export class Viewer {
     const { ui } = this;
     const parts: string[] = [];
     if (ui.pinned?.kind === "node") parts.push(`Selected ${ui.pinned.data.label}, ${ui.pinned.data.degree} links shown.`);
-    else if (ui.pinned?.kind === "edge") parts.push(`Selected the link from ${this.label(ui.pinned.data.source)} to ${this.label(ui.pinned.data.target)}.`);
+    else if (ui.pinned?.kind === "edge") parts.push(sentence(`Selected the link from ${this.label(ui.pinned.data.source)} to ${this.label(ui.pinned.data.target)}`));
     else if (ui.selection) parts.push("The selection is not shown in this view.");
     else parts.push("Selection cleared.");
-    if (ui.focus) parts.push(`Exploring ${ui.focus.hops === 1 ? "the direct links" : `${ui.focus.hops} links out`} from ${this.label(ui.focus.id)}.`);
+    if (ui.focus) parts.push(sentence(`Exploring ${ui.focus.hops === 1 ? "the direct links" : `${ui.focus.hops} links out`} from ${this.label(ui.focus.id)}`));
     return parts.join(" ");
   }
 
@@ -672,6 +745,7 @@ export class Viewer {
       ui.minimumEvidence = 1; ui.scope = "all"; ui.changesOnly = false; ui.community = null;
       ui.index = this.lastIndex(); ui.from = this.data.snapshots.length > 1 ? 0 : null;
       ui.focus = null; ui.layoutType = null; ui.found = null;
+      this.panels = withoutGroup(withoutGroup(this.panels, "focus"), "inspector");
       this.buildScene();
       this.navigate({ selection: null, focus: null, origin: null });
       ui.announcement = "Started over with the full graph.";
@@ -712,6 +786,7 @@ export class Viewer {
       this.undoSteps.length = 0;
       this.periodDrag = null;
       this.cameraOnAttach = null;
+      this.panels = withoutGroup(withoutGroup(this.panels, "focus"), "inspector");
       this.entries = [this.entry()];
       this.cursor = 0;
       try { history.replaceState({ linkage: 0, load: this.load }, "", location.href); } catch { /* File pages may refuse. */ }
@@ -790,11 +865,12 @@ export class Viewer {
     ui.changesOnly = params.get("changes") === "1";
     const community = params.get("community");
     ui.community = community !== null && /^\d+$/.test(community) ? Number(community) : null;
-    const snap = this.snapshot();
-    const known = (id: string | null) => Boolean(id && this.companies.some((node) => node.id === id));
     const explore = params.get("explore");
     const layoutType = params.get("layout-type");
     ui.layoutType = layoutType && this.allTypes.has(layoutType) ? layoutType : null;
+    const owned = Boolean(data.owns) && (ui.types.has("owns") || ui.layoutType === "owns");
+    const snap = this.snapshotAt(this.snapshotIndex(), owned), companies = this.companiesWith(owned);
+    const known = (id: string | null) => Boolean(id && companies.some((node) => node.id === id));
     ui.focus = explore && known(explore) ? { id: explore, hops: clamp(Number(params.get("hops")) || 1, 1, MAX_HOPS) } : null;
     const company = params.get("company"), link = Number(params.get("link"));
     ui.selection = known(company) ? { kind: "node", id: company! }

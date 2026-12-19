@@ -33,9 +33,9 @@ class ResumeTest(unittest.TestCase):
         manifest(self.root, ["a_2014", "b_2014", "c_2014"])
         self.partial = self.root / "l.json.partial.jsonl"
 
-    def run_pass(self, process):
+    def run_pass(self, process, *, jobs=1):
         with mock.patch("builtins.print"):
-            return corpus_links.run(self.root, "m.json", "l.json", process)
+            return corpus_links.run(self.root, "m.json", "l.json", process, jobs=jobs)
 
     def test_a_crash_keeps_finished_filings_and_a_rerun_does_the_rest(self):
         with self.assertRaises(RuntimeError):
@@ -55,6 +55,26 @@ class ResumeTest(unittest.TestCase):
         again = Processor()
         self.run_pass(again)
         self.assertEqual(again.seen, ["c_2014"])
+
+    def test_a_second_crash_keeps_filings_saved_after_an_interrupted_append(self):
+        with self.assertRaises(RuntimeError):
+            self.run_pass(Processor(fail_on="b_2014"))
+        with self.partial.open("a", encoding="utf-8") as handle:
+            handle.write('{"slot": "b_2014", "res')
+        with self.assertRaises(RuntimeError):
+            self.run_pass(Processor(fail_on="c_2014"))
+        again = Processor()
+        self.run_pass(again)
+        self.assertEqual(again.seen, ["c_2014"])
+
+    def test_parallel_build_reuses_a_checkpoint_from_a_serial_run(self):
+        with self.assertRaises(RuntimeError):
+            self.run_pass(Processor(fail_on="b_2014"))
+        saved = json.loads(self.partial.read_text(encoding="utf-8").splitlines()[1])["result"]
+        filings = self.run_pass(Processor(fail_on="a_2014"), jobs=2)
+        self.assertEqual(list(filings), ["a_2014", "b_2014", "c_2014"])
+        self.assertEqual(filings["a_2014"], saved)
+        self.assertFalse(self.partial.exists())
 
     def test_prototype_filings_are_marked_as_held_out(self):
         from linkgraph.annotation.relations_sheet import fresh_businesses

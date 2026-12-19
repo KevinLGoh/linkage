@@ -1,6 +1,7 @@
 // Every status, count and claim comes from the payload, computed in Python at each cutoff; nothing here derives them,
 // so the page cannot show what was not yet public. Filing text is untrusted and only ever rendered as text.
-import type { FilingDocument, Item, Payload, PayloadEdge, SceneNode } from "./types";
+import { readPacked } from "./packed";
+import type { ClaimBlock, FilingDocument, Item, Payload, PayloadEdge, SceneNode } from "./types";
 
 export const PALETTE = ["#5b8cff", "#62c5c3", "#db819f", "#77bd86", "#d19a65", "#7898d5", "#b987d8", "#c9c46a", "#5fa8d3",
   "#e07a5f", "#8ab17d", "#c77dff"];
@@ -49,7 +50,7 @@ export function filedCompanyDetails(data: Payload, cik: string, cutoff: string) 
 export function readPayload(): Payload | null {
   const text = (document.getElementById("graph-data")?.textContent ?? "").trim();
   if (!text || text.startsWith("/*")) return null;
-  return JSON.parse(text) as Payload;
+  return readPacked(text);
 }
 
 export const hash = (text: string) => { let h = 0; for (const c of text) h = ((h << 5) - h + c.charCodeAt(0)) | 0; return Math.abs(h); };
@@ -63,5 +64,8 @@ export const isNewYear = (iso: string) => iso.slice(5, 19) === "01-01T00:00:00";
 export const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
 /** When each claim became public: its document's `available_at`, in milliseconds. */
-export const claimTimes = (data: Payload) => new Map(Object.entries(data.claims).map(([id, claim]) =>
-  [Number(id), Date.parse(data.documents[claim.document_id]?.available_at ?? "")]));
+export const claimTimes = (blocks: ClaimBlock[], documents: Payload["documents"]) =>
+  new Map(blocks.flatMap((block) => Object.entries(block)).flatMap(([document, ids]) => {
+    const time = Date.parse(documents[document]?.available_at ?? "");
+    return ids.map((id): [number, number] => [id, time]);
+  }));

@@ -45,8 +45,26 @@ export interface CompanyLogo {
   image?: string;
 }
 
+/** A company at any cutoff, as the search lists it: its latest name, its most links and every other name it has had. */
+export interface Company { id: string; label: string; kind: NodeKind; cik?: string; degree: number; aliases: string[] }
+
+/** One block of claims, by the filing that makes each, which dates them without reading them. */
+export type ClaimBlock = Record<string, number[]>;
+
+/** Exhibit 21 ownership, held apart because it is nearly half of a graph's links and is read only when it is shown. */
+export interface Ownership {
+  readonly companies: Company[]; readonly claim_blocks: ClaimBlock[];
+  /** The ownership links at a cutoff and the companies only they reach. */
+  snapshot(index: number): Pick<Snapshot, "nodes" | "edges">;
+}
+
+/**
+ * `packed.ts` decodes each snapshot, each block of `claims`, `unnamed` and `owns` only when it is first read. `claims` finds a
+ * claim by id, ownership's included, and cannot be listed.
+ */
 export interface Payload {
   types: string[]; community_types: string[]; snapshots: Snapshot[]; claims: Record<string, Claim>;
+  companies: Company[]; claim_blocks: ClaimBlock[]; owns?: Ownership;
   documents: Record<string, FilingDocument>; failures: string[]; stale_after_days: number; unnamed?: Unnamed[];
   generated_at?: string;
   company_reference?: Record<string, CompanyProfile>;

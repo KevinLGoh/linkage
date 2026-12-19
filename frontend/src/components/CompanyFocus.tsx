@@ -1,8 +1,10 @@
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
 import { DIRECTED } from "../data";
 import { namedByLabel, namesLabel, namingView } from "../naming";
+import { usePanel } from "../panels";
 import { companyPairs, type CompanyPair } from "../relationship-view";
 import { useViewer, type Viewer } from "../viewer";
+import { KeptDetails } from "./ui/kept-details";
 import { Button } from "./ui/button";
 
 const status = (pair: CompanyPair) => pair.statuses.length === 1 ? pair.statuses[0] : "mixed";
@@ -13,25 +15,25 @@ const otherCompany = (pair: CompanyPair, company: string) => pair.source === com
 const PORTRAIT_FOCUS = "(max-width: 760px) and (orientation: portrait)";
 
 function usePairSelection(viewer: Viewer, pairs: Map<string, CompanyPair>) {
-  const [choice, setChoice] = useState<string>();
+  const [choice, setChoice] = usePanel<string | undefined>(viewer, "focus.pair", undefined);
   const options = choice ? pairs.get(choice) : undefined;
   const active = viewer.ui.pinned?.kind === "edge" ? viewer.ui.pinned.data.id : undefined;
   const isPicked = (pair: CompanyPair) => options === pair || pair.edges.some((edge) => edge.id === active);
   const open = (pair: CompanyPair, company: string) => {
     if (pair.edges.length > 1) setChoice(choice === pair.key ? undefined : pair.key);
-    else { setChoice(undefined); viewer.select({ kind: "edge", data: pair.edges[0] }, company); }
+    else { viewer.select({ kind: "edge", data: pair.edges[0] }, company); setChoice(undefined, false); }
   };
   return { options, isPicked, open, close: () => setChoice(undefined) };
 }
 
 function PairEvidence({ pair, viewer, company, onClose }: { pair: CompanyPair; viewer: Viewer; company: string; onClose(): void }) {
   return <section className="pair-evidence" aria-label="Filing evidence for this pair">
-    <div><strong>{viewer.label(pair.source)} · {viewer.label(pair.target)}</strong>
+    <div><strong>{viewer.label(pair.source)} and {viewer.label(pair.target)}</strong>
       <Button variant="ghost" size="sm" onClick={onClose}>Close</Button></div>
     <ul>{pair.edges.map((edge) => <li key={edge.id}>
       <Button variant="outline" size="sm" onClick={() => viewer.select({ kind: "edge", data: edge }, company)}>
         <span>{DIRECTED.has(edge.type) ? viewer.label(edge.source) : `Filed by ${viewer.label(edge.source)}`}</span>
-        <small>{edge.status} · {statements(edge.range.length)}</small>
+        <small>{edge.status}, {statements(edge.range.length)}</small>
       </Button>
     </li>)}</ul>
   </section>;
@@ -39,11 +41,11 @@ function PairEvidence({ pair, viewer, company, onClose }: { pair: CompanyPair; v
 
 interface ConnectionGroup { title: string; pairs: CompanyPair[] }
 
-function PortraitConnections({ groups, viewer, company, selection }: {
-  groups: ConnectionGroup[]; viewer: Viewer; company: string; selection: ReturnType<typeof usePairSelection>;
+function PortraitConnections({ groups, viewer, company, type, selection }: {
+  type: string; groups: ConnectionGroup[]; viewer: Viewer; company: string; selection: ReturnType<typeof usePairSelection>;
 }) {
   const id = useId();
-  const [tab, setTab] = useState<{ index: number; edgeId?: number }>();
+  const [tab] = usePanel<{ index: number; edgeId?: number } | undefined>(viewer, `focus.side:${type}`, undefined);
   const edgeId = viewer.ui.pinned?.kind === "edge" ? viewer.ui.pinned.data.id : undefined;
   const selectedGroup = groups.findIndex((group) => group.pairs.some((pair) => pair.edges.some((edge) => edge.id === edgeId)));
   const active = tab && tab.edgeId === edgeId ? tab.index : selectedGroup >= 0 ? selectedGroup : groups.findIndex((group) => group.pairs.length);
@@ -52,8 +54,7 @@ function PortraitConnections({ groups, viewer, company, selection }: {
   const panelId = (index: number) => `${id}-connections-${index}`;
   const changeTab = (index: number) => {
     if (index === active) return;
-    selection.close();
-    setTab({ index, edgeId });
+    viewer.setPanels({ "focus.pair": undefined, [`focus.side:${type}`]: { index, edgeId } });
   };
   const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.altKey || event.metaKey || event.ctrlKey) return;
@@ -108,8 +109,8 @@ function FocusNaming({ viewer, company, type, pairs, selection }: {
     { title: "Names", rows: view.names, describe: namesLabel, note: (other: string) => `${other} has filings here but does not name ${name} back.` },
     { title: "Named by", rows: view.namedBy, describe: namedByLabel, note: (other: string) => `${name} does not name ${other} back.` },
   ].filter((side) => side.rows.length);
-  return <details className="focus-connections focus-naming">
-    <summary>Names and named by ({view.names.length} / {view.namedBy.length})</summary>
+  return <KeptDetails viewer={viewer} slot="focus.naming" className="focus-connections focus-naming">
+    <summary>Names {view.names.length}, named by {view.namedBy.length}</summary>
     <div>{sides.map((side) => <section key={side.title}>
       <h3>{side.title}</h3><ul>{side.rows.map((row) => {
         const pair = pairWith.get(row.other), other = viewer.label(row.other);
@@ -118,11 +119,11 @@ function FocusNaming({ viewer, company, type, pairs, selection }: {
             onClick={() => pair && selection.open(pair, company)}>
             <span>{other}</span>
             <small>{row.oneSided && <b className="form-tag" title={side.note(other)}>One-sided</b>}
-              {`${side.describe(row)} · ${statements(row.statements)}`}</small>
+              {`${side.describe(row)} (${statements(row.statements)})`}</small>
           </Button>
         </li>;
       })}</ul></section>)}</div>
-  </details>;
+  </KeptDetails>;
 }
 
 interface Point { pair: CompanyPair; id: string; x: number; y: number; side: "left" | "right" | "centre" }
@@ -176,7 +177,7 @@ export function CompanyFocus({ viewer, onPick }: { viewer: Viewer; onPick(): voi
         <Button variant="ghost" size="sm" disabled={!viewer.canExpand()} onClick={() => viewer.expand()}>Expand neighbours</Button></div>
     </div>
     {!all.length ? <p className="relation-empty">No links for this company match the selected relationships, filters and period.</p>
-      : portrait ? <PortraitConnections key={JSON.stringify([company, type])} groups={listedGroups} viewer={viewer} company={company} selection={selection} /> : <>
+      : portrait ? <PortraitConnections key={JSON.stringify([company, type])} groups={listedGroups} viewer={viewer} company={company} type={type} selection={selection} /> : <>
       {selection.options && <PairEvidence pair={selection.options} viewer={viewer} company={company} onClose={selection.close} />}
       <div className="relation-scroll" tabIndex={0} aria-label="Connection diagram">
         <div className={`focus-plot ${directed ? "focus-flow" : "focus-radial"}`}>
@@ -216,15 +217,15 @@ export function CompanyFocus({ viewer, onPick }: { viewer: Viewer; onPick(): voi
         </span>}
         {points.length < all.length && <span className="focus-key-count">{points.length} of {all.length} links drawn</span>}
       </div>
-      <details className="focus-connections"><summary>All connections ({all.length})</summary>
+      <KeptDetails viewer={viewer} slot="focus.all" className="focus-connections"><summary>All connections ({all.length})</summary>
         <div>{listedGroups.filter((group) => group.pairs.length).map((group) => <section key={group.title}>
           <h3>{group.title}</h3><ul>{group.pairs.map((pair) => <li key={pair.key}>
             <Button variant="ghost" size="sm" aria-pressed={selection.isPicked(pair)} onClick={() => selection.open(pair, company)}>
-              <span>{viewer.label(other(pair))}</span><small>{pair.statuses.join(" and ")} · {statements(pair.statements)}</small>
+              <span>{viewer.label(other(pair))}</span><small>{pair.statuses.join(" and ")}, {statements(pair.statements)}</small>
             </Button>
           </li>)}</ul>
         </section>)}</div>
-      </details>
+      </KeptDetails>
     </>}
     {all.length > 0 && <FocusNaming viewer={viewer} company={company} type={type} pairs={all} selection={selection} />}
   </section>;

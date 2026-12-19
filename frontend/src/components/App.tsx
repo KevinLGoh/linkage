@@ -19,11 +19,16 @@ export function App({ data }: { data: Payload }) {
   const [library] = useState(() => new CompanyLibrary());
   const app = useRef<HTMLElement>(null);
   const search = useRef<HTMLInputElement>(null);
-  const [listsOpen, setListsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const canvas = useSyncExternalStore(viewer.subscribe, () => !viewer.showsCompanyFocus);
-  const closeLists = () => { setListsOpen(false); document.getElementById("lists-button")?.focus(); };
+  const listsOpen = useSyncExternalStore(viewer.subscribe, () => viewer.panels["lists.open"] === true);
+  const openLists = () => {
+    viewer.setPanels({ "lists.open": true });
+    // Not on mount, since undo can also open the lists and must not move focus into the field.
+    requestAnimationFrame(() => document.getElementById("lists-filter")?.focus());
+  };
+  const closeLists = () => { viewer.closeLists(); document.getElementById("lists-button")?.focus(); };
   const changeLayout = (layout: Layout) => { if (!viewer.setLayout(layout)) setPickerOpen(true); };
 
   useLayoutEffect(() => {
@@ -86,7 +91,7 @@ export function App({ data }: { data: Payload }) {
         "]": () => viewer.stepRelationship(1),
         e: () => changeLayout(viewer.ui.focus ? "network" : "focus"),
         x: () => viewer.expand(),
-        l: () => setListsOpen((open) => !open),
+        l: () => { if (viewer.panels["lists.open"]) viewer.closeLists(); else openLists(); },
         p: () => viewer.togglePlay(),
         "+": () => viewer.zoomBy(1.25), "=": () => viewer.zoomBy(1.25),
         "-": () => viewer.zoomBy(0.8), "0": () => viewer.fit(),
@@ -108,7 +113,7 @@ export function App({ data }: { data: Payload }) {
   return (
     <main className="app-shell" ref={app}>
       <section className={listsOpen ? "graph-shell lists-open" : "graph-shell"} aria-label="Company relationships">
-        <Topbar viewer={viewer} search={search} listsOpen={listsOpen} onLists={() => (listsOpen ? closeLists() : setListsOpen(true))}
+        <Topbar viewer={viewer} search={search} listsOpen={listsOpen} onLists={() => (listsOpen ? closeLists() : openLists())}
           onLayout={changeLayout} />
         <div className="graph-stage">
           {canvas ? <>
@@ -120,7 +125,7 @@ export function App({ data }: { data: Payload }) {
             </div>
             <ZoomControls viewer={viewer} />
             <EmptyState viewer={viewer} />
-          </> : <div className="relationship-view" id="relationship-view" tabIndex={-1}>
+          </> : <div className="relationship-view" id="relationship-view" data-keep-scroll="focus" tabIndex={-1}>
             <CompanyFocus viewer={viewer} onPick={() => setPickerOpen(true)} />
           </div>}
           {listsOpen && <ListBrowser viewer={viewer} library={library} onClose={closeLists} />}

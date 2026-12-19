@@ -15,7 +15,9 @@ from linkgraph.store import Store
 from linkgraph.store.temporal import STALE_AFTER, CheckOutcome, Provenance
 from linkgraph.store.export import known_as, registrant_known
 from linkgraph.store.master import build as build_master
-from linkgraph.store.view import BUILT, PALETTE_SIZE, CentralColours, _lineage, aliases_of, default_cutoffs, filings, main, page, payload
+from linkgraph.store import view_pack
+from linkgraph.store.view import (BUILT, PALETTE_SIZE, CentralColours, _lineage, aliases_of, default_cutoffs,
+                                  filings, main, page, payload, place_claims)
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 # The built viewer's shape, so these tests run without Node or a build.
@@ -30,6 +32,15 @@ def at(year: int, month: int = 2, day: int = 20) -> datetime:
 
 def cutoff(year: int) -> datetime:
     return datetime(year, 1, 1, tzinfo=timezone.utc)
+
+
+def held(html: str) -> dict:
+    """The data a written page holds, as `payload` gave it."""
+    return view_pack.unpack(json.loads(re.search(r'<script id="graph-data" type="application/json">(.*?)</script>', html, re.S).group(1)))
+
+
+def quotes(html: str) -> set[str]:
+    return {claim["quote"] for claim in held(html)["claims"].values()}
 
 
 class Built(unittest.TestCase):
@@ -95,6 +106,28 @@ class PointInTimeTest(Built):
         self.assertNotIn("url", data["documents"]["nvidia_2016"])
 
 
+class FormEvidenceTest(unittest.TestCase):
+    def test_places_press_release_quote_in_the_exhibit_and_defaults_to_primary(self):
+        slot = "nvidia_8k-0001045810-24-000010"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            quote = "Contoso made wafers for us."
+            (root / "release.htm").write_text(f"<p>{quote}</p>")
+            (root / "current.htm").write_text("<p>The earnings release is attached.</p>")
+            docs = [{"type": form, "path": path, "url": f"https://www.sec.gov/{path}"}
+                    for form, path in (("EX-99.1", "release.htm"), ("8-K", "current.htm"))]
+            manifest = root / "manifest.json"
+            manifest.write_text(json.dumps({"slots": {slot: {"form": "8-K", "documents": docs}}}))
+            known = filings([manifest])
+            claims = {1: {"document_id": slot, "quote": quote, "method": "llm"},
+                      2: {"document_id": slot, "quote": "Unlocated quote", "method": "llm"}}
+            self.assertEqual(place_claims(claims, known), [])
+        self.assertEqual(known[slot]["form"], "8-K")
+        self.assertEqual(known[slot]["url"], docs[1]["url"])
+        self.assertEqual((claims[1]["file"], claims[1]["located"]), (0, True))
+        self.assertEqual((claims[2]["file"], claims[2]["located"]), (1, False))
+
+
 class PassageLinkTest(Built):
     """Each claim links to its own document on sec.gov at its quote, with a selector checked against the saved copy."""
 
@@ -128,7 +161,7 @@ class PassageLinkTest(Built):
 
     def test_an_exhibit_21_row_opens_the_ex21(self):
         data = payload(self.store, [cutoff(2017)], include_owns=True, method="louvain", documents=self.known)
-        claim = next(c for c in data["claims"].values() if c["method"] == "text" and c["quote"] == "NVIDIA Sub Ltd.")
+        claim = next(c for c in data["owns"]["claims"].values() if c["quote"] == "NVIDIA Sub Ltd.")
         self.assertEqual(data["documents"]["nvidia_2016"]["files"][claim["file"]]["type"], "EX-21")
         self.assertTrue(claim["located"])
 
@@ -154,9 +187,19 @@ class TypesTest(Built):
         late = self.build()["snapshots"][1]
         self.assertEqual({edge["type"] for edge in late["edges"]}, {"supplies_to", "competes_with"})
         self.assertNotIn("owns", self.build()["types"])
-        with_owns = self.build(include_owns=True)
-        self.assertIn("owns", {edge["type"] for edge in with_owns["snapshots"][1]["edges"]})
-        self.assertIn("owns", with_owns["types"])
+        self.assertNotIn("owns", self.build())
+        self.assertIn("owns", self.build(include_owns=True)["types"])
+
+    def test_ownership_is_held_apart_and_changes_nothing_else_on_the_page(self):
+        plain, with_owns = self.build(), self.build(include_owns=True)
+        self.assertEqual(with_owns["snapshots"], plain["snapshots"])
+        self.assertEqual(with_owns["claims"], plain["claims"])
+        early, late = with_owns["owns"]["snapshots"]
+        self.assertEqual(early, {"nodes": [], "edges": []})
+        # NVIDIA is already in the snapshot, so only its subsidiary is added.
+        self.assertEqual([node["id"] for node in late["nodes"]], ["name:nvidia-sub"])
+        self.assertEqual([edge["type"] for edge in late["edges"]], ["owns"])
+        self.assertEqual({str(claim) for edge in late["edges"] for claim in edge["claims"]}, set(with_owns["owns"]["claims"]))
 
     def test_communities_come_from_supply_links_alone(self):
         nodes = {node["id"]: node for node in self.build()["snapshots"][1]["nodes"]}
@@ -327,7 +370,7 @@ class PageTest(Built):
         self.assertIn("<title>Company links &lt;test></title>", html)
         data = re.search(r'<script id="graph-data" type="application/json">(.*?)</script>', html, re.S).group(1)
         self.assertNotIn("<", data)
-        self.assertIn("</script><script>alert(1)</script><!-- x", [c["quote"] for c in json.loads(data)["claims"].values()])
+        self.assertIn("</script><script>alert(1)</script><!-- x", quotes(html))
 
     def test_the_stale_window_comes_from_the_store(self):
         self.assertEqual(self.build()["stale_after_days"], STALE_AFTER.days)
@@ -360,6 +403,35 @@ class PageTest(Built):
             self.assertEqual(html.count(marker), 1, marker)
         self.assertIn('<script id="graph-data" type="application/json">/*DATA*/</script>', html)
         self.assertIn("<title><!--TITLE--></title>", html)
+
+
+class PackTest(Built):
+    def test_unpacking_gives_back_the_payload(self):
+        for include_owns in (False, True):
+            data = self.build(include_owns=include_owns)
+            self.assertEqual(view_pack.unpack(view_pack.pack(data)), data)
+
+    def test_the_same_data_packs_to_the_same_bytes(self):
+        self.assertEqual(view_pack.pack(self.build()), view_pack.pack(self.build()))
+
+    def test_ownership_has_chunks_of_its_own(self):
+        plain, with_owns = (view_pack.pack(self.build(include_owns=owns))["chunks"] for owns in (False, True))
+        self.assertEqual(set(plain), {"claims-0", "unnamed", "snapshot-0", "snapshot-1"})
+        self.assertEqual(set(with_owns) - set(plain), {"owns", "owns-claims-0", "owns-snapshot-0", "owns-snapshot-1"})
+        self.assertEqual({name: with_owns[name] for name in plain}, plain)
+
+    def test_a_filings_claims_stay_in_one_block(self):
+        with mock.patch.object(view_pack, "CLAIMS_PER_BLOCK", 1):
+            packed = view_pack.pack(data := self.build())
+        self.assertEqual({name for name in packed["chunks"] if name.startswith("claims")}, {"claims-0", "claims-1"})
+        self.assertEqual(view_pack.unpack(packed), data)
+
+    def test_a_company_is_listed_by_its_latest_name_with_every_other_name_and_its_most_links(self):
+        node = lambda label, *aliases: {"id": "name:a", "label": label, "kind": "counterparty", "aliases": list(aliases)}
+        edge = lambda other: {"source": "name:a", "target": other}
+        listed = view_pack.companies([{"nodes": [node("Old", "X")], "edges": [edge("name:b"), edge("name:c")]},
+                                      {"nodes": [node("New", "Y", "X")], "edges": [edge("name:b")]}])
+        self.assertEqual(listed, [{"id": "name:a", "label": "New", "kind": "counterparty", "degree": 2, "aliases": ["X", "Y"]}])
 
 
 class CommandTest(Built):
@@ -399,6 +471,22 @@ class CommandTest(Built):
             with redirect_stderr(io.StringIO()):
                 self.assertEqual(main(["--db", str(Path(folder) / "none.sqlite")]), 1)
 
+    def test_main_finds_the_manifests_itself_and_says_which_filings_none_names(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.store.db.commit()
+            with sqlite3.connect(root / "graph.sqlite") as on_disk:
+                self.store.db.backup(on_disk)
+            url = "https://www.sec.gov/Archives/10k.htm"
+            (root / "next_wave_manifest.json").write_text(json.dumps({"slots": {"nvidia_2014": {
+                "accession": "acc", "documents": [{"type": "10-K", "url": url}]}}}))
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as warned, \
+                    mock.patch("linkgraph.store.view.BUILT", TEMPLATE), mock.patch("linkgraph.store.view.ANNOTATION", root), \
+                    mock.patch("linkgraph.annotation.resolve_semis.NAMES", root / "sec_names"):
+                self.assertEqual(main(["--db", str(root / "graph.sqlite"), "--communities", "louvain", "--no-semantic"]), 0)
+            self.assertEqual(held((root / "graph_view.html").read_text())["documents"]["nvidia_2014"]["url"], url)
+            self.assertIn("no manifest names 1 of 2 filings", warned.getvalue())
+
     def test_selecting_a_viewer_filename_rebuilds_only_that_page(self):
         with tempfile.TemporaryDirectory() as folder:
             graph = Path(folder)
@@ -423,12 +511,12 @@ class CommandTest(Built):
                 options = ["--communities", "louvain", "--company-logos", str(graph / "logos.json"), "--manifest"]
                 self.assertEqual(main([unfiltered.name, *options]), 0)
                 unfiltered_html = unfiltered.read_text(encoding="utf-8")
-                self.assertIn("We buy wafers from TSMC.", unfiltered_html)
+                self.assertIn("We buy wafers from TSMC.", quotes(unfiltered_html))
                 self.assertEqual(filtered.read_text(encoding="utf-8"), "previous export")
                 self.assertEqual(main([filtered.name, "--semantic", "model@prompt", *options]), 0)
                 filtered_html = filtered.read_text(encoding="utf-8")
-                self.assertIn("Amkor assembles our chips.", filtered_html)
-                self.assertNotIn("We buy wafers from TSMC.", filtered_html)
+                self.assertIn("Amkor assembles our chips.", quotes(filtered_html))
+                self.assertNotIn("We buy wafers from TSMC.", quotes(filtered_html))
                 self.assertEqual(unfiltered.read_text(encoding="utf-8"), unfiltered_html)
 
 

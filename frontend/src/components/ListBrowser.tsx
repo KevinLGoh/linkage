@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import type { CompanyLibrary } from "../company-library";
 import { DIRECTED, keyOf, kindLabel, kindOf, TYPE_LABEL } from "../data";
 import type { Item } from "../types";
+import { usePanel } from "../panels";
 import { useViewer, type Viewer } from "../viewer";
 import { CompanyLibraryPanel } from "./CompanyLibrary";
 import { Button } from "./ui/button";
@@ -30,34 +31,32 @@ const SORTS: Record<BrowseTab, [string, string][]> = {
 export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; library: CompanyLibrary; onClose(): void }) {
   const { ui, scene, version } = useViewer(viewer);
   const relationshipTypes = viewer.relationshipTypes;
-  const [tab, setTab] = useState<Tab>("companies");
+  const [tab] = usePanel<Tab>(viewer, "lists.tab", "companies");
   const browsing = tab === "companies" || tab === "relationships";
-  const [text, setText] = useState("");
-  const [sort, setSort] = useState("links");
-  const [kind, setKind] = useState("all");
-  const [type, setType] = useState("all");
-  const [status, setStatus] = useState("all");
-  const [active, setActive] = useState(0);
+  const [text] = usePanel(viewer, "lists.text", "");
+  const [sort, setSort] = usePanel(viewer, "lists.sort", "links");
+  const [kind, setKind] = usePanel(viewer, "lists.kind", "all");
+  const [type, setType] = usePanel(viewer, "lists.type", "all");
+  const [status, setStatus] = usePanel(viewer, "lists.status", "all");
+  const [active, setActive] = usePanel(viewer, "lists.active", 0);
   const [scroll, setScroll] = useState({ top: 0, height: 400 });
   const [rowHeight, setRowHeight] = useState(() => window.matchMedia("(max-width: 760px)").matches ? MOBILE_ROW : DESKTOP_ROW);
   const box = useRef<HTMLDivElement>(null);
-  const field = useRef<HTMLInputElement>(null);
   const mobileFilters = useRef<HTMLDetailsElement>(null);
   useCloseOnOutside(mobileFilters);
 
-  useEffect(() => { field.current?.focus(); }, []);
   useEffect(() => {
     const media = window.matchMedia("(max-width: 760px)");
     const update = () => setRowHeight(media.matches ? MOBILE_ROW : DESKTOP_ROW);
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
-  useEffect(() => { if (type !== "all" && !relationshipTypes.has(type)) setType("all"); }, [type, relationshipTypes]);
-  useEffect(() => { if (status !== "all" && !scene.edges.some((edge) => edge.status === status)) setStatus("all"); }, [status, scene]);
+  useEffect(() => { if (type !== "all" && !relationshipTypes.has(type)) setType("all", false); }, [type, relationshipTypes]);
+  useEffect(() => { if (status !== "all" && !scene.edges.some((edge) => edge.status === status)) setStatus("all", false); }, [status, scene]);
   const changeTab = (next: Tab) => {
-    setTab(next);
-    if (next === "companies" || next === "relationships") setSort(SORTS[next][0][0]);
-    setActive(0);
+    if (next === tab) return;
+    viewer.setPanels({ "lists.tab": next, "lists.active": 0,
+      ...(next === "companies" || next === "relationships" ? { "lists.sort": SORTS[next][0][0] } : {}) });
     if (box.current) box.current.scrollTop = 0;
   };
   const moveTab = (event: KeyboardEvent<HTMLButtonElement>, next: Tab) => {
@@ -107,7 +106,7 @@ export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; libr
   useLayoutEffect(() => {
     const index = rows.findIndex((row) => row.key === pinnedKey);
     const next = index >= 0 ? index : Math.min(active, Math.max(0, rows.length - 1));
-    if (next !== active) setActive(next);
+    if (next !== active) setActive(next, false);
     show(next);
   }, [pinnedKey, rows, rowHeight]);
   useLayoutEffect(() => {
@@ -120,7 +119,7 @@ export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; libr
     return () => observer.disconnect();
   }, [browsing]);
 
-  const move = (index: number) => { const next = Math.max(0, Math.min(rows.length - 1, index)); setActive(next); show(next); };
+  const move = (index: number) => { const next = Math.max(0, Math.min(rows.length - 1, index)); setActive(next, false); show(next); };
   const onListKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const page = Math.max(1, Math.floor(scroll.height / rowHeight) - 1);
     const moves: Record<string, number> = { ArrowDown: current + 1, ArrowUp: current - 1, PageDown: current + page, PageUp: current - page,
@@ -137,7 +136,7 @@ export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; libr
     + Number(tab === "relationships" && status !== "all");
 
   return (
-    <aside className="lists" id="lists" aria-label="Browse as lists"
+    <aside className="lists" id="lists" data-keep-scroll="lists" aria-label="Browse as lists"
       onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } }}>
       <div className="lists-head"><h2>Browse as lists</h2>
         <Button variant="ghost" size="icon" aria-label="Close lists" title="Close lists (Esc)" onClick={onClose}>×</Button></div>
@@ -155,8 +154,8 @@ export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; libr
       </div>
       {browsing ? <>
       <div className="lists-tools">
-        <input ref={field} className="ui-input" type="search" placeholder={`Filter ${noun}…`} aria-label={`Filter ${noun} by name`}
-          value={text} onChange={(event) => { setText(event.currentTarget.value); setActive(0); }}
+        <input id="lists-filter" className="ui-input" type="search" placeholder={`Filter ${noun}…`} aria-label={`Filter ${noun} by name`}
+          value={text} onChange={(event) => { viewer.setPanels({ "lists.text": event.currentTarget.value, "lists.active": 0 }, false); }}
           onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); box.current?.focus(); } }} />
         <div className="lists-selects">
           <select className="ui-select" aria-label="Sort by" value={sort} onChange={(event) => setSort(event.currentTarget.value)}>
@@ -206,7 +205,7 @@ export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; libr
               aria-setsize={rows.length} aria-posinset={index + 1}
               className={`lists-row${index === current ? " active" : ""}${row.key === pinnedKey ? " selected" : ""}`}
               style={{ top: index * rowHeight }} onMouseDown={(event) => event.preventDefault()}
-              onClick={() => { setActive(index); box.current?.focus(); viewer.pin(row.item); }}>
+              onClick={() => { setActive(index, false); box.current?.focus(); viewer.pin(row.item); }}>
               <span className="lists-row-main"><b>{row.name}</b><small>{row.detail}</small></span>
               <span className="lists-row-meta">{row.status && <StatusBadge status={row.status} />}<small>{row.count}</small></span></div>;
           })}

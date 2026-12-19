@@ -102,6 +102,7 @@ export class GraphEngine {
   private alive = true;
   private loop = 0;
   private cameraMove = 0;
+  private held: Camera | null = null;
   private insets = { top: 150, bottom: 120 };
   private flashing: { id: string; started: number } | null = null;
   private pointerType = "mouse";
@@ -598,7 +599,7 @@ export class GraphEngine {
     view.dpr = Math.min(window.devicePixelRatio || 1, 2);
     view.width = box.width; view.height = box.height;
     this.canvas.width = Math.round(box.width * view.dpr); this.canvas.height = Math.round(box.height * view.dpr);
-    if (resized) this.fit(false, this.selectionNodes(this.highlight.pinned));
+    if (resized && !this.holdsCamera()) this.fit(false, this.selectionNodes(this.highlight.pinned));
     this.invalidate();
   }
 
@@ -627,7 +628,7 @@ export class GraphEngine {
 
   setInsets(top: number, bottom: number, refit = true) {
     this.insets = { top, bottom };
-    if (refit) this.fit(true, this.selectionNodes(this.highlight.pinned));
+    if (refit && !this.holdsCamera()) this.fit(true, this.selectionNodes(this.highlight.pinned));
   }
 
   /** The part of the canvas left clear by the controls, in screen pixels. */
@@ -656,6 +657,16 @@ export class GraphEngine {
   camera(): Camera { const { x, y, scale } = this.view; return { x, y, scale }; }
 
   setCamera(camera: Camera, animate = true) { this.moveCamera(camera, animate); }
+
+  /** Puts the camera back and keeps it there while the panels around the canvas return to their size, which would refit it. */
+  holdCamera(camera: Camera) { this.held = camera; this.moveCamera(camera, false); }
+  releaseCamera() { this.held = null; }
+
+  /** A pan or zoom since the camera was put back ends the hold. */
+  private holdsCamera() {
+    const { held, view } = this;
+    return held !== null && held.x === view.x && held.y === view.y && held.scale === view.scale;
+  }
 
   /** Reveals an item on the next frame, once the scene just set has been laid out at least once. */
   revealSoon(item: Item) {

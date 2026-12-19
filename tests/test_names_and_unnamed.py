@@ -151,3 +151,52 @@ class NameKindTest(unittest.TestCase):
         from linkgraph.annotation.short_forms import described
         self.assertTrue(described("Apple’s contract manufacturers"))
         self.assertFalse(described("Dick's Sporting Goods"))
+
+
+class LooseNameTest(unittest.TestCase):
+    """A word that begins several listed firms' names ("United", "Taiwan", "Banks") names none of them on its own."""
+
+    def resolver(self):
+        from linkgraph.store.load import IssuerName, Resolver
+        return Resolver([IssuerName("umc", "UNITED MICROELECTRONICS CORP"), IssuerName("micron", "MICRON TECHNOLOGY INC")],
+                        {"united", "bank"})
+
+    def test_a_shared_first_word_alone_stays_a_name(self):
+        resolver = self.resolver()
+        self.assertEqual(resolver.node("United", "supplier", "acme", "2024-01-01"), "name:united")
+        self.assertEqual(resolver.node("Micron", "supplier", "acme", "2024-01-01"), "business:micron")
+        self.assertEqual(resolver.node("United Microelectronics", "supplier", "acme", "2024-01-01"), "business:umc")
+
+    def test_a_shared_word_still_names_a_business_once_registered_as_it(self):
+        from linkgraph.store.load import IssuerName, Resolver
+        resolver = Resolver([IssuerName("sony", "SONY CORP", None, "2021-06-30"), IssuerName("sony", "SONY GROUP CORP", "2021-07-01")],
+                            {"sony"})
+        self.assertEqual(resolver.node("Sony", "partner", "acme", "2024-01-01"), "business:sony")
+
+    def test_shared_first_words_come_from_the_listed_names(self):
+        import json, tempfile
+        from pathlib import Path
+        from linkgraph.store.load import shared_first_words
+        with tempfile.TemporaryDirectory() as folder:
+            tickers = Path(folder) / "company_tickers.json"
+            tickers.write_text(json.dumps({str(n): {"title": title} for n, title in enumerate(
+                ("United Airlines Holdings", "United Rentals", "Micron Technology", "Banks Inc", "Bank First"))}))
+            self.assertEqual(shared_first_words(tickers), {"united", "bank"})
+            self.assertEqual(shared_first_words(Path(folder) / "missing.json"), frozenset())
+
+    def test_a_short_form_looser_than_its_long_form_is_not_taken(self):
+        def filed(slot, anchor, issuer, counterparty):
+            return {**link("nvidia_2024", counterparty, "supplier"), "slot": slot, "anchor": anchor, "business": anchor,
+                    "issuer": issuer, "issuer_cik": ""}
+        umc = {"umc_2023": {"links": [filed("umc_2023", "umc", "UNITED MICROELECTRONICS CORP", "Apple")]}}
+        acme = {"acme_2024": {"links": [filed("acme_2024", "acme", "ACME CORP", "United Silicon Carbide, Inc.")]}}
+        accepted = {"umc_2023": "2023-02-20T21:00:00.000Z", "acme_2024": "2024-02-20T21:00:00.000Z"}
+        # Acme defined "United SiC", whose words lose "SiC" as Canada's legal form "SIC" and leave "United".
+        defined = {"acme_2024": {("united",): {"United Silicon Carbide, Inc."}}}
+        # The short form is taken unless listed firms share its one word, with UMC in the graph or not.
+        for slots, shared, node in (({**umc, **acme}, {"united"}, "name:united-silicon-carbide"),
+                                    (acme, frozenset(), "name:united"), (acme, {"united"}, "name:united-silicon-carbide")):
+            store = Store()
+            load(store, slots, {s: accepted[s] for s in slots}, INGESTED, definitions=lambda slot: defined.get(slot, {}),
+                 shared=shared)
+            self.assertIn((node, "business:acme"), {(e.source, e.target) for e in edges(store, CUTOFF)})

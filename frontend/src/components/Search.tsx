@@ -5,7 +5,7 @@ import { useViewer, type Reach, type Viewer } from "../viewer";
 
 interface Option { entry: SearchEntry; reach: Reach; group?: string; alias?: string }
 
-const REACH_NOTE: Record<Reach, string> = { shown: "", filters: "Hidden by filters", period: "Not filed in this period" };
+const REACH_NOTE: Record<Reach, string> = { shown: "", filters: "hidden by filters", period: "not filed in this period" };
 
 /**
  * A combobox over every company in the page. Up and Down move through the results, Enter picks one and Escape
@@ -75,8 +75,8 @@ export function SearchBox({ viewer, input }: { viewer: Viewer; input: RefObject<
           aria-selected={i === current} className={i === current ? "active" : undefined}
           onMouseDown={(event) => event.preventDefault()} onMouseMove={() => { if (i !== current) setActive(i); }}
           onClick={() => choose(option)}>
-          <span><b>{option.entry.label}{option.alias && <span className="search-alias">{` · matched ${option.alias}`}</span>}</b>
-            <small>{kindLabel(option.entry)}{option.reach !== "shown" && <em>{` · ${REACH_NOTE[option.reach]}`}</em>}</small></span>
+          <span><b>{option.entry.label}{option.alias && <span className="search-alias">{` (matched ${option.alias})`}</span>}</b>
+            <small>{kindLabel(option.entry)}{option.reach !== "shown" && <em>{`, ${REACH_NOTE[option.reach]}`}</em>}</small></span>
           <small>{`${option.entry.degree} links`}</small></li>])
           : <li className="search-empty" role="presentation">No company matches “{query}”.</li>}
       </ul>}

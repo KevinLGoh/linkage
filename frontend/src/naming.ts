@@ -12,6 +12,8 @@ export interface Naming {
 
 export interface NamingView { names: Naming[]; namedBy: Naming[] }
 
+/** Ends a sentence with one full stop, as a company name can already end in one ("Inc."). */
+export const sentence = (text: string) => text.endsWith(".") ? text : `${text}.`;
 /** "a customer", "an owner". */
 export const article = (word: string) => (/^[aeiou]/.test(word) ? "an " : "a ") + word;
 const series = (words: string[]) => words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;

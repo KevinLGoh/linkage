@@ -48,6 +48,14 @@ class NamesTest(unittest.TestCase):
             self.assertEqual(corpora.manifest_names(root), ("corpus_cars_manifest.json", "corpus_steel_manifest.json"))
             self.assertEqual(corpora.survey_names(root), ("corpus_steel_survey.json",))
 
+    def test_every_saved_manifest_is_found_whatever_fetched_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ("next_wave_manifest.json", "corpus_cars_manifest.json", ALL_MANIFEST_NAME, "corpus_cars_links.json"):
+                write_json(root / name, {"slots": {}})
+            self.assertEqual([path.name for path in corpora.saved_manifests(root)],
+                             ["corpus_cars_manifest.json", "next_wave_manifest.json", ALL_MANIFEST_NAME])
+
 
 class FetchTest(unittest.TestCase):
     def setUp(self):
