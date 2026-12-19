@@ -152,6 +152,19 @@ class NameKindTest(unittest.TestCase):
         self.assertTrue(described("Apple’s contract manufacturers"))
         self.assertFalse(described("Dick's Sporting Goods"))
 
+    def test_a_kind_of_firm_written_with_capitals_is_a_description(self):
+        from linkgraph.annotation.short_forms import described
+        for name in ("certain OEMs", "various U.S. ODMs", "other Tier 1 suppliers"):
+            self.assertTrue(described(name), name)
+        for name in ("ams AG", "vivo Communication Technology", "new Clearwire Corporation", "Plumbing Distributors"):
+            self.assertFalse(described(name), name)
+
+    def test_an_aside_that_gives_a_kind_of_firm_is_not_the_name(self):
+        from linkgraph.annotation.short_forms import before_aside, described
+        for name in ("certain Chinese original equipment manufacturers (OEMs)",
+                     "our OEM and original design manufacturers (“ODM”) customers"):
+            self.assertTrue(described(before_aside(name)), name)
+
 
 class LooseNameTest(unittest.TestCase):
     """A word that begins several listed firms' names ("United", "Taiwan", "Banks") names none of them on its own."""

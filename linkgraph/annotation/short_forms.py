@@ -17,6 +17,11 @@ from ..reference.names import tokens, words
 # Quoted, a short form may be several words ("ST Micro"); unquoted, only one, as an unquoted phrase is usually an aside.
 _DEFINED = re.compile(r"\(\s*(?:the\s+)?(?:[\"“]\s*([^\"“”()]{1,60}?)\s*[\"”]|([A-Za-z0-9][\w&.\-]*))\s*\)")
 _POSSESSIVE = re.compile(r"['’]s$")
+# A first word in lower case, then a plural kind of firm last: "certain OEMs". The kind alone would not do, as a firm's name
+# may end in one, and nor would the lower case, as "ams AG" begins with it. An initialism of a kind names no firm alone, so
+# `before_aside` never takes "OEMs" from "certain manufacturers (OEMs)".
+_KIND_OF_FIRM = re.compile(r"[a-z][a-z-]*\s(?:.*\s)?(?i:oems|odms|idms|osats|foundries|customers|distributors|resellers|"
+                           r"suppliers|vendors|manufacturers)|(?:OEM|ODM|IDM|OSAT)s?")
 
 
 def _window(short: str) -> int:
@@ -110,8 +115,8 @@ def described(name: str) -> bool:
     """Whether the text is a description rather than a name: a firm's name is written with capitals ("STMicroelectronics",
     "eBay"), and "third-party foundries" or "numerous smaller companies" has none. A possessive followed by a word in lower
     case describes others by their tie to the firm, "Apple's contract manufacturers", where a name that holds a possessive
-    goes on in capitals, "Dick's Sporting Goods"."""
-    if not any(c.isupper() for c in name):
+    goes on in capitals, "Dick's Sporting Goods". Capitals do not make a name of a kind of firm, "certain OEMs"."""
+    if not any(c.isupper() for c in name) or _KIND_OF_FIRM.fullmatch(name.strip(" .,;:")):
         return True
     parts = name.replace("’", "'").split()
     return any(word.endswith("'s") and following[:1].islower() for word, following in zip(parts, parts[1:]))
