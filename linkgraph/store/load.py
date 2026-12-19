@@ -435,12 +435,14 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
     defines, is named by that long form (`short_forms.expanded`), so "GF" and "GLOBALFOUNDRIES Inc." are one node. A short
     form its own filing does not define takes the long form every earlier filing gives it, where those filed by then
     all name one firm (`defined_before`). A long form whose defined short form begins it takes the short form, so "ASML
-    Holding N.V." and "ASML" are one node too. A counterparty written with no capital letter is a description ("third-party
-    foundries"), not a name, and makes no node. With `entities`, a name_entities run's answers by slot and ordinal
-    (`read_entities`), a link it answered for is named by the business it gives instead, so every spelling of one firm is
-    one node; one it found no single business behind makes no node. The name as written stays in the assertion. With
-    `entities` and `matches`, each business name's GLEIF match, the name nodes of one LEI are one `lei:` node
-    (`lei_nodes`), and each of its assertions keeps the name node it took on its filing date (`Store.record_name`)."""
+    Holding N.V." and "ASML" are one node too. A name that counts its affiliates with it names
+    the firm alone (`short_forms.without_affiliates`). A counterparty written with no capital letter, or that gives a kind
+    of firm ("third-party foundries", "certain OEMs"), is a description, not a name, and makes no node. With `entities`, a
+    name_entities run's answers by slot and ordinal (`read_entities`), a link it answered for is named by the business it
+    gives instead, so every spelling of one firm is one node; one it found no single business behind makes no node. The
+    name as written stays in the assertion. With `entities` and `matches`, each business name's GLEIF match, the name
+    nodes of one LEI are one `lei:` node (`lei_nodes`), and each of its assertions keeps the name node it took on its
+    filing date (`Store.record_name`)."""
     issuers = issuer_names(slots, acceptance, submissions, filed_elsewhere, forms)
     resolver = Resolver(issuers, shared)
     joined = lei_nodes(slots, acceptance, Resolver(issuers, shared), entities, matches) if entities and matches else {}
@@ -498,6 +500,8 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
                 unnamed.extend(reported(link, slot, ordinal, parent, runs))
                 continue
             named = answer["entity"] if answer is not None else short_forms.before_aside(link["counterparty"])
+            if answer is None and link["role"] != "subsidiary":
+                named = short_forms.without_affiliates(named)
             counts["named by its entity"] += answer is not None
             if answer is None and link["role"] != "subsidiary" and short_forms.described(named):
                 counts["skipped as described, not named"] += 1
@@ -507,6 +511,10 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
                 named = short_forms.expanded(named, definitions(slot))
                 if named == written:
                     named = short_forms.expanded(named, earlier(words(named), acceptance[slot]))
+                # Only this filing's own definition says which firm a shared word means: another filer's "Quantum" may be
+                # another firm.
+                if named == written and _too_loose(resolver, named, link["role"], parent, acceptance[slot]):
+                    named = short_forms.only_long_form(named, definitions(slot))
                 full = named
                 named = short_forms.shortened(named, {**earlier(words(named), acceptance[slot]), **definitions(slot)})
                 # A short form names the firm more briefly only where it is not looser than the name it stands for: "United

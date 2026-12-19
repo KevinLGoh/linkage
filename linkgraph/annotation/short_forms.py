@@ -17,6 +17,12 @@ from ..reference.names import tokens, words
 # Quoted, a short form may be several words ("ST Micro"); unquoted, only one, as an unquoted phrase is usually an aside.
 _DEFINED = re.compile(r"\(\s*(?:the\s+)?(?:[\"“]\s*([^\"“”()]{1,60}?)\s*[\"”]|([A-Za-z0-9][\w&.\-]*))\s*\)")
 _POSSESSIVE = re.compile(r"['’]s$")
+# "its", never "their", which would follow two firms. Words may stand before "affiliates" only after "its", so "Toshiba and
+# Panasonic affiliates" keeps both firms.
+_AFFILIATES = re.compile(r"(?<=\S)(?:,?\s+(?:and/or|and|or|including)|,)\s+(?:(?:(?:over\s+)?[\w,]+\s+of\s+)?its\s+"
+                         r"(?:[\w.-]+\s+){0,2})?(?:affiliates|subsidiaries)(?:\s+(?:and|or)\s+(?:affiliates|subsidiaries))?"
+                         r"[\s,]*$", re.IGNORECASE)
+_AFFILIATES_LENGTH = 100        # characters before a parenthesis searched for such an ending
 # A first word in lower case, then a plural kind of firm last: "certain OEMs". The kind alone would not do, as a firm's name
 # may end in one, and nor would the lower case, as "ams AG" begins with it. An initialism of a kind names no firm alone, so
 # `before_aside` never takes "OEMs" from "certain manufacturers (OEMs)".
@@ -58,6 +64,12 @@ def long_form(short: str, before: str) -> str | None:
     return found or None
 
 
+def without_affiliates(name: str) -> str:
+    """The firm named, where the name ends by counting its affiliates or subsidiaries with it: "Arrow Electronics, Inc." for
+    "Arrow Electronics, Inc. including its affiliates"."""
+    return _AFFILIATES.sub("", name)
+
+
 def defined(text: str) -> dict[tuple[str, ...], set[str]]:
     """Each short form the text defines, keyed as a mention is (`reference.names.words`), to the long forms it is given."""
     out: dict[tuple[str, ...], set[str]] = {}
@@ -66,7 +78,9 @@ def defined(text: str) -> dict[tuple[str, ...], set[str]]:
         # Unquoted, only a capitalised form is a name's: "(GF)", never "(benefit)" or "(1)".
         if not match.group(1) and not any(c.isupper() for c in short):
             continue
-        full = long_form(short, _clause_before(text, match.start(), _window(short)))
+        tail = text[max(0, match.start() - _AFFILIATES_LENGTH):match.start()]
+        end = match.start() - len(tail) + len(without_affiliates(tail))
+        full = long_form(short, _clause_before(text, end, _window(short)))
         key = words(short)
         if full and key and words(full) != key:
             out.setdefault(key, set()).add(full)
@@ -96,6 +110,16 @@ def expanded(name: str, definitions: dict[tuple[str, ...], set[str]]) -> str:
         if len(written) < len(tokens(full)) and tokens(full)[:len(written)] == written and written[:len(words(full))] == words(full):
             cut_short.setdefault(words(full), full)
     return next(iter(cut_short.values())) if len(cut_short) == 1 else name
+
+
+def only_long_form(name: str, definitions: dict[tuple[str, ...], set[str]]) -> str:
+    """The one firm's long form a filing gives for `name`, a single word, even where `name` begins it, which
+    `expanded` leaves alone: "Arrow Electronics, Inc." for "Arrow". The name as it is where the filing gives none, or more
+    than one firm's, or where it has more words: "UBS AG" is not the "UBS" a filing defines as UBS Bank USA."""
+    if len(tokens(name)) != 1:
+        return name
+    fulls = sorted(definitions.get(words(name), ()))
+    return fulls[0] if len({words(full) for full in fulls}) == 1 else name
 
 
 def before_aside(name: str) -> str:
