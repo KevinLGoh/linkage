@@ -46,7 +46,7 @@ export function GraphCanvas({ viewer }: { viewer: Viewer }) {
     }}
     aria-label="Company link network. Arrow keys move to the nearest company in that direction and Enter selects it." />
     <div ref={preview} className="graph-preview" aria-hidden="true" hidden={!hovered}>
-      {hovered?.kind === "node" && <><b>{hovered.data.label}</b><span>{hovered.data.degree} links shown</span></>}
+      {hovered?.kind === "node" && <><b>{hovered.data.label}</b><span>{hovered.data.degree} {hovered.data.degree === 1 ? "link" : "links"}</span></>}
       {hovered?.kind === "edge" && <>
         <b>{viewer.label(hovered.data.source)} {DIRECTED.has(hovered.data.type) ? "→" : "↔"} {viewer.label(hovered.data.target)}</b>
         <span>{relationshipLabel(hovered.data)}</span></>}
@@ -132,7 +132,7 @@ export function Legend({ viewer }: { viewer: Viewer }) {
         </section>
         <section className="legend-section">
           <h3>Link styles</h3>
-          <p>Colour shows status or relationship type. Line patterns distinguish non-supply links.</p>
+          <p>Select a company to see its links, or hover over one to preview them. Colour shows status or relationship type. Line patterns distinguish non-supply links.</p>
           <div className="legend-link-grid">{statuses.map((status) => <span key={status}>
             <i className="stroke" style={{ color: STATUS_STROKE[status], borderTopStyle: status === "stale" ? "dashed" : undefined }} />
             {statusLabel[status]}</span>)}

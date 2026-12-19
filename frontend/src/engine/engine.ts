@@ -2,16 +2,13 @@
 // from the viewer store on each frame.
 import { clamp, colourOf, companyInitials, companyLogo, DIRECTED, keyOf, kindLabel, kindOf, relationshipLabel, STATUS_STROKE, TYPE_STROKE } from "../data";
 import type { Highlight, Item, Payload, Scene, SceneEdge, SceneNode } from "../types";
-import { EMPTY_SCENE } from "./scene";
+import { EMPTY_SCENE, shownLinks } from "./scene";
 import { Layout } from "./layout";
 
 // The best-linked filers keep their names at any zoom, so the opening view has places to start from.
 const LANDMARKS = 14;
-// With nothing hovered, pinned or searched, links sit back so the companies read first.
-const RESTING_LINK_ALPHA = 0.62;
-// Links across communities and stale links sit back further still, so each community reads as one group.
-const RESTING_CROSS_ALPHA = 0.11;
-const RESTING_STALE_FACTOR = 0.5;
+// Links of a company under the pointer, before it is selected.
+const PREVIEW_LINK_ALPHA = 0.5;
 // How much the layout may rearrange when few companies changed.
 const SMALL_CHANGE_HEAT = 0.1;
 // Extra room around a name before another may sit beside it.
@@ -36,7 +33,7 @@ function pinchFrame(first: Point, second: Point) {
 
 interface SceneTransition {
   started: number; duration: number; leavingNodes: SceneNode[]; leavingEdges: SceneEdge[];
-  enteringNodes: Set<string>; enteringEdges: Set<number>; changedNodes: Set<string>; changedEdges: Set<number>;
+  enteringNodes: Set<string>; enteringEdges: Set<number>; changedNodes: Set<string>;
 }
 
 interface Box { left: number; right: number; top: number; bottom: number }
@@ -50,6 +47,9 @@ export interface EngineEvents {
   /** A click without a drag landed on this node or edge, or on nothing. */
   pick(item: Item | null): void;
 }
+
+const strokeOf = ({ type, status }: SceneEdge) =>
+  (type === "supplies_to" || status !== "active" ? STATUS_STROKE[status] : TYPE_STROKE[type]) || STATUS_STROKE.active;
 
 function control(edge: SceneEdge) {
   const mx = (edge.a.x + edge.b.x) / 2, my = (edge.a.y + edge.b.y) / 2;
@@ -138,19 +138,15 @@ export class GraphEngine {
     const leavingEdges = previous.edges.filter((edge) => !scene.edgeById.has(edge.id));
     const changedNodes = new Set(scene.nodes.filter((node) => this.communities.has(node.id)
       && this.communities.get(node.id) !== node.colour).map((node) => node.id));
-    const changedEdges = new Set(scene.edges.filter((edge) => {
-      const old = previous.edgeById.get(edge.id);
-      return old && (old.status !== edge.status || old.range.length !== edge.range.length || old.evidence_count !== edge.evidence_count);
-    }).map((edge) => edge.id));
     const communityChanges = scene.nodes.filter((node) => this.communities.has(node.id) && this.communities.get(node.id) !== node.colour).length;
     this.scene = scene;
     this.communities = new Map(scene.nodes.map((node) => [node.id, node.colour]));
     this.landmarks = new Set(scene.nodes.filter((node) => node.kind === "issuer")
       .sort((a, b) => b.degree - a.degree).slice(0, LANDMARKS).map((node) => node.id));
     if (previous.nodes.length && (enteringNodes.size || enteringEdges.size || leavingNodes.length || leavingEdges.length
-      || changedNodes.size || changedEdges.size)) {
+      || changedNodes.size)) {
       this.transition = { started: performance.now(), duration: 320, leavingNodes, leavingEdges, enteringNodes, enteringEdges,
-        changedNodes, changedEdges };
+        changedNodes };
     }
     if (this.hovered?.kind === "node") {
       const node = scene.byId.get(this.hovered.data.id);
@@ -198,14 +194,11 @@ export class GraphEngine {
 
   // ---- drawing --------------------------------------------------------------------------------------------
 
+  /** The companies that stay lit for an item: a company with its neighbours, or the two ends of a link. */
   private related(active: Item | null) {
-    const nodes = new Set<string>(), edges = new Set<number>();
-    if (!active) return { nodes, edges };
-    if (active.kind === "node") {
-      nodes.add(active.data.id);
-      for (const edge of this.scene.adjacency.get(active.data.id) || []) { edges.add(edge.id); nodes.add(edge.source); nodes.add(edge.target); }
-    } else { edges.add(active.data.id); nodes.add(active.data.source); nodes.add(active.data.target); }
-    return { nodes, edges };
+    if (!active) return new Set<string>();
+    if (active.kind === "edge") return new Set([active.data.source, active.data.target]);
+    return new Set([active.data.id, ...(this.scene.adjacency.get(active.data.id) || []).flatMap((edge) => [edge.source, edge.target])]);
   }
 
   private selectionNodes(item: Item | null) {
@@ -303,11 +296,12 @@ export class GraphEngine {
     if (!transition || progress >= 1) return;
     const { ctx } = this;
     ctx.globalAlpha = (1 - progress) * 0.72;
+    const { pinned } = this.highlight;
     for (const edge of transition.leavingEdges) {
+      if (pinned?.kind !== "node" || (edge.source !== pinned.data.id && edge.target !== pinned.data.id)) continue;
       const c = control(edge);
       ctx.beginPath(); ctx.moveTo(edge.a.x, edge.a.y); ctx.quadraticCurveTo(c.x, c.y, edge.b.x, edge.b.y);
-      ctx.strokeStyle = edge.type === "supplies_to" || edge.status !== "active"
-        ? STATUS_STROKE[edge.status] : TYPE_STROKE[edge.type];
+      ctx.strokeStyle = strokeOf(edge);
       ctx.lineWidth = 0.8 / scale;
       ctx.stroke();
     }
@@ -316,6 +310,29 @@ export class GraphEngine {
       ctx.fillStyle = colourOf(node); ctx.fill();
     }
     ctx.globalAlpha = 1;
+  }
+
+  /** A preview link is faint and has no arrowhead, so it never reads as part of the selection. */
+  private drawLink(edge: SceneEdge, scale: number, alpha: number, preview: boolean) {
+    const { ctx } = this;
+    const c = control(edge);
+    ctx.globalAlpha = alpha * (preview ? PREVIEW_LINK_ALPHA : 1);
+    ctx.beginPath(); ctx.moveTo(edge.a.x, edge.a.y); ctx.quadraticCurveTo(c.x, c.y, edge.b.x, edge.b.y);
+    ctx.strokeStyle = strokeOf(edge);
+    ctx.lineWidth = (preview ? 1.2 : 2.6) / scale;
+    ctx.setLineDash(edge.type === "competes_with" ? [5 / scale, 4 / scale] : edge.type === "partners_with" ? [1.5 / scale, 3 / scale]
+      : edge.status === "stale" ? [3 / scale, 3 / scale] : []);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (preview || !DIRECTED.has(edge.type)) return;
+    // The arrowhead sits where the curve meets the target's rim, pointing along the curve.
+    const end = arrowEnd(edge, c, this.cards.get(edge.target)?.box);
+    const angle = Math.atan2(edge.b.y - c.y, edge.b.x - c.x);
+    const size = 8 / scale;
+    ctx.beginPath(); ctx.moveTo(end.x, end.y);
+    ctx.lineTo(end.x - Math.cos(angle - 0.42) * size, end.y - Math.sin(angle - 0.42) * size);
+    ctx.lineTo(end.x - Math.cos(angle + 0.42) * size, end.y - Math.sin(angle + 0.42) * size);
+    ctx.closePath(); ctx.fillStyle = ctx.strokeStyle; ctx.fill();
   }
 
   private draw() {
@@ -336,51 +353,22 @@ export class GraphEngine {
     const near = this.related(active);
     const pointed = this.hovered && keyOf(this.hovered) !== keyOf(active) ? this.hovered : null;
     if (pointed) {
-      const extra = this.related(pointed);
-      for (const id of extra.nodes) near.nodes.add(id);
-      for (const id of extra.edges) near.edges.add(id);
+      for (const id of this.related(pointed)) near.add(id);
     }
     const searching = found !== null;
-    const resting = !active && !searching;
-    for (const edge of this.scene.edges) {
-      const selected = near.edges.has(edge.id);
-      const changed = Boolean(transition?.changedEdges.has(edge.id));
-      const dimmed = (active && !selected) || (searching && !matches(edge.a) && !matches(edge.b));
-      const crossCommunity = edge.a.colour !== null && edge.b.colour !== null && edge.a.colour !== edge.b.colour;
-      const stale = edge.status === "stale";
-      const proseLink = edge.type === "competes_with" || edge.type === "partners_with";
-      const restingAlpha = (crossCommunity ? RESTING_CROSS_ALPHA : RESTING_LINK_ALPHA) * (stale ? RESTING_STALE_FACTOR : 1) * (proseLink ? 0.65 : 1);
-      const zoomAlpha = scale < 0.55 && !selected ? (crossCommunity ? 0.55 : 0.82) : 1;
-      ctx.globalAlpha = (transition?.enteringEdges.has(edge.id) ? progress : 1) * (resting ? restingAlpha : 1) * zoomAlpha;
-      const c = control(edge);
-      ctx.beginPath(); ctx.moveTo(edge.a.x, edge.a.y); ctx.quadraticCurveTo(c.x, c.y, edge.b.x, edge.b.y);
-      const base = edge.type === "supplies_to" || edge.status !== "active" ? STATUS_STROKE[edge.status] : TYPE_STROKE[edge.type];
-      ctx.strokeStyle = selected ? (edge.type === "supplies_to" && edge.status === "active" ? STATUS_STROKE.active : "rgba(145,178,255,.95)")
-        : changed ? `rgba(174,197,255,${0.96 - progress * 0.28})`
-        : dimmed ? "rgba(131,127,143,.07)" : (base || STATUS_STROKE.active);
-      const baseWidth = 0.85 + Math.min(1.6, Math.log2(1 + edge.evidence_count) * 0.35);
-      ctx.lineWidth = (selected ? 2.6 : changed ? baseWidth + (1 - progress) * 1.4 : baseWidth * (crossCommunity ? 0.72 : 1)) / scale;
-      ctx.setLineDash(edge.type === "competes_with" ? [5 / scale, 4 / scale] : edge.type === "partners_with" ? [1.5 / scale, 3 / scale]
-        : stale && !resting ? [3 / scale, 3 / scale] : []);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      if (DIRECTED.has(edge.type) && !dimmed && (selected || scale > (crossCommunity ? 1.05 : 0.75))) {
-        // The arrowhead sits where the curve meets the target's rim, pointing along the curve.
-        const end = arrowEnd(edge, c, this.cards.get(edge.target)?.box);
-        const angle = Math.atan2(edge.b.y - c.y, edge.b.x - c.x);
-        const size = (selected ? 8 : 6) / scale;
-        ctx.beginPath(); ctx.moveTo(end.x, end.y);
-        ctx.lineTo(end.x - Math.cos(angle - 0.42) * size, end.y - Math.sin(angle - 0.42) * size);
-        ctx.lineTo(end.x - Math.cos(angle + 0.42) * size, end.y - Math.sin(angle + 0.42) * size);
-        ctx.closePath(); ctx.fillStyle = ctx.strokeStyle; ctx.fill();
-      }
+    const shown = shownLinks(this.scene, this.highlight.pinned);
+    const solid = new Set(shown.map(({ id }) => id));
+    const entered = (edge: SceneEdge) => (transition?.enteringEdges.has(edge.id) ? progress : 1);
+    for (const edge of shownLinks(this.scene, this.hovered || this.highlight.hover)) {
+      if (!solid.has(edge.id)) this.drawLink(edge, scale, entered(edge), true);
     }
+    for (const edge of shown) this.drawLink(edge, scale, entered(edge), false);
     ctx.globalAlpha = 1;
     const labels: { node: SceneNode; selected: boolean; near: boolean; match: boolean; alpha: number; priority: number }[] = [];
     for (const node of this.scene.nodes) {
       if (this.cards.has(node.id)) continue;
       const match = matches(node);
-      const isNear = near.nodes.has(node.id);
+      const isNear = near.has(node.id);
       const selected = active && active.kind === "node" && active.data.id === node.id;
       const dimmed = (active && !isNear) || (searching && !match);
       const appear = transition?.enteringNodes.has(node.id) ? progress : 1;
@@ -435,11 +423,11 @@ export class GraphEngine {
     for (const card of this.cards.values()) this.drawCard(card, scale);
     const labelled = new Set<number>();
     for (const item of [active, pointed]) {
-      const edge = item?.kind === "edge" ? this.scene.edgeById.get(item.data.id) : undefined;
+      const edge = item?.kind === "edge" ? shown.find(({ id }) => id === item.data.id) : undefined;
       if (edge && this.drawEdgeLabel(edge, scale, boxes)) labelled.add(edge.id);
     }
-    for (const edge of this.scene.edges) {
-      if (near.edges.has(edge.id) && this.cards.has(edge.source) && this.cards.has(edge.target) && !labelled.has(edge.id)) {
+    for (const edge of shown) {
+      if (this.cards.has(edge.source) && this.cards.has(edge.target) && !labelled.has(edge.id)) {
         this.drawEdgeLabel(edge, scale, boxes);
       }
     }
@@ -460,7 +448,7 @@ export class GraphEngine {
     boxes.push(box);
     ctx.beginPath(); ctx.roundRect(box.left, box.top, width, height, 10 / scale);
     ctx.fillStyle = "rgba(22,30,43,.95)"; ctx.fill();
-    ctx.strokeStyle = edge.type === "supplies_to" && edge.status === "active" ? STATUS_STROKE.active : "rgba(145,178,255,.7)";
+    ctx.strokeStyle = strokeOf(edge);
     ctx.lineWidth = 1 / scale; ctx.stroke();
     ctx.fillStyle = "#f4f7ff"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText(text, mid.x, mid.y + 0.5 / scale);
@@ -642,7 +630,7 @@ export class GraphEngine {
     }
     if (best) return best;
     const threshold = (this.pointerType === "mouse" ? 9 : 16) / view.scale;
-    for (const edge of this.scene.edges) {
+    for (const edge of shownLinks(this.scene, this.highlight.pinned)) {
       const c = control(edge);
       for (let i = 0; i <= 24; i += 1) {
         const p = curvePoint(edge, c, i / 24);

@@ -1,5 +1,5 @@
 import { hash } from "../data";
-import type { RangedEdge, Scene, SceneEdge, SceneNode, Snapshot } from "../types";
+import type { Item, RangedEdge, Scene, SceneEdge, SceneNode, Snapshot } from "../types";
 
 export interface SceneFilter {
   types: ReadonlySet<string>; statuses: Set<string> | null;
@@ -77,6 +77,13 @@ export function buildScene(snap: Snapshot, filter: SceneFilter, claimTime: Map<n
     edge.bend = group.length === 1 ? 0 : (i - (group.length - 1) / 2) * 16 * side;
   });
   return { scene: { nodes, edges, byId, edgeById: new Map(edges.map((edge) => [edge.id, edge])), adjacency }, placed: placed.length };
+}
+
+/** The links drawn for a selected or hovered item: all of a company's links, or one link alone. With no item there are none. */
+export function shownLinks(scene: Scene, item: Item | null): SceneEdge[] {
+  if (!item) return [];
+  const rows = item.kind === "edge" ? [item.data] : scene.adjacency.get(item.data.id) || [];
+  return rows.flatMap((row) => scene.edgeById.get(row.id) ?? []);
 }
 
 /** The links among companies at most `hops` links from `focus.id`, leaving out those between two at the outer edge. */
