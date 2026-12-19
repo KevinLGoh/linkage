@@ -107,6 +107,38 @@ button, select { cursor: pointer; }
 .view-layouts button { height: 30px; color: var(--muted-foreground); }
 .view-layouts button[aria-pressed="true"] { color: var(--foreground); background: var(--accent); border-color: rgb(145 178 255 / 34%); }
 .relationship-selector { height: 34px; background-color: var(--background); }
+.relationship-menu { position: relative; flex: 0 0 auto; width: 194px; max-width: 100%; }
+.relationship-menu > summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 34px; padding: 0 10px;
+  border: 1px solid var(--input); border-radius: 8px; background: var(--background); color: var(--foreground);
+  font-size: 13px; cursor: pointer; list-style: none;
+}
+.relationship-menu > summary::-webkit-details-marker { display: none; }
+.relationship-menu > summary span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.relationship-menu > summary svg {
+  width: 14px; flex: none; fill: none; stroke: var(--muted-foreground); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
+}
+.relationship-menu[open] > summary { border-color: var(--ring); }
+.relationship-menu[open] > summary svg { transform: rotate(180deg); }
+.relationship-popover {
+  position: absolute; top: calc(100% + 8px); left: 0; width: min(234px, calc(100vw - 24px)); padding: 6px;
+  max-height: calc(100dvh - var(--viewer-header-height, 100px) - var(--viewer-dock-height, 0px) - 8px);
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-color: #35445a transparent;
+  border: 1px solid var(--input); border-radius: var(--radius); background: var(--popover);
+  color: var(--popover-foreground); box-shadow: 0 18px 50px rgba(0,0,0,.42);
+}
+.relationship-popover-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 5px 4px 7px;
+  margin-bottom: 4px; border-bottom: 1px solid var(--border); color: var(--muted-foreground); font-size: 11px;
+}
+.relationship-popover-header button { height: 28px; padding: 0 5px; color: var(--ring); }
+.relationship-option {
+  display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 8px; border-radius: 6px;
+  font-size: 13px; cursor: pointer;
+}
+.relationship-option:hover, .relationship-option:focus-within { background: var(--accent); }
+.relationship-option input { width: 15px; height: 15px; margin: 0; flex: none; accent-color: var(--primary); cursor: pointer; }
+.relationship-option:has(input:disabled), .relationship-option input:disabled { cursor: default; }
 
 .controls { display: flex; align-items: center; gap: 8px; justify-content: flex-end; min-width: 0; }
 .undo-button { flex: none; width: 40px; height: 40px; }
@@ -745,7 +777,15 @@ button.filing-date-card:hover { background: color-mix(in oklch, var(--accent) 62
 
 @media (max-width: 760px), (max-height: 600px) and (pointer: coarse) {
   .topbar { min-height: 64px; padding: 8px 12px; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; }
+  .topbar:has(.relationship-menu[open]) { z-index: 8; }
   .brand { width: 108px; }
+  .view-controls:has(.relationship-menu) { gap: 6px 8px; }
+  .relationship-menu { width: 158px; }
+  .relationship-menu > summary { height: 36px; }
+  .relationship-popover {
+    left: auto; right: 0; max-height: calc(100dvh - var(--viewer-header-height, 100px) - 12px);
+  }
+  .relationship-option { min-height: 40px; }
   .controls { gap: 5px; justify-content: flex-end; }
   .search-wrapper { flex: 0 0 40px; width: 40px; min-width: 40px; }
   .search-control { position: relative; width: 40px; max-width: none; padding: 0; justify-content: center; }
@@ -907,6 +947,10 @@ button.filing-date-card:hover { background: color-mix(in oklch, var(--accent) 62
   .information-dock .dock-bottom { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
 }
 
+@media (max-width: 389px) {
+  .view-controls:has(.relationship-menu) { flex-direction: column; align-items: flex-start; }
+  .relationship-popover { left: 0; right: auto; }
+}
 @media (hover: none) { .graph-preview, .search-key { display: none; } }
 
 @media (prefers-reduced-motion: reduce) {

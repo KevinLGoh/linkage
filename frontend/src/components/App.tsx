@@ -67,7 +67,7 @@ export function App({ data }: { data: Payload }) {
       if (document.querySelector("dialog[open]")) return;
       const active = document.activeElement;
       if (command && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "z") {
-        const editing = active?.matches('input:not([type="range"]), textarea') || (active as HTMLElement | null)?.isContentEditable;
+        const editing = active?.matches('input:not([type="range"], [type="checkbox"]), textarea') || (active as HTMLElement | null)?.isContentEditable;
         if (!editing && viewer.canUndo()) { event.preventDefault(); viewer.undo(); }
         return;
       }

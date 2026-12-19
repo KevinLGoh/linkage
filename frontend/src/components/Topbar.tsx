@@ -14,15 +14,18 @@ export function Topbar({ viewer, search, listsOpen, onLists, onLayout }: {
 }) {
   const { ui, data } = useViewer(viewer);
   const filters = useRef<HTMLDetailsElement>(null);
+  const relationships = useRef<HTMLDetailsElement>(null);
   useCloseOnOutside(filters);
+  useCloseOnOutside(relationships);
   const status = ui.statuses ? [...ui.statuses].join(" ") : "";
   const statusChanged = status !== "active stale";
   const filterCount = Number(statusChanged) + Number(ui.minimumEvidence > 1) + Number(ui.scope !== "all")
     + Number(ui.changesOnly) + Number(ui.community !== null);
   const companyFocus = viewer.showsCompanyFocus;
   const allTypes = ui.types.size === data.types.length;
-  const networkRelationship = ui.types.size === 1 ? [...ui.types][0] : allTypes ? "all" : "custom";
-  const relationship = companyFocus ? viewer.focusRelationshipType ?? "" : networkRelationship;
+  const selectedTypes = data.types.filter((type) => ui.types.has(type)).map((type) => TYPE_LABEL[type] || type);
+  const relationshipSummary = selectedTypes.length === 0 ? "No relationships" : selectedTypes.length === 1 ? selectedTypes[0]
+    : allTypes ? "All relationships" : `${selectedTypes.length} relationships`;
   return (
     <nav className="topbar" aria-label="Graph navigation">
       <img className="brand" src={logo} alt="Linkage" width={132} height={33} />
@@ -88,16 +91,34 @@ export function Topbar({ viewer, search, listsOpen, onLists, onLayout }: {
           {LAYOUTS.map(([layout, label]) => <Button key={layout} variant="ghost" size="sm" aria-pressed={(companyFocus ? "focus" : "network") === layout}
             onClick={() => onLayout(layout)}>{label}</Button>)}
         </div>
-        <Select className="relationship-selector" aria-label="Relationship type" value={relationship} disabled={companyFocus && !data.types.length}
-          onChange={(event) => {
-            const value = event.currentTarget.value;
-            if (companyFocus) viewer.setLayoutType(value);
-            else viewer.setTypes(value === "all" ? data.types : [value]);
-          }}>
-          {!companyFocus && relationship === "custom" && <option value="custom" disabled>{ui.types.size ? "Custom relationships" : "No relationships"}</option>}
+        {companyFocus ? <Select className="relationship-selector" aria-label="Relationship type"
+          value={viewer.focusRelationshipType ?? ""} disabled={!data.types.length}
+          onChange={(event) => viewer.setLayoutType(event.currentTarget.value)}>
           {data.types.map((type) => <option key={type} value={type}>{TYPE_LABEL[type] || type}</option>)}
-          {!companyFocus && data.types.length !== 1 && <option value="all">All relationships</option>}
-        </Select>
+        </Select> : <details className="relationship-menu" ref={relationships} data-dismiss-on-escape>
+          <summary aria-label={`Relationship types, ${relationshipSummary}`} title={selectedTypes.join(", ")}>
+            <span>{relationshipSummary}</span>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg>
+          </summary>
+          <div className="relationship-popover">
+            <div className="relationship-popover-header">
+              <span>Relationship types</span>
+              <Button variant="ghost" size="sm" disabled={allTypes} onClick={() => viewer.setTypes(data.types)}>Select all</Button>
+            </div>
+            <div role="group" aria-label="Relationship types">
+              {data.types.map((type) => <label className="relationship-option" key={type}>
+                <input type="checkbox" checked={ui.types.has(type)} disabled={ui.types.size === 1 && ui.types.has(type)}
+                  onChange={(event) => {
+                    const types = new Set(ui.types);
+                    if (event.currentTarget.checked) types.add(type);
+                    else types.delete(type);
+                    if (types.size) viewer.setTypes(types);
+                  }} />
+                {TYPE_LABEL[type] || type}
+              </label>)}
+            </div>
+          </div>
+        </details>}
       </div>
     </nav>
   );
