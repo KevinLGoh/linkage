@@ -23,11 +23,10 @@ _AFFILIATES = re.compile(r"(?<=\S)(?:,?\s+(?:and/or|and|or|including)|,)\s+(?:(?
                          r"(?:[\w.-]+\s+){0,2})?(?:affiliates|subsidiaries)(?:\s+(?:and|or)\s+(?:affiliates|subsidiaries))?"
                          r"[\s,]*$", re.IGNORECASE)
 _AFFILIATES_LENGTH = 100        # characters before a parenthesis searched for such an ending
-# A first word in lower case, then a plural kind of firm last: "certain OEMs". The kind alone would not do, as a firm's name
-# may end in one, and nor would the lower case, as "ams AG" begins with it. An initialism of a kind names no firm alone, so
-# `before_aside` never takes "OEMs" from "certain manufacturers (OEMs)".
-_KIND_OF_FIRM = re.compile(r"[a-z][a-z-]*\s(?:.*\s)?(?i:oems|odms|idms|osats|foundries|customers|distributors|resellers|"
-                           r"suppliers|vendors|manufacturers)|(?:OEM|ODM|IDM|OSAT)s?")
+_KINDS_OF_FIRM = frozenset({"oems", "odms", "idms", "osats", "foundries", "customers", "distributors", "resellers", "suppliers",
+                            "vendors", "manufacturers"})
+_LOWER_CASE_WORD = re.compile(r"[a-z][a-z-]*")
+_INITIALISM_OF_A_KIND = re.compile(r"(?:OEM|ODM|IDM|OSAT)s?")
 
 
 def _window(short: str) -> int:
@@ -135,12 +134,23 @@ def before_aside(name: str) -> str:
     return inside
 
 
+def _is_kind_of_firm(name: str) -> bool:
+    """Whether the text gives a kind of firm, not one firm: a first word in lower case and a plural kind last, "certain OEMs",
+    or an initialism of a kind alone, "OEMs", which `before_aside` may find in "certain manufacturers (OEMs)". The kind alone
+    would not do, as a firm's name may end in one, and nor would the lower case, as "ams AG" begins with it."""
+    # Words, not one pattern: scanning long text for the pattern is quadratic, which tests/test_pattern_speed.py rejects.
+    parts = name.strip(" .,;:").split()
+    if len(parts) == 1:
+        return _INITIALISM_OF_A_KIND.fullmatch(parts[0]) is not None
+    return len(parts) > 1 and parts[-1].lower() in _KINDS_OF_FIRM and _LOWER_CASE_WORD.fullmatch(parts[0]) is not None
+
+
 def described(name: str) -> bool:
     """Whether the text is a description rather than a name: a firm's name is written with capitals ("STMicroelectronics",
     "eBay"), and "third-party foundries" or "numerous smaller companies" has none. A possessive followed by a word in lower
     case describes others by their tie to the firm, "Apple's contract manufacturers", where a name that holds a possessive
     goes on in capitals, "Dick's Sporting Goods". Capitals do not make a name of a kind of firm, "certain OEMs"."""
-    if not any(c.isupper() for c in name) or _KIND_OF_FIRM.fullmatch(name.strip(" .,;:")):
+    if not any(c.isupper() for c in name) or _is_kind_of_firm(name):
         return True
     parts = name.replace("’", "'").split()
     return any(word.endswith("'s") and following[:1].islower() for word, following in zip(parts, parts[1:]))
