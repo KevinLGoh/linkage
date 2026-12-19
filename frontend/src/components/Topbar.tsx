@@ -104,7 +104,9 @@ export function Topbar({ viewer, search, listsOpen, onLists, onLayout }: {
           <div className="relationship-popover">
             <div className="relationship-popover-header">
               <span>Relationship types</span>
-              <Button variant="ghost" size="sm" disabled={allTypes} onClick={() => viewer.setTypes(data.types)}>Select all</Button>
+              {/* Not `disabled`, which would drop keyboard focus as soon as the button is pressed. */}
+              <Button variant="ghost" size="sm" aria-disabled={allTypes}
+                onClick={() => { if (!allTypes) viewer.setTypes(data.types); }}>Select all</Button>
             </div>
             <div role="group" aria-label="Relationship types">
               {data.types.map((type) => <label className="relationship-option" key={type}>
