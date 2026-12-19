@@ -25,7 +25,7 @@ interactive viewer lets you explore the timeline and open the source filings.
 You can also export a snapshot to Gephi.
 
 **[Open the live demo](https://kevinlgoh.github.io/linkage/)**, built from 776 semiconductor 10-Ks filed from 2009 to 2026.
-It is a single 29 MB page, so it can take a few seconds to load.
+It is a single 4.4 MB page.
 
 ## Screenshots
 
