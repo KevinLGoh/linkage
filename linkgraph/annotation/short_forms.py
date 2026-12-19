@@ -93,6 +93,16 @@ def expanded(name: str, definitions: dict[tuple[str, ...], set[str]]) -> str:
     return next(iter(cut_short.values())) if len(cut_short) == 1 else name
 
 
+def only_long_form(name: str, definitions: dict[tuple[str, ...], set[str]]) -> str:
+    """The one firm's long form a filing gives for `name`, a single word, even where `name` begins it, which
+    `expanded` leaves alone: "Arrow Electronics, Inc." for "Arrow". The name as it is where the filing gives none, or more
+    than one firm's, or where it has more words: "UBS AG" is not the "UBS" a filing defines as UBS Bank USA."""
+    if len(tokens(name)) != 1:
+        return name
+    fulls = sorted(definitions.get(words(name), ()))
+    return fulls[0] if len({words(full) for full in fulls}) == 1 else name
+
+
 def before_aside(name: str) -> str:
     """The name before its first parenthesis, where words come before it: "Taiwan Semiconductor Manufacturing Company
     Limited ("TSMC")", "Wolfspeed, Inc. (f/k/a Cree)" and "Hon Hai Precision Industry Co., Ltd. ("Foxconn"), its affiliates"

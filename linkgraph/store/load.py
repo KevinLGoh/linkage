@@ -31,6 +31,7 @@ from ..parsing.tree import decode
 from ..reference import gleif, legal_forms
 from ..reference.names import first_word, legal_form, same_firm, words
 from ..annotation import corpora
+from . import entity_answers
 from .master import MANIFEST_NAMES, STATE_SUFFIX, STILL_FILING_WITHIN, SUBMISSIONS, registrant_names
 from ..extract import llm_arm, verify
 from .fragments import document_text
@@ -438,17 +439,21 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
     Holding N.V." and "ASML" are one node too. A counterparty written with no capital letter is a description ("third-party
     foundries"), not a name, and makes no node. With `entities`, a name_entities run's answers by slot and ordinal
     (`read_entities`), a link it answered for is named by the business it gives instead, so every spelling of one firm is
-    one node; one it found no single business behind makes no node. The name as written stays in the assertion. With
+    one node; one it found no single business behind makes no node. An answer the filings contradict is first replaced
+    (`entity_answers.checked`). The name as written stays in the assertion. With
     `entities` and `matches`, each business name's GLEIF match, the name nodes of one LEI are one `lei:` node
     (`lei_nodes`), and each of its assertions keeps the name node it took on its filing date (`Store.record_name`)."""
     issuers = issuer_names(slots, acceptance, submissions, filed_elsewhere, forms)
     resolver = Resolver(issuers, shared)
+    corrected: Counter[str] = Counter()
+    if entities:
+        entities, corrected = entity_answers.checked(slots, entities, acceptance)
     joined = lei_nodes(slots, acceptance, Resolver(issuers, shared), entities, matches) if entities and matches else {}
     earlier = defined_before(slots, acceptance, definitions) if definitions is not None else None
     verdicts = [{**run, "name_kinds": name_kinds(slots, run)} for run in verdicts]
     semantic_runs = {(run["model"], run["prompt_version"]): run for run in verdicts}
     at_load = extraction_at_load(slots, links_sha256)
-    counts: Counter[str] = Counter()
+    counts: Counter[str] = Counter(corrected)
     outcomes: list[CheckOutcome] = []
     unnamed: list[Unnamed] = []
 
@@ -507,6 +512,10 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
                 named = short_forms.expanded(named, definitions(slot))
                 if named == written:
                     named = short_forms.expanded(named, earlier(words(named), acceptance[slot]))
+                # Only this filing's own definition says which firm a shared word means: another filer's "Quantum" may be
+                # another firm.
+                if named == written and _too_loose(resolver, named, link["role"], parent, acceptance[slot]):
+                    named = short_forms.only_long_form(named, definitions(slot))
                 full = named
                 named = short_forms.shortened(named, {**earlier(words(named), acceptance[slot]), **definitions(slot)})
                 # A short form names the firm more briefly only where it is not looser than the name it stands for: "United
@@ -515,6 +524,10 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
                     named = full
                 counts["named by a form the filings define"] += named != written
             counterparty = resolver.node(named, link["role"], parent, acceptance[slot])
+            if counterparty is None and answer is not None:
+                # A business may be given a name with no words to match, such as one in Japanese script.
+                written = short_forms.before_aside(link["counterparty"])
+                counterparty = resolver.node(written, link["role"], parent, acceptance[slot])
             if counterparty is None:
                 counts["skipped unnamed"] += 1
                 continue

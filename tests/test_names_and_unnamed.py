@@ -184,6 +184,39 @@ class LooseNameTest(unittest.TestCase):
             self.assertEqual(shared_first_words(tickers), {"united", "bank"})
             self.assertEqual(shared_first_words(Path(folder) / "missing.json"), frozenset())
 
+    def test_spellings_of_a_firm_with_a_shared_first_word_are_one_node(self):
+        written = ("Arrow", "Arrow Electronics, Inc.", "Arrow Electronics, Inc. (“Arrow”)")
+        arrow = {("arrow",): {"Arrow Electronics, Inc."}}
+        for definitions, targets in ((arrow, {"name:arrow-electronics"}), ({}, {"name:arrow", "name:arrow-electronics"})):
+            slots = {"nvidia_2024": {"links": [link("nvidia_2024", name) for name in written]}}
+            store = Store()
+            load(store, slots, {"nvidia_2024": "2024-02-20T21:00:00.000Z"}, INGESTED, definitions=lambda slot: definitions,
+                 shared={"arrow"})
+            self.assertEqual({e.target for e in edges(store, CUTOFF)}, targets)
+
+    def test_a_naming_run_joins_affiliates_and_drops_a_kind_of_firm(self):
+        written = ("Arrow Electronics, Inc.", "Arrow Electronics, Inc. including its affiliates", "certain OEMs")
+        slots = {"nvidia_2024": {"links": [link("nvidia_2024", name) for name in written]}}
+        firm = {"kind": "company", "entity": "Arrow Electronics, Inc."}
+        entities = {"nvidia_2024": {"0": firm, "1": firm, "2": {"kind": "several", "entity": ""}}}
+        store = Store()
+        load(store, slots, {"nvidia_2024": "2024-02-20T21:00:00.000Z"}, INGESTED, entities=entities, shared={"arrow"})
+        self.assertEqual({e.target for e in edges(store, CUTOFF)}, {"name:arrow-electronics"})
+
+    def test_a_business_name_with_no_words_falls_back_to_the_written_name(self):
+        slots = {"nvidia_2024": {"links": [link("nvidia_2024", "I-O Data")]}}
+        entities = {"nvidia_2024": {"0": {"kind": "company", "entity": "株式会社アイ・オー・データ機器"}}}
+        store = Store()
+        load(store, slots, {"nvidia_2024": "2024-02-20T21:00:00.000Z"}, INGESTED, entities=entities)
+        self.assertEqual({e.target for e in edges(store, CUTOFF)}, {"name:i-o-data"})
+
+    def test_only_a_single_word_is_read_by_its_definition(self):
+        from linkgraph.annotation.short_forms import only_long_form
+        defined = {("ubs",): {"UBS Bank USA"}, ("arrow",): {"Arrow Electronics, Inc.", "Arrow Central Europe GmbH"}}
+        self.assertEqual(only_long_form("UBS", defined), "UBS Bank USA")
+        for name in ("UBS AG", "UBS Bank", "Arrow", "Quantum"):
+            self.assertEqual(only_long_form(name, defined), name)
+
     def test_a_short_form_looser_than_its_long_form_is_not_taken(self):
         def filed(slot, anchor, issuer, counterparty):
             return {**link("nvidia_2024", counterparty, "supplier"), "slot": slot, "anchor": anchor, "business": anchor,
