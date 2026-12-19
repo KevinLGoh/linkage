@@ -3,9 +3,8 @@
 import { clamp, colourOf, companyInitials, companyLogo, DIRECTED, keyOf, kindLabel, kindOf, relationshipLabel, STATUS_STROKE, TYPE_STROKE } from "../data";
 import type { Highlight, Item, Payload, Scene, SceneEdge, SceneNode } from "../types";
 import { EMPTY_SCENE } from "./scene";
+import { Layout } from "./layout";
 
-const SETTLE = 0.3;
-const CLUSTER_GAP = 86;
 // The best-linked filers keep their names at any zoom, so the opening view has places to start from.
 const LANDMARKS = 14;
 // With nothing hovered, pinned or searched, links sit back so the companies read first.
@@ -13,7 +12,8 @@ const RESTING_LINK_ALPHA = 0.62;
 // Links across communities and stale links sit back further still, so each community reads as one group.
 const RESTING_CROSS_ALPHA = 0.11;
 const RESTING_STALE_FACTOR = 0.5;
-const COMMUNITY_PULL = 0.0016;
+// How much the layout may rearrange when few companies changed.
+const SMALL_CHANGE_HEAT = 0.1;
 // Extra room around a name before another may sit beside it.
 const LABEL_MARGIN = 6;
 
@@ -37,10 +37,6 @@ function pinchFrame(first: Point, second: Point) {
 interface SceneTransition {
   started: number; duration: number; leavingNodes: SceneNode[]; leavingEdges: SceneEdge[];
   enteringNodes: Set<string>; enteringEdges: Set<number>; changedNodes: Set<string>; changedEdges: Set<number>;
-}
-
-interface CommunityGeometry {
-  colour: number; nodes: SceneNode[]; x: number; y: number; radius: number; layoutRadius: number;
 }
 
 interface Box { left: number; right: number; top: number; bottom: number }
@@ -95,6 +91,7 @@ export class GraphEngine {
   private readonly logoImages = new Map<string, HTMLImageElement>();
   private hovered: Item | null = null;
   private transition: SceneTransition | null = null;
+  private readonly layout = new Layout();
   private heat = 0;
   private layoutAge = 0;
   private calmFrames = 0;
@@ -165,17 +162,19 @@ export class GraphEngine {
     const topologyChanges = enteringEdges.size + leavingEdges.length;
     const warm = enteringNodes.size ? Math.min(180, 80 + enteringNodes.size * 4 + placed * 2)
       : communityChanges ? Math.min(120, 50 + communityChanges * 2) : topologyChanges ? 36 : 0;
-    if (freeze) this.finishLayout(); else this.warmLayout(warm);
+    this.layout.setScene(scene, { fresh: placed > scene.nodes.length / 2, freeze });
+    if (freeze) this.stopLayout(); else this.warmLayout(warm, SMALL_CHANGE_HEAT + (enteringNodes.size + communityChanges) / Math.max(1, scene.nodes.length));
     this.invalidate();
   }
 
   /** Lets the first layout converge before fitting, so it never visibly freezes partway through settling. */
   settle() {
     let calm = 0;
+    this.layout.warm();
     for (let i = 0; i < 420; i += 1) {
-      const motion = this.simulate();
+      const motion = this.layout.step(null);
       calm = motion < 0.025 ? calm + 1 : 0;
-      if (i >= 180 && calm >= 14) break;
+      if (i >= 60 && calm >= 14) break;
     }
     this.finishLayout();
     this.fit(false);
@@ -183,107 +182,21 @@ export class GraphEngine {
 
   private wake() { if (!this.loop && this.alive) this.loop = requestAnimationFrame(this.frame); }
 
-  private warmLayout(frames: number) {
+  private warmLayout(frames: number, heat = SMALL_CHANGE_HEAT) {
     if (frames <= 0) return;
     this.heat = Math.max(this.heat, frames);
     this.layoutAge = 0; this.calmFrames = 0;
+    this.layout.warm(Math.min(1, heat));
     this.wake();
   }
 
-  private finishLayout() {
-    this.heat = 0; this.layoutAge = 0; this.calmFrames = 0;
-    for (const node of this.scene.nodes) { node.vx = 0; node.vy = 0; }
-  }
+  private stopLayout() { this.heat = 0; this.layoutAge = 0; this.calmFrames = 0; }
+
+  private finishLayout() { this.stopLayout(); this.layout.finish(); }
 
   invalidate() { this.dirty = true; this.wake(); }
 
-  // ---- layout and drawing --------------------------------------------------------------------------------------------
-
-  private communityGeometry(live: SceneNode[]) {
-    const groups = new Map<number, CommunityGeometry>();
-    for (const node of live) {
-      if (node.colour === null || node.colour === undefined) continue;
-      const group = groups.get(node.colour) || { colour: node.colour, nodes: [], x: 0, y: 0, radius: 0, layoutRadius: 0 };
-      group.nodes.push(node); group.x += node.x; group.y += node.y;
-      groups.set(node.colour, group);
-    }
-    for (const group of groups.values()) {
-      group.x /= group.nodes.length; group.y /= group.nodes.length;
-      group.radius = Math.max(...group.nodes.map((node) => Math.hypot(node.x - group.x, node.y - group.y) + node.radius));
-      // Large communities claim the room they take up, so neighbouring groups stop bleeding into them.
-      group.layoutRadius = Math.min(260, Math.max(45, group.radius));
-    }
-    return [...groups.values()];
-  }
-
-  private separateCommunities(live: SceneNode[]) {
-    const groups = this.communityGeometry(live);
-    for (const group of groups) {
-      for (const node of group.nodes) {
-        node.vx += (group.x - node.x) * COMMUNITY_PULL;
-        node.vy += (group.y - node.y) * COMMUNITY_PULL;
-      }
-    }
-    for (let i = 0; i < groups.length; i += 1) {
-      const a = groups[i];
-      for (let j = i + 1; j < groups.length; j += 1) {
-        const b = groups[j];
-        let dx = b.x - a.x, dy = b.y - a.y;
-        let distance = Math.hypot(dx, dy);
-        if (distance < 1) {
-          const angle = ((a.colour * 37 + b.colour * 61) % 360) * Math.PI / 180;
-          dx = Math.cos(angle); dy = Math.sin(angle); distance = 1;
-        }
-        const wanted = a.layoutRadius + b.layoutRadius + CLUSTER_GAP;
-        if (distance >= wanted) continue;
-        const force = Math.min(0.38, (wanted - distance) * 0.003);
-        const fx = dx / distance * force, fy = dy / distance * force;
-        for (const node of a.nodes) { node.vx -= fx; node.vy -= fy; }
-        for (const node of b.nodes) { node.vx += fx; node.vy += fy; }
-      }
-    }
-  }
-
-  private simulate() {
-    const live = this.scene.nodes;
-    const charge = live.length > 300 ? 520 : 900;
-    const step = Math.max(1, Math.ceil(live.length / 260));
-    for (let i = 0; i < live.length; i += 1) {
-      const a = live[i];
-      a.vx -= a.x * 0.0009; a.vy -= a.y * 0.0009;
-      for (let j = i + 1; j < live.length; j += step) {
-        const b = live[j];
-        let dx = b.x - a.x, dy = b.y - a.y;
-        const d2 = dx * dx + dy * dy + 15;
-        const force = Math.min(0.8, charge * step / d2);
-        const inv = 1 / Math.sqrt(d2);
-        dx *= inv * force; dy *= inv * force;
-        a.vx -= dx; a.vy -= dy; b.vx += dx; b.vy += dy;
-      }
-    }
-    this.separateCommunities(live);
-    for (const edge of this.scene.edges) {
-      const dx = edge.b.x - edge.a.x, dy = edge.b.y - edge.a.y;
-      const dist = Math.max(1, Math.hypot(dx, dy));
-      // A company with a single link sits close to its only partner instead of on a long spoke.
-      const leaf = Math.min(edge.a.degree, edge.b.degree) <= 1;
-      const desired = leaf ? 30 + Math.min(16, Math.max(edge.a.degree, edge.b.degree) * 0.4)
-        : 54 + Math.min(50, (edge.a.degree + edge.b.degree) * 1.2);
-      const sameCommunity = edge.a.colour !== null && edge.a.colour !== undefined && edge.a.colour === edge.b.colour;
-      const strength = leaf ? 0.004 : sameCommunity ? (DIRECTED.has(edge.type) ? 0.003 : 0.0012) : (DIRECTED.has(edge.type) ? 0.0006 : 0.0003);
-      const force = (dist - desired) * strength;
-      edge.a.vx += dx / dist * force; edge.a.vy += dy / dist * force;
-      edge.b.vx -= dx / dist * force; edge.b.vy -= dy / dist * force;
-    }
-    let motion = 0;
-    for (const node of live) {
-      if (node === this.pointer.dragging) continue;
-      node.vx *= 0.86; node.vy *= 0.86;
-      node.x += node.vx * SETTLE; node.y += node.vy * SETTLE;
-      motion += Math.hypot(node.vx, node.vy) * SETTLE;
-    }
-    return live.length ? motion / live.length : 0;
-  }
+  // ---- drawing --------------------------------------------------------------------------------------------
 
   private related(active: Item | null) {
     const nodes = new Set<string>(), edges = new Set<number>();
@@ -575,7 +488,7 @@ export class GraphEngine {
     this.loop = 0;
     if (!this.alive) return;
     if (this.pointer.dragging || this.heat > 0) {
-      const motion = this.simulate();
+      const motion = this.layout.step(this.pointer.dragging);
       if (this.pointer.dragging) this.calmFrames = 0;
       else {
         this.heat -= 1; this.layoutAge += 1;
