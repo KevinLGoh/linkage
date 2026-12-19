@@ -59,7 +59,7 @@ class PooledTest:
 
 def pooled_test(series: Sequence[it.Series], *, level: float = spec.SIGNIFICANCE) -> tuple[it.SlopeTest, int]:
     """OLS of the target on a constant, S and the controls over the industry-months of every series where all are defined,
-    with the error clustered by formation month (factor G / (G - 1) · (n - 1) / (n - k)), one-sided against t with G - 1
+    with the error clustered by formation month (factor G / (G - 1) * (n - 1) / (n - k)), one-sided against t with G - 1
     degrees of freedom. Undefined with no more months than regressors."""
     names = ("constant", "signal", *it.CONTROLS)
     rows = [(day, t, s, c) for one in series for day, t, s, c in zip(one.formations, one.target, one.signal, one.controls)]

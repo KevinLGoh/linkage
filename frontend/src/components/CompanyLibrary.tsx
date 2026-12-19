@@ -106,7 +106,7 @@ export function CompanyLibraryPanel({ library, viewer, mode }: { library: Compan
               onClick={() => library.toggle(company, latest)}>Stop tracking</Button></div>
           {changes.length ? <>
             <ul className="library-changes">{changes.map(change => <li key={change.key}>
-              <b>{change.company}</b><span>{TYPE_LABEL[change.type] || change.type} · {change.changes.join(" · ")}</span>
+              <b>{change.company}</b><span>{TYPE_LABEL[change.type] || change.type}: {change.changes.join(", ")}</span>
             </li>)}</ul>
             <Button variant="outline" size="sm" onClick={() => library.markReviewed(company.id, latest)}>Mark reviewed</Button>
           </> : <p>No changes since the last review in this export.</p>}

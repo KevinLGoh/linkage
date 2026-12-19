@@ -176,7 +176,7 @@ function NamingList({ viewer, title, rows, describe, oneSidedTitle }: {
       return <li key={row.other}><button type="button" title={`Select ${name}`} onClick={() => viewer.selectCompany(row.other)}>
         <span className="name">{name}</span>
         {row.oneSided && <span className="form-tag" title={oneSidedTitle(name)}>One-sided</span>}
-        <span className="count">{`${describe(row)} · ${plural(row.statements, "statement")}`}</span></button></li>;
+        <span className="count">{`${describe(row)} (${plural(row.statements, "statement")})`}</span></button></li>;
     })}</ul>
     {rows.length > SHOWN_NAMINGS && <button type="button" className="text-toggle" aria-expanded={all} onClick={() => setAll(!all)}>
       {all ? "Show fewer" : `Show all ${rows.length}`}</button>}
@@ -231,10 +231,10 @@ function ExposureList({ viewer, node, rows, dated = false, reading }: {
       <span className="exposure-bar" aria-hidden="true"><i style={{ width: `${Math.min(100, row.figure.value)}%` }} /></span>
       <span className="exposure-name">{row.label}</span>
       <span className="exposure-share">{shareText(row.figure)}</span>
-      <span className="exposure-note">{reading(row)}{dated && <> · <time dateTime={date}>{day(date)}</time></>}
-        {row.also?.length ? ` · the same filing also states ${row.also.map((value) => `${value}%`).join(", ")}` : ""}
-        {row.repeats?.length ? <span title={row.repeats.map((text) => `“${text}”`).join("\n")}>
-          {` · ${plural(row.repeats.length, "other statement")} in this filing ${row.repeats.length === 1 ? "gives" : "give"} the same share without a name`}</span> : null}</span>
+      <span className="exposure-note">{reading(row)}{dated && <>, <time dateTime={date}>{day(date)}</time></>}
+        {row.also?.length ? `, also ${row.also.map((value) => `${value}%`).join(", ")}` : ""}
+        {row.repeats?.length ? <span title={`The same share, stated without a name:\n${row.repeats.map((text) => `“${text}”`).join("\n")}`}>
+          {`, stated ${row.repeats.length + 1} times`}</span> : null}</span>
     </>;
     return <li key={`${row.label}:${row.document}:${index}`}>{edgeOf(row)
       ? <button type="button" className="exposure-row" title={`“${row.figure.text}”. Open the quote.`} onClick={() => open(row)}>{body}</button>
@@ -260,11 +260,13 @@ function ExposurePanel({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
     link.click();
     URL.revokeObjectURL(url);
   };
-  const ownReading = (row: ExposureRow) => row.other ? row.role : `${row.role}, not named`;
+  const ownReading = (row: ExposureRow) => row.role;
   const empty = !view.latest && !view.others.length;
+  const thresholds = [view.latest?.rows ?? [], view.earlier, view.others, ...stepOut.map(({ theirs }) => theirs.rows.slice(0, ONE_STEP_ROWS))]
+    .some((rows) => rows.some((row) => row.figure.atLeast));
   return <section className="note-body exposure-panel">
     <h2>Stated exposure<small>{viewer.ui.from === null ? `to ${day(viewer.snapshot().cutoff)}` : viewer.rangeLabel()}</small></h2>
-    <p>{`Shares of revenue, receivables or purchases as each filing states them. A figure such as “10% or more” is a reporting threshold, not the share itself. Table entries without a number are left out.`}</p>
+    {thresholds && <p>“Or more” marks a reporting threshold, not an exact share.</p>}
     {empty ? <p>{sentence(`No filing in the links shown states a share for ${node.label}`)}</p> : <>
       {view.latest && <>
         <h3>{`${node.label}’s latest filing with figures`}<small>{day(new Date(view.latest.time).toISOString())}</small></h3>
@@ -276,12 +278,12 @@ function ExposurePanel({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
       </KeptDetails>}
       {view.others.length > 0 && <>
         <h3>{`What others state about ${node.label}`}</h3>
-        <p className="provenance">{`The share of each filer’s own measure that ${node.label} accounts for, from its latest filing with a figure.`}</p>
+        <p className="provenance">Shares of each filer’s own total, from its latest filing with a figure.</p>
         <ExposureList viewer={viewer} node={node} rows={view.others} dated reading={(row) => `calls it ${row.role === "customer" ? "a customer" : "a supplier"}`} />
       </>}
       {stepOut.length > 0 && <>
         <h3>One step out</h3>
-        <p className="provenance">The largest shares that each of these counterparties states in its own latest filing with figures. They are not multiplied through, because a filing does not say how its business with one company relates to its business with another.</p>
+        <p className="provenance">The largest shares each counterparty states for itself. They cannot be multiplied together.</p>
         {stepOut.map(({ row, theirs }) => <section className="connection-group" key={row.other}>
           <h3>{row.label}<small>{day(new Date(theirs.time).toISOString())}</small></h3>
           <ExposureList viewer={viewer} node={viewer.scene.byId.get(row.other!)!} rows={theirs.rows.slice(0, ONE_STEP_ROWS)} reading={ownReading} />
