@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { namedByLabel, namesLabel, namingView, reporterOf } from "../src/naming.ts";
+import { namedByLabel, namesLabel, namingView, reporterOf, sentence } from "../src/naming.ts";
 import type { RangedEdge } from "../src/types.ts";
 
 const edge = (id: number, type: string, source: string, target: string, range: number[]): RangedEdge => ({
@@ -48,4 +48,9 @@ test("roles read as a short phrase on each side", () => {
   assert.equal(namedByLabel({ roles: ["customer"] }), "Calls it a customer");
   assert.equal(namedByLabel({ roles: ["competitor", "customer", "partner"] }), "Calls it a competitor, customer and partner");
   assert.equal(namedByLabel({ roles: ["owner"] }), "Calls it an owner");
+});
+
+test("a sentence ending in a company name has one full stop", () => {
+  assert.equal(sentence("Filings that name AMKOR TECHNOLOGY, INC."), "Filings that name AMKOR TECHNOLOGY, INC.");
+  assert.equal(sentence("Filings that name NVIDIA CORP"), "Filings that name NVIDIA CORP.");
 });

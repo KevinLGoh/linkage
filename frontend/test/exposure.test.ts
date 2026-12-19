@@ -56,7 +56,7 @@ test("CSV cells that look like formulas are kept as text", () => {
   const view = { latest: { time: at("2021-02-01"), document: "k", rows: [{ other: null, label: "=HYPERLINK(\"x\")", role: "customer",
     figure: parseExposure("12% revenue")!, time: at("2021-02-01"), document: "k", claim: null }] }, earlier: [], others: [] };
   const csv = exposureCsv("Maker", view, (time) => new Date(time).toISOString().slice(0, 10));
-  assert.equal(csv.split("\n")[1], `Maker,latest own filing,"'=HYPERLINK(""x"")",customer,12,false,revenue,12% revenue,,2021-02-01,k`);
+  assert.equal(csv.split("\n")[1], `Maker,latest own filing,"'=HYPERLINK(""x"")",customer,12,false,revenue,12% revenue,,,2021-02-01,k`);
 });
 
 test("one filing's repeated shares for a counterparty make one row", () => {
@@ -72,4 +72,26 @@ test("an exact share comes before a threshold stated first", () => {
   const times = new Map([[1, at("2026-02-23")], [2, at("2026-02-23")]]);
   const view = exposureView("maker", [edge(1, "maker", "applied", [1, 2])], claims, times, [], () => NaN, label, opts);
   assert.deepEqual(view.latest?.rows.map((row) => [row.figure.value, row.figure.atLeast, row.also]), [[21.7, false, []]]);
+});
+
+test("a statement without a name joins the row that has the same exact share", () => {
+  const claims = { 1: { role: "customer", exposure: "29.8% net sales", document_id: "k" } };
+  const said = (label: string, exposure: string, quote = label): Unnamed =>
+    ({ document_id: "k", issuer: "maker", role: "customer", label, method: "llm", quote, exposure });
+  const unnamed = [said("one customer accounted for 29.8% of net sales", "29.8% net sales"), said("a second customer, 11.1%", "11.1% net sales"),
+    said("11.1% came from another", "11.1% net sales"), said("a customer owed 29.8% of receivables", "29.8% receivables")];
+  const view = exposureView("maker", [edge(1, "maker", "apple", [1])], claims, new Map([[1, at("2026-02-20")]]), unnamed,
+    () => at("2026-02-20"), label, opts);
+  assert.deepEqual(view.latest?.rows.map((row) => [row.label, row.repeats]), [["a customer owed 29.8% of receivables", undefined],
+    ["APPLE", ["one customer accounted for 29.8% of net sales"]], ["a second customer, 11.1%", ["11.1% came from another"]]]);
+  assert.match(exposureCsv("Maker", view, String), /one customer accounted for 29.8% of net sales/);
+});
+
+test("labelled customers and thresholds with equal shares stay apart", () => {
+  const said = (label: string, exposure: string, quote = label): Unnamed =>
+    ({ document_id: "k", issuer: "maker", role: "customer", label, method: "llm", quote, exposure });
+  const unnamed = [said("Customer A", "11% revenue", "Customer A 11%"), said("Customer C", "11% revenue", "Customer C 11%"),
+    said("one distributor", "more than 10% revenue"), said("two others", "more than 10% revenue")];
+  const view = exposureView("maker", [], {}, new Map(), unnamed, () => at("2026-02-20"), label, opts);
+  assert.equal(view.latest?.rows.length, 4);
 });
