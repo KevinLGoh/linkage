@@ -181,6 +181,7 @@ button, select { cursor: pointer; }
 .lists-button svg { width: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 .lists-button[aria-expanded="true"] { border-color: var(--ring); color: var(--foreground); background: var(--popover); }
 .filter-menu { position: relative; flex: 0 0 auto; }
+.filter-menu[open] { z-index: 1; }
 .filter-menu > summary { gap: 7px; padding: 0 11px; color: var(--muted-foreground); font-size: 12px; cursor: pointer; list-style: none; }
 .filter-menu > summary::-webkit-details-marker { display: none; }
 .filter-menu > summary svg { width: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; }
