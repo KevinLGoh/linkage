@@ -139,7 +139,7 @@ export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; libr
     <aside className="lists" id="lists" data-keep-scroll="lists" aria-label="Browse as lists"
       onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } }}>
       <div className="lists-head"><h2>Browse as lists</h2>
-        <Button variant="ghost" size="icon" aria-label="Close lists" title="Close lists (Esc)" onClick={onClose}>×</Button></div>
+        <Button variant="ghost" size="icon" aria-label="Close lists" title="Close lists (Esc)" onClick={onClose} data-toggles-lists>×</Button></div>
       <div className="lists-tabs" role="tablist" aria-label="List">
         {TABS.map((name, index) => <button key={name} type="button" role="tab" id={`lists-${name}-tab`}
           aria-selected={tab === name} aria-controls={name === "saved" || name === "tracking" ? "lists-library" : "lists-rows"}

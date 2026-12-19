@@ -15,7 +15,8 @@ export function Topbar({ viewer, search, listsOpen, onLists, onLayout }: {
   const { ui, data } = useViewer(viewer);
   const filters = useRef<HTMLDetailsElement>(null);
   const relationships = useRef<HTMLDetailsElement>(null);
-  useCloseOnOutside(filters);
+  // Lists and Filters can be open together, so opening or closing Lists must not dismiss Filters.
+  useCloseOnOutside(filters, "[data-toggles-lists]");
   useCloseOnOutside(relationships);
   const status = ui.statuses ? [...ui.statuses].join(" ") : "";
   const statusChanged = status !== "active stale";
@@ -35,7 +36,7 @@ export function Topbar({ viewer, search, listsOpen, onLists, onLayout }: {
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 4 4 8l4 4M4 8h8a4 4 0 0 1 0 8h-3" /></svg>
         </Button>
         <SearchBox viewer={viewer} input={search} />
-        <Button variant="ghost" className="lists-button" id="lists-button" aria-label="Browse as lists" aria-expanded={listsOpen} aria-controls="lists"
+        <Button variant="ghost" className="lists-button" id="lists-button" aria-label="Browse as lists" aria-expanded={listsOpen} aria-controls="lists" data-toggles-lists
           onClick={onLists}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 5h10M7 10h10M7 15h10M3 5h.01M3 10h.01M3 15h.01" /></svg>
           Lists</Button>
