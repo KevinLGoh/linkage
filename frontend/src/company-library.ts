@@ -34,9 +34,9 @@ const listKey = (name: string) => name.trim().toLocaleLowerCase();
 
 /** Capture the latest exported state independently of the active timeline and graph filters. */
 export function checkpoint(data: Payload, id: string): Checkpoint {
-  const snapshot = data.snapshots.at(-1)!;
-  const names = new Map(snapshot.nodes.map(node => [node.id, node.label]));
-  const links = snapshot.edges.filter(edge => edge.source === id || edge.target === id).map(edge => {
+  const snapshot = data.snapshots.at(-1)!, owned = data.owns?.snapshot(data.snapshots.length - 1);
+  const names = new Map([...snapshot.nodes, ...(owned?.nodes ?? [])].map(node => [node.id, node.label]));
+  const links = [...snapshot.edges, ...(owned?.edges ?? [])].filter(edge => edge.source === id || edge.target === id).map(edge => {
     const endpoints = [edge.source, edge.target];
     const other = edge.source === id ? edge.target : edge.source;
     if (!DIRECTED.has(edge.type)) endpoints.sort();

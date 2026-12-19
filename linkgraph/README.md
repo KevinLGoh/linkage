@@ -229,6 +229,11 @@ output path, use `--db` and `--out` with paths relative to the repository root.
 Running `npm run page` without arguments still uses the default `semis.sqlite`
 graph.
 
+The page is one file that opens without a server. Its data is compressed, and the
+browser reads each snapshot, block of quotes and set of ownership links only when
+the view needs it. Add `--include-owns` to include Exhibit 21 subsidiaries, which
+load when you pick **Owns** or **All relationships**.
+
 Evidence links open the SEC filing at the relevant quote
 when its location is available. Company details use annual filing covers
 available at the cutoff and label SEC reference fields separately. Saved lists
