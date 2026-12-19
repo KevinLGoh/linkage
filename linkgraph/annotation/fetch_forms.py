@@ -1,11 +1,11 @@
 """Each anchor's other forms: 10-Qs, 8-Ks, and a foreign issuer's 20-F, 40-F and 6-K, fetched and pinned as its 10-Ks are.
 
     python -m linkgraph.annotation.fetch_forms --list [--forms F ...] [--since YEAR] [--only KEY ...]   # counts; no documents
-    python -m linkgraph.annotation.fetch_forms [--forms F ...] [--since YEAR] [--only KEY ...]          # fetch or resume
+    python -m linkgraph.annotation.fetch_forms [--forms F ...] [--since YEAR] [--only KEY ...] [--manifest FILE]
 
 Both need SEC_USER_AGENT. A filing is an original with an HTML primary document, filed from `--since` (default the study's
 first year) to this year. An 8-K or 6-K often carries its substance in an EX-99 exhibit, such as a press release, so those
-are fetched with it; the exhibit's type is SEC's own label, not a list kept here. No 8-K item is chosen or left out: the
+are fetched with it, and a 40-F is fetched with every document, since it only wraps its exhibits; the exhibit's type is SEC's own label, not a list kept here. No 8-K item is chosen or left out: the
 passage filter decides by what a passage says.
 
 Pins work as in fetch_semis: a pinned document never moves, and different content on a later fetch is an error. Each run
@@ -25,11 +25,14 @@ from ..core.errors import LinkgraphError
 from ..sources.sec import filings as index
 from .fetch_corpus import HTML_NAME, _listed_documents
 from .fetch_semis import (ANCHOR_SETS, SPLIT, TEXT_NAME, Anchor, _check_name, _entity, _fetch_entry, _identifier, _load_manifest,
-                          _save_manifest, all_years, exclusive)
+                          _save_manifest, all_years, exclusive, load_anchors)
 
 FORMS_MANIFEST_NAME = "semis_forms_manifest.json"
 DEFAULT_FORMS = ("10-Q", "8-K", "20-F", "40-F", "6-K")
 CURRENT_REPORTS = frozenset({"8-K", "6-K"})
+# A 40-F's primary document only wraps its annual information form, statements and MD&A. Filers number those exhibits as they
+# choose (Magna gave them 1, 2 and 3 until 2025 and 99.1 to 99.3 from 2026, beside certifications), so every document is taken.
+WRAPPERS = frozenset({"40-F"})
 
 
 def all_anchors() -> list[Anchor]:
@@ -38,7 +41,8 @@ def all_anchors() -> list[Anchor]:
 
 
 def slot_of(key: str, filing: dict[str, Any]) -> str:
-    return f"{key}_{filing['form'].lower().replace('-', '')}_{filing['accession']}"
+    # No underscore after the key: the graph's readers take a document's anchor as its id up to the last underscore.
+    return f"{key}_{filing['form'].lower().replace('-', '')}-{filing['accession']}"
 
 
 def select(filings: Iterable[dict[str, Any]], forms: Iterable[str], years: tuple[int, int]) -> list[dict[str, Any]]:
@@ -49,16 +53,27 @@ def select(filings: Iterable[dict[str, Any]], forms: Iterable[str], years: tuple
                   key=lambda f: (f["filing_date"], f["accession"]))
 
 
-def exhibits_99(cik: str, accession: str) -> list[dict[str, str]]:
-    return [d for d in _listed_documents(cik, accession)
-            if d["type"].upper().startswith("EX-99") and (HTML_NAME.fullmatch(d["name"]) or TEXT_NAME.fullmatch(d["name"]))]
+def readable_documents(cik: str, accession: str) -> list[dict[str, str]]:
+    """Every HTML or plain-text document the filing's index lists, with SEC's type for each."""
+    return [d for d in _listed_documents(cik, accession) if HTML_NAME.fullmatch(d["name"]) or TEXT_NAME.fullmatch(d["name"])]
+
+
+def exhibits_of(filing: dict[str, Any], listed: list[dict[str, str]]) -> list[dict[str, str]]:
+    """The exhibits read with the filing: a current report's EX-99 press releases, every other document of a 40-F, and none
+    of any other form."""
+    form = filing["form"].upper()
+    # The index also lists the complete submission, every document again in one text file, with no type.
+    others = [d for d in listed if d["type"].strip() and d["name"] != filing["primary_document"]]
+    if form in CURRENT_REPORTS:
+        return [d for d in others if d["type"].upper().startswith("EX-99")]
+    return others if form in WRAPPERS else []
 
 
 def entry(anchor: Anchor, entity: dict[str, str], filing: dict[str, Any],
-          exhibits: Callable[[str, str], list[dict[str, str]]] = exhibits_99) -> dict[str, Any]:
+          documents_of: Callable[[str, str], list[dict[str, str]]] = readable_documents) -> dict[str, Any]:
     documents = [{"name": filing["primary_document"], "type": filing["form"]}]
-    if filing["form"].upper() in CURRENT_REPORTS:
-        documents += exhibits(entity["cik"], filing["accession"])
+    if filing["form"].upper() in CURRENT_REPORTS | WRAPPERS:
+        documents += exhibits_of(filing, documents_of(entity["cik"], filing["accession"]))
     return {"slot": slot_of(anchor.key, filing), "anchor": anchor.key, "role": anchor.role, "split": SPLIT,
             "identifier": _identifier(anchor, entity), "cik": entity["cik"], "company": entity["company_name"],
             "accession": filing["accession"], "form": filing["form"], "filing_date": filing["filing_date"],
@@ -125,17 +140,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--forms", nargs="+", default=list(DEFAULT_FORMS), help="forms to take (default: %(default)s)")
     parser.add_argument("--since", type=int, default=all_years()[0], help="first filing year (default: %(default)s)")
     parser.add_argument("--only", nargs="+", metavar="KEY", help="only these anchors, by key")
+    parser.add_argument("--anchors", type=Path, metavar="FILE", help="an anchor file to take in place of the bundled sets")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent)
+    parser.add_argument("--manifest", default=FORMS_MANIFEST_NAME, help="manifest under --root (default: %(default)s)")
     args = parser.parse_args(argv)
-    anchors = [a for a in all_anchors() if not args.only or a.key in args.only]
+    if Path(args.manifest).name != args.manifest:
+        parser.error("--manifest must be a filename under --root")
+    try:
+        pool = list(load_anchors(args.anchors)) if args.anchors else all_anchors()
+    except LinkgraphError as exc:
+        parser.error(str(exc))
+    anchors = [a for a in pool if not args.only or a.key in args.only]
     unknown = set(args.only or ()) - {a.key for a in anchors}
     if unknown:
         parser.error(f"no anchor with key {', '.join(sorted(unknown))}")
     years = (args.since, all_years()[1])
     if args.list:
         return count(anchors, args.forms, years)
-    with exclusive(args.root, FORMS_MANIFEST_NAME):
-        return fetch(args.root, anchors, args.forms, years)
+    with exclusive(args.root, args.manifest):
+        return fetch(args.root, anchors, args.forms, years, name=args.manifest)
 
 
 if __name__ == "__main__":

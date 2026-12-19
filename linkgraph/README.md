@@ -147,6 +147,59 @@ To measure them on your corpus, draw a sheet with
 by hand. The next `models` run scores
 every arm on it in `linkgraph/annotation/labels/runs/compare_arms.md`.
 
+### 10-Q and 8-K pilot
+
+With the annual links, the saved forms pilot and the annual semantic verdicts
+in place, build both graphs and compare them offline. The loader keeps each
+links file's hash, so its verdicts apply only to the claims they cover. New
+claims without a verdict appear in the raw graph and are excluded by the
+semantic filter.
+
+```bash
+annotation=linkgraph/annotation
+annual_verdicts="$annotation/semis_all_2026_links.verdicts.gpt-6-luna.verify-fed008a29b9b.json"
+
+python -m linkgraph.store.load \
+  --db "$annotation/graph/forms_pilot_baseline.sqlite" \
+  --links "$annotation/semis_all_2026_links.json" \
+  --manifest "$annotation/semis_all_manifest.json" \
+  --verdicts "$annual_verdicts"
+
+python -m linkgraph.store.load \
+  --db "$annotation/graph/forms_pilot_combined.sqlite" \
+  --links "$annotation/semis_all_2026_links.json" "$annotation/semis_forms_links.json" \
+  --manifest "$annotation/semis_all_manifest.json" "$annotation/semis_forms_manifest.json" \
+  --verdicts "$annual_verdicts"
+
+python -m linkgraph.checks.compare_forms \
+  "$annotation/graph/forms_pilot_baseline.sqlite" \
+  "$annotation/graph/forms_pilot_combined.sqlite" \
+  "$annotation/semis_forms_manifest.json" \
+  --semantic gpt-6-luna@verify-fed008a29b9b
+```
+
+### Roll out 8-Ks and 10-Qs
+
+The annual corpus has 50 businesses across 53 SEC registrants. The rollout uses
+all 53 registrants and the study window from 2009. It reads 8-Ks and their EX-99
+exhibits in full, then uses the resulting graph for the 10-Q passage filter.
+Each form has its own manifest and links file. The final graph is
+`linkgraph/annotation/graph/semis_through_10q.sqlite`.
+
+```bash
+python -m linkgraph.annotation.rollout_forms --model gpt-6-luna \
+  --annual-verdicts linkgraph/annotation/semis_all_2026_links.verdicts.gpt-6-luna.verify-fed008a29b9b.json
+```
+
+Add `--dry-run` to see the commands. The full run needs EDGAR access,
+`SEC_USER_AGENT`, a supported Python environment and credentials for the
+recorded model. Rerunning uses the pinned filings and the model and verifier
+caches.
+
+Once the 8-K extraction reports zero unanswered passages, add
+`--resume-from-8k-links` to build and verify the 8-K links from the saved answers,
+then continue with the 10-Qs.
+
 ### Checks
 
 Links from prose, tables and XBRL tags use cached model responses. On a fresh
