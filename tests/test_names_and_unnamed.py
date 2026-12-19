@@ -152,37 +152,6 @@ class NameKindTest(unittest.TestCase):
         self.assertTrue(described("Apple’s contract manufacturers"))
         self.assertFalse(described("Dick's Sporting Goods"))
 
-    def test_a_kind_of_firm_written_with_capitals_is_a_description(self):
-        from linkgraph.annotation.short_forms import described
-        for name in ("certain OEMs", "various U.S. ODMs", "other Tier 1 suppliers"):
-            self.assertTrue(described(name), name)
-        for name in ("ams AG", "vivo Communication Technology", "new Clearwire Corporation", "Plumbing Distributors"):
-            self.assertFalse(described(name), name)
-
-    def test_an_aside_that_gives_a_kind_of_firm_is_not_the_name(self):
-        from linkgraph.annotation.short_forms import before_aside, described
-        for name in ("certain Chinese original equipment manufacturers (OEMs)",
-                     "our OEM and original design manufacturers (“ODM”) customers"):
-            self.assertTrue(described(before_aside(name)), name)
-
-
-class AffiliatesTest(unittest.TestCase):
-    def test_a_name_that_counts_its_affiliates_names_the_firm(self):
-        from linkgraph.annotation.short_forms import without_affiliates
-        for ending in (" including its affiliates", " and affiliates", ", and its affiliates", " or its affiliates",
-                       " and its subsidiaries and affiliates", " and/or its wholly-owned subsidiaries",
-                       " and over 100 of its affiliates", " and certain of its subsidiaries", " and its non-U.S. affiliates"):
-            self.assertEqual(without_affiliates("Arrow Electronics, Inc." + ending), "Arrow Electronics, Inc.", ending)
-        for name in ("Toshiba and Panasonic affiliates", "OPPO and vivo, and their respective affiliates", "Ford affiliates",
-                     "and its subsidiaries", "Intega, a subsidiary of Air Liquide"):
-            self.assertEqual(without_affiliates(name), name)
-
-    def test_a_short_form_is_defined_for_the_firm_not_its_affiliates(self):
-        from linkgraph.annotation.short_forms import defined
-        self.assertEqual(defined("sold to Arrow Electronics, Inc. including its affiliates (“Arrow”), our distributor"),
-                         {("arrow",): {"Arrow Electronics, Inc."}})
-        self.assertEqual(defined("Analog Devices, Inc. and its subsidiaries (“ADI”)"), {("adi",): {"Analog Devices, Inc."}})
-
 
 class LooseNameTest(unittest.TestCase):
     """A word that begins several listed firms' names ("United", "Taiwan", "Banks") names none of them on its own."""
@@ -216,7 +185,7 @@ class LooseNameTest(unittest.TestCase):
             self.assertEqual(shared_first_words(Path(folder) / "missing.json"), frozenset())
 
     def test_spellings_of_a_firm_with_a_shared_first_word_are_one_node(self):
-        written = ("Arrow", "Arrow Electronics, Inc.", "Arrow Electronics, Inc. including its affiliates (“Arrow”)")
+        written = ("Arrow", "Arrow Electronics, Inc.", "Arrow Electronics, Inc. (“Arrow”)")
         arrow = {("arrow",): {"Arrow Electronics, Inc."}}
         for definitions, targets in ((arrow, {"name:arrow-electronics"}), ({}, {"name:arrow", "name:arrow-electronics"})):
             slots = {"nvidia_2024": {"links": [link("nvidia_2024", name) for name in written]}}
@@ -224,6 +193,22 @@ class LooseNameTest(unittest.TestCase):
             load(store, slots, {"nvidia_2024": "2024-02-20T21:00:00.000Z"}, INGESTED, definitions=lambda slot: definitions,
                  shared={"arrow"})
             self.assertEqual({e.target for e in edges(store, CUTOFF)}, targets)
+
+    def test_a_naming_run_joins_affiliates_and_drops_a_kind_of_firm(self):
+        written = ("Arrow Electronics, Inc.", "Arrow Electronics, Inc. including its affiliates", "certain OEMs")
+        slots = {"nvidia_2024": {"links": [link("nvidia_2024", name) for name in written]}}
+        firm = {"kind": "company", "entity": "Arrow Electronics, Inc."}
+        entities = {"nvidia_2024": {"0": firm, "1": firm, "2": {"kind": "several", "entity": ""}}}
+        store = Store()
+        load(store, slots, {"nvidia_2024": "2024-02-20T21:00:00.000Z"}, INGESTED, entities=entities, shared={"arrow"})
+        self.assertEqual({e.target for e in edges(store, CUTOFF)}, {"name:arrow-electronics"})
+
+    def test_a_business_name_with_no_words_falls_back_to_the_written_name(self):
+        slots = {"nvidia_2024": {"links": [link("nvidia_2024", "I-O Data")]}}
+        entities = {"nvidia_2024": {"0": {"kind": "company", "entity": "株式会社アイ・オー・データ機器"}}}
+        store = Store()
+        load(store, slots, {"nvidia_2024": "2024-02-20T21:00:00.000Z"}, INGESTED, entities=entities)
+        self.assertEqual({e.target for e in edges(store, CUTOFF)}, {"name:i-o-data"})
 
     def test_only_a_single_word_is_read_by_its_definition(self):
         from linkgraph.annotation.short_forms import only_long_form

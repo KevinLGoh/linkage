@@ -17,16 +17,6 @@ from ..reference.names import tokens, words
 # Quoted, a short form may be several words ("ST Micro"); unquoted, only one, as an unquoted phrase is usually an aside.
 _DEFINED = re.compile(r"\(\s*(?:the\s+)?(?:[\"“]\s*([^\"“”()]{1,60}?)\s*[\"”]|([A-Za-z0-9][\w&.\-]*))\s*\)")
 _POSSESSIVE = re.compile(r"['’]s$")
-# "its", never "their", which would follow two firms. Words may stand before "affiliates" only after "its", so "Toshiba and
-# Panasonic affiliates" keeps both firms.
-_AFFILIATES = re.compile(r"(?<=\S)(?:,?\s+(?:and/or|and|or|including)|,)\s+(?:(?:(?:over\s+)?[\w,]+\s+of\s+)?its\s+"
-                         r"(?:[\w.-]+\s+){0,2})?(?:affiliates|subsidiaries)(?:\s+(?:and|or)\s+(?:affiliates|subsidiaries))?"
-                         r"[\s,]*$", re.IGNORECASE)
-_AFFILIATES_LENGTH = 100        # characters before a parenthesis searched for such an ending
-_KINDS_OF_FIRM = frozenset({"oems", "odms", "idms", "osats", "foundries", "customers", "distributors", "resellers", "suppliers",
-                            "vendors", "manufacturers"})
-_LOWER_CASE_WORD = re.compile(r"[a-z][a-z-]*")
-_INITIALISM_OF_A_KIND = re.compile(r"(?:OEM|ODM|IDM|OSAT)s?")
 
 
 def _window(short: str) -> int:
@@ -63,12 +53,6 @@ def long_form(short: str, before: str) -> str | None:
     return found or None
 
 
-def without_affiliates(name: str) -> str:
-    """The firm named, where the name ends by counting its affiliates or subsidiaries with it: "Arrow Electronics, Inc." for
-    "Arrow Electronics, Inc. including its affiliates"."""
-    return _AFFILIATES.sub("", name)
-
-
 def defined(text: str) -> dict[tuple[str, ...], set[str]]:
     """Each short form the text defines, keyed as a mention is (`reference.names.words`), to the long forms it is given."""
     out: dict[tuple[str, ...], set[str]] = {}
@@ -77,9 +61,7 @@ def defined(text: str) -> dict[tuple[str, ...], set[str]]:
         # Unquoted, only a capitalised form is a name's: "(GF)", never "(benefit)" or "(1)".
         if not match.group(1) and not any(c.isupper() for c in short):
             continue
-        tail = text[max(0, match.start() - _AFFILIATES_LENGTH):match.start()]
-        end = match.start() - len(tail) + len(without_affiliates(tail))
-        full = long_form(short, _clause_before(text, end, _window(short)))
+        full = long_form(short, _clause_before(text, match.start(), _window(short)))
         key = words(short)
         if full and key and words(full) != key:
             out.setdefault(key, set()).add(full)
@@ -134,23 +116,12 @@ def before_aside(name: str) -> str:
     return inside
 
 
-def _is_kind_of_firm(name: str) -> bool:
-    """Whether the text gives a kind of firm, not one firm: a first word in lower case and a plural kind last, "certain OEMs",
-    or an initialism of a kind alone, "OEMs", which `before_aside` may find in "certain manufacturers (OEMs)". The kind alone
-    would not do, as a firm's name may end in one, and nor would the lower case, as "ams AG" begins with it."""
-    # Words, not one pattern: scanning long text for the pattern is quadratic, which tests/test_pattern_speed.py rejects.
-    parts = name.strip(" .,;:").split()
-    if len(parts) == 1:
-        return _INITIALISM_OF_A_KIND.fullmatch(parts[0]) is not None
-    return len(parts) > 1 and parts[-1].lower() in _KINDS_OF_FIRM and _LOWER_CASE_WORD.fullmatch(parts[0]) is not None
-
-
 def described(name: str) -> bool:
     """Whether the text is a description rather than a name: a firm's name is written with capitals ("STMicroelectronics",
     "eBay"), and "third-party foundries" or "numerous smaller companies" has none. A possessive followed by a word in lower
     case describes others by their tie to the firm, "Apple's contract manufacturers", where a name that holds a possessive
-    goes on in capitals, "Dick's Sporting Goods". Capitals do not make a name of a kind of firm, "certain OEMs"."""
-    if not any(c.isupper() for c in name) or _is_kind_of_firm(name):
+    goes on in capitals, "Dick's Sporting Goods"."""
+    if not any(c.isupper() for c in name):
         return True
     parts = name.replace("’", "'").split()
     return any(word.endswith("'s") and following[:1].islower() for word, following in zip(parts, parts[1:]))
