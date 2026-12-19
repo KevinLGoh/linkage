@@ -15,7 +15,7 @@ from ..checks import graph_checks
 from ..core.env import load_dotenv
 from ..extract import current_report_filter, llm_arm, model_arm, verify
 from ..store import load
-from . import fetch_semis, form_links, verify_corpus, xbrl_members
+from . import fetch_semis, form_links, match_judge, verify_corpus, xbrl_members
 from .wave_retries import RetryClient, TokenLedger, retry_stage
 from .wave_roster import check_baseline, checked_mentions, manifest_slots, refresh_histories, select_wave
 from .wave_stages import (SHADOW_FILINGS, annual_links, build_links, digest, extract_chunk, fetch_group, load_filter,
@@ -59,7 +59,7 @@ def rollout(args: argparse.Namespace) -> int:
     check_baseline(graph, filers, checksums, [digest(path) for path in base_verdicts], args.model)
     if args.list:
         mentions, owners = checked_mentions(graph, filers, args.model)
-        ranked = select_wave(mentions, owners, set(filers.values()))
+        ranked = select_wave(graph, mentions, owners, set(filers.values()))
         print(json.dumps(ranked[:PILOT_FILER_COUNT] if args.pilot else ranked, indent=1))
         return 0
 
@@ -89,6 +89,8 @@ def rollout(args: argparse.Namespace) -> int:
     def checkpoint() -> None:
         save_json(state_path, state)
 
+    ledger = TokenLedger(root / f"{scope}_tokens.jsonl")
+    retrying = RetryClient(client, ledger)
     if "roster" not in state:
         full_state_path = root / "wave1_rollout.json"
         full = json.loads(full_state_path.read_text()) if args.pilot and full_state_path.exists() else {}
@@ -100,7 +102,10 @@ def rollout(args: argparse.Namespace) -> int:
             if missing:
                 print(f"{len(missing)} SEC histories remain unavailable after retries; unresolved candidates are omitted.",
                       flush=True)
-            ranked = select_wave(mentions, owners, set(filers.values()))
+            # Asked before the roster is chosen, so a name matched to the wrong registrant never has its filings read.
+            retrying.stage = "registrant matches"
+            print(match_judge.summary(match_judge.ask_graph(graph, retrying, model)), flush=True)
+            ranked = select_wave(graph, mentions, owners, set(filers.values()))
         state["unavailable_histories"] = missing
         state["candidate_count"] = len(ranked)
         state["roster"] = ranked[:PILOT_FILER_COUNT] if args.pilot else ranked
@@ -111,8 +116,6 @@ def rollout(args: argparse.Namespace) -> int:
           f"{f' ({years[0]}–{years[1]})' if years else ''}.", flush=True)
     if not anchors:
         return 0
-    ledger = TokenLedger(root / f"{scope}_tokens.jsonl")
-    retrying = RetryClient(client, ledger)
 
     def report_usage() -> None:
         report = ledger.report()

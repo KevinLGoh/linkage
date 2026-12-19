@@ -13,7 +13,7 @@ from unittest import mock
 from linkgraph.annotation import corpora, runbook
 from linkgraph.annotation.fetch_semis import survey_name
 from linkgraph.annotation.runbook import (COMPARE, CORPUS, EX21_JUDGE, EXPORT, FETCH, HYBRID, LEGAL_FORMS, LLM_ARM, LOAD,
-                                          MODEL_ARM, PATTERNS, PLACES, RESOLVE, RESOLVE_JUDGE, LATE_START, RESOLUTION, RUNS,
+                                          MATCH_JUDGE, MODEL_ARM, PATTERNS, PLACES, RESOLVE, RESOLVE_JUDGE, LATE_START, RESOLUTION, RUNS,
                                           SUCCESSIONS, SURVEY, VERIFY, VERIFY_CORPUS, XBRL_MEMBERS, NAME_ENTITIES, run_count, cutoffs,
                                           filing_years, partial_warnings, survey_problems)
 
@@ -26,12 +26,12 @@ VIEWS = [EXPORT] * 3
 SEC = [FETCH] * 5 + [LEGAL_FORMS, PLACES, XBRL_MEMBERS, PATTERNS] + [CORPUS] * 2 + GRAPH
 RESOLVE_STAGE = [RESOLVE, SUCCESSIONS, RESOLVE] + GRAPH
 ARMS = [HYBRID, LLM_ARM, VERIFY] * 3 + [COMPARE]
-CHAIN = [XBRL_MEMBERS, EX21_JUDGE, SUCCESSIONS, MODEL_ARM] + [CORPUS] * 3 + [RESOLVE_JUDGE, RESOLVE, VERIFY_CORPUS, NAME_ENTITIES] + GRAPH + VIEWS
+CHAIN = [XBRL_MEMBERS, EX21_JUDGE, SUCCESSIONS, MODEL_ARM] + [CORPUS] * 3 + [RESOLVE_JUDGE, RESOLVE, VERIFY_CORPUS, NAME_ENTITIES] + GRAPH + VIEWS + [MATCH_JUDGE]
 ORDER = SEC + RESOLVE_STAGE + ARMS + CHAIN
 # A corpus of its own fetches no core set and verifies one manifest, and leaves out the semiconductor labelling work.
 CORPUS_SEC = [FETCH] * 3 + [LEGAL_FORMS, PLACES, XBRL_MEMBERS, PATTERNS] + [CORPUS] * 2 + GRAPH
 CORPUS_RESOLVE = [RESOLVE, SUCCESSIONS] + GRAPH
-CORPUS_CHAIN = [XBRL_MEMBERS, EX21_JUDGE, SUCCESSIONS, MODEL_ARM] + [CORPUS] * 2 + [VERIFY_CORPUS, NAME_ENTITIES] + GRAPH + VIEWS
+CORPUS_CHAIN = [XBRL_MEMBERS, EX21_JUDGE, SUCCESSIONS, MODEL_ARM] + [CORPUS] * 2 + [VERIFY_CORPUS, NAME_ENTITIES] + GRAPH + VIEWS + [MATCH_JUDGE]
 DRY_ORDER = SEC + VIEWS + RESOLVE_STAGE + VIEWS + ARMS + CHAIN
 
 
@@ -137,7 +137,7 @@ class RunbookTest(unittest.TestCase):
         self.assertEqual(commands[DRY_ORDER.index(XBRL_MEMBERS)][3:], ["--fetch"])
         for paid in (XBRL_MEMBERS, EX21_JUDGE, MODEL_ARM, RESOLVE_JUDGE, VERIFY_CORPUS, NAME_ENTITIES):
             self.assertEqual(commands[len(DRY_ORDER) - 1 - DRY_ORDER[::-1].index(paid)][-2:], MODEL)
-        self.assertIn("up to 16 model runs", out)
+        self.assertIn("up to 17 model runs", out)
         self.assertFalse(any(self.root.iterdir()))
 
     def write_anchors(self, name="cars.json"):
@@ -480,7 +480,7 @@ class RunbookTest(unittest.TestCase):
         self.assertEqual(fake.modules(), [HYBRID, LLM_ARM, VERIFY] * 5 + [COMPARE])
         self.assertEqual([Path(args[0]).stem for module, args in fake.calls if module == HYBRID],
                          ["relations_dev", "relations_holdout", "relations_fresh", "relations_eval", "relations_recall"])
-        self.assertIn("up to 22 model runs", out)
+        self.assertIn("up to 23 model runs", out)
         self.assertIn("python -m linkgraph.annotation.score_recall", out)
 
         (self.root / runbook.EVAL_SHEETS[1]).unlink()
@@ -488,7 +488,7 @@ class RunbookTest(unittest.TestCase):
         code, out = self.run_book(["models", *MODEL, "--dry-run"], fake)
         commands = [line[2:].split() for line in out.splitlines() if line.startswith("$ ")]
         self.assertEqual([c[2] for c in commands], [HYBRID, LLM_ARM, VERIFY] * 4 + [COMPARE] + CHAIN)
-        self.assertIn("up to 19 model runs", out)
+        self.assertIn("up to 20 model runs", out)
         self.assertNotIn("score_recall", out)
 
     def test_partial_model_runs_are_warned_about(self):
@@ -581,7 +581,7 @@ class RunbookTest(unittest.TestCase):
         self.assertEqual(partial_warnings("0 passage(s) without a usable reply"), [])
 
     def test_the_run_count_is_three_arms_a_sheet_and_the_chain(self):
-        self.assertEqual((run_count(3), run_count(5)), (16, 22))
+        self.assertEqual((run_count(3), run_count(5)), (17, 23))
 
 
 if __name__ == "__main__":

@@ -29,6 +29,9 @@ join the price source's security ids to these CIKs, by date. Today's ticker is n
 - Today's tickers enter only through the resolver's candidate pool, where a registrant listed today can make a name
   ambiguous. They never extend a name's dates (`listed` is empty). A registrant neither listed today nor saved is no
   candidate, so a name unique among today's registrants may have been ambiguous at the time.
+- A model's saved answers (`annotation/match_judge.py`) then leave a node with none from the first mention that
+  means another company than the registrant its name resolved to, past mentions included. A
+  match not asked yet stands, and a warning counts them.
 - The owner's verdicts (`labels/resolution_dev.csv`) are not used unless asked. The master reads the sheet into its
   counterparty entities, which the map leaves out; its anchor CIK intervals do not depend on it. `drop_judged_wrong`
   removes only a mapping the owner judged wrong, for that node and CIK on every date. An `lei:` node's mention whose
@@ -53,7 +56,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable, Mapping, Sequence
 
-from ..annotation import resolve_semis
+from ..annotation import match_judge, resolve_semis
 from ..core.errors import LinkgraphError
 from ..core.files import read_sheet
 from ..reference.names import words
@@ -87,7 +90,8 @@ def _within(on: str, start: str | None, end: str | None) -> bool:
 
 @dataclass(frozen=True)
 class Mention:
-    """A document naming a node, and the CIK the resolver gives the name on its filing date; None when it abstains.
+    """A document naming a node, and the CIK the resolver gives the name on its filing date; None when it abstains,
+    CONFLICT when the filing means another company (`annotation/match_judge.py`).
     `name` is the name node the filing gave, when it differs from the node."""
     available_at: datetime
     filed: str                      # ISO date
@@ -239,6 +243,16 @@ def resolved_mentions(nodes: Mapping[str, Sequence[tuple[datetime, str, str, boo
             for node, seen in nodes.items()}
 
 
+def checked_mentions(store: Store) -> dict[str, list[Mention]]:
+    """The graph's resolved mentions, less the matches the saved answers refuse."""
+    found = resolved_mentions(name_nodes(store))
+    checked = match_judge.check(store, found)
+    if checked.awaiting:
+        print(f"warning: {checked.awaiting} registrant match(es) have not been checked against their passages; check them "
+              "with python -m linkgraph.annotation.match_judge --db GRAPH --model SPEC", file=sys.stderr)
+    return checked.applied_to(found)
+
+
 def filing_lives() -> dict[str, tuple[str | None, str | None]]:
     """Each saved registrant's filing life: its first filing to `STILL_FILING_WITHIN` after its last annual report."""
     out = {}
@@ -258,7 +272,7 @@ def judged_wrong(sheet: Path = resolve_semis.SHEET) -> frozenset[tuple[str, str]
 def load(db: Path, *, drop_judged_wrong: bool = False) -> tuple[Store, RegistrantMap]:
     """The read-only graph at `db` and its registrant map, from the files under `linkgraph/annotation/`."""
     store = open_graph(db)
-    mentions = resolved_mentions(name_nodes(store))
+    mentions = checked_mentions(store)
     wrong = judged_wrong() if drop_judged_wrong else ()
     return store, RegistrantMap(business_intervals(load_master()), mentions, filing_lives(), wrong)
 
@@ -322,7 +336,7 @@ def main(argv: list[str] | None = None) -> int:
     business, lives = business_intervals(master), filing_lives()
     corpus = {cik for spans in business.values() for cik, _, _ in spans}
     formations = month_ends()
-    mentions = resolved_mentions(nodes)
+    mentions = checked_mentions(store)
     variants = {"default": RegistrantMap(business, mentions, lives),
                 "judged wrong removed": RegistrantMap(business, mentions, lives, judged_wrong())}
     breadth = {name: registrant_breadth(store, securities, corpus, formations, args.semantic) for name, securities in variants.items()}

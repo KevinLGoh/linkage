@@ -98,7 +98,7 @@ python -m linkgraph.annotation.runbook all --model MODEL --dry-run
 
 Name a Claude model as `anthropic:claude-sonnet-5-5`. The bare id
 `claude-sonnet-5-5` also works. The model always comes from `--model`, never from `.env`. The
-`models` stage makes 16 model runs, or 22 when the extra evaluation sheets are
+`models` stage makes 17 model runs, or 23 when the extra evaluation sheets are
 present.
 
 The `sec` stage fetches the core semiconductor list and the prototype list.
@@ -108,6 +108,23 @@ To use a different prototype list, create a file in the same format and pass
 If the SEC survey flags a company, check its record in EDGAR and correct the
 company list if needed. Once you confirm the flagged entries are right, rerun
 the `sec` stage with `--accept-survey`.
+
+### Registrant matches
+
+The viewer and the research code match each company name to an SEC registrant. A
+name only one registrant has used can still mean another company, so the `models`
+stage ends by asking the model whether each match fits the filing's passages. The
+matches it refuses are left out, and a match not asked yet stays with a warning.
+
+To check the matches of a graph you built yourself, count the questions, then
+ask them. Answers are saved, so a rerun asks only about new matches. `--report`
+lists the refused and unclear matches with their reasons. An unclear match stays.
+
+```bash
+python -m linkgraph.annotation.match_judge --db GRAPH --dry-run
+python -m linkgraph.annotation.match_judge --db GRAPH --model MODEL
+python -m linkgraph.annotation.match_judge --db GRAPH --report
+```
 
 ### Local models
 

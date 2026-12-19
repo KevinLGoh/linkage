@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import time
 from collections import defaultdict
 from datetime import datetime
@@ -12,7 +13,7 @@ from ..core.errors import LinkgraphError
 from ..extract import verify
 from ..research import securities
 from ..store import temporal
-from . import fetch_histories, fetch_semis
+from . import fetch_histories, fetch_semis, match_judge
 from .wave_retries import RETRY_DELAYS
 
 
@@ -89,10 +90,20 @@ def refresh_histories(mentions: dict) -> list[str]:
     return missing
 
 
-def select_wave(mentions: dict, owners: dict, existing: set[str]) -> list[dict]:
-    """Rank by distinct filers, preserving the resolver's dated identity and abstentions."""
+def select_wave(graph: Path, mentions: dict, owners: dict, existing: set[str]) -> list[dict]:
+    """Rank by distinct filers, preserving the resolver's dated identity and abstentions. A match whose saved answer says
+    the filing means another company is left out, so the wave never fetches that registrant for it."""
     lives = securities.filing_lives()
-    mapped = securities.RegistrantMap({}, securities.resolved_mentions(mentions), lives, securities.judged_wrong())
+    found = securities.resolved_mentions(mentions)
+    store = securities.open_graph(graph)
+    try:
+        # Read over every mention, as they were asked: the source-checked ones alone can start at a later filing.
+        checked = match_judge.check(store, securities.resolved_mentions(securities.name_nodes(store)))
+    finally:
+        store.db.close()
+    if checked.awaiting:
+        print(f"{checked.awaiting} registrant matches have not been checked against their passages.", file=sys.stderr)
+    mapped = securities.RegistrantMap({}, checked.applied_to(found), lives, securities.judged_wrong())
     filers = defaultdict(set)
     for node, when in owners:
         security = mapped.name_security_at(node, when)
