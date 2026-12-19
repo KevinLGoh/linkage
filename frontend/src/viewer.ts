@@ -3,6 +3,7 @@ import { clamp, claimTimes, day, isNewYear, keyOf } from "./data";
 import type { Camera, GraphEngine } from "./engine/engine";
 import { buildScene, EMPTY_SCENE } from "./engine/scene";
 import { sentence } from "./naming";
+import { applyScroll, readScroll, withoutGroup, type Panels } from "./panels";
 import { companyIndex, search, type SearchEntry, type SearchHit } from "./search";
 import type { Highlight, Item, Payload, Scene, SceneNode, Snapshot } from "./types";
 
@@ -17,7 +18,7 @@ export type Reach = "shown" | "filters" | "period";
 interface Entry { selection: Selection | null; focus: Focus | null; origin: string | null; camera: Camera | null }
 type UndoView = Pick<UI, "selection" | "focus" | "origin" | "index" | "from" | "single" | "lastRange" | "types"
   | "statuses" | "minimumEvidence" | "scope" | "changesOnly" | "community" | "layoutType" | "labelDensity" | "query">;
-interface UndoStep { view: UndoView; key: string; camera: Camera | null }
+interface UndoStep { view: UndoView; key: string; camera: Camera | null; panels: Panels; scroll: ReturnType<typeof readScroll> }
 
 const DEFAULT_STATUSES = "active stale";
 const MAX_HOPS = 3;
@@ -70,6 +71,7 @@ export class Viewer {
   // The view is the filing years from `from` to `index - 1`: knowable at cutoff `index`, kept to claims available on or
   // after cutoff `from`. It opens on every year. With a single cutoff there is no year, and `from` is null: that cutoff alone.
   readonly ui: UI;
+  panels: Panels = {};
   scene: Scene = EMPTY_SCENE;
   /** Counts scene builds, so the inspector redraws its panel only when what it shows may have changed. */
   version = 0;
@@ -140,7 +142,7 @@ export class Viewer {
     engine.setScene(this.scene, this.placed);
     engine.settle();
     if (this.cameraOnAttach) {
-      engine.setCamera(this.cameraOnAttach, false);
+      engine.holdCamera(this.cameraOnAttach);
       this.cameraOnAttach = null;
     } else if (this.ui.pinned) engine.reveal(this.ui.pinned);
   }
@@ -262,7 +264,8 @@ export class Viewer {
     const { selection, focus, origin, index, from, single, lastRange, types, statuses, minimumEvidence, scope, changesOnly,
       community, layoutType, labelDensity, query } = this.ui;
     return { view: { selection, focus, origin, index, from, single, lastRange, types, statuses, minimumEvidence, scope,
-      changesOnly, community, layoutType, labelDensity, query }, key: this.undoKey(), camera: this.engine?.camera() ?? null };
+      changesOnly, community, layoutType, labelDensity, query }, key: this.undoKey(), camera: this.engine?.camera() ?? null,
+      panels: this.panels, scroll: readScroll() };
   }
 
   private rememberUndo(step: UndoStep) {
@@ -274,6 +277,7 @@ export class Viewer {
   private changeView(action: () => boolean | void) {
     if (this.changingView) { action(); return; }
     this.finishPeriodDrag();
+    this.engine?.releaseCamera();
     const before = this.captureUndo();
     this.changingView = true;
     try {
@@ -283,6 +287,17 @@ export class Viewer {
       this.emit();
     }
   }
+
+  /** Sets choices made inside the panels together, as one undo step unless `step` is false. */
+  setPanels(values: Panels, step = true) {
+    const changed = Object.entries(values).some(([slot, value]) => this.panels[slot] !== value);
+    if (!changed) return;
+    const apply = () => { this.panels = { ...this.panels, ...values }; return true; };
+    if (step) this.changeView(apply); else { apply(); this.emit(); }
+  }
+
+  /** Closes the lists and forgets what was chosen in them, so they open afresh. */
+  closeLists() { this.changeView(() => { this.panels = withoutGroup(this.panels, "lists"); return true; }); }
 
   beginPeriodDrag() { this.periodDrag ??= this.captureUndo(); }
 
@@ -306,12 +321,15 @@ export class Viewer {
       || ui.origin !== step.view.origin;
     if (changedLocation) this.entries[this.cursor].camera = this.engine?.camera() ?? null;
     Object.assign(ui, step.view, { hover: null, notice: "", found: step.view.query.trim() ? new Set<string>() : null });
+    this.panels = step.panels;
     this.buildScene();
     if (changedLocation) this.pushNavigation();
-    if (step.camera && this.engine) this.engine.setCamera(step.camera, false);
+    if (step.camera && this.engine) this.engine.holdCamera(step.camera);
     else this.cameraOnAttach = step.camera;
     ui.announcement = `Undid the last change. ${this.describe()}`;
     this.emit();
+    // The panels are drawn again by the next frame, so only then is there anything to scroll.
+    requestAnimationFrame(() => applyScroll(step.scroll));
   }
 
   private buildScene() {
@@ -455,6 +473,7 @@ export class Viewer {
   setCommunity(colour: number | null) {
     this.changeView(() => {
       this.ui.community = this.ui.community === colour ? null : colour;
+      if (!this.ui.selection) this.panels = withoutGroup(this.panels, "inspector");
       this.buildScene(); this.refit();
     });
   }
@@ -621,6 +640,8 @@ export class Viewer {
   private apply(next: Omit<Entry, "camera">) {
     const { ui } = this;
     const rebuild = !sameFocus(ui.focus, next.focus);
+    if (rebuild) this.panels = withoutGroup(this.panels, "focus");
+    if (!sameSelection(ui.selection, next.selection)) this.panels = withoutGroup(this.panels, "inspector");
     ui.selection = next.selection; ui.focus = next.focus; ui.origin = next.origin; ui.hover = null; ui.notice = "";
     if (rebuild) this.buildScene(); else ui.pinned = this.resolve(ui.selection);
     ui.announcement = this.describe();
@@ -724,6 +745,7 @@ export class Viewer {
       ui.minimumEvidence = 1; ui.scope = "all"; ui.changesOnly = false; ui.community = null;
       ui.index = this.lastIndex(); ui.from = this.data.snapshots.length > 1 ? 0 : null;
       ui.focus = null; ui.layoutType = null; ui.found = null;
+      this.panels = withoutGroup(withoutGroup(this.panels, "focus"), "inspector");
       this.buildScene();
       this.navigate({ selection: null, focus: null, origin: null });
       ui.announcement = "Started over with the full graph.";
@@ -764,6 +786,7 @@ export class Viewer {
       this.undoSteps.length = 0;
       this.periodDrag = null;
       this.cameraOnAttach = null;
+      this.panels = withoutGroup(withoutGroup(this.panels, "focus"), "inspector");
       this.entries = [this.entry()];
       this.cursor = 0;
       try { history.replaceState({ linkage: 0, load: this.load }, "", location.href); } catch { /* File pages may refuse. */ }
