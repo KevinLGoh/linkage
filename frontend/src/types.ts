@@ -63,7 +63,7 @@ export interface Ownership {
  * claim by id, ownership's included, and cannot be listed.
  */
 export interface Payload {
-  types: string[]; community_types: string[]; snapshots: Snapshot[]; claims: Record<string, Claim>;
+  types: string[]; community_types: string[]; legal_forms: string[]; snapshots: Snapshot[]; claims: Record<string, Claim>;
   companies: Company[]; claim_blocks: ClaimBlock[]; owns?: Ownership;
   documents: Record<string, FilingDocument>; failures: string[]; stale_after_days: number; unnamed?: Unnamed[];
   generated_at?: string;

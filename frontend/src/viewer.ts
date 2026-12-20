@@ -4,7 +4,7 @@ import type { Camera, GraphEngine } from "./engine/engine";
 import { buildScene, EMPTY_SCENE } from "./engine/scene";
 import { sentence } from "./naming";
 import { applyScroll, readScroll, withoutGroup, type Panels } from "./panels";
-import { companyIndex, search, type SearchEntry, type SearchHit } from "./search";
+import { companyIndex, search, setLegalForms, type SearchEntry, type SearchHit } from "./search";
 import type { Highlight, Item, Payload, Scene, SceneNode, Snapshot } from "./types";
 
 /** What is selected, by id, so a selection outlives a filter or a period that hides it. */
@@ -104,6 +104,7 @@ export class Viewer {
     this.data = data;
     this.allTypes = new Set(data.types);
     this.baseTypes = new Set(data.types.filter((type) => !(data.owns && type === "owns")));
+    setLegalForms(data.legal_forms);
     this.baseCompanies = companyIndex(data.companies);
     this.claimTime = claimTimes(data.claim_blocks, data.documents);
     this.yearly = data.snapshots.every((snap) => isNewYear(snap.cutoff));

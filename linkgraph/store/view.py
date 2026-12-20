@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
 from . import fragments
+from ..reference.names import legal_forms_of, without_legal_form
 from ..annotation import corpora
 from . import master as company_master
 from .company_reference import filing_profile, load_logos, sec_reference
@@ -175,14 +176,16 @@ def place_claims(claims: dict[int, dict[str, Any]], known: dict[str, dict[str, A
     return failures
 
 
-# Legal forms say nothing about which company is meant, and the page's search ignores them too.
-LEGAL_FORMS = frozenset({"inc", "incorporated", "corp", "corporation", "co", "company", "ltd", "limited", "llc", "plc", "sa",
-                         "ag", "nv", "bv", "the"})
-
-
 def _fold(name: str) -> str:
+    """A name's letters and digits without "the" or the legal forms at its end, which the page's search ignores too."""
     words = "".join(c if c.isalnum() else " " for c in name.casefold()).split()
-    return "".join([w for w in words if w not in LEGAL_FORMS] or words)
+    return "".join(without_legal_form([w for w in words if w != "the"]) or words)
+
+
+def legal_forms_in(nodes: Iterable[Mapping[str, Any]]) -> list[str]:
+    """The legal forms the nodes' names end in, by the ISO 20275 list, so the page's search can leave them out."""
+    names = {name for node in nodes for name in (node["label"], *node.get("aliases", []))}
+    return sorted({" ".join(form) for name in names for form in legal_forms_of(name)})
 
 
 def aliases_of(label: str, tickers: Iterable[str], named: Iterable[str]) -> list[str]:
@@ -356,6 +359,7 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
     by_id = {str(k): v for k, v in sorted(claims.items())}
     return {"types": sorted(t for t in types if include_owns or t != "owns"),
             "community_types": list(COMMUNITY_TYPES), "snapshots": snapshots,
+            "legal_forms": legal_forms_in(node for snapshot in [*snapshots, *owned] for node in snapshot["nodes"]),
             "claims": {k: v for k, v in by_id.items() if int(k) in cited}, "documents": docs, "failures": failures, "unnamed": unnamed,
             **({"owns": {"snapshots": owned, "claims": {k: v for k, v in by_id.items() if int(k) in owned_cited}}}
                if include_owns else {}),

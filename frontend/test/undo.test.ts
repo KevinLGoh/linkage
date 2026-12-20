@@ -18,7 +18,7 @@ const { Viewer } = await import("../src/viewer.ts");
 
 const nodes = ["maker", "apple"].map((id) => ({ id, label: id.toUpperCase(), kind: "issuer" as const, community: null, colour: null }));
 const data = {
-  types: ["supplies_to"], community_types: ["supplies_to"], companies: nodes.map((node) => ({ ...node, degree: 1, aliases: [] })),
+  types: ["supplies_to"], community_types: ["supplies_to"], legal_forms: [], companies: nodes.map((node) => ({ ...node, degree: 1, aliases: [] })),
   snapshots: [{ cutoff: "2026-01-01T00:00:00Z", communities_by: "", communities: [], nodes, edges: [{ id: 1, source: "maker", target: "apple",
     type: "supplies_to", status: "active", evidence_count: 1, exposure: null, valid_from: null, valid_to: null, last_confirmed_at: null, claims: [1] }] }],
   claims: { 1: { document_id: "k", kind: "", quote: "" } }, claim_blocks: [{ k: [1] }], failures: [], stale_after_days: 1,
