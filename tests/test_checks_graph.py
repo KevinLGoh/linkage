@@ -13,6 +13,7 @@ from unittest import mock
 from linkgraph.checks import graph_checks
 from linkgraph.checks.entity import NameIndex
 from linkgraph.store import Store
+from linkgraph.store.temporal import CheckOutcome
 from linkgraph.store.load import IssuerName, issuer_names, load
 
 ISSUERS = {"nvidia": ("NVIDIA CORP", "0000000001"), "amd": ("ADVANCED MICRO DEVICES INC", "0000000002")}
@@ -56,11 +57,19 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(entity["owns"]["outcomes"], {"pass": 1, "fail": 1, "not_checked": 0})
         self.assertEqual(entity["owns"]["reasons"]["name_not_artefact fail name_is_bare_year"], 1)
         self.assertEqual(entity["competes_with"]["reasons"]["business_name_held_on_date pass matched_name_held_on_date"], 1)
-        self.assertEqual(temporal["competes_with"]["outcomes"], {"pass": 1, "fail": 1, "not_checked": 0})
+        self.assertEqual(temporal["competes_with"]["outcomes"], {"pass": 0, "fail": 1, "not_checked": 1})
         self.assertEqual(temporal["owns"]["outcomes"], {"pass": 0, "fail": 0, "not_checked": 2})
         self.assertEqual(sorted((f["check"], f["counterparty"], tuple(f["reasons"])) for f in report["failures"]),
                          [("entity", "2019", ("name_is_bare_year",)), ("temporal", "Intel", ("rivalry_cannot_be_proposed",))])
         self.assertIn("rivalry_cannot_be_proposed", graph_checks.summary(report))
+
+    def test_the_stored_semantic_verdicts_are_read(self):
+        dell = self.store.db.execute("SELECT id FROM assertions WHERE raw_counterparty = 'Dell Inc.'").fetchone()[0]
+        self.store.record_check_outcomes([CheckOutcome(dell, "semantic", "code-x", "pass", ("verdict supported", "kind company"),
+                                                       model="m", prompt_version="p", checked_at="2026-11-28T00:00:00+00:00")])
+        checks = graph_checks.run(self.store.db, None)["checks"]
+        self.assertEqual(checks["temporal"]["supplies_to"]["outcomes"], {"pass": 1, "fail": 0, "not_checked": 0})
+        self.assertEqual(checks["entity"]["supplies_to"]["reasons"]["counterparty_is_company pass counterparty_is_company"], 1)
 
     def test_without_names_their_rules_are_not_checked(self):
         report = graph_checks.run(self.store.db, None)
@@ -130,7 +139,7 @@ class WriteTest(unittest.TestCase):
         intel = store.db.execute("SELECT id FROM assertions WHERE raw_counterparty = 'Intel'").fetchone()[0]
         found = store.check_outcomes(datetime(2020, 1, 1, tzinfo=timezone.utc), assertion_id=intel)
         self.assertEqual([(o.check, o.ruleset, o.outcome) for o in found],
-                         [("entity", "entity_v2", "pass"), ("temporal", "temporal_v1", "fail")])
+                         [("entity", "entity_v3", "pass"), ("temporal", "temporal_v2", "fail")])
         self.assertEqual(store.check_outcomes(datetime(2019, 1, 1, tzinfo=timezone.utc), assertion_id=intel), [])
         store.db.close()
 
@@ -147,7 +156,7 @@ class WriteTest(unittest.TestCase):
         db = graph_checks.open_read_only(self.path)
         entity_before = db.execute("SELECT * FROM check_outcomes WHERE check_name = 'entity' ORDER BY id").fetchall()
         db.close()
-        with mock.patch.dict(graph_checks.RULESETS, {"temporal": "temporal_v2"}):
+        with mock.patch.dict(graph_checks.RULESETS, {"temporal": "temporal_next"}):
             code, printed = self.main("--write")
         self.assertEqual(code, 0)
         self.assertIn("entity not written", printed)
@@ -155,7 +164,7 @@ class WriteTest(unittest.TestCase):
         self.assertEqual(db.execute("SELECT * FROM check_outcomes WHERE check_name = 'entity' ORDER BY id").fetchall(),
                          entity_before)
         self.assertEqual(dict(db.execute("SELECT ruleset, COUNT(*) FROM check_outcomes WHERE check_name = 'temporal' "
-                                         "GROUP BY 1").fetchall()), {"temporal_v1": 5, "temporal_v2": 5})
+                                         "GROUP BY 1").fetchall()), {"temporal_v2": 5, "temporal_next": 5})
         db.close()
 
     def test_the_names_digest_takes_open_and_closed_dates_of_one_name(self):

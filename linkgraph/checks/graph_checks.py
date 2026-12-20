@@ -1,11 +1,12 @@
-"""Run the deterministic entity and temporal checks (checks 3 and 4) on every assertion of a built graph and count outcomes.
+"""Run the entity and temporal checks (checks 3 and 4) on every assertion of a built graph and count outcomes.
 
     python -m linkgraph.checks.graph_checks --db linkgraph/annotation/graph/semis_all.sqlite [--out FILE] [--annotation DIR]
     python -m linkgraph.checks.graph_checks --db GRAPH --write          # also stores each outcome in the graph
 
 By default the database is opened read-only. The corpus businesses' dated names are not stored in it, so they are rebuilt with
 load.py's `issuer_names` from the graph's own documents and issuer names, the CIKs in the fetch manifests and the submission
-histories saved under the annotation directory; the labelled sheets there are never read. With `--no-names`, the rules that
+histories saved under the annotation directory; the labelled sheets there are never read. What the semantic check's model
+said of each claim's counterparty and status is read from the graph; no model is asked. With `--no-names`, the rules that
 need names are not_checked. Prints, per check and relationship type, the counts of pass, fail and not_checked, then the count
 of each rule's reason codes; `--out` also writes them, with every failure, as JSON.
 
@@ -40,6 +41,16 @@ CLAIMS = ("SELECT a.id, a.document_id, r.source, r.target, r.type, a.kind, a.quo
           "a.raw_issuer, a.raw_counterparty, a.valid_from, a.valid_to, a.jurisdiction, d.published_at, d.available_at "
           "FROM assertions a JOIN relationships r ON r.id = a.relationship_id JOIN documents d ON d.id = a.document_id "
           "ORDER BY a.id")
+
+
+def semantic_reasons(db: sqlite3.Connection) -> dict[int, tuple[str, ...]]:
+    """Each assertion's reason codes from every semantic check run the graph stores."""
+    if not has_table(db, "check_outcomes"):
+        return {}
+    found: dict[int, tuple[str, ...]] = {}
+    for assertion, reasons in db.execute("SELECT assertion_id, reasons FROM check_outcomes WHERE check_name = 'semantic' ORDER BY id"):
+        found[assertion] = (*found.get(assertion, ()), *json.loads(reasons))
+    return found
 
 
 def open_read_only(path: Path) -> sqlite3.Connection:
@@ -129,8 +140,9 @@ def run(db: sqlite3.Connection, names: NameIndex | None,
     reasons: dict[str, dict[str, Counter[str]]] = defaultdict(lambda: defaultdict(Counter))
     failures = []
     total = 0
+    semantic = semantic_reasons(db)
     for row in db.execute(CLAIMS):
-        claim = Claim.from_row(row)
+        claim = Claim.from_row({**dict(row), "semantic": semantic.get(row["id"], ())})
         total += 1
         for result in verdicts(claim, names):
             if kept is not None:

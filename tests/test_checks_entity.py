@@ -86,24 +86,13 @@ class ArtefactFormsTest(unittest.TestCase):
         entity.is_bare_year: (["2019", "(2020)"], ["Fab 2019 Inc"]),
         entity.has_no_letters: (["6", "27.4 %", "-126-"], ["3Com"]),
         entity.is_legal_form_only: (["Inc.", "Co., Ltd.", "S.A.", "N.V.", "Pte. Ltd."], ["Bhd Holdings Corp", "Total"]),
-        entity.starts_with_legal_form: (["Ltd. (Samsung)", "Inc.'s", "Inc. (and affiliates)"], ["NV Computing Mexico S de R L de CV"]),
-        entity.is_descriptor_phrase: (["China-based", "(wholly-owned by Foo Ltd.)"], ["Silicon Labs"]),
         entity.has_unbalanced_parenthesis: (["Asia (primarily in Korea", "France)"], ["He Jian Technology (Suzhou) Co., Ltd."]),
         entity.starts_lowercase: (["compensation", "c/o Visma", "(as of February 21, 2020)"], ["eSilicon Corporation", "innoCOMM wireless"]),
-        entity.is_placeholder: (["Distributor A", "C (distributor)", "Other Customer", "Other", "U.S. OEMs", "OSATs"],
-                                ["Other World Computing"]),
-        entity.is_region: (["USA", "North America", "Asia-Other", "Thailand", "Delaware"], ["Taiwan Semiconductor Manufacturing"]),
-        entity.is_market_segment: (["Industrial", "Semiconductor Products"], ["Industrial Light Corp"]),
-        entity.is_line_item: (["Gain on divestitures", "Percentage of total revenue"], ["Total S.A.", "Netlogic"]),
-        entity.has_descriptor_clause: (["High Temperature Engineering Corporation, a Delaware corporation",
-                                        "60% ownership of Amkor Technology Philippines"], ["Sealweld Corporation (2003), Inc"]),
+        entity.is_region: (["North America", "Asia", "Thailand", "Delaware"], ["Taiwan Semiconductor Manufacturing"]),
+        entity.has_descriptor_clause: (["High Temperature Engineering Corporation, a Delaware corporation"],
+                                       ["Sealweld Corporation (2003), Inc"]),
         entity.has_footnote_digit: (["Arris1", "Cisco2"], ["F5 Networks", "Area 51 Inc"]),
-        entity.is_column_header: (["LIST OF REGISTRANT'S SUBSIDIARIES", "Subsidiary Jurisdiction of Organization", "Zentri, Inc. State of"],
-                                  ["Dash Acquisition Subsidiary, LLC", "Forever Eagle Incorporation"]),
-        entity.is_sentence: (["The following are the subsidiaries of Atmel Corporation:", "We do not have any significant subsidiaries"],
-                             ["IS Holdings"]),
         entity.is_possessive: (["LFoundry's", "Inc.’s"], ["Moody's Corp"]),
-        entity.is_page_furniture: (["QuickLinks -- Click here to rapidly navigate through this document"], ["Quick Logic Corp"]),
     }
 
     def test_each_form_on_its_own(self):
@@ -122,7 +111,16 @@ class ArtefactFormsTest(unittest.TestCase):
 
     def test_the_first_form_found_is_the_reason(self):
         self.assertEqual(reason(entity.name_not_artefact(claim(raw_counterparty="2019"))), (FAIL, "name_is_bare_year"))
-        self.assertEqual(reason(entity.name_not_artefact(claim(raw_counterparty="China-based"))), (FAIL, "name_is_descriptor_phrase"))
+        self.assertEqual(reason(entity.name_not_artefact(claim(raw_counterparty="2019)"))), (FAIL, "name_is_bare_year"))
+
+
+class CompanyTest(unittest.TestCase):
+    def test_the_semantic_checks_kind_decides_where_it_gave_one(self):
+        self.assertIsNone(entity.counterparty_is_company(BASE))
+        self.assertEqual(reason(entity.counterparty_is_company(claim(semantic=("verdict supported", "kind company")))),
+                         (PASS, "counterparty_is_company"))
+        self.assertEqual(reason(entity.counterparty_is_company(claim(semantic=("kind company", "kind not_a_company")))),
+                         (FAIL, "counterparty_is_not_a_company"))
 
 
 class FilersOwnNameTest(unittest.TestCase):
@@ -155,6 +153,11 @@ class FilersOwnNameTest(unittest.TestCase):
         self.assertTrue(entity.same_jurisdiction("Cayman Islands", "Cayman Islands"))
         self.assertFalse(entity.same_jurisdiction("Scotland", "Cayman Islands"))
         self.assertIsNone(entity.same_jurisdiction("Scotland", None))
+
+    def test_the_united_states_in_any_form_is_the_place_of_a_us_filer(self):
+        for place in ("USA", "U.S.A.", "The United States of America", "Delaware, USA"):
+            self.assertTrue(entity.same_jurisdiction(place, "DE"), place)
+        self.assertFalse(entity.same_jurisdiction("U.S. Virgin Islands", "DE"))
 
     def test_without_names_it_is_not_checked(self):
         self.assertEqual(reason(entity.not_filers_own_name(BASE, None)), (NOT_CHECKED, "no_dated_names"))
@@ -212,8 +215,9 @@ class VerdictTest(unittest.TestCase):
     def test_a_clean_link_passes_with_names_and_is_not_checked_without(self):
         self.assertEqual(entity.check(BASE, NAMES).outcome, PASS)
         self.assertEqual(entity.check(BASE).outcome, NOT_CHECKED)
-        line = claim(target="name:gain-on-divestitures", raw_counterparty="Gain on divestitures", quote="Gain on divestitures 78,632")
-        self.assertEqual(entity.check(line, NAMES).reasons, ("name_is_line_item",))
+        line = claim(target="name:gain-on-divestitures", raw_counterparty="Gain on divestitures", quote="Gain on divestitures 78,632",
+                     semantic=("verdict not_stated", "kind not_a_company"))
+        self.assertEqual(entity.check(line, NAMES).reasons, ("counterparty_is_not_a_company",))
 
     def test_a_claim_reads_from_a_row(self):
         row = {name: getattr(BASE, name) for name in Claim.__dataclass_fields__}
