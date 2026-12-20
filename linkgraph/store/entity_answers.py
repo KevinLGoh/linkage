@@ -8,7 +8,7 @@ from collections.abc import Collection, Iterator, Mapping
 from typing import Any
 
 from ..annotation import short_forms
-from ..reference.names import first_word, words
+from ..reference.names import first_word, tokens, words
 
 Answers = Mapping[str, Mapping[str, Mapping[str, Any]]]
 Key = tuple[str, ...]
@@ -16,6 +16,7 @@ Key = tuple[str, ...]
 SELF = "answers naming a filer its own competitor"
 SIBLING = "answers naming another firm the filing also names"
 DROPPED = "answers naming no firm for a name most answers read as one"
+SLIP = "answers naming no business where every other use of the name is read as one"
 KNOWN = "answers naming no firm for a short form of a firm the filings name"
 PROPER = "answers naming no firm for a name in words the filings use for nothing else"
 FAMILY = "answers naming no firm for a group whose firms the filer names"
@@ -50,6 +51,16 @@ def _short_forms(text: str, written: Key, given: Key) -> Iterator[Key]:
     yield from short_forms.defined(text)
 
 
+def _abbreviates(short: Key, full: Key) -> bool:
+    """Whether each word is the full name's or its letters in order from the first: "Fairchild Semiconductor Intl" for
+    "Fairchild Semiconductor International"."""
+    def shortens(a: str, b: str) -> bool:
+        rest = iter(b)
+        return 1 < len(a) < len(b) and a[0] == b[0] and all(letter in rest for letter in a)
+
+    return len(short) == len(full) > 1 and short != full and all(a == b or shortens(a, b) for a, b in zip(short, full))
+
+
 def _written_words(text: str) -> list[str]:
     """The words as the text writes them, capitals kept."""
     return "".join(c if c.isalnum() else " " for c in text).split()
@@ -80,12 +91,18 @@ def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: 
     named = {slot: {words(short_forms.before_aside(link["counterparty"])) for link in slots[slot]["links"]} for slot in answers}
     firms: dict[Key, list[tuple[str, str]]] = defaultdict(list)
     asked: Counter[Key] = Counter()
+    # By the whole name, legal form kept: "Analog Devices Foundation" is not another use of "Analog Devices".
+    whole: Counter[Key] = Counter()
+    whole_read: Counter[Key] = Counter()
+    spelled: dict[str, list[tuple[str, str]]] = defaultdict(list)
     rivals: Counter[tuple[Key, Key]] = Counter()
     pairs: Counter[tuple[Key, Key]] = Counter()
     known: dict[Key, list[tuple[str, str]]] = defaultdict(list)
     families: dict[tuple[str, str], list[tuple[str, Key]]] = defaultdict(list)
     for slot, _, link, written, key, answer in uses():
         asked[key] += 1
+        whole[tokens(written)] += 1
+        whole_read[tokens(written)] += bool(answer["entity"])
         if answer["entity"]:
             given = words(answer["entity"])
             firms[key].append((accepted[slot], answer["entity"]))
@@ -94,6 +111,8 @@ def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: 
             if key and given and key[0] == given[0] and first_word(written) not in shared:
                 families[link["issuer"], key[0]].append((accepted[slot], given))
             if answer["kind"] == "company":
+                if given:
+                    spelled[given[0]].append((accepted[slot], answer["entity"]))
                 for short in _short_forms(link["counterparty"], key, given):
                     known[short].append((accepted[slot], answer["entity"]))
 
@@ -114,9 +133,12 @@ def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: 
         if not answer["entity"]:
             if answer["kind"] != "not_a_business" and 2 * len(firms[key]) > asked[key] and not short_forms.described(written):
                 entity, check = usual(key, slot, written), DROPPED
+            elif answer["kind"] == "not_a_business" and whole[tokens(written)] - 1 == whole_read[tokens(written)] > 1:
+                entity, check = usual(key, slot, written), SLIP
             elif answer["kind"] == "unnamed" and first_word(written) not in shared and _a_name_throughout(written):
-                if key in known:
-                    meant = {words(firm): firm for at, firm in known[key] if at <= accepted[slot]}
+                full = known.get(key) or [(at, firm) for at, firm in spelled[key[0]] if _abbreviates(key, words(firm))]
+                if full:
+                    meant = {words(firm): firm for at, firm in full if at <= accepted[slot]}
                     entity, check = next(iter(meant.values())) if len(meant) == 1 else written, KNOWN
                 elif _proper(written, used):
                     entity, check = usual(key, slot, written), PROPER
