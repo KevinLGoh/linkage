@@ -2,7 +2,7 @@
 
 import unittest
 
-from linkgraph.store.entity_answers import DROPPED, FAMILY, KNOWN, SELF, SHORT, SIBLING, checked
+from linkgraph.store.entity_answers import DROPPED, FAMILY, KNOWN, PROPER, SELF, SHORT, SIBLING, checked
 
 NONE = {"kind": "unnamed", "entity": ""}
 SEVERAL = {"kind": "several", "entity": ""}
@@ -12,12 +12,12 @@ def firm(name, kind="company"):
     return {"kind": kind, "entity": name}
 
 
-def run(*filings, issuer="FORMFACTOR INC", shared=frozenset()):
+def run(*filings, issuer="FORMFACTOR INC", shared=frozenset(), quote="a company that sells compute to OEMs and a bank"):
     """`filings` in filing order, each a list of (written name, role, answer)."""
     slots, answers, accepted = {}, {}, {}
     for number, uses in enumerate(filings):
         slot = f"filer_{number}"
-        slots[slot] = {"links": [{"counterparty": name, "role": role, "issuer": issuer} for name, role, _ in uses]}
+        slots[slot] = {"links": [{"counterparty": name, "role": role, "issuer": issuer, "quote": quote} for name, role, _ in uses]}
         answers[slot] = {str(at): answer for at, (_, _, answer) in enumerate(uses) if answer is not None}
         accepted[slot] = f"20{number + 10}-02-20T21:00:00.000Z"
     out, counts = checked(slots, answers, accepted, shared)
@@ -106,6 +106,14 @@ class CheckedTest(unittest.TestCase):
                   ("Customer Service Inc.", "supplier", firm("Customer Service Inc."))]
         for name in ("Taiwan", "Customer A"):
             self.assertEqual(run(longer, [(name, "supplier", NONE)], shared={"taiwan"})[0][1], [""], name)
+
+    def test_a_name_in_words_used_for_nothing_else_keeps_its_name(self):
+        given, counts = run([("Luxsan", "customer", NONE)])
+        self.assertEqual((given, dict(counts)), ([["Luxsan"]], {PROPER: 1}))
+        for label in ("Bank", "Belgian Bank", "OEM", "Buyer B", "a Luxsan affiliate"):
+            self.assertEqual(run([(label, "customer", NONE)])[0], [[""]], label)
+        lexmark = ("Lexmark", "customer", firm("Lexmark International, Inc."))
+        self.assertEqual(run([lexmark], [("Lexmark", "customer", NONE)])[0][1], ["Lexmark International, Inc."])
 
     def test_a_list_of_firms_is_not_a_group(self):
         firms = [("Intel Corporation", "customer", firm("Intel Corporation")),
