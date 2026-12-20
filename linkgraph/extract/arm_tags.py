@@ -1,12 +1,11 @@
 """A tag for the code each extraction arm's predictions depend on, put in its run file's name.
 
-A run's predictions change when any source file they depend on changes: the hybrid's routing patterns in hybrid.py as much
-as the rules. With the tag in the name, a run after such a change writes a new file beside the old one, so the run made on
+A run's predictions change when any source file they depend on changes. With the tag in the name, a run after such a change writes a new file beside the old one, so the run made on
 a holdout before any of it was labelled is never overwritten; a rerun on unchanged code writes the same file, which is how
 an interrupted run is completed. Any edit to a file the arm imports makes a new tag, comments included.
 
 The files are not listed by hand: they are each arm's entry modules and every module of the package those import at module
-level, followed to the end (`closure`). A list kept by hand had already missed `extract/rules.py`, which `llm_arm` imports."""
+level, followed to the end (`closure`). A list kept by hand had already missed a file `llm_arm` imports."""
 
 from __future__ import annotations
 
@@ -17,13 +16,10 @@ from pathlib import Path
 from typing import Iterable
 
 PACKAGE = Path(__file__).resolve().parent.parent
-# Each arm's entry modules, relative to the package. A module an arm only imports inside a function is named here when
-# the arm runs it: `verify --rules` scores through score_relations.
+# Each arm's entry modules, relative to the package. A module an arm only imports inside a function must be named here.
 ENTRIES = {
     "llm": ("extract/llm_arm.py",),
-    "hybrid": ("extract/hybrid.py",),
     "verify": ("extract/verify.py",),
-    "verify_rules": ("extract/verify.py", "annotation/score_relations.py"),
     "verify_corpus": ("extract/verify.py", "annotation/verify_corpus.py"),
     "name_entities": ("annotation/name_entities.py",),
 }

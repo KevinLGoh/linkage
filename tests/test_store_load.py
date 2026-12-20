@@ -13,7 +13,6 @@ from pathlib import Path
 
 from linkgraph.store import Store
 from linkgraph.store.export import GEXF_NS, communities, edges, export, industries, parse_cutoff
-from linkgraph.annotation.relations_sheet import rules_sha256
 from linkgraph.store.load import IssuerName, Resolver, load
 from linkgraph.store.load import main as load_main
 from linkgraph.store.master import build as build_master
@@ -372,7 +371,7 @@ class ExtractionIdentityTest(unittest.TestCase):
 
     def test_a_file_from_before_the_field_is_recorded_at_load_as_the_rules_extractors(self):
         store = self.load({"nvidia_2019": {"links": [link("nvidia_2019", "Dell")]}, "nvidia_2024": {"links": []}})
-        expected = ("rules", rules_sha256(), None, "load", "f" * 64)
+        expected = ("rules", None, None, "load", "f" * 64)
         self.assertEqual(self.identities(store), {"nvidia_2019": expected, "nvidia_2024": expected})
         self.assertEqual(self.counts["extraction recorded at load"], 2)
 
@@ -381,7 +380,7 @@ class ExtractionIdentityTest(unittest.TestCase):
         store = self.load({"nvidia_2019": {"links": [link("nvidia_2019", "Dell")], "extraction": recorded},
                            "nvidia_2024": {"links": []}}, links_sha256=None)
         self.assertEqual(self.identities(store), {"nvidia_2019": ("rules", "0" * 64, None, "extraction", None),
-                                                  "nvidia_2024": ("rules", rules_sha256(), None, "load", None)})
+                                                  "nvidia_2024": ("rules", None, None, "load", None)})
 
     def test_an_llm_link_keeps_the_model_and_prompt_it_carries_and_nothing_is_guessed(self):
         store = self.load({"nvidia_2019": {"links": [

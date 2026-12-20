@@ -25,7 +25,7 @@ from ..extract import form_reports, model_arm
 from ..store.temporal import EASTERN, available_from_acceptance
 from .corpus_links import cited_passages, run, tokens, unmark
 from .fetch_forms import FORMS_MANIFEST_NAME
-from .relations_sheet import business
+from .businesses import business
 
 FORMS_LINKS_NAME = "semis_forms_links.json"
 UNANSWERED = "unanswered"

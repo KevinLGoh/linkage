@@ -31,7 +31,7 @@ class CheckTest(unittest.TestCase):
 class ExtractorsTest(unittest.TestCase):
     def test_patterns_are_collected_from_module_values_and_call_literals(self):
         found = patterns()
-        self.assertGreater(len(found), 80)
+        self.assertTrue(any(":" not in p.where for p in found))  # a module value
         self.assertTrue(any(":" in p.where for p in found))     # a literal in a call, named by line
 
     def test_no_extraction_pattern_is_newly_slow(self):

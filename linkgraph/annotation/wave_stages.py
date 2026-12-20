@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from ..core.files import write_atomically
-from ..extract import arm_tags, current_report_filter, form_reports, llm_arm, model_arm, passage_filter, rules, verify
+from ..extract import arm_tags, current_report_filter, form_reports, llm_arm, model_arm, passage_filter, verify
 from ..store import load
 from . import corpus_links, fetch_forms, fetch_semis, form_links, verify_corpus
 from .wave_retries import RetryClient
@@ -116,32 +116,24 @@ def shadow_slots(entries: list[dict], count: int = SHADOW_FILINGS) -> set[str]:
 def shadow_report(root: Path, entries: list[dict], keep: passage_filter.PassageFilter, model: str,
                   current: current_report_filter.CurrentReportFilter | None = None,
                   filtered_forms: frozenset[str] = frozenset()) -> dict:
-    """Compare the filtered model read with a complete model read and the rules on the same sample."""
+    """Compare the filtered model read with a complete model read of the same sample."""
     counts, reads = defaultdict(Counter), defaultdict(list)
     cache = model_arm.cache_folder(root)
     for entry in entries:
-        model_found, rule_found = set(), set()
+        found = set()
         for passage in read_passages(root, entry):
             row = passage.row(entry["company"])
             answer = model_arm.answer(cache, model, row)
             if answer is None:
                 raise ValueError(f"{entry['slot']}: shadow sample has an unanswered passage")
             candidates = answer[0]
-            if passage.read_as == "table":
-                intro, *table = passage.rows
-                predicted = rules.extract_table(table, intro, entry["company"])
-            else:
-                predicted = rules.extract(passage.text, entry["company"], rules.fiscal_year_of(entry.get("report_date")))
-            predicted, _ = llm_arm.checked([vars(c) for c in predicted], passage.text)
-            model_found.update((c.counterparty.casefold(), c.role, c.status) for c in candidates)
-            rule_found.update((c.counterparty.casefold(), c.role, c.status) for c in predicted)
+            found.update((c.counterparty.casefold(), c.role, c.status) for c in candidates)
             reads[entry["form"]].append(passage_filter.Read(
                 (entry["slot"], form_reports.filing_day(entry)), passage.text,
                 llm_arm.estimate_tokens(llm_arm.prompt_text(row)),
                 tuple((c.counterparty, c.role, c.exposure or "") for c in candidates)))
-        counts[entry["form"]].update(filings=1, model=len(model_found), rules=len(rule_found),
-                                     overlap=len(model_found & rule_found))
-    return {form: {"comparison": dict(count), "filter": (
+        counts[entry["form"]].update(filings=1, links=len(found))
+    return {form: {"complete_read": dict(count), "filter": (
         None if form in fetch_forms.CURRENT_REPORTS and form not in filtered_forms
         else passage_filter.measure(reads[form], current if form in filtered_forms else keep))}
         for form, count in sorted(counts.items())}

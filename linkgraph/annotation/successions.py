@@ -16,7 +16,7 @@ filings name, so a predecessor outside them cannot be paired.
 
 Every anchor in a chain takes the key of the chain's last registrant, the one that files for the business today: Avago and
 Broadcom Limited are `broadcom`, Marvell Technology Group is `marvell`. A filing that names two predecessors joins both to
-the chain. `relations_sheet.business` reads the result from successions.json, which this module writes.
+the chain. `businesses.business` reads the result from successions.json, which this module writes.
 """
 
 from __future__ import annotations

@@ -12,7 +12,7 @@ from unittest import mock
 
 from linkgraph.annotation import corpora, runbook
 from linkgraph.annotation.fetch_semis import survey_name
-from linkgraph.annotation.runbook import (COMPARE, CORPUS, EX21_JUDGE, EXPORT, FETCH, HYBRID, LEGAL_FORMS, LLM_ARM, LOAD,
+from linkgraph.annotation.runbook import (COMPARE, CORPUS, EX21_JUDGE, EXPORT, FETCH, LEGAL_FORMS, LLM_ARM, LOAD,
                                           MATCH_JUDGE, MODEL_ARM, PATTERNS, PLACES, RESOLVE, RESOLVE_JUDGE, LATE_START, RESOLUTION, RUNS,
                                           SUCCESSIONS, SURVEY, VERIFY, VERIFY_CORPUS, XBRL_MEMBERS, NAME_ENTITIES, run_count, cutoffs,
                                           filing_years, partial_warnings, survey_problems)
@@ -25,7 +25,7 @@ GRAPH = [LOAD]            # no view until the links have a semantic check
 VIEWS = [EXPORT] * 3
 SEC = [FETCH] * 5 + [LEGAL_FORMS, PLACES, XBRL_MEMBERS, PATTERNS] + [CORPUS] * 2 + GRAPH
 RESOLVE_STAGE = [RESOLVE, SUCCESSIONS, RESOLVE] + GRAPH
-ARMS = [HYBRID, LLM_ARM, VERIFY] * 3 + [COMPARE]
+ARMS = [LLM_ARM, VERIFY] * 3 + [COMPARE]
 CHAIN = [XBRL_MEMBERS, EX21_JUDGE, SUCCESSIONS, MODEL_ARM] + [CORPUS] * 3 + [RESOLVE_JUDGE, RESOLVE, VERIFY_CORPUS, NAME_ENTITIES] + GRAPH + VIEWS + [MATCH_JUDGE]
 ORDER = SEC + RESOLVE_STAGE + ARMS + CHAIN
 # A corpus of its own fetches no core set and verifies one manifest, and leaves out the semiconductor labelling work.
@@ -73,7 +73,7 @@ class FakeRunner:
         if module == PATTERNS and module not in self.printed:
             output = "88 patterns checked; 0 slow\n"
         if module in self.silent:
-            if module in (HYBRID, LLM_ARM):
+            if module in (LLM_ARM):
                 output += f"Predictions: {self.root / RUNS / 'never_written.json'}\n"
             return 0, output
         if module == FETCH and "--survey" in args and "--corpus" in args:
@@ -100,10 +100,10 @@ class FakeRunner:
                 self.write(runbook.SEC_NAMES)
             else:
                 self.write(RESOLUTION, self.written.get(RESOLVE, "x"))
-        elif module in (HYBRID, LLM_ARM):
+        elif module == LLM_ARM:
             output += f"Predictions: {self.write(RUNS / Path(args[0]).stem / (module.rpartition('.')[2] + '.json'))}\n"
         elif module == VERIFY:
-            output += f"Verified predictions: {self.write(RUNS / Path(args[0]).stem / 'rules_m_code-000000000000.verified.json')}\n"
+            output += f"Verified predictions: {self.write(RUNS / Path(args[0]).stem / 'llm_m_code-000000000000.verified.json')}\n"
         return 0, output
 
     def modules(self):
@@ -137,7 +137,7 @@ class RunbookTest(unittest.TestCase):
         self.assertEqual(commands[DRY_ORDER.index(XBRL_MEMBERS)][3:], ["--fetch"])
         for paid in (XBRL_MEMBERS, EX21_JUDGE, MODEL_ARM, RESOLVE_JUDGE, VERIFY_CORPUS, NAME_ENTITIES):
             self.assertEqual(commands[len(DRY_ORDER) - 1 - DRY_ORDER[::-1].index(paid)][-2:], MODEL)
-        self.assertIn("up to 17 model runs", out)
+        self.assertIn("up to 14 model runs", out)
         self.assertFalse(any(self.root.iterdir()))
 
     def write_anchors(self, name="cars.json"):
@@ -203,7 +203,6 @@ class RunbookTest(unittest.TestCase):
                 self.assertFalse((self.root / runbook.ANNOTATION / runbook.ALL_LINKS).exists())
                 self.assertFalse((self.root / RESOLUTION).exists())
                 self.assertIn("corpus cars", out)
-                self.assertIn("--draw-corpus cars", out)
 
     def test_a_corpus_dry_run_makes_the_chain_runs_only(self):
         self.write_anchors()
@@ -211,7 +210,7 @@ class RunbookTest(unittest.TestCase):
         code, out = self.run_book(["all", *MODEL, "--anchors", "cars.json", "--corpus", "cars", "--dry-run"], fake, environ={})
         self.assertEqual(code, 0, out)
         modules = [line[2:].split()[2] for line in out.splitlines() if line.startswith("$ ")]
-        for skipped in (HYBRID, LLM_ARM, VERIFY, COMPARE, RESOLVE_JUDGE):
+        for skipped in (LLM_ARM, VERIFY, COMPARE, RESOLVE_JUDGE):
             self.assertNotIn(skipped, modules)
         self.assertIn(f"{runbook.CHAIN_RUNS} model runs: the production chain only", out)
 
@@ -222,8 +221,8 @@ class RunbookTest(unittest.TestCase):
         fake.write(runbook.ANNOTATION / "corpus_cars_manifest.json", json.dumps({"slots": {}}))
         code, out = self.run_book(["models", *MODEL, "--anchors", "cars.json", "--corpus", "cars"], fake)
         self.assertEqual(code, 0, out)
-        self.assertEqual(fake.modules()[:4], [HYBRID, LLM_ARM, VERIFY, COMPARE])
-        self.assertTrue(all(args[0].endswith("relations_corpus_cars.csv") for m, args in fake.calls if m in (HYBRID, LLM_ARM)))
+        self.assertEqual(fake.modules()[:3], [LLM_ARM, VERIFY, COMPARE])
+        self.assertTrue(all(args[0].endswith("relations_corpus_cars.csv") for m, args in fake.calls if m in (LLM_ARM, VERIFY)))
         self.assertIn(f"{run_count(1)} model runs", out)
 
     def test_a_corpus_needs_an_anchor_file_and_a_valid_name(self):
@@ -257,13 +256,13 @@ class RunbookTest(unittest.TestCase):
         self.assertFalse(lock.exists())
 
     def test_a_slow_pattern_warns_and_the_corpus_pass_still_runs(self):
-        slow = ("linkgraph.extract.rules.CUSTOMER_PATTERNS: 62 times slower on text 8 times longer, on repeated 'Abc, ': '(x)'\n"
+        slow = ("linkgraph.extract.subsidiaries.LINES: 62 times slower on text 8 times longer, on repeated 'Abc, ': '(x)'\n"
                 "88 patterns checked; 1 slow\n")
         fake = FakeRunner(self.root, printed={PATTERNS: slow})
         code, out = self.run_book(["sec"], fake)
         self.assertEqual(code, 0, out)
         self.assertIn(CORPUS, fake.modules())
-        self.assertIn("warning: pattern_speed: linkgraph.extract.rules.CUSTOMER_PATTERNS: 62 times slower", out)
+        self.assertIn("warning: pattern_speed: linkgraph.extract.subsidiaries.LINES: 62 times slower", out)
 
     def test_a_pattern_check_that_breaks_warns_and_does_not_stop(self):
         fake = FakeRunner(self.root, fail={PATTERNS})
@@ -282,7 +281,7 @@ class RunbookTest(unittest.TestCase):
         self.assertIn("STOPPED in sec", out)
         self.assertIn("Not run: resolve", out)
 
-        fake = FakeRunner(self.root, fail={HYBRID})
+        fake = FakeRunner(self.root, fail={LLM_ARM})
         code, out = self.run_book(["resolve", "models", *MODEL], fake)
         self.assertEqual(code, 1)
         self.assertIn("STOPPED in models", out)
@@ -394,11 +393,11 @@ class RunbookTest(unittest.TestCase):
         self.assertIn("semis_all.sqlite is missing", out)
         self.assertNotIn(EXPORT, fake.modules())
 
-        fake = FakeRunner(self.root, silent={HYBRID})
+        fake = FakeRunner(self.root, silent={LLM_ARM})
         code, out = self.run_book(["models", *MODEL], fake)
         self.assertEqual(code, 1)
         self.assertIn("never_written.json is missing", out)
-        self.assertEqual(fake.modules(), [HYBRID])
+        self.assertEqual(fake.modules(), [LLM_ARM])
 
     def test_a_missing_user_agent_stops_sec_before_any_command(self):
         fake = FakeRunner(self.root)
@@ -477,23 +476,22 @@ class RunbookTest(unittest.TestCase):
         fake = FakeRunner(self.root)
         code, out = self.run_book(["models", *MODEL], fake)
         self.assertEqual(code, 0, out)
-        self.assertEqual(fake.modules(), [HYBRID, LLM_ARM, VERIFY] * 5 + [COMPARE])
-        self.assertEqual([Path(args[0]).stem for module, args in fake.calls if module == HYBRID],
+        self.assertEqual(fake.modules(), [LLM_ARM, VERIFY] * 5 + [COMPARE])
+        self.assertEqual([Path(args[0]).stem for module, args in fake.calls if module == LLM_ARM],
                          ["relations_dev", "relations_holdout", "relations_fresh", "relations_eval", "relations_recall"])
-        self.assertIn("up to 23 model runs", out)
+        self.assertIn("up to 18 model runs", out)
         self.assertIn("python -m linkgraph.annotation.score_recall", out)
 
         (self.root / runbook.EVAL_SHEETS[1]).unlink()
         fake = FakeRunner(self.root)
         code, out = self.run_book(["models", *MODEL, "--dry-run"], fake)
         commands = [line[2:].split() for line in out.splitlines() if line.startswith("$ ")]
-        self.assertEqual([c[2] for c in commands], [HYBRID, LLM_ARM, VERIFY] * 4 + [COMPARE] + CHAIN)
-        self.assertIn("up to 20 model runs", out)
+        self.assertEqual([c[2] for c in commands], [LLM_ARM, VERIFY] * 4 + [COMPARE] + CHAIN)
+        self.assertIn("up to 16 model runs", out)
         self.assertNotIn("score_recall", out)
 
     def test_partial_model_runs_are_warned_about(self):
         fake = FakeRunner(self.root, printed={
-            HYBRID: "3 passage(s) routed, 1 request(s), 0 failed, 0 unsupported quote(s) dropped.\n",
             LLM_ARM: "5 request(s), 0 unsupported quote(s) dropped, 2 failed reply(ies), not cached.\n",
             VERIFY: "Partial: 1 claim(s) failed and were dropped; scoring this file understates recall.\n"})
         code, out = self.run_book(["models", *MODEL], fake)
@@ -580,8 +578,8 @@ class RunbookTest(unittest.TestCase):
                          ["3 without a usable answer"])
         self.assertEqual(partial_warnings("0 passage(s) without a usable reply"), [])
 
-    def test_the_run_count_is_three_arms_a_sheet_and_the_chain(self):
-        self.assertEqual((run_count(3), run_count(5)), (17, 23))
+    def test_the_run_count_is_two_runs_a_sheet_and_the_chain(self):
+        self.assertEqual((run_count(3), run_count(5)), (14, 18))
 
 
 if __name__ == "__main__":

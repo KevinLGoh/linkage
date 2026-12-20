@@ -1,7 +1,7 @@
 """Semantic check: a model reads each extracted link's passage and says whether the passage states the link as claimed.
 
-    python3 -m linkgraph.extract.verify SHEET (--predictions FILE | --rules) --dry-run
-    python3 -m linkgraph.extract.verify SHEET (--predictions FILE | --rules) --model SPEC
+    python3 -m linkgraph.extract.verify SHEET --predictions FILE --dry-run
+    python3 -m linkgraph.extract.verify SHEET --predictions FILE --model SPEC
 
 The source check already proves each quote is in its passage; a real quote can still be misread. For every claim the
 model gives a verdict: supported, wrong_counterparty, wrong_role (with the role the passage gives), wrong_status (with the
@@ -330,32 +330,25 @@ def load_predictions(path: Path) -> Claims:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("sheet", type=Path, nargs="?", default=DEFAULT_SHEET)
-    source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--predictions", type=Path, help="a saved run to verify, such as runs/<sheet>/hybrid_....json")
-    source.add_argument("--rules", action="store_true", help="verify the live rules arm")
+    parser.add_argument("--predictions", type=Path, required=True, help="a saved run to verify, such as runs/<sheet>/llm_....json")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--model")
     parser.add_argument("--batch-size", type=int, default=BATCH_SIZE, help="passages per request")
     args = parser.parse_args(argv)
     rows = read_sheet(args.sheet)
-    if args.rules:
-        from ..annotation.score_relations import rules_predictor
-        predictions = {r["row_id"]: [vars(c) for c in rules_predictor(r)] for r in rows if r["frame"] != "ex21"}
-        arm = "rules"
-    else:
-        predictions, arm = load_predictions(args.predictions), args.predictions.stem
-        if predictions and not {r["row_id"] for r in rows} & set(predictions):
-            raise SystemExit(f"{args.predictions}: none of its rows is on {args.sheet}")
+    predictions, arm = load_predictions(args.predictions), args.predictions.stem
+    if predictions and not {r["row_id"] for r in rows} & set(predictions):
+        raise SystemExit(f"{args.predictions}: none of its rows is on {args.sheet}")
     if args.dry_run:
         print(json.dumps(dry_run(rows, predictions, args.batch_size), indent=1))
         return 0
     client, model, _ = llm_arm.client_for(args.model)
     result = verify(rows, predictions, client, model, llm_arm.CACHE, args.batch_size)
     # The model and the code are in the name, so a run with another of either never overwrites this one.
-    code = arm_tags.tag("verify_rules" if args.rules else "verify")
+    code = arm_tags.tag("verify")
     out = llm_arm.run_path(args.sheet, f"{arm}_{model}_{code}.verified")
-    out.write_text(json.dumps({"prompt_version": PROMPT_VERSION, "model": model, "source": str(args.predictions or "rules"),
+    out.write_text(json.dumps({"prompt_version": PROMPT_VERSION, "model": model, "source": str(args.predictions),
                                "predictions": result["predictions"], "verdicts": result["verdicts"]}, indent=1, ensure_ascii=False) + "\n",
                    encoding="utf-8")
     counts: dict[str, int] = {}

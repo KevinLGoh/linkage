@@ -34,7 +34,7 @@ from typing import Callable
 from ..reference.names import same_firm, words
 from ..store.master import STILL_FILING_WITHIN
 from ..store.temporal import has_table
-from .relations_sheet import business
+from .businesses import business
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_DB = ROOT / "graph" / "semis_all.sqlite"

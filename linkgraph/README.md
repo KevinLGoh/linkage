@@ -98,7 +98,7 @@ python -m linkgraph.annotation.runbook all --model MODEL --dry-run
 
 Name a Claude model as `anthropic:claude-sonnet-5-5`. The bare id
 `claude-sonnet-5-5` also works. The model always comes from `--model`, never from `.env`. The
-`models` stage makes 17 model runs, or 23 when the extra evaluation sheets are
+`models` stage makes 14 model runs, or 18 when the extra evaluation sheets are
 present.
 
 The `sec` stage fetches the core semiconductor list and the prototype list.
@@ -136,7 +136,7 @@ prefix `ollama:`, `lmstudio:`, `llamacpp:` or `vllm:`.
 3. Test it on a small sheet.
 
    ```bash
-   LINKGRAPH_LLM_CONTEXT_TOKENS=64000 python -m linkgraph.extract.hybrid linkgraph/annotation/labels/relations_dev.csv --model ollama:MODEL
+   LINKGRAPH_LLM_CONTEXT_TOKENS=64000 python -m linkgraph.extract.llm_arm linkgraph/annotation/labels/relations_dev.csv --model ollama:MODEL
    ```
 
 4. Run the scoring command it prints to see how accurate the model is.
@@ -158,11 +158,11 @@ python -m linkgraph.annotation.runbook all --anchors cars.json --corpus cars --m
 writes nothing if one is missing. To grow the list from an SIC code, run
 `python -m linkgraph.annotation.universe --links linkgraph/annotation/corpus_NAME_links.json --sic CODE`.
 
-The extraction rules and prompts were measured only on semiconductor filings.
-To measure them on your corpus, draw a sheet with
-`python -m linkgraph.annotation.relations_sheet --draw-corpus NAME` and label it
-by hand. The next `models` run scores
-every arm on it in `linkgraph/annotation/labels/runs/compare_arms.md`.
+The extraction prompts were measured only on semiconductor filings. To measure
+them on your corpus, label a sheet of its passages by hand, with the columns of
+`labels/relations_dev.csv`, and save it as
+`linkgraph/annotation/labels/relations_corpus_NAME.csv`. Nothing draws that sheet
+for you. The next `models` run scores the model on it in `linkgraph/annotation/labels/runs/compare_arms.md`.
 
 ### 10-Q and 8-K pilot
 
@@ -290,12 +290,12 @@ when an image is missing or unverified.
 | `validate.py` | Deterministic checks against the source index and form structure |
 | `recover.py` | Suggested locations for unresolved sections using a caller-provided sentence encoder |
 | `search/` | BM25 over filing passages, with adjoining question words also matched as phrases, and optional semantic search |
-| `extract/` | Rule-based, model-based, and hybrid relationship extraction, and the filter that chooses which passages a model reads |
+| `extract/` | Model-based relationship extraction, the semantic check, and the filter that chooses which passages a model reads |
 | `checks/` | Source, entity, temporal, and graph checks |
 | `questions/` | Evidence retrieval for questions about a filing |
 | `llm/` | Hosted and local model interfaces with prompt-based caching |
 | `store/` | Bitemporal SQLite storage, company records, Gephi export, and the interactive viewer |
-| `annotation/` | Corpus fetching, evaluation sheets, labels, scoring, and coverage tools |
+| `annotation/` | Corpus fetching, labels, scoring, and company matching |
 | `research/` | Market data readers, features, baselines, portfolios, and backtests |
 | `validation/` | Model selection and final evaluation records |
 | `benchmarks/parsing/` | Corpus reports and comparisons for parsing and passage identifiers |

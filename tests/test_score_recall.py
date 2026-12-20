@@ -11,10 +11,11 @@ from pathlib import Path
 from unittest import mock
 
 from linkgraph.annotation import score_recall, score_relations
-from linkgraph.annotation.relations_sheet import COLUMNS, rules_sha256
 from linkgraph.extract import arm_tags
 
 SLOT, PARTIAL = "zz_example_2030", "zz_sample_2031"
+COLUMNS = ("row_id", "frame", "slot", "filing_date", "issuer", "document", "section", "heading", "narrative_id", "text",
+           "relationships", "notes")
 ROWS = [
     ("d001", "recall", "n1", "item_1", "Sales to Northwind Widgets Inc. accounted for 20% of revenue.",
      "Northwind Widgets Inc. | customer | current | 20% revenue | Northwind Widgets Inc. accounted for 20%"),
@@ -65,7 +66,7 @@ class Fixture(unittest.TestCase):
         documents = [{"slot": SLOT, "company": "EXAMPLE CORP", "weight": 61.0}, {"slot": PARTIAL, "company": "SAMPLE INC", "weight": 58.0}]
         self.documents = {"documents": documents, "links_sha256": self.digest(), "pipeline_links": LINKS}
         self.write_json("relations_recall_documents.json", self.documents)
-        self.write_json("relations_recall_arm_tags.json", {"tags": arm_tags.current(), "rules_sha256": rules_sha256()})
+        self.write_json("relations_recall_arm_tags.json", {"tags": arm_tags.current(), "rules_sha256": "0" * 64})
 
     def write_links(self, by_slot):
         self.links.write_text(json.dumps({slot: {"links": links} for slot, links in by_slot.items()}), encoding="utf-8")
@@ -192,7 +193,7 @@ class MainTest(Fixture):
 
     def test_changed_code_tags_are_refused_and_with_leave_score_the_frozen_links_marked(self):
         self.write_json("relations_recall_arm_tags.json", {"tags": {**arm_tags.current(), "hybrid": "code-000000000000"},
-                                                           "rules_sha256": rules_sha256()})
+                                                           "rules_sha256": "0" * 64})
         code, out = self.run_main()
         self.assertEqual(code, 1)
         self.assertIn("code tags changed since the freeze: hybrid", out)
@@ -206,7 +207,7 @@ class MainTest(Fixture):
     def reading(self, **changes):
         rows = {row_id: {"text": "same"} for row_id, *_ in ROWS}
         rows["d004"] = {"text": "changed", "current_text": "Our largest customers were: || Tailspin Toys 12 %"}
-        record = {"index": "source_index_v9", "recorded": "2030-03-01", "rows_labelled_when_read": 0, "rules_sha256": rules_sha256(),
+        record = {"index": "source_index_v9", "recorded": "2030-03-01", "rows_labelled_when_read": 0, "rules_sha256": "0" * 64,
                   "rows": rows, "pipeline_links": {**LINKS, SLOT: [*LINKS[SLOT], link("Proseware", "supplier", "n5")]}, **changes}
         self.write_json("relations_recall_reading_source_index_v9.json", record)
         return "--reading", str(self.dir / "relations_recall_reading_source_index_v9.json")
@@ -215,7 +216,7 @@ class MainTest(Fixture):
         # Neither the links file nor a code tag is consulted: both differ from the sheet's freeze here.
         self.write_links({SLOT: []})
         self.write_json("relations_recall_arm_tags.json", {"tags": {**arm_tags.current(), "hybrid": "code-000000000000"},
-                                                           "rules_sha256": rules_sha256()})
+                                                           "rules_sha256": "0" * 64})
         self.write_json("predictions_rules_recall_source_index_v9.json", {"predictions": {}})
         code, out = self.run_main(*self.reading())
         self.assertEqual(code, 0, out)

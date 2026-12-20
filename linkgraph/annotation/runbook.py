@@ -10,22 +10,21 @@ The sec stage fetches the core anchors and a second anchor file: anchors/prototy
 --anchors or LINKGRAPH_ANCHORS. With --corpus NAME (or LINKGRAPH_CORPUS) the anchor file is a corpus of its own, as for
 another industry: no semiconductor anchor is fetched, and every stage reads and writes that corpus's files (corpora.py),
 ending in graph/corpus_NAME.sqlite. Its models stage skips the arms on the semiconductor sheets and the resolution sheet,
-which are semiconductor labelling work: it makes the production chain's runs, and the arms on the corpus's own sheet
-(relations_sheet --draw-corpus) once that is in labels/.
+which are semiconductor labelling work: it makes the production chain's runs, and the arms on the corpus's own sheet,
+labels/relations_corpus_NAME.csv, if there is one.
 
 Each command runs its module as a subprocess from the project root, so it behaves exactly as when typed by hand. The run
 stops at the first command that exits non-zero or leaves an expected file missing, and says what to fix. --dry-run prints
 every command and runs and checks nothing. A stage can be run again: the fetches resume from their manifests,
 corpus_links from its partial file, the model runs from their caches, and the store is rebuilt with --replace.
 
-The models stage runs the three arms on three sheets and compares them, then the production chain over the fetched
+The models stage reads three sheets with the model, checks what it read and compares the runs, then the production chain over the fetched
 corpus: the XBRL member and EX-21 judgements, the ambiguous successions, model_arm's reading of every routed passage,
 corpus_links again to read those answers, the resolver's judgements and its sheet, the semantic check on the all-years
-links (verify_corpus), the business each counterparty names (name_entities), and the graph: sixteen model runs, nine of
-the arms and seven in the chain. The successions question
-fetches filings, so it is asked only with SEC_USER_AGENT. Once eval_sheets' relations_eval.csv and
-relations_recall.csv are in labels/, the arms run on them too, so up to twenty-two model runs; the recall sheet holds whole
-filings, some 4,500 rows in its dry run.
+links (verify_corpus), the business each counterparty names (name_entities), and the graph: fourteen model runs, six on
+the sheets and eight in the chain. The successions question fetches filings, so it is asked only with SEC_USER_AGENT. If
+relations_eval.csv and relations_recall.csv are in labels/, the arms run on them too, so up to eighteen model runs; the recall
+sheet holds whole filings, some 4,500 rows.
 
 The all-years graph goes to graph/semis_all.sqlite and graph/semis_all_<cutoff>_semantic.gexf, beside the sampled corpus's graph.
 Every build loads each complete verify_corpus run of the links as they are, and the name_entities run of the current
@@ -68,7 +67,7 @@ RESOLUTION = LABELS / "resolution_dev.csv"
 # The fresh holdout runs before it is labelled: the arms read each row's text, never its labels, so their predictions
 # stay unbiased and are scored once the labels are in.
 SHEETS = (LABELS / "relations_dev.csv", LABELS / "relations_holdout.csv", LABELS / "relations_fresh.csv")
-# The Gate 1 sheets eval_sheets draws, run the same way once they are in labels/ and skipped until then.
+# The Gate 1 sheets, run the same way when they are in labels/.
 EVAL_SHEETS = (LABELS / "relations_eval.csv", LABELS / "relations_recall.csv")
 REPORT = RUNS / "compare_arms.md"
 STAGES = ("sec", "resolve", "models")
@@ -78,7 +77,6 @@ CORPUS = "linkgraph.annotation.corpus_links"
 RESOLVE = "linkgraph.annotation.resolve_semis"
 COMPARE = "linkgraph.annotation.compare_arms"
 SCORE_RECALL = "linkgraph.annotation.score_recall"
-HYBRID = "linkgraph.extract.hybrid"
 LLM_ARM = "linkgraph.extract.llm_arm"
 VERIFY = "linkgraph.extract.verify"
 VERIFY_CORPUS = "linkgraph.annotation.verify_corpus"
@@ -98,7 +96,7 @@ MATCH_JUDGE = "linkgraph.annotation.match_judge"
 # resolver, verify_corpus, name_entities and match_judge.
 CHAIN_RUNS = 8
 # The warning prefixes of the model runs, whose answers are cached, so a partial one is finished by running again.
-PAID = ("hybrid", "llm_arm", "verify", "xbrl_members:", "ex21_judge:", "successions:", "model_arm:", "resolve_judge:",
+PAID = ("llm_arm", "verify", "xbrl_members:", "ex21_judge:", "successions:", "model_arm:", "resolve_judge:",
         "name_entities:", "match_judge:")
 
 # A registrant whose first 10-K came more than seven years into the study period is either young or a newer registrant
@@ -166,8 +164,8 @@ def partial_warnings(output: str) -> list[str]:
 
 
 def run_count(sheets: int) -> int:
-    """How many model runs the models stage makes: three arms on each sheet, and the production chain."""
-    return 3 * sheets + CHAIN_RUNS
+    """How many model runs the models stage makes: the reading and its check on each sheet, and the production chain."""
+    return 2 * sheets + CHAIN_RUNS
 
 
 @dataclass
@@ -292,7 +290,7 @@ class Runbook:
 
     def check_patterns(self) -> None:
         """Warn, never stop, on a slow extraction pattern before the corpus pass: slowness costs time, not correctness, and a
-        known slow pattern stays while the rules are frozen. The pass itself skips a filing that runs over its limit."""
+        known slow pattern may stay. The pass itself skips a filing that runs over its limit."""
         output = self.command(PATTERNS, may_fail=True)
         if self.dry_run:
             return
@@ -432,15 +430,9 @@ class Runbook:
             print(f"(models: corpus {self.corpus.name}, so {run_count(1) if labelled else CHAIN_RUNS} model runs: the "
                   f"production chain{f', and the arms on {sheet.name}' if labelled else ' only'})", flush=True)
             if labelled:
-                self.model_run(HYBRID, sheet, *self.asked)
-                self.model_run(LLM_ARM, sheet, *self.asked)
-                self.model_run(VERIFY, sheet, "--rules", *self.asked)
+                self.run_arms(sheet)
                 self.command(COMPARE, "--out", REPORT, outputs=(REPORT,))
                 self.next_steps.append(f"Read {sheet.stem} in {REPORT} once the sheet is labelled.")
-            else:
-                self.next_steps.append(f"To measure extraction on this corpus, draw a sheet with python -m "
-                                       f"linkgraph.annotation.relations_sheet --draw-corpus {self.corpus.name}, label it, "
-                                       "and run models again.")
             if self.dry_run or (self.root / ANNOTATION / self.manifest).exists():
                 self.production()
             else:
@@ -454,16 +446,14 @@ class Runbook:
         print(f"(models: {len(sheets)} sheets{included}, so up to {run_count(len(sheets))} model runs, the production "
               "chain included)", flush=True)
         for sheet in sheets:
-            self.model_run(HYBRID, sheet, *self.asked)
-            self.model_run(LLM_ARM, sheet, *self.asked)
-            self.model_run(VERIFY, sheet, "--rules", *self.asked)
+            self.run_arms(sheet)
         self.command(COMPARE, "--out", REPORT, outputs=(REPORT,))
         if self.dry_run or (self.root / ANNOTATION / ALL_MANIFEST_NAME).exists():
             self.production()
         else:
             self.warnings.append(f"models: {ANNOTATION / ALL_MANIFEST_NAME} is missing, so the corpus was not read by the "
                                  "model nor the graph rebuilt; run the sec stage")
-        self.next_steps.append(f"Read {REPORT}: the plain LLM arm is the only unbiased one on the used holdout.")
+        self.next_steps.append(f"Read {REPORT}.")
         if EVAL_SHEETS[1] in sheets:
             self.next_steps.append(f"Once {EVAL_SHEETS[1]} is labelled, its recall by filing: python -m {SCORE_RECALL}")
         if any(w.startswith(PAID) for w in self.warnings):
@@ -513,11 +503,15 @@ class Runbook:
         output = self.command(module, *args, hint=hint)
         self.warnings += [f"{module.rpartition('.')[2]}: {w}" for w in partial_warnings(output)]
 
-    def model_run(self, module: str, sheet: Path, *args: object) -> None:
-        """Each arm prints the file it wrote, whose name carries the model and the code version (extract/arm_tags.py)."""
+    def run_arms(self, sheet: Path) -> None:
+        read = self.model_run(LLM_ARM, sheet, *self.asked)
+        self.model_run(VERIFY, sheet, "--predictions", read, *self.asked)
+
+    def model_run(self, module: str, sheet: Path, *args: object) -> Path:
+        """The file an arm wrote, as it prints it; the name carries the model and the code version (extract/arm_tags.py)."""
         output = self.command(module, sheet, *args)
         if self.dry_run:
-            return
+            return RUNS / sheet.stem / "PREDICTIONS.json"
         name = module.rpartition(".")[2]
         printed = PREDICTIONS.search(output)
         if not printed:
@@ -526,6 +520,7 @@ class Runbook:
         if not (self.root / path).exists():
             raise Stopped(f"{name} on {sheet.stem} finished but {path} is missing")
         self.warnings += [f"{name} on {sheet.stem}: {w}" for w in partial_warnings(output)]
+        return path
 
 
 def main(argv: list[str] | None = None, runner: Runner = run_subprocess, environ: Mapping[str, str] | None = None,
