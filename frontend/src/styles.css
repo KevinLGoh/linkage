@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Outfit:wght@400..600&display=swap");
+@import "@fontsource-variable/outfit";
 
 :root {
   color-scheme: dark;
@@ -27,7 +27,7 @@
   --ended: #e0857c;
   --conflicted: #e3b960;
   --proposed: #7fa7e0;
-  --heading-font: "Outfit", ui-sans-serif, system-ui, sans-serif;
+  --heading-font: "Outfit Variable", ui-sans-serif, system-ui, sans-serif;
   font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 

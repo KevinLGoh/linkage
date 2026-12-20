@@ -19,8 +19,8 @@ and each community records which earlier ones its members came from. Each is des
 links. Each claim links to its own document on sec.gov with a text
 fragment that opens the filing at its quote (`fragments.py`), checked against the saved copy named in the manifests; the
 filings are read in `--jobs` processes. The assertions the stored semantic check denies are left out, as in the Gephi
-export, unless `--no-semantic` is given. The page's data and behaviour load nothing from the network;
-its display headings use Outfit from Google Fonts when available and otherwise fall back to the system sans serif.
+export, unless `--no-semantic` is given. The page loads nothing from the network; its
+heading font, Outfit, is built in.
 
 The page itself is a React app in `frontend/`, built once to a single HTML file with `npm install && npm run build`
 there; this module fills that file's title and data and needs no Node to do so."""

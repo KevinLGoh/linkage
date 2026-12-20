@@ -402,7 +402,7 @@ export class GraphEngine {
     for (const label of labels) {
       const { node, selected } = label;
       const weight = selected || node.kind === "issuer" ? 500 : 400;
-      ctx.font = `${weight} ${12.5 / scale}px "Outfit", ui-sans-serif, system-ui, sans-serif`;
+      ctx.font = `${weight} ${12.5 / scale}px "Outfit Variable", ui-sans-serif, system-ui, sans-serif`;
       const textWidth = ctx.measureText(node.label).width;
       const baseline = node.y + node.radius + 14 / scale;
       const box = { left: node.x - textWidth / 2 - 4 / scale, right: node.x + textWidth / 2 + 4 / scale,
@@ -441,7 +441,7 @@ export class GraphEngine {
     const { ctx } = this;
     const mid = curvePoint(edge, control(edge), 0.5);
     const text = relationshipLabel(edge);
-    ctx.font = `500 ${11.5 / scale}px "Outfit", ui-sans-serif, system-ui, sans-serif`;
+    ctx.font = `500 ${11.5 / scale}px "Outfit Variable", ui-sans-serif, system-ui, sans-serif`;
     const width = ctx.measureText(text).width + 14 / scale, height = 20 / scale;
     const box = { left: mid.x - width / 2, right: mid.x + width / 2, top: mid.y - height / 2, bottom: mid.y + height / 2 };
     if (boxes.some((other) => overlaps(box, other))) return false;
