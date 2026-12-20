@@ -1,7 +1,7 @@
 // The canvas half: layout, drawing, camera and pointer. It keeps its state outside React and reads what to highlight
 // from the viewer store on each frame.
-import { clamp, colourOf, companyInitials, companyLogo, DIRECTED, keyOf, kindLabel, kindOf, relationshipLabel, STATUS_STROKE, TYPE_STROKE } from "../data";
-import type { Highlight, Item, Payload, Scene, SceneEdge, SceneNode } from "../types";
+import { clamp, colourOf, DIRECTED, keyOf, relationshipLabel, STATUS_STROKE, TYPE_STROKE } from "../data";
+import type { Highlight, Item, Scene, SceneEdge, SceneNode } from "../types";
 import { EMPTY_SCENE, shownLinks } from "./scene";
 import { Layout } from "./layout";
 
@@ -12,7 +12,7 @@ const PREVIEW_LINK_ALPHA = 0.5;
 // How much the layout may rearrange when few companies changed.
 const SMALL_CHANGE_HEAT = 0.1;
 // Extra room around a name before another may sit beside it.
-const LABEL_MARGIN = 6;
+const LABEL_MARGIN = 3;
 
 export interface Camera { x: number; y: number; scale: number }
 // How long a company found by search keeps its ring.
@@ -33,11 +33,12 @@ function pinchFrame(first: Point, second: Point) {
 
 interface SceneTransition {
   started: number; duration: number; leavingNodes: SceneNode[]; leavingEdges: SceneEdge[];
-  enteringNodes: Set<string>; enteringEdges: Set<number>; changedNodes: Set<string>;
+  enteringNodes: Set<string>; enteringEdges: Set<number>;
 }
 
 interface Box { left: number; right: number; top: number; bottom: number }
-interface CompanyCard { box: Box; node: SceneNode; highlighted: boolean }
+interface NodeLabel { box: Box; node: SceneNode }
+interface LabelCandidate { node: SceneNode; selected: boolean; radius: number; alpha: number; priority: number }
 const overlaps = (a: Box, b: Box) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 const contains = (box: Box, x: number, y: number) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
 
@@ -64,17 +65,40 @@ function curvePoint(edge: SceneEdge, c: { x: number; y: number }, t: number) {
   return { x: u * u * edge.a.x + 2 * u * t * c.x + t * t * edge.b.x, y: u * u * edge.a.y + 2 * u * t * c.y + t * t * edge.b.y };
 }
 
-function arrowEnd(edge: SceneEdge, c: { x: number; y: number }, target: Box | undefined) {
-  const distance = Math.max(1, Math.hypot(edge.b.x - edge.a.x, edge.b.y - edge.a.y));
-  if (!target) return curvePoint(edge, c, 1 - Math.min(0.45, (edge.b.radius + 2) / distance));
+function nodeRadius(node: SceneNode, scale: number, selected = false, appear = 1) {
+  return Math.max((node.kind === "issuer" ? 3.6 : 1.65) / scale, node.radius * (0.84 + appear * 0.16))
+    + (selected ? 2 / scale : 0);
+}
+
+function nodePath(ctx: CanvasRenderingContext2D, node: SceneNode, radius: number) {
+  ctx.beginPath();
+  if (node.kind === "issuer") ctx.roundRect(node.x - radius, node.y - radius, radius * 2, radius * 2, radius * 0.28);
+  else ctx.arc(node.x, node.y, radius, 0, Math.PI * 2);
+}
+
+function arrowEnd(edge: SceneEdge, c: Point, radius: number) {
   let outside = 0, inside = 1;
   for (let i = 0; i < 10; i++) {
     const mid = (outside + inside) / 2;
     const point = curvePoint(edge, c, mid);
-    if (contains(target, point.x, point.y)) inside = mid;
+    const dx = Math.abs(point.x - edge.b.x), dy = Math.abs(point.y - edge.b.y);
+    const distance = edge.b.kind === "issuer" ? Math.max(dx, dy) : Math.hypot(dx, dy);
+    if (distance <= radius) inside = mid;
     else outside = mid;
   }
   return curvePoint(edge, c, outside);
+}
+
+function fitLabel(ctx: CanvasRenderingContext2D, text: string, width: number) {
+  if (ctx.measureText(text).width <= width) return text;
+  const chars = Array.from(text);
+  let low = 0, high = chars.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (ctx.measureText(chars.slice(0, mid).join("") + "…").width <= width) low = mid;
+    else high = mid - 1;
+  }
+  return chars.slice(0, low).join("") + "…";
 }
 
 /** Draws a scene on a canvas and runs its layout, camera and pointer until `destroy`. */
@@ -87,8 +111,7 @@ export class GraphEngine {
   private scene: Scene = EMPTY_SCENE;
   private communities = new Map<string, number | null>();
   private landmarks = new Set<string>();
-  private cards = new Map<string, CompanyCard>();
-  private readonly logoImages = new Map<string, HTMLImageElement>();
+  private nodeLabels: NodeLabel[] = [];
   private hovered: Item | null = null;
   private transition: SceneTransition | null = null;
   private readonly layout = new Layout();
@@ -107,8 +130,7 @@ export class GraphEngine {
   private readonly highlight: Highlight;
   private readonly events: EngineEvents;
 
-  constructor(canvas: HTMLCanvasElement, highlight: Highlight, events: EngineEvents,
-    private readonly logos?: Payload["company_logos"]) {
+  constructor(canvas: HTMLCanvasElement, highlight: Highlight, events: EngineEvents) {
     this.canvas = canvas;
     this.highlight = highlight;
     this.events = events;
@@ -136,17 +158,15 @@ export class GraphEngine {
     const enteringEdges = new Set(scene.edges.filter((edge) => !oldEdges.has(edge.id)).map((edge) => edge.id));
     const leavingNodes = previous.nodes.filter((node) => !scene.byId.has(node.id));
     const leavingEdges = previous.edges.filter((edge) => !scene.edgeById.has(edge.id));
-    const changedNodes = new Set(scene.nodes.filter((node) => this.communities.has(node.id)
-      && this.communities.get(node.id) !== node.colour).map((node) => node.id));
     const communityChanges = scene.nodes.filter((node) => this.communities.has(node.id) && this.communities.get(node.id) !== node.colour).length;
     this.scene = scene;
+    this.nodeLabels = [];
     this.communities = new Map(scene.nodes.map((node) => [node.id, node.colour]));
     this.landmarks = new Set(scene.nodes.filter((node) => node.kind === "issuer")
       .sort((a, b) => b.degree - a.degree).slice(0, LANDMARKS).map((node) => node.id));
     if (previous.nodes.length && (enteringNodes.size || enteringEdges.size || leavingNodes.length || leavingEdges.length
-      || changedNodes.size)) {
-      this.transition = { started: performance.now(), duration: 320, leavingNodes, leavingEdges, enteringNodes, enteringEdges,
-        changedNodes };
+      || communityChanges)) {
+      this.transition = { started: performance.now(), duration: 320, leavingNodes, leavingEdges, enteringNodes, enteringEdges };
     }
     if (this.hovered?.kind === "node") {
       const node = scene.byId.get(this.hovered.data.id);
@@ -219,76 +239,73 @@ export class GraphEngine {
     return [...neighbours];
   }
 
-  private placeCards(scale: number) {
-    const { ctx, highlight } = this;
-    const cards = new Map<string, CompanyCard>();
-    const nodes = this.selectionNodes(highlight.pinned);
-    const dimensions = this.view.width < 760 ? { width: 104, height: 37 } : { width: 174, height: 46 };
-    ctx.font = `600 ${13 / scale}px system-ui, sans-serif`;
-    for (const [index, node] of nodes.entries()) {
-      const highlighted = index === 0 || highlight.pinned?.kind === "edge";
-      const width = clamp(ctx.measureText(node.label).width * scale + 50, 80, dimensions.width) / scale;
-      const height = dimensions.height / scale;
-      const box = { left: node.x - width / 2, right: node.x + width / 2, top: node.y - height / 2, bottom: node.y + height / 2 };
-      if ([...cards.values()].some((card) => overlaps(box, card.box))) continue;
-      cards.set(node.id, { box, node, highlighted });
-    }
-    return cards;
-  }
-
-  private drawLogo(id: string, height: number) {
-    const url = companyLogo(this.logos, id);
-    if (!url) return false;
-    let image = this.logoImages.get(url);
-    if (!image) {
-      image = new Image();
-      image.onload = () => this.invalidate();
-      image.src = url;
-      this.logoImages.set(url, image);
-    }
-    if (!image.complete || !image.naturalWidth || !image.naturalHeight) return false;
-    const scale = 24 / Math.max(image.naturalWidth, image.naturalHeight);
-    const width = image.naturalWidth * scale, logoHeight = image.naturalHeight * scale;
-    this.ctx.drawImage(image, 20 - width / 2, (height - logoHeight) / 2, width, logoHeight);
-    return true;
-  }
-
-  private drawCard({ box, node, highlighted }: CompanyCard, scale: number) {
+  private drawNode(node: SceneNode, radius: number, scale: number, selected: boolean, alpha: number) {
     const { ctx } = this;
-    ctx.save();
-    ctx.translate(box.left, box.top);
-    ctx.scale(1 / scale, 1 / scale);
-    const width = (box.right - box.left) * scale, height = (box.bottom - box.top) * scale;
-    ctx.beginPath(); ctx.roundRect(0, 0, width, height, 9);
-    ctx.fillStyle = highlighted ? "#17243b" : "#151d29";
-    ctx.strokeStyle = highlighted ? "#91b2ff" : "#5d6e87";
-    ctx.lineWidth = highlighted ? 2 : 1;
-    if (highlighted) { ctx.shadowColor = "#5b8cff80"; ctx.shadowBlur = 14; }
-    ctx.fill(); ctx.stroke();
-    ctx.shadowBlur = 0;
-    ctx.textBaseline = "middle";
-    if (!this.drawLogo(node.id, height)) {
-      ctx.beginPath(); ctx.roundRect(8, height / 2 - 12, 24, 24, node.kind === "issuer" ? 5 : 12);
-      ctx.fillStyle = colourOf(node); ctx.fill();
-      ctx.textAlign = "center";
-      ctx.font = "700 10px system-ui, sans-serif"; ctx.fillStyle = "#17131e";
-      ctx.fillText(companyInitials(node.label), 20, height / 2);
+    const issuer = node.kind === "issuer";
+    ctx.globalAlpha = alpha * (issuer ? 0.94 : 0.82);
+    nodePath(ctx, node, radius);
+    ctx.fillStyle = colourOf(node); ctx.fill();
+    ctx.globalAlpha = alpha;
+    if (issuer) {
+      ctx.strokeStyle = "rgba(230,237,255,.62)";
+      ctx.lineWidth = 0.85 / scale; ctx.stroke();
     }
-    const max = width - 48;
-    ctx.textAlign = "left"; ctx.font = "600 13px system-ui, sans-serif"; ctx.fillStyle = "#f4f7ff";
-    const chars = Array.from(node.label);
-    let label = node.label;
-    if (ctx.measureText(label).width > max) {
-      while (chars.length && ctx.measureText(chars.join("") + "…").width > max) chars.pop();
-      label = chars.join("") + "…";
+    if (selected) {
+      nodePath(ctx, node, radius + 4 / scale);
+      ctx.strokeStyle = "#d6e5ff";
+      ctx.lineWidth = 1.7 / scale; ctx.stroke();
     }
-    const subtitle = node.ticker || (kindOf(node) === "counterparty" ? undefined : kindLabel(node));
-    ctx.fillText(label, 40, height / 2 - (subtitle ? 7 : 0));
+  }
+
+  private drawNodeLabel({ node, selected, radius, alpha }: LabelCandidate, scale: number, visible: Box, boxes: Box[]) {
+    const { ctx } = this;
+    const font = `${selected ? 600 : 500} ${(selected ? 14 : 11) / scale}px "Outfit Variable", ui-sans-serif, system-ui, sans-serif`;
+    const tickerFont = `400 ${10 / scale}px "Outfit Variable", ui-sans-serif, system-ui, sans-serif`;
+    const padding = (selected ? 7 : 4) / scale;
+    const max = Math.min(200 / scale, visible.right - visible.left) - padding * 2;
+    if (max <= 0 || node.x + radius < visible.left || node.x - radius > visible.right
+      || node.y + radius < visible.top || node.y - radius > visible.bottom) return;
+    ctx.font = font;
+    const name = fitLabel(ctx, node.label, max);
+    let width = ctx.measureText(name).width;
+    const subtitle = selected ? node.ticker : undefined;
     if (subtitle) {
-      ctx.fillStyle = "#aab7ca"; ctx.font = "500 10px system-ui, sans-serif";
-      ctx.fillText(subtitle, 40, height / 2 + 8, max);
+      ctx.font = tickerFont;
+      width = Math.max(width, Math.min(max, ctx.measureText(subtitle).width));
     }
-    ctx.restore();
+    width += padding * 2;
+    const height = (subtitle ? 36 : selected ? 23 : 18) / scale;
+    const gap = radius + (selected ? 8 : 4) / scale;
+    const candidates = [
+      { left: node.x + gap, top: node.y - height / 2 },
+      { left: node.x - width / 2, top: node.y + gap },
+      { left: node.x - gap - width, top: node.y - height / 2 },
+      { left: node.x - width / 2, top: node.y - gap - height },
+    ].map(({ left, top }) => ({ left, top, right: left + width, bottom: top + height }));
+    const fits = (box: Box) => box.left >= visible.left && box.right <= visible.right && box.top >= visible.top && box.bottom <= visible.bottom;
+    const margin = LABEL_MARGIN / scale;
+    const free = (box: Box) => !boxes.some((other) => overlaps({ left: box.left - margin, right: box.right + margin,
+      top: box.top - margin, bottom: box.bottom + margin }, other));
+    let box = candidates.find((candidate) => fits(candidate) && free(candidate)) ?? (selected ? candidates.find(fits) : undefined);
+    if (!box && selected && height <= visible.bottom - visible.top) {
+      const left = clamp(candidates[0].left, visible.left, visible.right - width);
+      const top = clamp(candidates[0].top, visible.top, visible.bottom - height);
+      box = { left, top, right: left + width, bottom: top + height };
+    }
+    if (!box) return;
+    boxes.push(box);
+    this.nodeLabels.push({ box, node });
+    ctx.globalAlpha = alpha;
+    ctx.beginPath(); ctx.roundRect(box.left, box.top, width, height, (selected ? 6 : 3) / scale);
+    ctx.fillStyle = selected ? "#1c2a3c" : "rgba(16,24,35,.91)"; ctx.fill();
+    if (selected) { ctx.strokeStyle = "#86a9ed"; ctx.lineWidth = 1 / scale; ctx.stroke(); }
+    ctx.font = font; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    ctx.fillStyle = selected ? "#f1f6ff" : "#c1cfe2";
+    ctx.fillText(name, box.left + padding, box.top + (subtitle ? 12 / scale : height / 2));
+    if (subtitle) {
+      ctx.font = tickerFont; ctx.fillStyle = "#a4b4cd";
+      ctx.fillText(subtitle, box.left + padding, box.top + 26 / scale, width - padding * 2);
+    }
   }
 
   private drawLeaving(progress: number, scale: number) {
@@ -306,29 +323,29 @@ export class GraphEngine {
       ctx.stroke();
     }
     for (const node of transition.leavingNodes) {
-      ctx.beginPath(); ctx.arc(node.x, node.y, node.radius * (1 - progress * 0.12), 0, Math.PI * 2);
-      ctx.fillStyle = colourOf(node); ctx.fill();
+      this.drawNode(node, nodeRadius(node, scale) * (1 - progress * 0.12), scale, false, (1 - progress) * 0.72);
     }
     ctx.globalAlpha = 1;
   }
 
   /** A preview link is faint and has no arrowhead, so it never reads as part of the selection. */
-  private drawLink(edge: SceneEdge, scale: number, alpha: number, preview: boolean) {
+  private drawLink(edge: SceneEdge, scale: number, alpha: number, preview: boolean, targetSelected: boolean) {
     const { ctx } = this;
     const c = control(edge);
-    ctx.globalAlpha = alpha * (preview ? PREVIEW_LINK_ALPHA : 1);
+    ctx.globalAlpha = alpha * (preview ? PREVIEW_LINK_ALPHA : 1) * (edge.status === "stale" ? 0.72 : 1);
     ctx.beginPath(); ctx.moveTo(edge.a.x, edge.a.y); ctx.quadraticCurveTo(c.x, c.y, edge.b.x, edge.b.y);
     ctx.strokeStyle = strokeOf(edge);
-    ctx.lineWidth = (preview ? 1.2 : 2.6) / scale;
+    ctx.lineWidth = (preview || edge.status !== "active" ? 0.85 : 1.3) / scale;
     ctx.setLineDash(edge.type === "competes_with" ? [5 / scale, 4 / scale] : edge.type === "partners_with" ? [1.5 / scale, 3 / scale]
       : edge.status === "stale" ? [3 / scale, 3 / scale] : []);
     ctx.stroke();
     ctx.setLineDash([]);
     if (preview || !DIRECTED.has(edge.type)) return;
     // The arrowhead sits where the curve meets the target's rim, pointing along the curve.
-    const end = arrowEnd(edge, c, this.cards.get(edge.target)?.box);
+    const radius = nodeRadius(edge.b, scale, targetSelected) + (targetSelected ? 5 : 1) / scale;
+    const end = arrowEnd(edge, c, radius);
     const angle = Math.atan2(edge.b.y - c.y, edge.b.x - c.x);
-    const size = 8 / scale;
+    const size = 5 / scale;
     ctx.beginPath(); ctx.moveTo(end.x, end.y);
     ctx.lineTo(end.x - Math.cos(angle - 0.42) * size, end.y - Math.sin(angle - 0.42) * size);
     ctx.lineTo(end.x - Math.cos(angle + 0.42) * size, end.y - Math.sin(angle + 0.42) * size);
@@ -349,7 +366,8 @@ export class GraphEngine {
     ctx.scale(scale, scale);
     this.drawLeaving(progress, scale);
     const active = this.highlight.pinned || this.hovered || this.highlight.hover;
-    this.cards = this.placeCards(scale);
+    const selectedIds = new Set(active?.kind === "node" ? [active.data.id] : active?.kind === "edge" ? [active.data.source, active.data.target] : []);
+    this.nodeLabels = [];
     const near = this.related(active);
     const pointed = this.hovered && keyOf(this.hovered) !== keyOf(active) ? this.hovered : null;
     if (pointed) {
@@ -357,79 +375,52 @@ export class GraphEngine {
     }
     const searching = found !== null;
     const shown = shownLinks(this.scene, this.highlight.pinned);
+    const preview = shownLinks(this.scene, this.hovered || this.highlight.hover);
     const solid = new Set(shown.map(({ id }) => id));
     const entered = (edge: SceneEdge) => (transition?.enteringEdges.has(edge.id) ? progress : 1);
-    for (const edge of shownLinks(this.scene, this.hovered || this.highlight.hover)) {
-      if (!solid.has(edge.id)) this.drawLink(edge, scale, entered(edge), true);
+    for (const edge of preview) {
+      if (!solid.has(edge.id)) this.drawLink(edge, scale, entered(edge), true, selectedIds.has(edge.target));
     }
-    for (const edge of shown) this.drawLink(edge, scale, entered(edge), false);
+    for (const edge of shown) this.drawLink(edge, scale, entered(edge), false, selectedIds.has(edge.target));
     ctx.globalAlpha = 1;
-    const labels: { node: SceneNode; selected: boolean; near: boolean; match: boolean; alpha: number; priority: number }[] = [];
+    const nearRanks = new Map<string, number>();
+    for (const edge of [...shown, ...preview]) {
+      const rank = (edge.status === "active" ? 500 : 0) + Math.min(edge.evidence_count, 499);
+      for (const id of [edge.source, edge.target]) nearRanks.set(id, Math.max(nearRanks.get(id) ?? 0, rank));
+    }
+    const labels: LabelCandidate[] = [];
+    const selectedMarks: { node: SceneNode; radius: number; alpha: number }[] = [];
+    const moreLabels = this.highlight.labelDensity === "more";
     for (const node of this.scene.nodes) {
-      if (this.cards.has(node.id)) continue;
       const match = matches(node);
       const isNear = near.has(node.id);
-      const selected = active && active.kind === "node" && active.data.id === node.id;
-      const dimmed = (active && !isNear) || (searching && !match);
+      const selected = selectedIds.has(node.id);
+      const dimmed = !selected && ((active && !isNear) || (searching && !match));
       const appear = transition?.enteringNodes.has(node.id) ? progress : 1;
-      const changed = Boolean(transition?.changedNodes.has(node.id));
-      const radius = node.radius * (0.84 + appear * 0.16);
-      ctx.globalAlpha = (dimmed ? 0.16 : 1) * appear;
-      if (isNear || changed || (searching && match)) {
-        const glow = ctx.createRadialGradient(node.x, node.y, radius, node.x, node.y, radius + 8);
-        glow.addColorStop(0, changed ? `rgba(145,178,255,${0.32 * (1 - progress)})` : "rgba(91,140,255,.2)");
-        glow.addColorStop(1, "rgba(91,140,255,0)");
-        ctx.beginPath(); ctx.arc(node.x, node.y, radius + 8, 0, Math.PI * 2); ctx.fillStyle = glow; ctx.fill();
-      }
-      ctx.beginPath();
-      if (node.kind === "issuer") {
-        const outer = radius + (selected ? 2 : 0);
-        ctx.roundRect(node.x - outer, node.y - outer, outer * 2, outer * 2, Math.max(2, outer * 0.36));
-      } else ctx.arc(node.x, node.y, radius + (selected ? 2 : 0), 0, Math.PI * 2);
-      ctx.fillStyle = colourOf(node); ctx.fill();
-      ctx.strokeStyle = selected ? "#f4f1ff" : node.kind === "issuer" ? "rgba(255,255,255,.75)" : "rgba(255,255,255,.22)";
-      ctx.lineWidth = (selected ? 2 : node.kind === "issuer" ? 1.3 : 0.6) / scale; ctx.stroke();
-      const moreLabels = this.highlight.labelDensity === "more";
+      const radius = nodeRadius(node, scale, selected, appear);
+      if (selected) selectedMarks.push({ node, radius, alpha: appear });
+      else this.drawNode(node, radius, scale, false, (dimmed ? 0.16 : 1) * appear);
       const showLabel = selected || isNear || (searching && match) || this.landmarks.has(node.id)
         || (node.kind === "issuer" && scale > (moreLabels ? 0.5 : 0.75))
         || (moreLabels && (node.degree > 1 || scale > 1.05)) || scale > 1.7;
-      if (showLabel && !dimmed && appear > 0.25) labels.push({ node, selected: Boolean(selected), near: isNear, match, alpha: appear,
-        priority: selected ? 10000 : searching && match ? 9000 : isNear ? 8000 : node.kind === "issuer" ? 1000 + node.degree : node.degree });
+      if (showLabel && !dimmed && appear > 0.25) labels.push({ node, selected, radius, alpha: appear,
+        priority: selected ? 10000 : searching && match ? 9000 : isNear ? 8000 + (nearRanks.get(node.id) || 0)
+          : node.kind === "issuer" ? 1000 + node.degree : node.degree });
     }
+    for (const { node, radius, alpha } of selectedMarks) this.drawNode(node, radius, scale, true, alpha);
     ctx.globalAlpha = 1;
-    const boxes = [...this.cards.values()].map(({ box }) => box);
+    const boxes = selectedMarks.map(({ node, radius }) => {
+      const rim = radius + 5 / scale;
+      return { left: node.x - rim, right: node.x + rim, top: node.y - rim, bottom: node.y + rim };
+    });
+    const visible = { left: (5 - view.x) / scale, top: (5 - view.y) / scale,
+      right: (width - 5 - view.x) / scale, bottom: (height - 5 - view.y) / scale };
     labels.sort((a, b) => b.priority - a.priority || a.node.label.localeCompare(b.node.label));
-    for (const label of labels) {
-      const { node, selected } = label;
-      const weight = selected || node.kind === "issuer" ? 500 : 400;
-      ctx.font = `${weight} ${12.5 / scale}px "Outfit Variable", ui-sans-serif, system-ui, sans-serif`;
-      const textWidth = ctx.measureText(node.label).width;
-      const baseline = node.y + node.radius + 14 / scale;
-      const box = { left: node.x - textWidth / 2 - 4 / scale, right: node.x + textWidth / 2 + 4 / scale,
-        top: baseline - 12 / scale, bottom: baseline + 4 / scale };
-      const m = LABEL_MARGIN / scale;
-      const room = { left: box.left - m, right: box.right + m, top: box.top - m, bottom: box.bottom + m };
-      if (boxes.some((other) => overlaps(room, other)) && !selected) continue;
-      boxes.push(box);
-      ctx.globalAlpha = label.alpha;
-      ctx.beginPath(); ctx.roundRect(box.left, box.top, box.right - box.left, box.bottom - box.top, 4 / scale);
-      ctx.fillStyle = selected ? "rgba(22,30,43,.94)" : "rgba(15,17,22,.78)"; ctx.fill();
-      if (selected) { ctx.strokeStyle = "#91b2ff"; ctx.lineWidth = 1 / scale; ctx.stroke(); }
-      ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
-      ctx.fillStyle = selected ? "#f4f7ff" : "rgba(228,232,240,.9)";
-      ctx.fillText(node.label, node.x, baseline);
-    }
+    for (const label of labels) this.drawNodeLabel(label, scale, visible, boxes);
     ctx.globalAlpha = 1;
-    for (const card of this.cards.values()) this.drawCard(card, scale);
-    const labelled = new Set<number>();
     for (const item of [active, pointed]) {
       const edge = item?.kind === "edge" ? shown.find(({ id }) => id === item.data.id) : undefined;
-      if (edge && this.drawEdgeLabel(edge, scale, boxes)) labelled.add(edge.id);
-    }
-    for (const edge of shown) {
-      if (this.cards.has(edge.source) && this.cards.has(edge.target) && !labelled.has(edge.id)) {
-        this.drawEdgeLabel(edge, scale, boxes);
-      }
+      if (edge) this.drawEdgeLabel(edge, scale, boxes);
     }
     this.drawFlash(scale);
     ctx.restore();
@@ -444,7 +435,7 @@ export class GraphEngine {
     ctx.font = `500 ${11.5 / scale}px "Outfit Variable", ui-sans-serif, system-ui, sans-serif`;
     const width = ctx.measureText(text).width + 14 / scale, height = 20 / scale;
     const box = { left: mid.x - width / 2, right: mid.x + width / 2, top: mid.y - height / 2, bottom: mid.y + height / 2 };
-    if (boxes.some((other) => overlaps(box, other))) return false;
+    if (boxes.some((other) => overlaps(box, other))) return;
     boxes.push(box);
     ctx.beginPath(); ctx.roundRect(box.left, box.top, width, height, 10 / scale);
     ctx.fillStyle = "rgba(22,30,43,.95)"; ctx.fill();
@@ -452,7 +443,6 @@ export class GraphEngine {
     ctx.lineWidth = 1 / scale; ctx.stroke();
     ctx.fillStyle = "#f4f7ff"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText(text, mid.x, mid.y + 0.5 / scale);
-    return true;
   }
 
   private drawFlash(scale: number) {
@@ -620,13 +610,14 @@ export class GraphEngine {
     const { view } = this;
     const rect = this.canvas.getBoundingClientRect();
     const x = (clientX - rect.left - view.x) / view.scale, y = (clientY - rect.top - view.y) / view.scale;
-    for (const { box, node } of this.cards.values()) {
-      if (this.scene.byId.has(node.id) && contains(box, x, y)) return { kind: "node", data: node };
+    for (const { box, node } of this.nodeLabels) {
+      const current = this.scene.byId.get(node.id);
+      if (current && contains(box, x, y)) return { kind: "node", data: current };
     }
     let best: Item | null = null, distance = Infinity;
     for (const node of this.scene.nodes) {
       const d = Math.hypot(x - node.x, y - node.y);
-      if (d <= node.radius + 7 / view.scale && d < distance) { best = { kind: "node", data: node }; distance = d; }
+      if (d <= nodeRadius(node, view.scale) + 7 / view.scale && d < distance) { best = { kind: "node", data: node }; distance = d; }
     }
     if (best) return best;
     const threshold = (this.pointerType === "mouse" ? 9 : 16) / view.scale;
