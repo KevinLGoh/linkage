@@ -2,7 +2,7 @@
 
 import unittest
 
-from linkgraph.store.entity_answers import DROPPED, FAMILY, SELF, SHORT, SIBLING, checked
+from linkgraph.store.entity_answers import DROPPED, FAMILY, KNOWN, SELF, SHORT, SIBLING, checked
 
 NONE = {"kind": "unnamed", "entity": ""}
 SEVERAL = {"kind": "several", "entity": ""}
@@ -89,6 +89,23 @@ class CheckedTest(unittest.TestCase):
                    ("IBM Parties", "partner", SEVERAL)]
         for full in ("IBM Credit LLC", "International Business Machines Corporation"):
             self.assertEqual(run([*parties, ("IBM", "customer", firm(full))])[0][0][2:], ["IBM Parties", full])
+
+    def test_a_short_form_is_the_one_firm_the_filings_name_by_it(self):
+        delta = [("Delta Electronics", "customer", firm("Delta Electronics, Inc."))]
+        rtm = [("Real Time Metrology Inc. (“RTM”)", "supplier", firm("Real Time Metrology, Inc."))]
+        for longer, short in ((delta, "Delta"), (rtm, "RTM")):
+            full = longer[0][2]["entity"]
+            given, counts = run(longer, [(short, "customer", NONE)])
+            self.assertEqual((given[1], dict(counts)), ([full], {KNOWN: 1}))
+            self.assertEqual(run([(short, "customer", NONE)], longer)[0][0], [short], "only a later filing names the firm")
+        other = [("Delta Networks", "customer", firm("Delta Networks, Inc."))]
+        self.assertEqual(run(delta, other, [("Delta", "customer", NONE)])[0][2], ["Delta"], "two firms begin with the word")
+
+    def test_a_description_is_no_short_form(self):
+        longer = [("Taiwan Bank Corporation", "supplier", firm("Taiwan Bank Corporation")),
+                  ("Customer Service Inc.", "supplier", firm("Customer Service Inc."))]
+        for name in ("Taiwan", "Customer A"):
+            self.assertEqual(run(longer, [(name, "supplier", NONE)], shared={"taiwan"})[0][1], [""], name)
 
     def test_a_list_of_firms_is_not_a_group(self):
         firms = [("Intel Corporation", "customer", firm("Intel Corporation")),
