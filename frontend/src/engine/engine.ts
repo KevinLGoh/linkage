@@ -13,6 +13,8 @@ const PREVIEW_LINK_ALPHA = 0.5;
 const SMALL_CHANGE_HEAT = 0.1;
 // Extra room around a name before another may sit beside it.
 const LABEL_MARGIN = 3;
+// How far a hovered label reaches past its box, which covers the step it takes away from its node when it grows.
+const LABEL_HOLD = 8;
 
 export interface Camera { x: number; y: number; scale: number }
 // How long a company found by search keeps its ring.
@@ -37,7 +39,7 @@ interface SceneTransition {
 }
 
 interface Box { left: number; right: number; top: number; bottom: number }
-interface NodeLabel { box: Box; node: SceneNode }
+interface NodeLabel { box: Box; node: SceneNode; side: number }
 interface LabelCandidate { node: SceneNode; selected: boolean; radius: number; alpha: number; priority: number }
 const overlaps = (a: Box, b: Box) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 const contains = (box: Box, x: number, y: number) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
@@ -257,7 +259,9 @@ export class GraphEngine {
     }
   }
 
-  private drawNodeLabel({ node, selected, radius, alpha }: LabelCandidate, scale: number, visible: Box, boxes: Box[]) {
+  /** `held` is the side a hovered label was on. It stays there, so it cannot move away from the pointer before a click. */
+  private drawNodeLabel({ node, selected, radius, alpha }: LabelCandidate, scale: number, visible: Box, boxes: Box[],
+    held: number | undefined) {
     const { ctx } = this;
     const font = `${selected ? 600 : 500} ${(selected ? 14 : 11) / scale}px "Outfit Variable", ui-sans-serif, system-ui, sans-serif`;
     const tickerFont = `400 ${10 / scale}px "Outfit Variable", ui-sans-serif, system-ui, sans-serif`;
@@ -275,7 +279,7 @@ export class GraphEngine {
     }
     width += padding * 2;
     const height = (subtitle ? 36 : selected ? 23 : 18) / scale;
-    const gap = radius + (selected ? 8 : 4) / scale;
+    const gap = radius + (selected ? 9 : 4) / scale;
     const candidates = [
       { left: node.x + gap, top: node.y - height / 2 },
       { left: node.x - width / 2, top: node.y + gap },
@@ -286,15 +290,17 @@ export class GraphEngine {
     const margin = LABEL_MARGIN / scale;
     const free = (box: Box) => !boxes.some((other) => overlaps({ left: box.left - margin, right: box.right + margin,
       top: box.top - margin, bottom: box.bottom + margin }, other));
-    let box = candidates.find((candidate) => fits(candidate) && free(candidate)) ?? (selected ? candidates.find(fits) : undefined);
-    if (!box && selected && height <= visible.bottom - visible.top) {
-      const left = clamp(candidates[0].left, visible.left, visible.right - width);
-      const top = clamp(candidates[0].top, visible.top, visible.bottom - height);
+    let box = held !== undefined ? undefined
+      : candidates.find((candidate) => fits(candidate) && free(candidate)) ?? (selected ? candidates.find(fits) : undefined);
+    const side = box ? candidates.indexOf(box) : held ?? 0;
+    if (!box && (selected || held !== undefined) && height <= visible.bottom - visible.top) {
+      const left = clamp(candidates[side].left, visible.left, visible.right - width);
+      const top = clamp(candidates[side].top, visible.top, visible.bottom - height);
       box = { left, top, right: left + width, bottom: top + height };
     }
     if (!box) return;
     boxes.push(box);
-    this.nodeLabels.push({ box, node });
+    this.nodeLabels.push({ box, node, side });
     ctx.globalAlpha = alpha;
     ctx.beginPath(); ctx.roundRect(box.left, box.top, width, height, (selected ? 6 : 3) / scale);
     ctx.fillStyle = selected ? "#1c2a3c" : "rgba(16,24,35,.91)"; ctx.fill();
@@ -367,6 +373,8 @@ export class GraphEngine {
     this.drawLeaving(progress, scale);
     const active = this.highlight.pinned || this.hovered || this.highlight.hover;
     const selectedIds = new Set(active?.kind === "node" ? [active.data.id] : active?.kind === "edge" ? [active.data.source, active.data.target] : []);
+    const hoveredId = this.hovered?.kind === "node" ? this.hovered.data.id : null;
+    const held = this.nodeLabels.find(({ node }) => node.id === hoveredId)?.side;
     this.nodeLabels = [];
     const near = this.related(active);
     const pointed = this.hovered && keyOf(this.hovered) !== keyOf(active) ? this.hovered : null;
@@ -404,7 +412,7 @@ export class GraphEngine {
         || (node.kind === "issuer" && scale > (moreLabels ? 0.5 : 0.75))
         || (moreLabels && (node.degree > 1 || scale > 1.05)) || scale > 1.7;
       if (showLabel && !dimmed && appear > 0.25) labels.push({ node, selected, radius, alpha: appear,
-        priority: selected ? 10000 : searching && match ? 9000 : isNear ? 8000 + (nearRanks.get(node.id) || 0)
+        priority: selected ? 10000 : node.id === hoveredId ? 9500 : searching && match ? 9000 : isNear ? 8000 + (nearRanks.get(node.id) || 0)
           : node.kind === "issuer" ? 1000 + node.degree : node.degree });
     }
     for (const { node, radius, alpha } of selectedMarks) this.drawNode(node, radius, scale, true, alpha);
@@ -416,7 +424,7 @@ export class GraphEngine {
     const visible = { left: (5 - view.x) / scale, top: (5 - view.y) / scale,
       right: (width - 5 - view.x) / scale, bottom: (height - 5 - view.y) / scale };
     labels.sort((a, b) => b.priority - a.priority || a.node.label.localeCompare(b.node.label));
-    for (const label of labels) this.drawNodeLabel(label, scale, visible, boxes);
+    for (const label of labels) this.drawNodeLabel(label, scale, visible, boxes, label.node.id === hoveredId ? held : undefined);
     ctx.globalAlpha = 1;
     for (const item of [active, pointed]) {
       const edge = item?.kind === "edge" ? shown.find(({ id }) => id === item.data.id) : undefined;
@@ -610,10 +618,12 @@ export class GraphEngine {
     const { view } = this;
     const rect = this.canvas.getBoundingClientRect();
     const x = (clientX - rect.left - view.x) / view.scale, y = (clientY - rect.top - view.y) / view.scale;
-    for (const { box, node } of this.nodeLabels) {
-      const current = this.scene.byId.get(node.id);
-      if (current && contains(box, x, y)) return { kind: "node", data: current };
-    }
+    const inLabel = ({ box, node }: NodeLabel, pad: number) => this.scene.byId.has(node.id)
+      && contains({ left: box.left - pad, right: box.right + pad, top: box.top - pad, bottom: box.bottom + pad }, x, y);
+    const hovered = this.hovered?.kind === "node" ? this.hovered.data.id : null;
+    const label = this.nodeLabels.find((item) => item.node.id === hovered && inLabel(item, LABEL_HOLD / view.scale))
+      ?? this.nodeLabels.find((item) => inLabel(item, 0));
+    if (label) return { kind: "node", data: this.scene.byId.get(label.node.id)! };
     let best: Item | null = null, distance = Infinity;
     for (const node of this.scene.nodes) {
       const d = Math.hypot(x - node.x, y - node.y);
