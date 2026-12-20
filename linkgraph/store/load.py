@@ -447,7 +447,7 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
     resolver = Resolver(issuers, shared)
     corrected: Counter[str] = Counter()
     if entities:
-        entities, corrected = entity_answers.checked(slots, entities, acceptance)
+        entities, corrected = entity_answers.checked(slots, entities, acceptance, shared)
     joined = lei_nodes(slots, acceptance, Resolver(issuers, shared), entities, matches) if entities and matches else {}
     earlier = defined_before(slots, acceptance, definitions) if definitions is not None else None
     verdicts = [{**run, "name_kinds": name_kinds(slots, run)} for run in verdicts]

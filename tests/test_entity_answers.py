@@ -2,16 +2,17 @@
 
 import unittest
 
-from linkgraph.store.entity_answers import DROPPED, SELF, SIBLING, checked
+from linkgraph.store.entity_answers import DROPPED, FAMILY, SELF, SHORT, SIBLING, checked
 
 NONE = {"kind": "unnamed", "entity": ""}
+SEVERAL = {"kind": "several", "entity": ""}
 
 
 def firm(name, kind="company"):
     return {"kind": kind, "entity": name}
 
 
-def run(*filings, issuer="FORMFACTOR INC"):
+def run(*filings, issuer="FORMFACTOR INC", shared=frozenset()):
     """`filings` in filing order, each a list of (written name, role, answer)."""
     slots, answers, accepted = {}, {}, {}
     for number, uses in enumerate(filings):
@@ -19,7 +20,7 @@ def run(*filings, issuer="FORMFACTOR INC"):
         slots[slot] = {"links": [{"counterparty": name, "role": role, "issuer": issuer} for name, role, _ in uses]}
         answers[slot] = {str(at): answer for at, (_, _, answer) in enumerate(uses) if answer is not None}
         accepted[slot] = f"20{number + 10}-02-20T21:00:00.000Z"
-    out, counts = checked(slots, answers, accepted)
+    out, counts = checked(slots, answers, accepted, shared)
     return [[out[slot][at]["entity"] for at in out[slot]] for slot in out], counts
 
 
@@ -61,6 +62,39 @@ class CheckedTest(unittest.TestCase):
                      [("Compute", "customer", firm("Compute Corp.")), ("Compute", "customer", NONE)],
                      [bank, bank, ("Company B", "supplier", NONE)]):
             self.assertEqual(run(uses)[0][0][-1], "")
+
+    def test_a_group_whose_firms_the_filer_names_keeps_its_name(self):
+        firms = [("Weikeng Industrial Co. Ltd.", "customer", firm("Weikeng Industrial Co., Ltd.")),
+                 ("Weikeng International Co. Ltd.", "customer", firm("Weikeng International Co., Ltd."))]
+        group = [("Weikeng Group", "customer", SEVERAL)]
+        given, counts = run(firms, group)
+        self.assertEqual(given[1], ["Weikeng Group"])
+        self.assertEqual(counts, {FAMILY: 1})
+        self.assertEqual(run(group, firms)[0][0], [""], "only a later filing names its firms")
+        self.assertEqual(run(firms[:1], group)[0][1], [""], "one firm is no group")
+        self.assertEqual(run(firms, group, shared={"weikeng"})[0][1], [""], "a common first word shows no group")
+
+    def test_the_short_form_of_a_group_is_the_group(self):
+        firms = [("Weikeng Industrial Co. Ltd.", "customer", firm("Weikeng Industrial Co., Ltd.")),
+                 ("Weikeng International Co. Ltd.", "customer", firm("Weikeng International Co., Ltd."))]
+        short = ("Weikeng", "customer", firm("Weikeng Electronics Co., Ltd."))
+        group = ("Weikeng Group", "customer", SEVERAL)
+        given, counts = run(firms, [short, group])
+        self.assertEqual(given[1], ["Weikeng Group", "Weikeng Group"])
+        self.assertEqual(counts, {FAMILY: 1, SHORT: 1})
+        self.assertEqual(run(firms, [short])[0][1], ["Weikeng Electronics Co., Ltd."], "the filing names no group")
+
+    def test_a_short_form_keeps_a_firm_the_filing_names_or_one_renamed(self):
+        parties = [("IBM Credit LLC", "partner", firm("IBM Credit LLC")), ("IBM Factoring", "partner", firm("IBM Factoring")),
+                   ("IBM Parties", "partner", SEVERAL)]
+        for full in ("IBM Credit LLC", "International Business Machines Corporation"):
+            self.assertEqual(run([*parties, ("IBM", "customer", firm(full))])[0][0][2:], ["IBM Parties", full])
+
+    def test_a_list_of_firms_is_not_a_group(self):
+        firms = [("Intel Corporation", "customer", firm("Intel Corporation")),
+                 ("Intel Capital", "partner", firm("Intel Capital Corporation"))]
+        for name in ("Intel and AMD", "Intel’s suppliers", "OEMs"):
+            self.assertEqual(run([*firms, (name, "customer", SEVERAL)])[0][0][-1], "", name)
 
 
 if __name__ == "__main__":
