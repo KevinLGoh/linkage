@@ -34,7 +34,7 @@ export function GraphCanvas({ viewer }: { viewer: Viewer }) {
         else hoverTimer = window.setTimeout(() => viewer.setHover(item), 120);
       },
       pick: (item) => viewer.togglePin(item),
-    }, viewer.data.company_logos);
+    });
     viewer.attach(engine);
     return () => { insets.disconnect(); window.clearTimeout(hoverTimer); viewer.detach(engine); engine.destroy(); };
   }, [viewer]);
@@ -46,7 +46,7 @@ export function GraphCanvas({ viewer }: { viewer: Viewer }) {
     }}
     aria-label="Company link network. Arrow keys move to the nearest company in that direction and Enter selects it." />
     <div ref={preview} className="graph-preview" aria-hidden="true" hidden={!hovered}>
-      {hovered?.kind === "node" && <><b>{hovered.data.label}</b><span>{hovered.data.degree} {hovered.data.degree === 1 ? "link" : "links"}</span></>}
+      {hovered?.kind === "node" && <><b>{hovered.data.label}</b>{hovered.data.ticker && <span>{hovered.data.ticker}</span>}</>}
       {hovered?.kind === "edge" && <>
         <b>{viewer.label(hovered.data.source)} {DIRECTED.has(hovered.data.type) ? "→" : "↔"} {viewer.label(hovered.data.target)}</b>
         <span>{relationshipLabel(hovered.data)}</span></>}
