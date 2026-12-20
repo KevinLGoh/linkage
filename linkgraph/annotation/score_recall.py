@@ -4,9 +4,9 @@ Annotation: end-to-end recall on independently annotated documents).
     python3 -m linkgraph.annotation.score_recall [SHEET] [--links FILE] [--allow-changed]
     python3 -m linkgraph.annotation.score_recall [SHEET] --reading relations_<name>_reading_<index>.json
 
-SHEET defaults to labels/relations_recall.csv. Its freeze is read from beside it, under the names eval_sheets gives it:
+SHEET defaults to labels/relations_recall.csv. Its freeze is read from beside it, under these names:
 relations_<name>_documents.json (the corpus pass's links in its filings, and the hash of semis_all_links.json),
-relations_<name>_arm_tags.json (the code tags and the rules' hash) and predictions_rules_<name>.json (the rules' row-by-row
+relations_<name>_arm_tags.json (the code tags) and predictions_rules_<name>.json (the retired rules' row-by-row
 predictions). The owner's document annotation is the reference for recall, and the row sheet (score_relations) for
 precision, so the pipeline's links the owner did not label are listed for precision review, never counted wrong.
 
@@ -42,11 +42,11 @@ function. Relationships cluster by filing, so the interval is narrower than it s
 filing by the documents file's weight: its year band's eligible filings over those drawn.
 
 The scorer refuses a sheet without its documents file, or one written without the corpus links. Unless --allow-changed, it
-also refuses when semis_all_links.json, a code tag or the rules' hash differs from the freeze. With it, it scores the
+also refuses when semis_all_links.json or a code tag differs from the freeze. With it, it scores the
 current links of those filings (the frozen ones if the links file is unchanged or missing) and marks the result as not the
 frozen score.
 
-With --reading it scores the links another parser draws from the same filings, as sheet_reading froze them in that file,
+With --reading it scores the links another parser drew from the same filings, frozen in that file,
 each already placed on its sheet row. A table row that parser reads otherwise is classed by its reading, and the rules'
 row predictions are those saved beside the file. The heading names the parser and says how many rows were labelled when
 the reading was made. The links file and the code tags are not consulted: the reading is its own freeze."""
@@ -63,13 +63,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 
-from ..extract import arm_tags, rules
+from ..extract import arm_tags
+from ..extract.candidate import Candidate
 from .check_relations import ROOT, Relation, parse, read_sheet
-from .eval_sheets import LINKS, relations_paths
-from .relations_sheet import ROW_SEPARATOR, TABLES_FRAME, rules_sha256
 from .score_relations import SUPPLY_ROLES, same_firm, supply_scores, words
 
 DEFAULT_SHEET = ROOT / "labels" / "relations_recall.csv"
+LINKS = "semis_all_links.json"
+# A table row of a sheet: the introducing sentence and the table's rows, joined by ROW_SEPARATOR.
+TABLES_FRAME, ROW_SEPARATOR = "tables", " || "
 ROLE_ORDER = ("customer", "supplier", "subsidiary", "parent", "competitor", "partner")
 MISS_CLASSES = ("other role", "other spelling", "table", "rules silent", "other names")
 Z95 = 1.959963984540054
@@ -158,7 +160,7 @@ def cross_check(slot: str, owner: list[Relationship], pipeline: list[Relationshi
     """Raises RuntimeError when score_relations.supply_scores, on one row holding the filing, counts other matches."""
     first = [g.items[0].relation for g in owner]
     cell = " ;; ".join(" | ".join((g.name, g.role, r.status, r.exposure, r.quote)) for g, r in zip(owner, first)) or "none"
-    candidates = [rules.Candidate(p.name, p.role, "current", "", p.name) for p in pipeline]
+    candidates = [Candidate(p.name, p.role, "current", "", p.name) for p in pipeline]
     theirs = supply_scores([{"row_id": slot, "frame": "recall", "relationships": cell}], lambda _: candidates)["unweighted"]
     supply = [i for i, g in enumerate(owner) if g.role in SUPPLY_ROLES]
     mine = {"gold": len(supply), "found": sum(i in matched for i in supply), "all_gold": len(owner), "all_found": len(matched),
@@ -320,14 +322,12 @@ def freeze_changes(documents: Mapping[str, Any], tags_path: Path, links_path: Pa
     changed = sorted(arm for arm in set(recorded) | set(current) if recorded.get(arm) != current.get(arm))
     if changed:
         out.append(f"code tags changed since the freeze: {', '.join(changed)}")
-    if record.get("rules_sha256") != rules_sha256():
-        out.append("extract/rules.py changed since the freeze")
     return out
 
 
 def read_reading(path: Path, rows: list[dict[str, str]], documents: Mapping[str, Any],
                  rules_at_draw: str | None) -> tuple[dict[str, Any] | None, str]:
-    """Another parser's reading of the sheet's filings as sheet_reading wrote it, or None with why it cannot be scored;
+    """Another parser's saved reading of the sheet's filings, or None with why it cannot be scored;
     with it, the line that says what is scored."""
     if not path.exists():
         return None, f"{path} does not exist."
@@ -396,10 +396,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-changed", action="store_true",
                         help="score the current links although the pipeline changed since the freeze; not the frozen score")
     parser.add_argument("--reading", type=Path,
-                        help="score the links another parser draws from these filings, as sheet_reading froze them in this file")
+                        help="score the links another parser draws from these filings, as frozen in this file")
     args = parser.parse_args(argv)
     rows = read_sheet(args.sheet)
-    _, _, predictions_path, tags_path = relations_paths(args.sheet.parent, args.sheet.stem.removeprefix("relations_"))
+    predictions_path = args.sheet.with_name(f"predictions_rules_{args.sheet.stem.removeprefix('relations_')}.json")
+    tags_path = args.sheet.with_name(f"{args.sheet.stem}_arm_tags.json")
     frozen_path = documents_path(args.sheet)
     if not frozen_path.exists():
         print(f"Refused: {frozen_path} does not exist, so the links the pipeline found in these filings were not frozen.")

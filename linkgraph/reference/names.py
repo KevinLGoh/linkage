@@ -52,6 +52,11 @@ def legal_form(name: str) -> tuple[str, ...] | None:
     return forms[0] if forms else None
 
 
+def legal_forms_of(name: str) -> list[tuple[str, ...]]:
+    """Every legal form `words` takes off the name's end."""
+    return _split(_tokens(name))[1]
+
+
 def _singular(name: str) -> tuple[str, ...]:
     return tuple(w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words(name))
 

@@ -7,7 +7,7 @@ no word list choosing what it reads.
 Each mode covers semis_manifest.json and semis_all_manifest.json, or the manifests named with --manifest (repeatable).
 The passages are routed by the section the parser placed them in (`ROUTED_ITEMS`); a table is read as its rows. A filing
 none of whose passages lies in those items (its sections could not be placed) is read whole. Passages are sent several to a
-request under hybrid.py's batched prompt, and each passage's answer is cached on its own under llm_cache/model_arm/, keyed
+request under batched.py's prompt, and each passage's answer is cached on its own under llm_cache/model_arm/, keyed
 by the prompt version, the model and the passage as the model reads it, so a change to one passage, or to how passages are
 batched, never loses the answers to the others. A refused request or an unusable reply leaves its passages unanswered.
 The run reports those passages and continues with the other requests. The run records the model it asked.
@@ -27,17 +27,17 @@ from typing import Any, Iterable, Mapping
 
 from ..llm.model import END, REFUSED, TOOL_CALLS, Callbacks, ModelClient, ModelError, ModelTurn, Tokens, TurnRequest, user
 from ..structured.table_view import row_text
-from . import hybrid, llm_arm
-from .rules import Candidate
+from . import batched, llm_arm
+from .candidate import Candidate
 
 # Form 10-K's items that state a business's relationships: Item 1 (business), 1A (risk factors), 7 (management's
 # discussion and analysis) and 8 (financial statements and their notes), as the parser keys them.
 ROUTED_ITEMS = frozenset({"item_1", "item_1a", "item_7", "item_8"})
 SECTIONS, WHOLE_FILING = "sections", "whole_filing"
-SYSTEM, TOOL, PROMPT_VERSION = hybrid.SYSTEM, hybrid.TOOL, hybrid.PROMPT_VERSION
+SYSTEM, TOOL, PROMPT_VERSION = batched.SYSTEM, batched.TOOL, batched.PROMPT_VERSION
 # One request reads at most about this many passage tokens; a longer passage goes alone.
 BATCH_TOKENS = 8000
-MAX_OUTPUT = hybrid.BATCH_MAX_OUTPUT
+MAX_OUTPUT = batched.BATCH_MAX_OUTPUT
 # For the dry run: output tokens per request, a guess until a run measures it. Most routed passages state no relationship.
 OUTPUT_PER_REQUEST = 300
 ROW_SEPARATOR = " || "
@@ -107,11 +107,11 @@ def batches(rows: list[dict[str, str]], limit: int = BATCH_TOKENS) -> list[list[
 
 
 def fixed_tokens() -> int:
-    return hybrid.fixed_tokens()
+    return batched.fixed_tokens()
 
 
 def request_tokens(batch: list[dict[str, str]], output: int = OUTPUT_PER_REQUEST) -> Tokens:
-    return Tokens(input=fixed_tokens() + llm_arm.estimate_tokens(hybrid.batch_text(batch)), output=output)
+    return Tokens(input=fixed_tokens() + llm_arm.estimate_tokens(batched.batch_text(batch)), output=output)
 
 
 def cache_folder(root: Path) -> Path:
@@ -165,7 +165,7 @@ def extract(rows: list[dict[str, str]], client: ModelClient, model: str, cache: 
 
     def ask(batch: list[dict[str, str]]) -> ModelTurn | None:
         try:
-            return client.turn(TurnRequest(model=model, system=SYSTEM, tools=[TOOL], history=[user(hybrid.batch_text(batch))],
+            return client.turn(TurnRequest(model=model, system=SYSTEM, tools=[TOOL], history=[user(batched.batch_text(batch))],
                                            max_output_tokens=MAX_OUTPUT), Callbacks())
         except ModelError as error:
             if error.kind == "blocked":
@@ -198,7 +198,7 @@ def extract(rows: list[dict[str, str]], client: ModelClient, model: str, cache: 
         if any(passage_number(r) not in range(1, len(batch) + 1) for r in found):
             report_unanswered(batch, "invalid passage number")
             continue
-        request = hashlib.sha256(hybrid.batch_text(batch).encode()).hexdigest()
+        request = hashlib.sha256(batched.batch_text(batch).encode()).hexdigest()
         for number, row in enumerate(batch, 1):
             mine = [r for r in found if passage_number(r) == number]
             entry = {"prompt_version": PROMPT_VERSION, "model": model, "relationships": mine, "request_sha256": request,

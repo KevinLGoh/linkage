@@ -1,4 +1,4 @@
-"""LLM arm of the extraction benchmark: the same passages as the rules arm, read by a model through one frozen prompt.
+"""LLM arm of the extraction benchmark: a sheet's passages, read by a model through one frozen prompt.
 
     python3 -m linkgraph.extract.llm_arm --dry-run [SHEET]                       # token estimate; no requests
     python3 -m linkgraph.extract.llm_arm --model SPEC [SHEET]                    # run, cache, and save predictions
@@ -24,7 +24,7 @@ from ..annotation.check_truth import squeeze
 from ..llm.judge import prompt_version
 from ..llm.model import END, TOOL_CALLS, Callbacks, ModelClient, Profile, Tokens, TurnRequest, resolve, user
 from . import arm_tags
-from .rules import Candidate
+from .candidate import Candidate
 
 # What the prompt asks for in place of a name the passage does not give.
 UNNAMED = "unnamed"

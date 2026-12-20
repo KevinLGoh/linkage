@@ -16,7 +16,7 @@ from linkgraph.store.temporal import STALE_AFTER, CheckOutcome, Provenance
 from linkgraph.store.export import known_as, registrant_known
 from linkgraph.store.master import build as build_master
 from linkgraph.store import view_pack
-from linkgraph.store.view import (BUILT, PALETTE_SIZE, CentralColours, _lineage, aliases_of, default_cutoffs,
+from linkgraph.store.view import (BUILT, PALETTE_SIZE, CentralColours, _lineage, aliases_of, default_cutoffs, legal_forms_in,
                                   filings, main, page, payload, place_claims)
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
@@ -322,6 +322,11 @@ class AliasTest(Built):
         self.assertEqual(aliases_of("Broadcom Inc.", ["AVGO"], ["Broadcom Ltd", "BROADCOM CORP /CA/", "Broadcom", "Avago Technologies"]),
                          ["AVGO", "Avago Technologies"])
         self.assertEqual(aliases_of("ON SEMICONDUCTOR CORP", ["ON"], ["ON Semi"]), ["ON"])
+
+
+    def test_the_page_is_given_the_legal_forms_its_names_end_in(self):
+        self.assertEqual(legal_forms_in([{"label": "Broadcom Inc."}, {"label": "The Gap", "aliases": ["Infineon Technologies AG"]}]),
+                         ["ag", "inc"])
 
 
 class ColourTest(unittest.TestCase):

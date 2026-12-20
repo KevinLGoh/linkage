@@ -8,7 +8,6 @@ from pathlib import Path
 from unittest import mock
 
 from linkgraph.annotation import compare_arms
-from linkgraph.annotation.relations_sheet import rules_sha256
 
 COLUMNS = ("row_id", "frame", "slot", "issuer", "section", "heading", "text", "relationships", "notes")
 ROWS = [
@@ -43,10 +42,10 @@ class CompareArmsTest(unittest.TestCase):
                 for row_id, text, relationships in ROWS:
                     writer.writerow({"row_id": row_id, "frame": "tables", "slot": "x_2024", "issuer": "Example Corp", "section": "item_8",
                                      "heading": "", "text": text, "relationships": relationships, "notes": ""})
-            self.write_pools(stem, rules_sha256())
+            self.write_pools(stem)
 
-    def write_pools(self, stem, rules_hash):
-        (self.labels / f"{stem}_pools.json").write_text(json.dumps({"rules_sha256": rules_hash, "pool_sizes": {"tables": 10}}))
+    def write_pools(self, stem):
+        (self.labels / f"{stem}_pools.json").write_text(json.dumps({"pool_sizes": {"tables": 10}}))
 
     def add_runs(self, stem="relations_dev"):
         runs = self.labels / "runs" / stem
@@ -64,8 +63,8 @@ class CompareArmsTest(unittest.TestCase):
         self.add_runs()
         (self.labels / "predictions_rules_frozen.json").write_text(json.dumps({"rules_sha256": "x", "predictions": LLM}))
         names = [arm.name for arm in compare_arms.arms(self.labels, "relations_dev")]
-        self.assertEqual(names, ["rules, live", "rules, frozen", "hybrid_v1_m", "llm_v1_m", "llm_v1_m.verified"])
-        self.assertEqual([arm.name for arm in compare_arms.arms(self.labels, "relations_holdout")], ["rules, live"])
+        self.assertEqual(names, ["rules, frozen", "hybrid_v1_m", "llm_v1_m", "llm_v1_m.verified"])
+        self.assertEqual([arm.name for arm in compare_arms.arms(self.labels, "relations_holdout")], [])
         text, rows = self.table()
         self.assertEqual(rows["llm_v1_m"], ["llm_v1_m", "2/2", "50% (2/4)", "100% (2/2)", "50%", "100%", "50% (1/2)", "100% (2/2)",
                                             "67% (2/3)", "67%"])
@@ -73,7 +72,6 @@ class CompareArmsTest(unittest.TestCase):
                                                          "100% (1/1)", "67% (2/3)", "67%"])
         self.assertEqual(rows["rules, frozen"][2], "50% (2/4)")
         self.assertTrue(rows["hybrid_v1_m"][1].startswith("unreadable"))
-        self.assertIn("rules, live", rows)
         self.assertNotIn("approximate", text)
         self.assertIn("EX-21: no labelled subsidiary lists.", text)
 
@@ -86,41 +84,33 @@ class CompareArmsTest(unittest.TestCase):
 
     def test_missing_folders_pools_and_sheets(self):
         (self.labels / "relations_dev_pools.json").unlink()
+        self.add_run("relations_dev", "llm_v1_m")
         text, rows = self.table()
-        self.assertEqual(list(rows), ["rules, live"])
-        self.assertEqual(rows["rules, live"][4:6], ["n/a", "n/a"])
+        self.assertEqual(list(rows), ["llm_v1_m"])
+        self.assertEqual(rows["llm_v1_m"][4:6], ["n/a", "n/a"])
         self.assertIn("No relations_dev_pools.json", text)
         (self.labels / "relations_holdout.csv").unlink()
         self.assertIn("No sheet at", compare_arms.sheet_report(self.labels, "relations_holdout"))
 
     def test_holdout_notes(self):
         self.add_runs("relations_holdout")
-        self.write_pools("relations_holdout", "0" * 64)
+        self.add_run("relations_holdout", "rules_m.verified")
         text, rows = self.table("relations_holdout")
         self.assertNotIn("approximate", text)
         self.assertIn("no longer unbiased", text)
-        self.assertIn("rules, live (scored before)", rows)
+        self.assertIn("rules_m.verified (scored before)", rows)
         self.assertIn("llm_v1_m", rows)
         self.assertNotIn("no longer unbiased", self.table()[0])
 
-    def freeze(self, rules_hash):
+    def freeze(self):
         (self.labels / "predictions_rules_fresh.json").write_text(json.dumps(
-            {"rules_sha256": rules_hash, "predictions": {"t001": [link("Apple Inc.", exposure="25% revenue")]}}))
+            {"predictions": {"t001": [link("Apple Inc.", exposure="25% revenue")]}}))
 
-    def test_the_fresh_sheet_shows_its_frozen_rules_beside_the_live_ones(self):
-        self.freeze(rules_sha256())
+    def test_the_fresh_sheet_shows_its_frozen_rules(self):
+        self.freeze()
         text, rows = self.table("relations_fresh")
-        self.assertIn("rules, frozen", rows)
-        self.assertIn("rules, live", rows)
-        self.assertIn("both rules rows are its unbiased score", text)
-
-    def test_once_the_rules_change_only_the_frozen_row_is_unbiased(self):
-        self.freeze("0" * 64)
-        text, rows = self.table("relations_fresh")
-        self.assertIn("rules, live (changed since the freeze)", rows)
         self.assertEqual(rows["rules, frozen"][1], "1/2")      # it answers t001 of the two labelled rows
-        self.assertIn('only "rules, frozen" is an unbiased', text)
-        self.assertNotIn("changed since the freeze", self.table()[0])
+        self.assertIn("is what the retired rules predicted before this sheet was labelled", text)
 
     def test_a_fresh_sheet_without_a_freeze_says_so(self):
         self.assertIn("the rules were not frozen on this sheet", self.table("relations_fresh")[0])
@@ -134,11 +124,11 @@ class CompareArmsTest(unittest.TestCase):
         from linkgraph.extract import arm_tags
         recorded = arm_tags.current()
         (self.labels / "relations_fresh_arm_tags.json").write_text(json.dumps({"tags": recorded}))
-        self.add_run("relations_fresh", f"hybrid_v1_m_{recorded['hybrid']}")
-        self.add_run("relations_fresh", "hybrid_v1_m_code-0123456789ab")
+        self.add_run("relations_fresh", f"llm_v1_m_{recorded['llm']}")
+        self.add_run("relations_fresh", "llm_v1_m_code-0123456789ab")
         text, rows = self.table("relations_fresh")
-        self.assertIn(f"hybrid_v1_m_{recorded['hybrid']}", rows)
-        self.assertIn("hybrid_v1_m_code-0123456789ab (code changed since the freeze)", rows)
+        self.assertIn(f"llm_v1_m_{recorded['llm']}", rows)
+        self.assertIn("llm_v1_m_code-0123456789ab (code changed since the freeze)", rows)
         self.assertIn("the unmarked runs are its unbiased model scores", text)
 
     def test_on_other_sheets_runs_under_older_code_are_marked(self):
@@ -153,7 +143,7 @@ class CompareArmsTest(unittest.TestCase):
         from linkgraph.extract import arm_tags
         recorded = arm_tags.current()
         (self.labels / "relations_fresh_arm_tags.json").write_text(json.dumps({"tags": recorded}))
-        later = f"hybrid_v1_m_{recorded['hybrid']}_m_{recorded['verify']}.verified"
+        later = f"llm_v1_m_{recorded['llm']}_m_{recorded['verify']}.verified"
         self.add_run("relations_fresh", later)
         (self.labels / "relations_fresh_post_hoc.json").write_text(json.dumps({"arms": [later]}))
         text, rows = self.table("relations_fresh")
@@ -164,10 +154,10 @@ class CompareArmsTest(unittest.TestCase):
         self.assertIn("no model run is known to be unbiased", self.table("relations_fresh")[0])
 
     def test_ex21_summary(self):
-        errors = [{"labelled": 10, "counted": 10, "listed": 9, "relative_error": 0.0, "listed_error": 0.1},
-                  {"labelled": 20, "counted": 23, "listed": 20, "relative_error": 0.15, "listed_error": 0.0}]
+        errors = [{"labelled": 10, "listed": 9, "listed_error": 0.1},
+                  {"labelled": 20, "listed": 20, "listed_error": 0.0}]
         self.assertEqual(compare_arms.ex21_summary(errors),
-                         "EX-21, 2 labelled list(s): line count within 15%, exact on 1; subsidiaries read within 10%, exact on 1.")
+                         "EX-21, 2 labelled list(s): subsidiaries read within 10%, exact on 1.")
 
     def test_the_gate_1_sheets_are_reported_only_once_their_files_exist(self):
         report = compare_arms.report(self.labels)
@@ -184,13 +174,12 @@ class CompareArmsTest(unittest.TestCase):
         from linkgraph.extract import arm_tags
         recorded = arm_tags.current()
         (self.labels / "predictions_rules_eval.json").write_text(json.dumps(
-            {"rules_sha256": rules_sha256(), "predictions": {"t001": [link("Apple Inc.", exposure="25% revenue")]}}))
+            {"predictions": {"t001": [link("Apple Inc.", exposure="25% revenue")]}}))
         (self.labels / "relations_eval_arm_tags.json").write_text(json.dumps({"tags": recorded}))
         self.add_run("relations_eval", f"llm_v1_m_{recorded['llm']}")
         self.add_run("relations_eval", "llm_v1_m_code-0123456789ab")
         text, rows = self.table("relations_eval")
-        self.assertEqual(list(rows)[:2], ["rules, live", "rules, frozen"])
-        self.assertIn("both rules rows are its unbiased score", text)
+        self.assertEqual(list(rows)[:2], ["rules, frozen", "llm_v1_m_code-0123456789ab (code changed since the freeze)"])
         self.assertIn(f"llm_v1_m_{recorded['llm']}", rows)
         self.assertIn("llm_v1_m_code-0123456789ab (code changed since the freeze)", rows)
         self.assertIn("the unmarked runs are its unbiased model scores", text)
@@ -198,17 +187,15 @@ class CompareArmsTest(unittest.TestCase):
 
     def test_a_gate_1_sheet_without_its_freeze_says_so(self):
         text, rows = self.table("relations_recall")
-        self.assertEqual(list(rows), ["rules, live"])
+        self.assertEqual(rows, {})
         self.assertIn("No predictions_rules_recall.json: the rules were not frozen on this sheet", text)
         self.assertIn("No relations_recall_arm_tags.json: no model run is known to be unbiased", text)
         self.assertIn("score_recall gives its recall filing by filing", text)
-        (self.labels / "predictions_rules_recall.json").write_text(json.dumps({"rules_sha256": "0" * 64, "predictions": {}}))
-        self.assertIn("rules, live (changed since the freeze)", self.table("relations_recall")[1])
 
     def test_a_corpus_sheet_is_reported_with_its_arms(self):
         stem = "relations_corpus_cars"
         (self.labels / f"{stem}.csv").write_bytes((self.labels / "relations_dev.csv").read_bytes())
-        self.write_pools(stem, rules_sha256())
+        self.write_pools(stem)
         self.add_runs(stem)
         text, table = self.table(stem)
         self.assertIn("llm_v1_m", table)

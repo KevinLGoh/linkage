@@ -167,7 +167,7 @@ class Extraction:
     """What extracted one document's links. `recorded` says where each value came from: the link file, written when the
     links were extracted, or the loader, which can say only what was present when it loaded them, not what ran."""
     extractor: str | None = None      # rules, or an arm of extract/arm_tags.py; None when nothing says
-    rules_sha256: str | None = None   # SHA-256 of extract/rules.py
+    rules_sha256: str | None = None   # SHA-256 of the retired rules' file, when the link file recorded it
     code_tag: str | None = None       # the arm's code tag from extract/arm_tags.py; the rules extractor has none
     recorded: str = "load"            # extraction or load
     links_sha256: str | None = None   # SHA-256 of the link file loaded; None when the links came from no file

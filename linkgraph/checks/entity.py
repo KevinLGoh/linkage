@@ -1,4 +1,4 @@
-"""Check 3 of 4, the entity check: are both companies of a stored assertion correctly identified? The deterministic part only.
+"""Check 3 of 4, the entity check: are both companies of a stored assertion correctly identified?
 
 Each rule answers one narrow question about one assertion and gives a `Finding`: `pass`, `fail` or `not_checked`, with a
 reason code; a rule that does not apply gives none. The check fails if any rule fails, is `not_checked` if any rule could not
@@ -6,13 +6,13 @@ decide, and passes only when every rule that applies passed.
 
 A `pass` means only this: the counterparty's name as filed is in the quote, as whole words; the filer is one end of the link
 and the counterparty is neither the filer's node nor, by name, the filer itself on that date; the name has none of the
-artefact forms in `ARTEFACTS`; and, where the counterparty became a corpus business, a name of that business matching the
-mention held on the filing's date, its legal form does not contradict it, and resolving the name again with `Resolver` gives
-the stored node. It does not mean the quote is about that firm, that two name nodes are not one firm (Apple and Apple
+artefact forms in `ARTEFACTS`; no stored semantic check calls the counterparty anything but a named company; and, where the
+counterparty became a corpus business, a name of that business matching the mention held on the filing's date, its legal
+form does not contradict it, and resolving the name again with `Resolver` gives the stored node. It does not mean the quote is about that firm, that two name nodes are not one firm (Apple and Apple
 Computer), that an abbreviation was expanded rightly, or that a name node is not a corpus business under a name it never
 filed under. Those need a model or a labelled sheet.
 
-Several rules hold by construction for links the rules arm extracted and load.py stored: the name was cut from the quote, and
+Several rules hold by construction for links whose names were cut from their quotes and load.py stored: the name was cut from the quote, and
 the resolution and self-link rules are the loader's own. They guard against an LLM's names, which a quote need not contain,
 and against a graph built by other code. The artefact forms and the filer's own name are what this check adds.
 
@@ -20,20 +20,23 @@ and against a graph built by other code. The artefact forms and the filer's own 
 
 from __future__ import annotations
 
+import functools
 import re
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any, Callable, Collection, Iterable, Mapping
 
-from ..annotation.relations_sheet import business
-from ..reference.names import legal_form, same_firm, words
+from ..annotation.businesses import business
+from ..extract.verify import COMPANY, KINDS
+from ..reference import places
+from ..reference.names import legal_form, same_firm, tokens, words
 from ..store.load import IssuerName, Resolver, entity_words, form_family, issuer_words
 
 PASS, FAIL, NOT_CHECKED = "pass", "fail", "not_checked"
 OUTCOMES = (PASS, FAIL, NOT_CHECKED)
 # The name stored with each outcome. A change to any rule's behaviour is a new name, so stored outcomes of the old rules
 # stay beside the new ones and are never read as theirs.
-RULESET = "entity_v2"
+RULESET = "entity_v3"
 
 
 @dataclass(frozen=True)
@@ -87,6 +90,7 @@ class Claim:
     jurisdiction: str | None = None
     published_at: str = ""
     available_at: str = ""
+    semantic: tuple[str, ...] = ()      # the reason codes of every stored semantic check of the claim
 
     @classmethod
     def from_row(cls, row: Mapping[str, Any]) -> "Claim":
@@ -206,16 +210,15 @@ def counterparty_is_other_node(claim: Claim) -> Finding | None:
     return Finding("counterparty_is_other_node", PASS, "counterparty_node_differs")
 
 
-US_STATES = {"AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "CA": "California", "CO": "Colorado",
-             "CT": "Connecticut", "DE": "Delaware", "DC": "District of Columbia", "FL": "Florida", "GA": "Georgia", "HI": "Hawaii",
-             "ID": "Idaho", "IL": "Illinois", "IN": "Indiana", "IA": "Iowa", "KS": "Kansas", "KY": "Kentucky", "LA": "Louisiana",
-             "ME": "Maine", "MD": "Maryland", "MA": "Massachusetts", "MI": "Michigan", "MN": "Minnesota", "MS": "Mississippi",
-             "MO": "Missouri", "MT": "Montana", "NE": "Nebraska", "NV": "Nevada", "NH": "New Hampshire", "NJ": "New Jersey",
-             "NM": "New Mexico", "NY": "New York", "NC": "North Carolina", "ND": "North Dakota", "OH": "Ohio", "OK": "Oklahoma",
-             "OR": "Oregon", "PA": "Pennsylvania", "RI": "Rhode Island", "SC": "South Carolina", "SD": "South Dakota",
-             "TN": "Tennessee", "TX": "Texas", "UT": "Utah", "VT": "Vermont", "VA": "Virginia", "WA": "Washington",
-             "WV": "West Virginia", "WI": "Wisconsin", "WY": "Wyoming"}
-UNITED_STATES = re.compile(r"\s*(?:the\s+)?(?:united states(?: of america)?|u\.?s\.?a?\.?)\s*", re.IGNORECASE)
+def _letters(text: str) -> str:
+    return "".join(tokens(text))
+
+
+def is_united_states(place: str) -> bool:
+    """"United States", "the United States of America", "U.S.A.": the country's name or a longer form of it, but not "U.S. Virgin
+    Islands", a place of its own."""
+    key, own = _letters(place), tuple(map(_letters, places.united_states()))
+    return key.startswith(own) and (key in own or key not in _place_names())
 
 
 def same_jurisdiction(row: str | None, incorporated: str | None) -> bool | None:
@@ -224,8 +227,9 @@ def same_jurisdiction(row: str | None, incorporated: str | None) -> bool | None:
     if not row or not _has_words(row) or not incorporated:
         return None
     text = row.lower()
-    if incorporated.upper() in US_STATES:
-        return US_STATES[incorporated.upper()].lower() in text or UNITED_STATES.fullmatch(row) is not None
+    state = places.us_states().get(incorporated.upper())
+    if state:
+        return state.lower() in text or is_united_states(row)
     return incorporated.lower() in text
 
 
@@ -322,12 +326,8 @@ def resolution_reproduces(claim: Claim, names: NameIndex | None) -> Finding | No
 
 
 # Each artefact test names one kind of artefact the schema's Known gaps lists or the all-years graph shows. They are found by
-# form, never by length: GF, ZTE and NXP are firms.
-
-# Forms that never begin a name. NV, AG, SA, AB and the like also stand for words, as in "NV Computing Mexico" under NVIDIA.
-LEADING_FORMS = {"inc", "incorporated", "corp", "corporation", "ltd", "limited", "llc", "llp", "lp", "plc", "gmbh", "pte",
-                 "bhd", "sdn", "co"}
-
+# form, never by length (GF, ZTE and NXP are firms), and never by a list of words kept here: what a name that looks well
+# formed stands for ("Industrial", "Other Customer") is the semantic check's to say (`counterparty_is_company`).
 
 def _form_words(name: str) -> list[str]:
     # Dotted abbreviations are one word: "S.A." is "SA", "N.V." is "NV".
@@ -352,17 +352,6 @@ def is_legal_form_only(name: str) -> bool:
     return _ends_in_legal_form(name) and not words(" ".join(_form_words(name)))
 
 
-def starts_with_legal_form(name: str) -> bool:
-    """The tail of a name cut in two: "Ltd. (Samsung)", "Inc.'s"."""
-    found = _form_words(name)
-    return bool(found) and found[0] in LEADING_FORMS
-
-
-def is_descriptor_phrase(name: str) -> bool:
-    """"China-based", "U.S.-headquartered": a description of a firm, not a name."""
-    return re.search(r"\w-(?:based|headquartered|owned|listed)\b", name, re.IGNORECASE) is not None
-
-
 def has_unbalanced_parenthesis(name: str) -> bool:
     """A name cut from a longer text: "Asia (primarily in Korea", "France)", "Light Engine Ltd. (see Note"."""
     return name.count("(") != name.count(")")
@@ -376,31 +365,14 @@ def starts_lowercase(name: str) -> bool:
     return bool(word) and word[0].isalpha() and word[0].islower() and not any(c.isupper() for c in word)
 
 
-PLACEHOLDER = re.compile(r"(?:all\s+)?others?(?:\s+customers?)?|customers?|distributors?|distributor sales|"
-                         r"(?:customer|distributor|value-added reseller|reseller|oem|odm)\s+[a-z0-9]|"
-                         r"[a-z0-9]\s*\((?:customer|distributor|value-added reseller|reseller|oem|odm)\)|"
-                         r"(?:u\.?s\.?|domestic|international|foreign)\s+(?:oems|customers|distributors)|"
-                         r"oems|odms|osats|idms|fabless|foundries", re.IGNORECASE)
-
-
-def is_placeholder(name: str) -> bool:
-    """An anonymised or pooled counterparty: "Distributor A", "C (distributor)", "Other Customer", "U.S. OEMs", "OSATs"."""
-    return PLACEHOLDER.fullmatch(name.strip(" .,;:")) is not None
-
-
-# Places a revenue-by-region table or an Exhibit 21 jurisdiction column gives, read as a name. A hand list, so not complete.
-PLACES = {"usa", "us", "u s", "u s a", "united states", "united states of america", "america", "americas", "north america",
-          "south america", "latin america", "europe", "emea", "asia", "asia pacific", "asia other", "apac", "rest of world",
-          "rest of the world", "other countries", "japan", "china", "p r china", "korea", "south korea", "taiwan", "singapore",
-          "india", "germany", "france", "finland", "united kingdom", "uk", "u k", "england", "scotland", "ireland", "netherlands",
-          "the netherlands", "belgium", "luxembourg", "switzerland", "austria", "italy", "spain", "sweden", "norway", "denmark",
-          "israel", "canada", "mexico", "brazil", "hong kong", "malaysia", "thailand", "philippines", "vietnam", "indonesia",
-          "australia", "cayman islands", "bermuda", *(state.lower() for state in US_STATES.values())}
+@functools.cache
+def _place_names() -> frozenset[str]:
+    return frozenset(map(_letters, (*places.names(), *places.regions())))
 
 
 def is_region(name: str) -> bool:
-    """A geography, not a firm: "USA", "Finland", "Asia-Other", "Thailand", "Delaware"."""
-    return " ".join(re.findall(r"[^\W_]+", name.lower())) in PLACES
+    """A place, not a firm, by the CLDR names (`reference.places`): "Finland", "North America", "Delaware"."""
+    return _letters(name) in _place_names()
 
 
 def is_possessive(name: str) -> bool:
@@ -409,45 +381,10 @@ def is_possessive(name: str) -> bool:
     return re.search(r"['’]s$", name.strip()) is not None
 
 
-PAGE_FURNITURE = re.compile(r"\bquicklinks\b|\bclick here\b|\btable of contents\b", re.IGNORECASE)
-
-
-def is_page_furniture(name: str) -> bool:
-    """Navigation text of the filing's web page read as a name: "QuickLinks -- Click here to rapidly navigate through this
-    document"."""
-    return PAGE_FURNITURE.search(name) is not None
-
-
-SEGMENT = re.compile(r"consumer|industrial|computing|communications?|automotive|enterprise|networking|storage|mobile|wireless|"
-                     r"data center|government|defense|aerospace|medical|semiconductor products", re.IGNORECASE)
-
-
-def is_market_segment(name: str) -> bool:
-    """A market or segment, not a firm: "Consumer", "Industrial", "Semiconductor Products"."""
-    return SEGMENT.fullmatch(name.strip(" .,;:")) is not None
-
-
-LINE_ITEM_WORDS = {"percentage", "percent", "total", "interest", "impairment", "amortization", "gain", "loss", "losses",
-                   "deferred", "income", "severance", "restructuring", "depreciation", "revenue", "revenues", "net", "cost",
-                   "costs", "compensation", "acquisition"}
-
-
-def is_line_item(name: str) -> bool:
-    """A financial statement line read as a customer row: "Gain on divestitures", "Percentage of total revenue". Found by its
-    first word from a short list, so it misses line items that start otherwise. A name ending in a legal form is a firm's."""
-    found = _form_words(name)
-    return bool(found) and found[0] in LINE_ITEM_WORDS and not _ends_in_legal_form(name)
-
-
-DESCRIPTOR_CLAUSE = re.compile(r",\s+an?\s+(?:[\w’'.-]+\s+){0,8}?(?:corporation|company|partnership|limited liability)\b|"
-                               r"\b(?:organized|incorporated|established) under the laws\b|%\s+ownership of\b|"
-                               r"\band its subsidiar(?:y|ies)\b|\bc/o\b", re.IGNORECASE)
-
-
 def has_descriptor_clause(name: str) -> bool:
     """An Exhibit 21 entry kept with its description, so it becomes a node apart from the plain name: "High Temperature
-    Engineering Corporation, a Delaware corporation", "60% ownership of Amkor Technology Philippines"."""
-    return DESCRIPTOR_CLAUSE.search(name) is not None
+    Engineering Corporation, a Delaware corporation"."""
+    return re.search(r",\s+an?\s", name) is not None
 
 
 def has_footnote_digit(name: str) -> bool:
@@ -455,51 +392,16 @@ def has_footnote_digit(name: str) -> bool:
     return re.search(r"(?<![\w-])[A-Z][a-z]{2,}\d$", name.strip()) is not None
 
 
-# Legal forms that make a name a firm's when it also holds a header word: "Dash Acquisition Subsidiary, LLC".
-FIRM_FORMS = LEADING_FORMS | {"company", "bv", "nv", "ag", "sa", "sarl", "srl", "kk", "ab", "oy", "spa", "ltda", "pty"}
-COLUMN_HEADER = re.compile(r"\bjurisdictions?\b|\b(?:of|or)\s+(?:incorporation|organi[sz]ation|formation)\b|"
-                           r"\b(?:incorporation|organi[sz]ation)\s*(?:or|/)|\bformation\b|\bsubsidiaries\b|^subsidiary\b|"
-                           r"\bregistrant\W?s?\b|\bname of\b|\bentity name\b|^(?:incorporation|organi[sz]ation)$", re.IGNORECASE)
-CUT_HEADER = re.compile(r"\bstate of(?: other)?\s*$", re.IGNORECASE)
-
-
-def is_column_header(name: str) -> bool:
-    """An Exhibit 21 title or column heading read as a subsidiary: "LIST OF REGISTRANT'S SUBSIDIARIES", "Subsidiary
-    Jurisdiction of Organization", "European Subsidiaries"; or a name with the next column's heading run on, "Zentri, Inc.
-    State of"."""
-    if CUT_HEADER.search(name):
-        return True
-    return COLUMN_HEADER.search(name) is not None and not any(w in FIRM_FORMS for w in _form_words(name))
-
-
-SENTENCE = re.compile(r":\s*$|^\W*(?:the following|note\b|we\b|our\b)", re.IGNORECASE)
-VERB = re.compile(r"\b(?:are|is|owns|denotes|have|has)\b")
-
-
-def is_sentence(name: str) -> bool:
-    """A sentence or a list's lead-in read as a name: "The following are the subsidiaries of Atmel Corporation:", "We do not
-    have any significant subsidiaries". Verbs count in lower case only, so "IS" stays a possible initialism."""
-    return SENTENCE.search(name) is not None or VERB.search(name) is not None
-
-
 ARTEFACTS: tuple[tuple[str, Callable[[str], bool]], ...] = (
     ("name_is_bare_year", is_bare_year),
     ("name_has_no_letters", has_no_letters),
     ("name_is_legal_form_only", is_legal_form_only),
-    ("name_starts_with_legal_form", starts_with_legal_form),
-    ("name_is_descriptor_phrase", is_descriptor_phrase),
     ("name_has_unbalanced_parenthesis", has_unbalanced_parenthesis),
     ("name_starts_lowercase", starts_lowercase),
-    ("name_is_placeholder", is_placeholder),
     ("name_is_region", is_region),
-    ("name_is_market_segment", is_market_segment),
-    ("name_is_line_item", is_line_item),
     ("name_has_descriptor_clause", has_descriptor_clause),
     ("name_has_footnote_digit", has_footnote_digit),
-    ("name_is_column_header", is_column_header),
-    ("name_is_sentence", is_sentence),
     ("name_is_possessive", is_possessive),
-    ("name_is_page_furniture", is_page_furniture),
 )
 
 
@@ -514,6 +416,18 @@ def name_not_artefact(claim: Claim) -> Finding:
     return Finding("name_not_artefact", PASS, "name_has_no_artefact_form")
 
 
+def counterparty_is_company(claim: Claim) -> Finding | None:
+    """The semantic check, which read the passage, found the counterparty to be one company it names. It applies only where
+    the graph stores that answer, so never to an Exhibit 21 row or an XBRL member."""
+    kinds = [kind for kind in KINDS if f"kind {kind}" in claim.semantic]
+    if not kinds:
+        return None
+    other = next((kind for kind in kinds if kind != COMPANY), None)
+    if other:
+        return Finding("counterparty_is_company", FAIL, f"counterparty_is_{other}")
+    return Finding("counterparty_is_company", PASS, "counterparty_is_company")
+
+
 def check(claim: Claim, names: NameIndex | None = None) -> Verdict:
     """The entity check of one assertion. Without `names`, the rules that need dated names are not_checked."""
     return verdict("entity", (
@@ -521,6 +435,7 @@ def check(claim: Claim, names: NameIndex | None = None) -> Verdict:
         filer_is_party(claim),
         counterparty_is_other_node(claim),
         name_not_artefact(claim),
+        counterparty_is_company(claim),
         not_filers_own_name(claim, names),
         business_name_held_on_date(claim, names),
         legal_form_agrees(claim, names),

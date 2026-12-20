@@ -2,10 +2,10 @@
 
     python3 -m linkgraph.annotation.compare_arms [--out report.md]
 
-The sheets are the development sheet, both holdouts, the Gate 1 sheets eval_sheets draws (relations_eval,
-relations_recall) and each corpus sheet relations_sheet --draw-corpus draws, each reported once its file is in labels/. The arms are the live rules, the saved rules predictions (on
-the development sheet, and the frozen ones on each sheet drawn after the rules were frozen), and every predictions file under
-labels/runs/<sheet stem>/: model runs (llm_*, hybrid_*) and semantic-check outputs (*.verified.json), each named with the
+The sheets are the development sheet, both holdouts, the Gate 1 sheets (relations_eval,
+relations_recall) and each corpus sheet (relations_corpus_<name>), each reported once its file is in labels/. The arms are the
+saved predictions of the retired rules, and every predictions file under labels/runs/<sheet stem>/: model runs (llm_*, and
+hybrid_* from the retired arm that mixed the rules with a model) and semantic-check outputs (*.verified.json), each named with the
 code tag it ran under (extract/arm_tags.py), so runs under older code are kept and marked. The headline figures
 are score_relations.supply_scores: named customers and suppliers only. A file that cannot be read gets a row saying why,
 since other runs may be writing their files while this one reads them."""
@@ -15,18 +15,17 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ..extract import arm_tags, rules
+from ..extract import arm_tags
+from ..extract.candidate import Candidate
 from .check_relations import ROOT, parse, read_sheet
-from .relations_sheet import rules_sha256
-from .score_relations import Predictor, rules_predictor, stratum_weights, subsidiary_errors, supply_scores
+from .score_relations import Predictor, stratum_weights, subsidiary_errors, supply_scores
 
 LABELS = ROOT / "labels"
-# The Gate 1 sheets eval_sheets draws (relations_<name>.csv, default names "eval" and "recall"), each frozen as the fresh
-# holdout was. Like every sheet here, one is reported only once its file is in labels/.
+# The Gate 1 sheets, each frozen as the fresh holdout was.
 EVAL_SHEETS = ("relations_eval", "relations_recall")
 SHEETS = ("relations_dev", "relations_holdout", "relations_fresh", *EVAL_SHEETS)
 HOLDOUT = "relations_holdout"
@@ -35,8 +34,7 @@ SAVED_RULES = {"relations_dev": (("rules, frozen", "predictions_rules_frozen.jso
                                  ("rules, with tables", "predictions_rules_tables.json")),
                "relations_fresh": (("rules, frozen", "predictions_rules_fresh.json"),),
                **{stem: (("rules, frozen", f"predictions_rules_{stem.removeprefix('relations_')}.json"),) for stem in EVAL_SHEETS}}
-# The rules' predictions on a sheet drawn after the rules were frozen, saved before any of it was labelled. However often the
-# sheet is scored, and however the rules change afterwards, these stay the one unbiased rules score on it.
+# The rules' predictions on a sheet, saved before any of it was labelled.
 FROZEN = {"relations_fresh": "predictions_rules_fresh.json",
           **{stem: f"predictions_rules_{stem.removeprefix('relations_')}.json" for stem in EVAL_SHEETS}}
 # The model arms' code tags (extract/arm_tags.py) recorded on such a sheet before any of it was labelled: runs under these
@@ -54,7 +52,7 @@ COLUMNS = ("Arm", "Rows", "Precision", "Recall", "Precision, weighted", "Recall,
 class Arm:
     name: str
     predict: Predictor | None
-    covered: set[str] | None = None       # row ids a saved file answers; None for an arm that reads every row
+    covered: set[str] = field(default_factory=set)       # row ids the saved file answers
     error: str = ""
 
     @property
@@ -73,13 +71,13 @@ def load_predictions(path: Path) -> tuple[Predictor, set[str]]:
         saved = saved["predictions"]
     if not isinstance(saved, dict) or not all(isinstance(found, list) for found in saved.values()):
         raise ValueError("not a {row_id: [prediction, ...]} mapping")
-    found = {row_id: [rules.Candidate(**{f: str(c.get(f) or "") for f in FIELDS}) for c in items if isinstance(c, dict)]
+    found = {row_id: [Candidate(**{f: str(c.get(f) or "") for f in FIELDS}) for c in items if isinstance(c, dict)]
              for row_id, items in saved.items()}
     return (lambda row: found.get(row["row_id"], [])), set(found)
 
 
 def arms(labels: Path, stem: str) -> list[Arm]:
-    out = [Arm("rules, live", rules_predictor)]
+    out = []
     named = [(name, labels / file) for name, file in SAVED_RULES.get(stem, ())]
     runs = labels / "runs" / stem
     named += [(path.name.removesuffix(".json"), path) for path in sorted(runs.glob("*.json"))] if runs.is_dir() else []
@@ -103,7 +101,7 @@ def arm_cells(arm: Arm, rows: list[dict[str, str]], weights: dict[str, float] | 
     passages = [r["row_id"] for r in rows if r["frame"] != "ex21" and parse(r.get("relationships", "")) is not None]
     if arm.predict is None:
         return [arm.name, arm.error] + [""] * (len(COLUMNS) - 2)
-    covered = len(passages) if arm.covered is None else len(arm.covered & set(passages))
+    covered = len(arm.covered & set(passages))
     scores = supply_scores(rows, arm.predict, weights)
     u, w = scores["unweighted"], scores.get("weighted")
 
@@ -120,12 +118,10 @@ def ex21_summary(errors: list[dict[str, Any]]) -> str:
     if not errors:
         return "EX-21: no labelled subsidiary lists."
 
-    def spread(key: str, field: str) -> str:
-        known = [e[key] for e in errors if e[key] is not None]
-        exact = sum(e[field] == e["labelled"] for e in errors)
-        return f"within {max(known):.0%}, exact on {exact}" if known else "n/a"
-    return (f"EX-21, {len(errors)} labelled list(s): line count {spread('relative_error', 'counted')}; "
-            f"subsidiaries read {spread('listed_error', 'listed')}.")
+    known = [e["listed_error"] for e in errors if e["listed_error"] is not None]
+    exact = sum(e["listed"] == e["labelled"] for e in errors)
+    spread = f"within {max(known):.0%}, exact on {exact}" if known else "n/a"
+    return f"EX-21, {len(errors)} labelled list(s): subsidiaries read {spread}."
 
 
 def sheet_report(labels: Path, stem: str, root: Path = ROOT) -> str:
@@ -149,18 +145,15 @@ def sheet_report(labels: Path, stem: str, root: Path = ROOT) -> str:
         lines.append("This sheet lists whole documents, scored here row by row; score_recall gives its recall filing by filing "
                      "against the corpus pass's links.")
     if stem == HOLDOUT:
-        lines.append("The rules have been scored on this sheet once already, so a rules row here is no longer unbiased; model arms "
-                     "have never seen it and still are (hybrid runs embed the rules, so only while the rules are unchanged since).")
-    changed = False
+        lines.append("The rules have been scored on this sheet once already, so a rules row here is no longer unbiased; the "
+                     "plain model arm had never seen it.")
     if stem in FROZEN:
         frozen = labels / FROZEN[stem]
         if not frozen.exists():
             lines.append(f"No {frozen.name}: the rules were not frozen on this sheet, so no rules row is known to be unbiased.")
         else:
-            changed = json.loads(frozen.read_text(encoding="utf-8")).get("rules_sha256") != rules_sha256()
-            lines.append("extract/rules.py changed since the rules were frozen on this sheet: only \"rules, frozen\" is an unbiased "
-                         "rules score here, and hybrid runs embed the live rules." if changed else
-                         "The live rules are the ones frozen on this sheet, so both rules rows are its unbiased score.")
+            lines.append("\"rules, frozen\" is what the retired rules predicted before this sheet was labelled, so it is their "
+                         "unbiased score here.")
     reference, mark = set(arm_tags.current().values()), " (older code)"
     if stem in FROZEN_TAGS:
         recorded = labels / FROZEN_TAGS[stem]
@@ -181,8 +174,6 @@ def sheet_report(labels: Path, stem: str, root: Path = ROOT) -> str:
         cells = arm_cells(arm, rows, weights)
         if stem == HOLDOUT and arm.is_rules:
             cells[0] += " (scored before)"
-        if changed and arm.name == "rules, live":
-            cells[0] += " (changed since the freeze)"
         if not arm_tags.tags_in(arm.name) <= reference:
             cells[0] += mark
         if arm.name in post_hoc:
@@ -202,9 +193,9 @@ def corpus_sheets(labels: Path = LABELS) -> tuple[str, ...]:
 
 def report(labels: Path = LABELS, root: Path = ROOT, stems: tuple[str, ...] | None = None) -> str:
     head = ["# Extraction arms", "",
-            f"Live rules: extract/rules.py sha256 {rules_sha256()[:12]}. Precision and recall cover named customers and suppliers; "
+            "Precision and recall cover named customers and suppliers; "
             "status and exposure are judged on matched links; all roles recall adds partners, competitors, parents and subsidiaries "
-            "named in prose, which only the model arms and the newest rules for rivals and partners target. Unweighted cells give counts; weighted ones weight each row by its stratum's "
+            "named in prose. Unweighted cells give counts; weighted ones weight each row by its stratum's "
             "pool. Rows is the labelled passage rows an arm answered.", ""]
     # The fresh holdout appears once it has been drawn.
     stems = (*SHEETS, *corpus_sheets(labels)) if stems is None else stems

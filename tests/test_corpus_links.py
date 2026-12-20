@@ -77,7 +77,7 @@ class ResumeTest(unittest.TestCase):
         self.assertFalse(self.partial.exists())
 
     def test_prototype_filings_are_marked_as_held_out(self):
-        from linkgraph.annotation.relations_sheet import fresh_businesses
+        from linkgraph.annotation.businesses import fresh_businesses
         manifest(self.root, ["a_2014"])
         data = json.loads((self.root / "m.json").read_text())
         data["slots"]["p_2014"] = {"slot": "p_2014", "anchor": sorted(fresh_businesses())[0], "status": "ok"}

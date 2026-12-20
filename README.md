@@ -52,10 +52,10 @@ dated assertions about 11,754 relationships between 7,626 companies: 5,267 subsi
 1,911 competitors and 1,198 partners. All but 18 assertions pass the source check, and no assertion is available before
 its filing was published.
 
-**Accuracy.** On a holdout of filings that were labelled by hand and never used for tuning, the rules found named
-customers and suppliers with 64% precision and 69% recall. With the semantic check added, precision rose to 93% and
-recall fell to 65%. The rules and the parser have changed since that measurement, and their accuracy now has not been
-measured again.
+**Accuracy.** On a holdout of filings that were labelled by hand and never used for tuning, the first
+extractor, a set of text patterns, found named customers and suppliers with 64% precision and 69% recall. With the semantic
+check added, precision rose to 93% and recall fell to 65%. That extractor has since been removed. A model now reads the links
+and a second pass checks them, and that combination has not been scored on the holdout yet.
 
 **Does the graph predict returns?** I tested whether the recent returns of the semiconductor industry's customer
 industries predict the industry's next month, using the Kenneth French industry returns. The specification was frozen

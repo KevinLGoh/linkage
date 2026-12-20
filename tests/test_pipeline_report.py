@@ -9,7 +9,17 @@ from unittest import mock
 from linkgraph.benchmarks.parsing import pipeline_report
 
 from . import hints
-from .test_eval_sheets import FILING
+
+FILING = """<html><body>
+<p><b>PART I</b></p><p><b>Item 1. Business</b></p>
+<p>We sell our products to equipment makers and distributors around the world, and we rely on outside foundries in {year}.</p>
+<p>Sales to Apple Inc. accounted for 25% of our net revenue in fiscal {year}, and we expect that to continue.</p>
+<table><tr><td>Customer</td><td>{year}</td></tr><tr><td>Apple Inc.</td><td>25%</td></tr></table>
+<p><b>Item 1A. Risk Factors</b></p><p>Our business at {name} depends on a small number of customers and the loss of one would hurt.</p>
+<p><b>Item 2. Properties</b></p><p>We lease our headquarters in San Jose, California, a building of about fifty thousand feet.</p>
+<p><b>Item 7. Management's Discussion and Analysis</b></p><p>Revenue at {name} rose in {year} on demand from our largest customer.</p>
+<p><b>Item 8. Financial Statements</b></p><p>One customer accounted for 25% of revenue and 30% of receivables at {name} in {year}.</p>
+</body></html>"""
 
 
 class RunReport(unittest.TestCase):

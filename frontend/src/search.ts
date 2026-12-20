@@ -16,14 +16,29 @@ export interface SearchEntry {
 /** `alias` names the other name that matched, when the company's own name did not match as well. */
 export interface SearchHit { entry: SearchEntry; tier: Tier; alias?: string }
 
-// Legal-form words say little about which company is meant, so a search neither needs nor ranks by them.
-const SUFFIXES = new Set(["inc", "incorporated", "corp", "corporation", "co", "company", "ltd", "limited", "llc", "plc", "sa",
-  "ag", "nv", "bv", "the"]);
+// A legal form says little about which company is meant, so a search neither needs nor ranks by one at a name's end.
+let legalForms = new Set<string>();
+let longestForm = 0;
+
+/** The legal forms the page's company names end in. Set before any index is built, since an index leaves them out. */
+export function setLegalForms(forms: string[]) {
+  legalForms = new Set(forms);
+  longestForm = Math.max(0, ...forms.map((form) => form.split(" ").length));
+}
 
 const words = (text: string) => text.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLocaleLowerCase()
   .replace(/&/g, " and ").split(/[^a-z0-9]+/).filter(Boolean);
 
-const core = (all: string[]) => { const kept = all.filter((word) => !SUFFIXES.has(word)); return kept.length ? kept : all; };
+/** The words without "the" or the legal forms at their end, or all of them when nothing else is left. */
+function core(all: string[]): string[] {
+  let kept = all.filter((word) => word !== "the");
+  for (let n = Math.min(longestForm, kept.length); n > 0; n -= 1) {
+    if (!legalForms.has(kept.slice(-n).join(" "))) continue;
+    kept = kept.slice(0, -n);
+    n = Math.min(longestForm, kept.length) + 1;
+  }
+  return kept.length ? kept : all;
+}
 
 const indexes = new WeakMap<Snapshot, SearchEntry[]>();
 
@@ -116,10 +131,9 @@ function aliasTier(entry: SearchEntry, query: string[]): { tier: Tier; alias: st
  * companies the view shows, then the better linked.
  */
 export function search(entries: SearchEntry[], query: string, shown: (id: string) => boolean, limit = 30): SearchHit[] {
-  const typed = words(query);
-  // While a word is being typed it may read as a legal form ("co" on the way to "cohu"), so those words are kept when
-  // dropping them would leave nothing.
-  const terms = typed.some((word) => !SUFFIXES.has(word)) ? typed.filter((word) => !SUFFIXES.has(word)) : typed;
+  // While a word is being typed it may read as a legal form ("co" on the way to "cohu"), which `core` keeps when nothing
+  // else is left.
+  const terms = core(words(query));
   if (!terms.length) return [];
   const hits: SearchHit[] = [];
   for (const entry of entries) {

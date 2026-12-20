@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
 from ..core.files import write_atomically
-from .score_relations import words
+from ..reference.names import words
 from .successions import SUBMISSIONS, read_histories
 
 ROOT = Path(__file__).resolve().parent

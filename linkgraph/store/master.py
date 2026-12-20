@@ -253,8 +253,7 @@ def load(root: Path = ANNOTATION, business_of: Callable[[str], str] | None = Non
         return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
 
     if business_of is None:
-        # Imported here: relations_sheet pulls in the extractors, which the store does not otherwise need.
-        from ..annotation.relations_sheet import business as business_of
+        from ..annotation.businesses import business as business_of
     others = corpora.manifest_names(root) if with_corpora else ()
     manifests = [m for m in map(read, (*MANIFEST_NAMES, *others)) if m]
     surveys = [s for s in map(read, (*SURVEY_NAMES, *(corpora.survey_names(root) if with_corpora else ()))) if s]

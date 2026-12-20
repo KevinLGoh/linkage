@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from linkgraph.annotation import runbook
-from linkgraph.extract import arm_tags, hybrid, llm_arm, verify
+from linkgraph.extract import arm_tags, llm_arm, verify
 
 SHEET = ("row_id,frame,slot,issuer,section,heading,text,relationships,notes\n"
          'h001,rule_named,x_2024,Example Corp,item_7,,"In fiscal 2024, Apple Inc. accounted for 25% of net revenue.",,\n')
@@ -47,17 +47,13 @@ class ArmOutputTest(unittest.TestCase):
         self.assertEqual(path.name, f"llm_{llm_arm.PROMPT_VERSION}_vendor_m_{arm_tags.tag('llm')}.json")
         self.assertEqual(json.loads(path.read_text()), FOUND)
 
-    def test_the_hybrid_names_its_run_by_model_and_code(self):
-        result = {"predictions": FOUND, "routed": 1, "requests": 1, "failed": 0, "dropped_quotes": 0}
-        with mock.patch.object(hybrid, "run", return_value=result):
-            path = self.main(hybrid)
-        self.assertEqual(path.name, f"hybrid_{hybrid.PROMPT_VERSION}_vendor_m_{arm_tags.tag('hybrid')}.json")
-
-    def test_the_rules_check_names_its_run_by_model_and_code(self):
+    def test_the_check_names_its_run_by_source_model_and_code(self):
+        source = self.root / "llm_x.json"
+        source.write_text(json.dumps(FOUND))
         result = {"predictions": FOUND, "verdicts": {}, "claims": 1, "requests": 1, "failed": 0}
         with mock.patch.object(verify, "verify", return_value=result):
-            path = self.main(verify, "--rules")
-        self.assertEqual(path.name, f"rules_vendor_m_{arm_tags.tag('verify_rules')}.verified.json")
+            path = self.main(verify, "--predictions", str(source))
+        self.assertEqual(path.name, f"llm_x_vendor_m_{arm_tags.tag('verify')}.verified.json")
 
     def test_a_run_under_other_code_writes_beside_the_first(self):
         result = {"predictions": FOUND, "requests": 1, "dropped_quotes": 0, "failed": 0}

@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from linkgraph.annotation import check_relations, compare_arms, corpora, fetch_semis, relations_sheet, resolve_semis, successions
+from linkgraph.annotation import check_relations, compare_arms, corpora, fetch_semis, resolve_semis, successions
 from linkgraph.annotation.fetch_semis import ALL_MANIFEST_NAME, Anchor
 from linkgraph.core.errors import LinkgraphError
 from linkgraph.store import load as store_load
@@ -136,18 +136,6 @@ class ReadersTest(unittest.TestCase):
 
 
 class SheetTest(unittest.TestCase):
-    def test_a_corpus_sheet_draws_from_every_business_of_its_manifest(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-                relations_sheet.main(["--draw-corpus", "cars", "--root", folder])
-            write_json(root / "corpus_cars_manifest.json", {"slots": {
-                "ford_2020": ENTRY, "gm_2020": {**ENTRY, "anchor": "gm"}, "vw_2020": {**ENTRY, "anchor": "vw", "status": "failed"}}})
-            with mock.patch.object(relations_sheet, "draw_holdout", return_value=0) as draw:
-                self.assertEqual(relations_sheet.main(["--draw-corpus", "cars", "--root", folder]), 0)
-        self.assertEqual(draw.call_args.args[1:], (Path("labels/relations_corpus_cars.csv"), "corpus_cars_manifest.json",
-                                                   {"ford", "gm"}, relations_sheet.CORPUS_SAMPLE_SEED, "c"))
-
     def test_the_arms_report_finds_each_corpus_sheet(self):
         with tempfile.TemporaryDirectory() as folder:
             for name in ("relations_corpus_cars.csv", "relations_dev.csv", "relations_corpus_cars_pools.json"):

@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from ..annotation import short_forms
-from ..annotation.relations_sheet import business, rules_sha256
+from ..annotation.businesses import business
 from ..parsing.tree import decode
 from ..reference import gleif, legal_forms
 from ..reference.names import first_word, legal_form, same_firm, words
@@ -303,12 +303,10 @@ RULE_METHODS = {"text", "table", "xbrl", "ex21"}
 
 def extraction_at_load(slots: Mapping[str, Mapping[str, Any]], links_sha256: str | None) -> Extraction:
     """For a link file that does not say what extracted it: what the loader can say, marked as recorded at load. Only
-    corpus_links.py's rules make text, table, XBRL and Exhibit 21 links, so a file of those alone is the rules extractor's,
-    with the rules present now; for any other file the extractor is left unknown. No code tag or model is ever guessed."""
+    the retired rules made text and table links, beside XBRL and Exhibit 21 ones, so a file of those alone is the rules
+    extractor's; for any other file the extractor is left unknown. No rules hash, code tag or model is ever guessed."""
     methods = {link["source"] for entry in slots.values() for link in entry["links"]}
-    extractor = "rules" if methods <= RULE_METHODS else None
-    return Extraction(extractor=extractor, rules_sha256=rules_sha256() if extractor else None, recorded="load",
-                      links_sha256=links_sha256)
+    return Extraction(extractor="rules" if methods <= RULE_METHODS else None, recorded="load", links_sha256=links_sha256)
 
 
 def extraction_of(entry: Mapping[str, Any], at_load: Extraction) -> Extraction:

@@ -33,6 +33,7 @@ FETCH_COMMAND = "python -m linkgraph.reference.places"
 # Two capital letters, alone or with an alternate; the numeric keys are regions ("Europe", "Asia", "world"), which end
 # many a subsidiary's name.
 TERRITORY_KEY = re.compile(r"^[A-Z]{2}(?:-alt-(?:short|variant))?$")
+REGION_KEY = re.compile(r"^\d{3}$")
 US_SUBDIVISION_KEY = re.compile(r"^us[a-z]{2}$")
 
 
@@ -58,14 +59,28 @@ def territory_names(raw: bytes) -> list[str]:
     return sorted({name for key, name in names.items() if TERRITORY_KEY.match(key)})
 
 
-def us_state_names(raw: bytes) -> list[str]:
-    """The US subdivisions' names, from `SUBDIVISIONS_PATH`.
+def region_names(raw: bytes) -> list[str]:
+    """Every region wider than a country ("Europe", "North America"), from `TERRITORIES_PATH`.
+
+    Raises:
+        LinkgraphError: the file is not laid out as CLDR's English territory names.
+    """
+    names = _names_under(json.loads(raw), ("main", "en", "localeDisplayNames", "territories"), TERRITORIES_PATH)
+    return sorted({name for key, name in names.items() if REGION_KEY.match(key)})
+
+
+def us_states_by_code(raw: bytes) -> dict[str, str]:
+    """The US subdivisions' names by postal code, from `SUBDIVISIONS_PATH`.
 
     Raises:
         LinkgraphError: the file is not laid out as CLDR's English subdivision names.
     """
     names = _names_under(json.loads(raw), ("subdivisions", "localeDisplayNames", "subdivisions"), SUBDIVISIONS_PATH)
-    return sorted({name for key, name in names.items() if US_SUBDIVISION_KEY.match(key)})
+    return {key[2:].upper(): name for key, name in names.items() if US_SUBDIVISION_KEY.match(key)}
+
+
+def us_state_names(raw: bytes) -> list[str]:
+    return sorted(set(us_states_by_code(raw).values()))
 
 
 # The fewest names a correct read can give: CLDR has about 250 territories, and the US has 50 states.
@@ -92,24 +107,68 @@ def save(folder: Path, *, repin: bool = False, get: Callable[[str], bytes] = pub
     return {name: pinned.record(folder, name, raw, RELEASE + _READERS[name][0], repin=repin) for name, raw in fetched.items()}
 
 
+def _saved(folder: Path, name: str) -> bytes:
+    path = folder / name
+    if not path.exists():
+        raise LinkgraphError(f"{path} is missing: place names are read from it. Fetch it with `{FETCH_COMMAND}`")
+    return pinned.read(path)
+
+
 @functools.cache
 def _names(folder: Path) -> tuple[str, ...]:
-    found: set[str] = set()
-    for name, (_, reader, _fewest) in _READERS.items():
-        path = folder / name
-        if not path.exists():
-            raise LinkgraphError(f"{path} is missing: place names are read from it. Fetch it with `{FETCH_COMMAND}`")
-        found.update(reader(pinned.read(path)))
-    return tuple(sorted(found))
+    return tuple(sorted({found for name, (_, reader, _fewest) in _READERS.items() for found in reader(_saved(folder, name))}))
 
 
-def names(folder: Path = FOLDER) -> tuple[str, ...]:
+def regions(folder: Path | None = None) -> tuple[str, ...]:
+    """Every region wider than a country, read once. Apart from `names`, since a region ends many a subsidiary's name.
+
+    Raises:
+        LinkgraphError: the file is missing, unpinned, or no longer matches its pin.
+    """
+    return _regions(folder or FOLDER)
+
+
+@functools.cache
+def _regions(folder: Path) -> tuple[str, ...]:
+    return tuple(region_names(_saved(folder, TERRITORIES_FILE)))
+
+
+def us_states(folder: Path | None = None) -> dict[str, str]:
+    """US state names by postal code, read once.
+
+    Raises:
+        LinkgraphError: the file is missing, unpinned, or no longer matches its pin.
+    """
+    return _us_states(folder or FOLDER)
+
+
+@functools.cache
+def _us_states(folder: Path) -> dict[str, str]:
+    return us_states_by_code(_saved(folder, SUBDIVISIONS_FILE))
+
+
+def names(folder: Path | None = None) -> tuple[str, ...]:
     """Every country, territory and US state name, read once.
 
     Raises:
         LinkgraphError: a file is missing, unpinned, or no longer matches its pin.
     """
-    return _names(folder)
+    return _names(folder or FOLDER)
+
+
+def united_states(folder: Path | None = None) -> tuple[str, ...]:
+    """The country's own names: "United States" and "US".
+
+    Raises:
+        LinkgraphError: the file is missing, unpinned, or no longer matches its pin.
+    """
+    return _united_states(folder or FOLDER)
+
+
+@functools.cache
+def _united_states(folder: Path) -> tuple[str, ...]:
+    names = _names_under(json.loads(_saved(folder, TERRITORIES_FILE)), ("main", "en", "localeDisplayNames", "territories"), TERRITORIES_PATH)
+    return tuple(sorted({name for key, name in names.items() if key.split("-")[0] == "US"}))
 
 
 def main(argv: Sequence[str] | None = None) -> int:

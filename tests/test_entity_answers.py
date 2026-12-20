@@ -2,9 +2,10 @@
 
 import unittest
 
-from linkgraph.store.entity_answers import DROPPED, FAMILY, KNOWN, PROPER, SELF, SHORT, SIBLING, checked
+from linkgraph.store.entity_answers import DROPPED, FAMILY, KNOWN, PROPER, SELF, SHORT, SIBLING, SLIP, checked
 
 NONE = {"kind": "unnamed", "entity": ""}
+NOT_A_BUSINESS = {"kind": "not_a_business", "entity": ""}
 SEVERAL = {"kind": "several", "entity": ""}
 
 
@@ -114,6 +115,24 @@ class CheckedTest(unittest.TestCase):
             self.assertEqual(run([(label, "customer", NONE)])[0], [[""]], label)
         lexmark = ("Lexmark", "customer", firm("Lexmark International, Inc."))
         self.assertEqual(run([lexmark], [("Lexmark", "customer", NONE)])[0][1], ["Lexmark International, Inc."])
+
+    def test_one_use_read_as_no_business_against_all_others_is_a_slip(self):
+        hp = ("Hewlett-Packard Company", "customer", firm("Hewlett-Packard Company"))
+        slip = ("Hewlett-Packard Company (“HP”)", "partner", NOT_A_BUSINESS)
+        given, counts = run([hp, hp], [slip])
+        self.assertEqual((given[1], dict(counts)), (["Hewlett-Packard Company"], {SLIP: 1}))
+        self.assertEqual(run([hp, hp], [slip, slip])[0][1], ["", ""], "more than one use is read so")
+        foundation = ("Hewlett-Packard Foundation", "partner", NOT_A_BUSINESS)
+        self.assertEqual(run([hp, hp], [foundation])[0][1], [""], "another name")
+
+    def test_an_abbreviated_name_is_the_one_firm_it_shortens(self):
+        full = "Fairchild Semiconductor International, Inc."
+        fairchild, short = [(full, "competitor", firm(full))], [("Fairchild Semiconductor Intl., Inc.", "customer", NONE)]
+        given, counts = run(fairchild, short)
+        self.assertEqual((given[1], dict(counts)), ([full], {KNOWN: 1}))
+        self.assertEqual(run(short, fairchild)[0][0], ["Fairchild Semiconductor Intl., Inc."], "only a later filing names it")
+        analytics = [("Customer Analytics", "supplier", firm("Customer Analytics"))]
+        self.assertEqual(run(analytics, [("Customer A", "customer", NONE)])[0][1], [""])
 
     def test_a_list_of_firms_is_not_a_group(self):
         firms = [("Intel Corporation", "customer", firm("Intel Corporation")),

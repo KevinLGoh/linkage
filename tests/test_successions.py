@@ -9,7 +9,7 @@ from dataclasses import asdict
 from pathlib import Path
 from unittest import mock
 
-from linkgraph.annotation import relations_sheet, successions
+from linkgraph.annotation import businesses, successions
 from linkgraph.annotation.successions import RECORDED, STRUCTURE, Succession, business_groups, derive
 from linkgraph.llm.judge import Asked
 
@@ -140,9 +140,9 @@ class GeneratedFileTest(unittest.TestCase):
         self.assertEqual({e.basis for e in entries}, {STRUCTURE, RECORDED})
         self.assertEqual([e.predecessor_cik for e in entries if e.basis == RECORDED], [AVAGO])
 
-    def test_relations_sheet_reads_them(self):
-        self.assertEqual({key: relations_sheet.business(key) for key in TODAY}, TODAY)
-        self.assertEqual(relations_sheet.business("broadcom_corp"), "broadcom_corp")
+    def test_businesses_reads_them(self):
+        self.assertEqual({key: businesses.business(key) for key in TODAY}, TODAY)
+        self.assertEqual(businesses.business("broadcom_corp"), "broadcom_corp")
 
 
 if __name__ == "__main__":

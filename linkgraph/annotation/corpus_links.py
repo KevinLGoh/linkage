@@ -34,12 +34,13 @@ from ..extract.subsidiaries import subsidiaries
 from ..parsing import superscripts
 from ..parsing.model import INDEX
 from ..parsing.passages import RULESET
+from ..reference.names import same_firm
+from ..structured import facts
 from .check_truth import document_text, squeeze
 from ..store.temporal import EASTERN, available_from_acceptance
 from .fetch_semis import MANIFEST_NAME
-from .measure_semis import xbrl_customers
 from . import xbrl_members
-from .relations_sheet import business, fresh_businesses, holdout_businesses
+from .businesses import business, fresh_businesses, holdout_businesses
 
 LINKS_NAME = "semis_links.json"
 # Each filing's result holds the text of every passage a text or table link cites, so the semantic check reads exactly what
@@ -112,7 +113,7 @@ def filing_links(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
              for (p, c), ok in zip(found, verified)]
     unmark(links, raw)
     passages = cited_passages(found)
-    xbrl = xbrl_customers(raw, primary["name"])
+    xbrl = facts.customer_members(raw, primary["name"])
     # A member links only once a model has judged its name (xbrl_members --judge); until then it is counted as awaiting.
     customers, members = xbrl_members.customer_links(root, entry, (xbrl or {}).get("customer_members", {}))
     unnamed = [{**common, "label": name, "role": "customer", "exposure": "% " + "/".join(bases), "quote": member, "source": "xbrl"}
@@ -148,7 +149,6 @@ def filing_links(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
 def coverage(filings: dict[str, Any]) -> dict[str, Any]:
     """Item 9's diagnostics over the links. A counterparty that is another registrant of the corpus is matched by name,
     which gives the links seen from both ends; tradability waits for the CRSP link (item 1)."""
-    from .score_relations import same_firm
     issuers = {f["links"][0]["business"]: f["links"][0]["issuer"] for f in filings.values() if f["links"]}
     by_filing, quantified, total, inside = {}, 0, 0, set()
     for slot, filing in filings.items():

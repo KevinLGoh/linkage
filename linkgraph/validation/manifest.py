@@ -45,10 +45,10 @@ from .selection import MARKER, Selection, load_criteria, log_lines, reads
 PACKAGE = Path(__file__).resolve().parent.parent
 DECLARED = ("RULESET", "INDEX", "PARSER", "MAPPER", "VALIDATOR", "RECOVERY", "METHOD", "SCHEMES", "FACT_SCHEME", "PROMPT_VERSION",
             "PINNED_VERSION", "MODEL")
-EXTRACTION_FILES = ("extract/llm_arm.py", "extract/hybrid.py", "extract/verify.py")
+EXTRACTION_FILES = ("extract/llm_arm.py", "extract/batched.py", "extract/verify.py")
 EXTRACTION_NAMES = ("PROMPT_VERSION", "SYSTEM", "TOOL", "MAX_OUTPUT")
 NOT_RECORDED = (
-    "No file declares the extraction model. It is the --model argument of extract/llm_arm.py, hybrid.py and verify.py, "
+    "No file declares the extraction model. It is the --model argument of extract/llm_arm.py, model_arm.py and verify.py, "
     "and is written only into run file names under annotation/labels/runs and the 'model' field of cached answers.",
     "No sampling setting (temperature, top_p, seed) is set anywhere; requests take the provider's defaults.",
     "A provider can change the weights behind a model id; nothing here can pin them.",
@@ -58,7 +58,7 @@ NOT_RECORDED = (
 NO_IDENTITY = ("This graph stores no extraction identity: nothing in it says which extractor, rules, code, model or prompt "
                "produced its links.")
 AT_LOAD = ("Some of this graph's extraction identity was recorded when the graph was loaded, not when its links were "
-           "extracted: it names the rules present at load, which need not be the rules that ran.")
+           "extracted: a graph loaded before the rules were removed names the rules present then, which need not be the rules that ran.")
 SYNTHETIC_STATEMENT = "Synthetic study, made up to test the code: this manifest freezes no research result."
 _PIN = re.compile(r"^\s*([A-Za-z0-9_.\-]+)\s*==\s*([^\s#;]+)")
 

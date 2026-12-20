@@ -94,7 +94,6 @@ class EvidenceTest(Case):
 
     def test_the_sentence_carrying_the_terms_is_quoted(self):
         out = ask("Why did gross margin change?")
-        self.assertEqual(out["route"], questions.NARRATIVE)
         prose = next(r for r in out["evidence"] if r["kind"] == "paragraph")
         self.assertEqual(prose["quote"], GROSS_MARGIN_SENTENCE)
         self.assertEqual(prose["matched_terms"], ["gross", "margin"])  # in so small a filing "gross" is common, so no phrase
@@ -187,36 +186,16 @@ class EvidenceTest(Case):
         self.assertNotIn(broken.text, [r["quote"] for r in out["evidence"]])
 
 
-class StructuredRouteTest(Case):
-    def test_structured_question_returns_evidence_and_no_calculation(self):
+class CalculationTest(Case):
+    def test_a_question_about_a_figure_returns_evidence_and_no_calculation(self):
         with mock.patch("linkgraph.filing._evidence.load") as facts:
             out = ask("What was gross margin in 2025?")
         facts.assert_not_called()
-        self.assertEqual(out["route"], questions.STRUCTURED)
-        self.assertEqual(out["route_basis"], {"line_items": ["gross margin"], "measure_cues": ["what was"], "narrative_cues": []})
         self.assertIsNone(out["calculation"])
         self.assertIn("condition 4", out["calculation_note"])
         self.assertIn("table", {r["kind"] for r in out["evidence"]})
         self.assertGreater(len(out["evidence"]), 1)
         self.assertTrue(all(r["verification"]["verified"] for r in out["evidence"]))
-
-    def test_narrative_question_has_no_calculation_either(self):
-        out = ask("Why did gross margin change?")
-        self.assertIsNone(out["calculation"])
-        self.assertIn("no figure is worked out", out["calculation_note"])
-
-
-class RoutingTest(unittest.TestCase):
-    def test_rule(self):
-        for question, route in (("Why did gross margin change?", "narrative"), ("What were total net sales in 2026?", "structured"),
-                                ("How much did research and development expense increase?", "structured"),
-                                ("What was the effective tax rate?", "structured"), ("What caused the decline in net income?", "narrative"),
-                                ("What risks does the company face from suppliers?", "narrative"),
-                                ("Who are the company's main competitors?", "narrative"),
-                                ("Net income as a % of net sales?", "structured"), ("What drove the increase in revenue?", "narrative")):
-            with self.subTest(question=question):
-                self.assertEqual(questions.classify(question)[0], route)
-
 
 class QuoteTest(unittest.TestCase):
     def spans(self, text, terms):

@@ -1,4 +1,5 @@
-from tests import elf_fixture
+from tests import elf_fixture, place_fixture
 
-# Production name keys read the pinned ISO 20275 list, which is fetched data; every test reads the small fixture list instead.
+# The pinned ISO 20275 and CLDR lists are fetched data; every test reads the small fixture lists instead.
 elf_fixture.install()
+place_fixture.install()

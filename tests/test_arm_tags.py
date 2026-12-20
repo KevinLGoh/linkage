@@ -24,27 +24,18 @@ class TagTest(unittest.TestCase):
         self.assertEqual(self.tags(), self.tags())
         self.assertEqual(self.tags(), arm_tags.current())
 
-    def test_a_change_to_the_hybrids_routing_retags_only_the_arms_that_import_it(self):
+    def test_a_change_retags_only_the_arms_that_import_the_file(self):
         before = self.tags()
-        with (self.root / "extract/hybrid.py").open("a") as handle:
-            handle.write("\n# a routing change\n")
+        with (self.root / "annotation/verify_corpus.py").open("a") as handle:
+            handle.write("\n# a fix\n")
         after = self.tags()
-        using = {arm for arm, names in arm_tags.SOURCES.items() if "extract/hybrid.py" in names}
+        using = {arm for arm, names in arm_tags.SOURCES.items() if "annotation/verify_corpus.py" in names}
         self.assertEqual({arm for arm in before if before[arm] != after[arm]}, using)
+        self.assertIn("verify_corpus", using)
         self.assertNotIn("llm", using)
 
-    def test_a_rules_change_retags_the_arms_that_import_the_rules(self):
-        before = self.tags()
-        with (self.root / "extract/rules.py").open("a") as handle:
-            handle.write("\n# a rule fix\n")
-        after = self.tags()
-        using = {arm for arm, names in arm_tags.SOURCES.items() if "extract/rules.py" in names}
-        self.assertEqual({arm for arm in before if before[arm] != after[arm]}, using)
-        self.assertIn("hybrid", using)
-
     def test_the_sources_follow_imports_beyond_the_entry_module(self):
-        # llm_arm imports Candidate from the rules, which a hand-kept list had missed.
-        self.assertIn("extract/rules.py", arm_tags.SOURCES["llm"])
+        self.assertIn("extract/candidate.py", arm_tags.SOURCES["llm"])
         self.assertIn("annotation/check_truth.py", arm_tags.SOURCES["llm"])
         self.assertIn("annotation/verify_corpus.py", arm_tags.SOURCES["verify_corpus"])
         self.assertNotIn("annotation/verify_corpus.py", arm_tags.SOURCES["verify"])

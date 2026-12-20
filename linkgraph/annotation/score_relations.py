@@ -1,6 +1,5 @@
 """Score an extractor against the labelled relationship sheet (ANNOTATION.md), by frame and role.
 
-    python3 -m linkgraph.annotation.score_relations [SHEET]                       # the rules arm
     python3 -m linkgraph.annotation.score_relations [SHEET] --predictions FILE    # a saved run, such as the LLM arm's
 
 Only labelled rows count. Figures by sheet frame are unweighted; the pooled "weighted" row weights each row by the
@@ -8,7 +7,7 @@ size of the population stratum it was drawn from (labels/relations_dev_pools.jso
 draw, which leave out the remainder outside Items 1, 1A, 7 and 8. A prediction matches a label when the roles agree and the names agree after normalising case,
 punctuation and legal suffixes, one name being the other or its first words ("SK" matches "SK hynix Inc."). Unnamed
 labels have no name to match, so they count toward neither precision nor recall. Subsidiary-list rows are scored as the
-error of the counted entities."""
+error of the subsidiaries read from the list."""
 
 from __future__ import annotations
 
@@ -21,11 +20,9 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from .. import pipeline
-from ..extract import rules
+from ..extract.candidate import Candidate
 from ..extract.subsidiaries import subsidiaries
 from .check_relations import DEFAULT_SHEET, ROOT, parse, pinned_slots, read_sheet
-from .measure_semis import subsidiary_rows
-from .relations_sheet import ROW_SEPARATOR, TABLES_FRAME, rules_sha256
 
 LEGAL = {"inc", "ltd", "llc", "corp", "corporation", "co", "company", "limited", "plc", "ag", "gmbh", "sa", "nv", "the"}
 Predictor = Callable[[dict[str, str]], Iterable[Any]]
@@ -49,35 +46,11 @@ def same_firm(a: str, b: str) -> bool:
     return long[:len(short)] == short
 
 
-def predictions_json(rules_hash: str, saved: dict[str, list[dict[str, str]]]) -> str:
-    """One row per line, so a saved run reads and diffs row by row."""
-    rows = ",\n".join(f"  {json.dumps(row_id)}: {json.dumps(found, ensure_ascii=False)}" for row_id, found in saved.items())
-    return f'{{\n "rules_sha256": {json.dumps(rules_hash)},\n "predictions": {{\n{rows}\n }}\n}}\n'
-
-
-_FISCAL_YEARS: dict[str, int | None] = {}
-
-
-def slot_fiscal_year(slot: str) -> int | None:
-    """The fiscal year of a pinned filing, from its period of report; None for a slot no manifest pins (a test's "x_2024")."""
-    if not _FISCAL_YEARS:
-        _FISCAL_YEARS.update({name: rules.fiscal_year_of(entry.get("report_date")) for name, entry in pinned_slots(ROOT).items()})
-        _FISCAL_YEARS.setdefault("", None)
-    return _FISCAL_YEARS.get(slot)
-
-
-def rules_predictor(row: dict[str, str]) -> list[rules.Candidate]:
-    if row["frame"] == TABLES_FRAME:
-        intro, *table = row["text"].split(ROW_SEPARATOR)
-        return rules.extract_table(table, intro, row["issuer"])
-    return rules.extract(row["text"], row["issuer"], slot_fiscal_year(row.get("slot", "")))
-
-
 def saved_predictor(path: Path) -> Predictor:
     """Predictions saved as {row_id: [{counterparty, role, status, exposure, quote}, ...]}, alone or under "predictions"."""
     saved = json.loads(path.read_text(encoding="utf-8"))
     saved = saved.get("predictions", saved)
-    return lambda row: [rules.Candidate(**c) for c in saved.get(row["row_id"], [])]
+    return lambda row: [Candidate(**c) for c in saved.get(row["row_id"], [])]
 
 
 def _ratio(hit: float, total: float) -> str:
@@ -94,8 +67,7 @@ def exposure_key(text: str) -> str:
 
 def stratum_weights(rows: list[dict[str, str]], pool_sizes: dict[str, int]) -> dict[str, float]:
     """Row id to the number of population passages it stands for: its stratum's pool size over the labelled rows in it.
-
-    A row's stratum is its sheet frame, the pool it was drawn from, so the weights do not move when extract/rules.py does."""
+    A row's stratum is its sheet frame, the pool it was drawn from."""
     strata = {r["row_id"]: r["frame"] for r in rows if r["frame"] != "ex21" and parse(r.get("relationships", "")) is not None}
     sampled = Counter(strata.values())
     return {row_id: pool_sizes.get(name, 0) / sampled[name] if name else 0.0 for row_id, name in strata.items()}
@@ -194,7 +166,7 @@ def supply_scores(rows: list[dict[str, str]], predict: Predictor,
 
 
 def subsidiary_errors(rows: list[dict[str, str]], root: Path = ROOT) -> list[dict[str, Any]]:
-    """The rule count of each labelled subsidiary list against the labelled count."""
+    """The subsidiaries read from each labelled list against the labelled count."""
     manifest = pinned_slots(root)
     out = []
     for row in rows:
@@ -205,10 +177,9 @@ def subsidiary_errors(rows: list[dict[str, str]], root: Path = ROOT) -> list[dic
         exhibit = next(d for d in entry["documents"] if d["name"] == row["document"])
         raw = (root / exhibit["path"]).read_bytes()
         read = pipeline.read_document(raw, exhibit["name"], "10-K", sections=False)
-        counted, labelled = subsidiary_rows(read)["entities_estimate"], int(gold[0].quote)
+        labelled = int(gold[0].quote)
         listed = len(subsidiaries(read, entry["company"]))
-        out.append({"row_id": row["row_id"], "slot": row["slot"], "labelled": labelled, "counted": counted, "listed": listed,
-                    "relative_error": round(abs(counted - labelled) / labelled, 3) if labelled else None,
+        out.append({"row_id": row["row_id"], "slot": row["slot"], "labelled": labelled, "listed": listed,
                     "listed_error": round(abs(listed - labelled) / labelled, 3) if labelled else None})
     return out
 
@@ -216,40 +187,25 @@ def subsidiary_errors(rows: list[dict[str, str]], root: Path = ROOT) -> list[dic
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("sheet", type=Path, nargs="?", default=DEFAULT_SHEET)
-    parser.add_argument("--predictions", type=Path, help="saved predictions to score instead of the rules arm")
-    parser.add_argument("--save", type=Path, help="save the rules arm's predictions on the sheet, to score this version later")
+    parser.add_argument("--predictions", type=Path, required=True, help="the saved predictions to score")
     args = parser.parse_args(argv)
     rows = read_sheet(args.sheet)
-    if args.save:
-        # A saved run is a record of one rules version, scored later against labels that did not exist when it was made.
-        if args.save.exists():
-            print(f"{args.save} exists; saved predictions are written once, so choose another name or move it away")
-            return 1
-        saved = {r["row_id"]: [vars(c) for c in rules_predictor(r)] for r in rows if r["frame"] != "ex21"}
-        args.save.write_text(predictions_json(rules_sha256(), saved), encoding="utf-8")
-        print(f"Saved {sum(map(len, saved.values()))} predictions on {len(saved)} rows to {args.save}")
-        return 0
     labelled = sum(1 for r in rows if parse(r.get("relationships", "")) is not None)
     if not labelled:
         print(f"None of the {len(rows)} rows is labelled yet.")
         return 1
-    predict = saved_predictor(args.predictions) if args.predictions else rules_predictor
+    predict = saved_predictor(args.predictions)
     weights = None
     pools_path = args.sheet.with_name(args.sheet.stem + "_pools.json")
     if pools_path.exists():
         pools = json.loads(pools_path.read_text(encoding="utf-8"))
         weights = stratum_weights(rows, pools["pool_sizes"])
-    frozen = args.sheet.with_name(f"predictions_rules_{args.sheet.stem.removeprefix('relations_')}.json")
-    if not args.predictions and frozen.exists() and json.loads(frozen.read_text(encoding="utf-8")).get("rules_sha256") != rules_sha256():
-        print(f"Note: extract/rules.py changed since the rules were frozen on this sheet, so this rules score is not unbiased; "
-              f"score --predictions {frozen} for the one that is.")
     print(f"{labelled} of {len(rows)} rows labelled.\n")
     for key, values in score(rows, predict, weights).items():
         print(f"{key:24} precision {values['precision']:22} recall {values['recall']:22} status {values['status']:20} "
               f"exposure {values['exposure']}")
     for error in subsidiary_errors(rows):
-        print(f"ex21 {error['slot']:24} labelled {error['labelled']:4} line count {error['counted']:4} ({error['relative_error']}) "
-              f"subsidiaries read {error['listed']:4} ({error['listed_error']})")
+        print(f"ex21 {error['slot']:24} labelled {error['labelled']:4} subsidiaries read {error['listed']:4} ({error['listed_error']})")
     return 0
 
 

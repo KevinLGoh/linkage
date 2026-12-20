@@ -210,7 +210,7 @@ class CorpusPassTest(unittest.TestCase):
         with mock.patch.object(corpus_links.pipeline, "read_document", return_value=SimpleNamespace(notes=(), view_at=Read().view_at)), \
                 mock.patch.object(corpus_links.pipeline, "read_filing", return_value=filing), \
                 mock.patch.object(corpus_links.validate, "validate", return_value=checked), \
-                mock.patch.object(corpus_links, "xbrl_customers", return_value=None):
+                mock.patch.object(corpus_links.facts, "customer_members", return_value=None):
             return corpus_links.filing_links(self.root, self.entry)
 
     def test_before_the_paid_run_every_routed_passage_awaits_and_gives_no_links(self):

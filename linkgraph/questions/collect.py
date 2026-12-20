@@ -8,7 +8,7 @@ from typing import Any
 from .. import checks, filing
 from ..core.errors import LinkgraphError
 from ..search import METHOD, query_terms, search
-from . import quotes, routing
+from . import quotes
 
 MAX_LIMIT = 20
 
@@ -16,10 +16,9 @@ EVIDENCE_NOTICE = ("A passage shows what the filer said, not that it is true. An
                    "filing states it, and cite the passage.")
 INDEXED = ("each passage's text, and for each HTML table its rows as read_table displays them, since a table passage carries no "
            "text of its own; every passage also matches on the headings above it")
-NARRATIVE_CALCULATION_NOTE = "A narrative question is answered from passages, so no figure is worked out."
-STRUCTURED_CALCULATION_NOTE = ("Figures worked out from XBRL facts are not produced yet: the project has not decided which of its two XBRL "
-                               "readers owns fact identity (PLAN.md, condition 4), so no fact is read. The passages and tables below "
-                               "show the figures as the filing displays them.")
+CALCULATION_NOTE = ("Figures worked out from XBRL facts are not produced yet: the project has not decided which of its two XBRL "
+                    "readers owns fact identity (PLAN.md, condition 4), so no fact is read. The passages and tables below "
+                    "show the figures as the filing displays them.")
 
 
 def _table_lines(loaded: Any) -> tuple[dict[str, list[str]], int]:
@@ -60,8 +59,7 @@ def evidence(*, accession: str, question: str, ticker: str | None = None, cik: s
     in order as the pinned parser reads it. `quote` is taken verbatim from the passage, or for a table is one row or header line as `read_table` displays it.
     Every quote is run through the source check before it is returned; one that fails is dropped and named in `notes`.
 
-    `route` is "structured" or "narrative", by the rule in `questions.routing`. It changes no evidence: a structured question gets
-    the same passages and tables, with `calculation` None, because no XBRL fact is read.
+    `calculation` is always None, because no XBRL fact is read.
 
     A question with words none of which is in the filing returns no evidence and a note saying so.
 
@@ -72,7 +70,6 @@ def evidence(*, accession: str, question: str, ticker: str | None = None, cik: s
     if type(limit) is not int or not 1 <= limit <= MAX_LIMIT:
         raise LinkgraphError(f"limit: {limit!r} must be a whole number from 1 to {MAX_LIMIT}")
     terms = query_terms(question)
-    route, basis = routing.classify(question)
     entity, record, loaded = filing.load(accession, ticker, cik)
     header = filing._filing_header(entity, record, loaded)
     notes = list(header["notes"])
@@ -111,9 +108,9 @@ def evidence(*, accession: str, question: str, ticker: str | None = None, cik: s
         notes.append(f"{dropped} of {len(found.hits)} search hits left out of the evidence, each named above")
     if not found.hits:
         notes.append("no passage or table of this filing contains any of the question's words, so there is no evidence to return")
-    return {**header, "notes": notes, "question": question, "route": route, "route_basis": basis,
+    return {**header, "notes": notes, "question": question,
             "search": {"method": METHOD, "terms": list(found.terms), "phrases": list(found.phrases), "quote_terms": list(chosen), "indexed": INDEXED,
                        "total_matches": found.total_matches, "limit": limit},
             "evidence": records, "dropped": dropped, "calculation": None,
-            "calculation_note": STRUCTURED_CALCULATION_NOTE if route == routing.STRUCTURED else NARRATIVE_CALCULATION_NOTE,
+            "calculation_note": CALCULATION_NOTE,
             "evidence_notice": EVIDENCE_NOTICE, "verification_notice": verification_notice}
