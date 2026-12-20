@@ -4,11 +4,11 @@ by what they do say; every other answer stands. No rule holds a list of names or
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from typing import Any
 
 from ..annotation import short_forms
-from ..reference.names import words
+from ..reference.names import first_word, words
 
 Answers = Mapping[str, Mapping[str, Mapping[str, Any]]]
 Key = tuple[str, ...]
@@ -16,6 +16,8 @@ Key = tuple[str, ...]
 SELF = "answers naming a filer its own competitor"
 SIBLING = "answers naming another firm the filing also names"
 DROPPED = "answers naming no firm for a name most answers read as one"
+FAMILY = "answers naming no firm for a group whose firms the filer names"
+SHORT = "answers naming a firm the filing does not for the short form of a group it names"
 
 
 def _rivals(text: str, given: Key) -> bool:
@@ -31,10 +33,16 @@ def _rivals(text: str, given: Key) -> bool:
     return bool(ours and theirs) and not {word[0] for word in ours} & {word[0] for word in theirs}
 
 
-def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: Mapping[str, str]
-            ) -> tuple[dict[str, dict[str, Mapping[str, Any]]], Counter[str]]:
+def _a_name_throughout(text: str) -> bool:
+    """Whether no word is in lower case, as in "Weikeng Group", but not "Cinos' shareholders" or "Intel and AMD"."""
+    return not any(word[:1].islower() for word in text.split())
+
+
+def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: Mapping[str, str],
+            shared: Collection[str] = frozenset()) -> tuple[dict[str, dict[str, Mapping[str, Any]]], Counter[str]]:
     """The answers with each contradicted one replaced, and how many each check replaced. `accepted` is each slot's
-    acceptance time, so a name never takes a business from a later filing's answer."""
+    acceptance time, so a name never takes a business from a later filing's answer. `shared` holds the first words that
+    begin several listed firms' names (`load.shared_first_words`), which do not show that two firms are one group."""
     def uses() -> Iterator[tuple[str, str, Mapping[str, Any], str, Key, Mapping[str, Any]]]:
         for slot, found in answers.items():
             for ordinal, answer in found.items():
@@ -47,16 +55,20 @@ def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: 
     asked: Counter[Key] = Counter()
     rivals: Counter[tuple[Key, Key]] = Counter()
     pairs: Counter[tuple[Key, Key]] = Counter()
-    for slot, _, _, written, key, answer in uses():
+    families: dict[tuple[str, str], list[tuple[str, Key]]] = defaultdict(list)
+    for slot, _, link, written, key, answer in uses():
         asked[key] += 1
         if answer["entity"]:
             given = words(answer["entity"])
             firms[key].append((accepted[slot], answer["entity"]))
             pairs[key, given] += 1
             rivals[key, given] += given in named[slot] and _rivals(written, given)
+            if key and given and key[0] == given[0] and first_word(written) not in shared:
+                families[link["issuer"], key[0]].append((accepted[slot], given))
 
     out: dict[str, dict[str, Mapping[str, Any]]] = {slot: dict(found) for slot, found in answers.items()}
     counts: Counter[str] = Counter()
+    groups: dict[str, dict[Key, str]] = defaultdict(dict)
     for slot, ordinal, link, written, key, answer in uses():
         # A name with no words of its own, such as "Company A", says nothing about the next one.
         if not key:
@@ -67,6 +79,12 @@ def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: 
             if answer["kind"] != "not_a_business" and 2 * len(firms[key]) > asked[key] and not short_forms.described(written):
                 earlier = Counter(entity for at, entity in firms[key] if at <= accepted[slot])
                 entity, check = earlier.most_common(1)[0][0] if earlier else written, DROPPED
+            elif answer["kind"] == "several" and _a_name_throughout(written):
+                # A group is several firms by the model's reading, but one counterparty by the filing's.
+                group = {firm for at, firm in families[link["issuer"], key[0]] if at <= accepted[slot]}
+                if len(group) > 1:
+                    entity, check = written, FAMILY
+                    groups[slot][key] = written
         elif link["role"] == "competitor" and given == words(link["issuer"]) != key:
             entity, check = written, SELF
         elif 2 * rivals[key, given] > pairs[key, given]:
@@ -74,4 +92,14 @@ def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: 
         if entity is not None:
             out[slot][ordinal] = {"kind": "company", "entity": entity}
             counts[check] += 1
+
+    # With no firm to give for a group, the model may make one up for its short form: "Weikeng Electronics" for "Weikeng".
+    for slot, ordinal, _, _, key, _ in uses():
+        given = words(out[slot][ordinal]["entity"])
+        if not key or key == given or given[:len(key)] != key or given in named[slot]:
+            continue
+        longer = [group for name, group in groups.get(slot, {}).items() if name != key and name[:len(key)] == key]
+        if len(longer) == 1:
+            out[slot][ordinal] = {"kind": "company", "entity": longer[0]}
+            counts[SHORT] += 1
     return out, counts
