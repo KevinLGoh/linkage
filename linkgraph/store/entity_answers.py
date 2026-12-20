@@ -16,6 +16,7 @@ Key = tuple[str, ...]
 SELF = "answers naming a filer its own competitor"
 SIBLING = "answers naming another firm the filing also names"
 DROPPED = "answers naming no firm for a name most answers read as one"
+KNOWN = "answers naming no firm for a short form of a firm the filings name"
 FAMILY = "answers naming no firm for a group whose firms the filer names"
 SHORT = "answers naming a firm the filing does not for the short form of a group it names"
 
@@ -38,11 +39,22 @@ def _a_name_throughout(text: str) -> bool:
     return not any(word[:1].islower() for word in text.split())
 
 
+def _short_forms(text: str, written: Key, given: Key) -> Iterator[Key]:
+    """The short forms a filing's name shows to mean the firm it was read as: the first words both share, "Delta" for "Delta
+    Electronics", and one the name itself defines, "Real Time Metrology Inc. (“RTM”)"."""
+    for length in range(1, len(written)):
+        if written[:length] != given[:length]:
+            break
+        yield written[:length]
+    yield from short_forms.defined(text)
+
+
 def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: Mapping[str, str],
             shared: Collection[str] = frozenset()) -> tuple[dict[str, dict[str, Mapping[str, Any]]], Counter[str]]:
     """The answers with each contradicted one replaced, and how many each check replaced. `accepted` is each slot's
     acceptance time, so a name never takes a business from a later filing's answer. `shared` holds the first words that
-    begin several listed firms' names (`load.shared_first_words`), which do not show that two firms are one group."""
+    begin several listed firms' names (`load.shared_first_words`), which show neither that two firms are one group nor which
+    firm a short form means."""
     def uses() -> Iterator[tuple[str, str, Mapping[str, Any], str, Key, Mapping[str, Any]]]:
         for slot, found in answers.items():
             for ordinal, answer in found.items():
@@ -55,6 +67,7 @@ def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: 
     asked: Counter[Key] = Counter()
     rivals: Counter[tuple[Key, Key]] = Counter()
     pairs: Counter[tuple[Key, Key]] = Counter()
+    known: dict[Key, list[tuple[str, str]]] = defaultdict(list)
     families: dict[tuple[str, str], list[tuple[str, Key]]] = defaultdict(list)
     for slot, _, link, written, key, answer in uses():
         asked[key] += 1
@@ -65,6 +78,9 @@ def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: 
             rivals[key, given] += given in named[slot] and _rivals(written, given)
             if key and given and key[0] == given[0] and first_word(written) not in shared:
                 families[link["issuer"], key[0]].append((accepted[slot], given))
+            if answer["kind"] == "company":
+                for short in _short_forms(link["counterparty"], key, given):
+                    known[short].append((accepted[slot], answer["entity"]))
 
     out: dict[str, dict[str, Mapping[str, Any]]] = {slot: dict(found) for slot, found in answers.items()}
     counts: Counter[str] = Counter()
@@ -79,6 +95,10 @@ def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: 
             if answer["kind"] != "not_a_business" and 2 * len(firms[key]) > asked[key] and not short_forms.described(written):
                 earlier = Counter(entity for at, entity in firms[key] if at <= accepted[slot])
                 entity, check = earlier.most_common(1)[0][0] if earlier else written, DROPPED
+            elif answer["kind"] == "unnamed" and key in known and first_word(written) not in shared \
+                    and _a_name_throughout(written):
+                meant = {words(firm): firm for at, firm in known[key] if at <= accepted[slot]}
+                entity, check = next(iter(meant.values())) if len(meant) == 1 else written, KNOWN
             elif answer["kind"] == "several" and _a_name_throughout(written):
                 # A group is several firms by the model's reading, but one counterparty by the filing's.
                 group = {firm for at, firm in families[link["issuer"], key[0]] if at <= accepted[slot]}
