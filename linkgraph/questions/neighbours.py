@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
-from ..annotation.relations_sheet import business
+from ..annotation.businesses import business
 from ..annotation.successions import SUBMISSIONS, is_deregistration
 from ..store import Store
 from ..store.export import Edge, add_semantic_options, chosen_semantic, edges, parse_cutoff

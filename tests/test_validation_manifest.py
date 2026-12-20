@@ -262,7 +262,7 @@ class RealPackage(unittest.TestCase):
         on_disk = sorted(path.relative_to(package).as_posix() for path in package.rglob("*.py")
                          if "__pycache__" not in path.parts)
         self.assertEqual(list(sources), on_disk)
-        for pinned in ("__init__.py", "annotation/verify_corpus.py", "questions/routing.py", "search/bm25.py",
+        for pinned in ("__init__.py", "annotation/verify_corpus.py", "questions/collect.py", "search/bm25.py",
                        "annotation/runbook.py", "validation/manifest.py"):
             self.assertIn(pinned, sources)
         self.assertFalse(any(name.startswith("tests/") or not name.endswith(".py") for name in sources))
