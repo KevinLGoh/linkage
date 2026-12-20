@@ -2,7 +2,7 @@
 
 import unittest
 
-from linkgraph.store.entity_answers import DROPPED, FAMILY, KNOWN, PROPER, SELF, SHORT, SIBLING, SLIP, checked
+from linkgraph.store.entity_answers import DROPPED, FAMILY, JOINED, KNOWN, PROPER, SELF, SHORT, SIBLING, SLIP, checked
 
 NONE = {"kind": "unnamed", "entity": ""}
 NOT_A_BUSINESS = {"kind": "not_a_business", "entity": ""}
@@ -133,6 +133,17 @@ class CheckedTest(unittest.TestCase):
         self.assertEqual(run(short, fairchild)[0][0], ["Fairchild Semiconductor Intl., Inc."], "only a later filing names it")
         analytics = [("Customer Analytics", "supplier", firm("Customer Analytics"))]
         self.assertEqual(run(analytics, [("Customer A", "customer", NONE)])[0][1], [""])
+
+    def test_joined_names_are_the_one_firm_the_filings_know(self):
+        grace = [("Grace", "supplier", firm("Grace Semiconductor Manufacturing Corporation"))]
+        both = [("GRACE/HHNEC", "supplier", SEVERAL)]
+        given, counts = run(grace, both)
+        self.assertEqual((given[1], dict(counts)), (["Grace Semiconductor Manufacturing Corporation"], {JOINED: 1}))
+        self.assertEqual(run(both, grace)[0][0], [""], "only a later filing names the firm")
+        self.assertEqual(run(grace, both, shared={"grace"})[0][1], [""], "a common first word names no one firm")
+        hhnec = [("HHNEC", "supplier", firm("Shanghai Hua Hong NEC Electronics Company, Limited"))]
+        self.assertEqual(run([*grace, *hhnec], both)[0][1], [""], "one link cannot stand for two firms")
+        self.assertEqual(run(grace, [("CEMs/ODMs", "customer", SEVERAL)])[0][1], [""])
 
     def test_a_list_of_firms_is_not_a_group(self):
         firms = [("Intel Corporation", "customer", firm("Intel Corporation")),

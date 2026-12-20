@@ -20,6 +20,7 @@ SLIP = "answers naming no business where every other use of the name is read as 
 KNOWN = "answers naming no firm for a short form of a firm the filings name"
 PROPER = "answers naming no firm for a name in words the filings use for nothing else"
 FAMILY = "answers naming no firm for a group whose firms the filer names"
+JOINED = "answers naming no firm for joined names of which the filings know one"
 SHORT = "answers naming a firm the filing does not for the short form of a group it names"
 
 
@@ -121,6 +122,14 @@ def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: 
         earlier = Counter(firm for at, firm in firms[key] if at <= accepted[slot])
         return earlier.most_common(1)[0][0] if earlier else written
 
+    def joined(slot: str, written: str) -> set[str]:
+        """The firms earlier filings give the names a slash joins: Grace Semiconductor for "GRACE/HHNEC", and both firms
+        for "IMFT/IMFS". A shared first word by itself says too little to name one."""
+        parts = written.split("/")
+        keys = {words(part): part for part in parts if len(parts) > 1 and words(part)}
+        return {usual(key, slot, "") for key, part in keys.items() if 2 * len(firms[key]) > asked[key]
+                and not (len(key) == 1 and first_word(part) in shared)} - {""}
+
     out: dict[str, dict[str, Mapping[str, Any]]] = {slot: dict(found) for slot, found in answers.items()}
     counts: Counter[str] = Counter()
     groups: dict[str, dict[Key, str]] = defaultdict(dict)
@@ -148,6 +157,9 @@ def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: 
                 if len(group) > 1:
                     entity, check = written, FAMILY
                     groups[slot][key] = written
+                elif len(parts := joined(slot, written)) == 1:
+                    # With two known, one link cannot stand for both.
+                    entity, check = parts.pop(), JOINED
         elif link["role"] == "competitor" and given == words(link["issuer"]) != key:
             entity, check = written, SELF
         elif 2 * rivals[key, given] > pairs[key, given]:
