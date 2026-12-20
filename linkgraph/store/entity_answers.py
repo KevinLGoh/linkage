@@ -8,18 +8,20 @@ from collections.abc import Collection, Iterator, Mapping
 from typing import Any
 
 from ..annotation import short_forms
-from ..reference.names import first_word, tokens, words
+from ..reference.names import first_word, same_firm, tokens, words
 
 Answers = Mapping[str, Mapping[str, Mapping[str, Any]]]
 Key = tuple[str, ...]
 
 SELF = "answers naming a filer its own competitor"
+RENAMED = "answers naming the filer for a name it gave another firm"
 SIBLING = "answers naming another firm the filing also names"
 DROPPED = "answers naming no firm for a name most answers read as one"
 SLIP = "answers naming no business where every other use of the name is read as one"
 KNOWN = "answers naming no firm for a short form of a firm the filings name"
 PROPER = "answers naming no firm for a name in words the filings use for nothing else"
 FAMILY = "answers naming no firm for a group whose firms the filer names"
+OWNED = "answers naming no firm for a name the filing gives a subsidiary"
 JOINED = "answers naming no firm for joined names of which the filings know one"
 SHORT = "answers naming a firm the filing does not for the short form of a group it names"
 
@@ -90,7 +92,10 @@ def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: 
     used = {word for slot in slots.values() for link in slot["links"] for text in (link["quote"], link["counterparty"])
             for word in _written_words(text)}
     named = {slot: {words(short_forms.before_aside(link["counterparty"])) for link in slots[slot]["links"]} for slot in answers}
+    owned = {slot: {tokens(short_forms.before_aside(link["counterparty"])) for link in slots[slot]["links"]
+                    if link["role"] == "subsidiary"} for slot in answers}
     firms: dict[Key, list[tuple[str, str]]] = defaultdict(list)
+    told: dict[tuple[str, Key], list[tuple[str, str]]] = defaultdict(list)
     asked: Counter[Key] = Counter()
     # By the whole name, legal form kept: "Analog Devices Foundation" is not another use of "Analog Devices".
     whole: Counter[Key] = Counter()
@@ -107,6 +112,7 @@ def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: 
         if answer["entity"]:
             given = words(answer["entity"])
             firms[key].append((accepted[slot], answer["entity"]))
+            told[link["issuer"], key].append((accepted[slot], answer["entity"]))
             pairs[key, given] += 1
             rivals[key, given] += given in named[slot] and _rivals(written, given)
             if key and given and key[0] == given[0] and first_word(written) not in shared:
@@ -121,6 +127,14 @@ def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: 
         """The firm most answers give the name in filings accepted by the slot's, else the name as written."""
         earlier = Counter(firm for at, firm in firms[key] if at <= accepted[slot])
         return earlier.most_common(1)[0][0] if earlier else written
+
+    def before_renamed(slot: str, issuer: str, key: Key, entity: str) -> str | None:
+        """The firm the filer's filings so far mostly give a name that this answer reads as the filer: a firm it bought
+        and renamed, so "Quantum Research Group" became "Atmel Technologies Ireland"."""
+        if not same_firm(entity, issuer) or same_firm(" ".join(key), issuer):
+            return None
+        firm = Counter(firm for at, firm in told[issuer, key] if at <= accepted[slot]).most_common(1)[0][0]
+        return None if same_firm(firm, issuer) else firm
 
     def joined(slot: str, written: str) -> set[str]:
         """The firms earlier filings give the names a slash joins: Grace Semiconductor for "GRACE/HHNEC", and both firms
@@ -157,11 +171,15 @@ def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: 
                 if len(group) > 1:
                     entity, check = written, FAMILY
                     groups[slot][key] = written
+                elif tokens(written) in owned[slot]:
+                    entity, check = written, OWNED
                 elif len(parts := joined(slot, written)) == 1:
                     # With two known, one link cannot stand for both.
                     entity, check = parts.pop(), JOINED
         elif link["role"] == "competitor" and given == words(link["issuer"]) != key:
             entity, check = written, SELF
+        elif answer["kind"] == "company" and (firm := before_renamed(slot, link["issuer"], key, answer["entity"])):
+            entity, check = firm, RENAMED
         elif 2 * rivals[key, given] > pairs[key, given]:
             entity, check = written, SIBLING
         if entity is not None:
