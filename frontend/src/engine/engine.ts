@@ -261,7 +261,7 @@ export class GraphEngine {
 
   /** `held` is the side a hovered label was on. It stays there, so it cannot move away from the pointer before a click. */
   private drawNodeLabel({ node, selected, radius, alpha }: LabelCandidate, scale: number, visible: Box, boxes: Box[],
-    held: number | undefined) {
+    squares: { id: string; box: Box }[], held: number | undefined) {
     const { ctx } = this;
     const font = `${selected ? 600 : 500} ${(selected ? 14 : 11) / scale}px "Outfit Variable", ui-sans-serif, system-ui, sans-serif`;
     const tickerFont = `400 ${10 / scale}px "Outfit Variable", ui-sans-serif, system-ui, sans-serif`;
@@ -288,8 +288,11 @@ export class GraphEngine {
     ].map(({ left, top }) => ({ left, top, right: left + width, bottom: top + height }));
     const fits = (box: Box) => box.left >= visible.left && box.right <= visible.right && box.top >= visible.top && box.bottom <= visible.bottom;
     const margin = LABEL_MARGIN / scale;
-    const free = (box: Box) => !boxes.some((other) => overlaps({ left: box.left - margin, right: box.right + margin,
-      top: box.top - margin, bottom: box.bottom + margin }, other));
+    const free = (box: Box) => {
+      const room = { left: box.left - margin, right: box.right + margin, top: box.top - margin, bottom: box.bottom + margin };
+      return !boxes.some((other) => overlaps(room, other))
+        && !squares.some((square) => square.id !== node.id && overlaps(room, square.box));
+    };
     let box = held !== undefined ? undefined
       : candidates.find((candidate) => fits(candidate) && free(candidate)) ?? (selected ? candidates.find(fits) : undefined);
     const side = box ? candidates.indexOf(box) : held ?? 0;
@@ -424,7 +427,12 @@ export class GraphEngine {
     const visible = { left: (5 - view.x) / scale, top: (5 - view.y) / scale,
       right: (width - 5 - view.x) / scale, bottom: (height - 5 - view.y) / scale };
     labels.sort((a, b) => b.priority - a.priority || a.node.label.localeCompare(b.node.label));
-    for (const label of labels) this.drawNodeLabel(label, scale, visible, boxes, label.node.id === hoveredId ? held : undefined);
+    // A name over another named company's square would leave that company's own name without a node.
+    const squares = labels.filter(({ node }) => node.kind === "issuer").map(({ node, radius }) => ({ id: node.id,
+      box: { left: node.x - radius, right: node.x + radius, top: node.y - radius, bottom: node.y + radius } }));
+    for (const label of labels) {
+      this.drawNodeLabel(label, scale, visible, boxes, squares, label.node.id === hoveredId ? held : undefined);
+    }
     ctx.globalAlpha = 1;
     for (const item of [active, pointed]) {
       const edge = item?.kind === "edge" ? shown.find(({ id }) => id === item.data.id) : undefined;

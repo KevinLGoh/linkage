@@ -108,3 +108,16 @@ test("a label stays under the pointer when hovering enlarges it", (t) => {
     }
   }
 });
+
+test("a label does not cover the square of another named company", (t) => {
+  const { engine, scene, texts, draw } = setup(t, false);
+  Object.assign(scene.byId.get("a")!, { x: 0, y: 0 });
+  // Close enough for a label on the right of "a" to hide it.
+  Object.assign(scene.byId.get("b")!, { x: 60, y: 0, kind: "issuer" });
+  engine.setCamera({ x: 220, y: 150, scale: 1 }, false);
+  draw();
+
+  assert.deepEqual(texts.map(({ text }) => text).sort(), ["Example Corp", "Supplier"]);
+  const label = texts.find(({ text }) => text === "Example Corp")!;
+  assert.ok(label.x + 72 < 50 || Math.abs(label.y) > 18, `label drawn at ${label.x}, ${label.y}`);
+});
