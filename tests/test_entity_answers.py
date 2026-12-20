@@ -2,7 +2,7 @@
 
 import unittest
 
-from linkgraph.store.entity_answers import DROPPED, FAMILY, JOINED, KNOWN, PROPER, SELF, SHORT, SIBLING, SLIP, checked
+from linkgraph.store.entity_answers import DROPPED, FAMILY, JOINED, KNOWN, OWNED, PROPER, RENAMED, SELF, SHORT, SIBLING, SLIP, checked
 
 NONE = {"kind": "unnamed", "entity": ""}
 NOT_A_BUSINESS = {"kind": "not_a_business", "entity": ""}
@@ -133,6 +133,25 @@ class CheckedTest(unittest.TestCase):
         self.assertEqual(run(short, fairchild)[0][0], ["Fairchild Semiconductor Intl., Inc."], "only a later filing names it")
         analytics = [("Customer Analytics", "supplier", firm("Customer Analytics"))]
         self.assertEqual(run(analytics, [("Customer A", "customer", NONE)])[0][1], [""])
+
+    def test_a_subsidiary_keeps_its_other_roles(self):
+        owned, partner = ("MMJ Companies", "subsidiary", None), ("MMJ Companies", "partner", SEVERAL)
+        given, counts = run([owned, partner])
+        self.assertEqual((given, dict(counts)), ([["MMJ Companies"]], {OWNED: 1}))
+        self.assertEqual(run([partner], [owned])[0][0], [""], "only a later filing names the subsidiary")
+        self.assertEqual(run([("MMJ", "subsidiary", None), ("MMJ suppliers", "supplier", SEVERAL)])[0], [[""]])
+
+    def test_a_firm_the_filer_renamed_after_itself_is_not_the_filer(self):
+        bought = ("Quantum Research Group Ltd.", "supplier", firm("Quantum Research Group Ltd."))
+        renamed = ("Quantum Research Group Ltd. (now known as FormFactor Ireland Limited)", "supplier",
+                   firm("FormFactor Ireland Limited"))
+        given, counts = run([bought], [bought], [renamed])
+        self.assertEqual((given[2], dict(counts)), (["Quantum Research Group Ltd."], {RENAMED: 1}))
+        self.assertEqual(run([renamed], [bought], [bought])[0][0], ["FormFactor Ireland Limited"], "only later filings")
+        brand = (*renamed[:2], firm("FormFactor Ireland Limited", "product"))
+        self.assertEqual(run([bought], [bought], [brand])[1], {}, "the filer's own brand")
+        filer = ("the Company", "supplier", firm("FormFactor, Inc."))
+        self.assertEqual(run([filer], [filer])[1], {})
 
     def test_joined_names_are_the_one_firm_the_filings_know(self):
         grace = [("Grace", "supplier", firm("Grace Semiconductor Manufacturing Corporation"))]
