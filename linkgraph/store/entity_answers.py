@@ -17,6 +17,7 @@ SELF = "answers naming a filer its own competitor"
 SIBLING = "answers naming another firm the filing also names"
 DROPPED = "answers naming no firm for a name most answers read as one"
 KNOWN = "answers naming no firm for a short form of a firm the filings name"
+PROPER = "answers naming no firm for a name in words the filings use for nothing else"
 FAMILY = "answers naming no firm for a group whose firms the filer names"
 SHORT = "answers naming a firm the filing does not for the short form of a group it names"
 
@@ -49,6 +50,18 @@ def _short_forms(text: str, written: Key, given: Key) -> Iterator[Key]:
     yield from short_forms.defined(text)
 
 
+def _written_words(text: str) -> list[str]:
+    """The words as the text writes them, capitals kept."""
+    return "".join(c if c.isalnum() else " " for c in text).split()
+
+
+def _proper(text: str, used: Collection[str]) -> bool:
+    """Whether every word is only ever a name, given every word the filings use: "Luxsan", but not "Customer A", as they
+    also write "customer", nor "OEM", as they also write "OEMs". A word of one character marks a label, "Buyer B", even where
+    the filings are too few to write "buyer"."""
+    return all(len(word) > 1 and word.lower() not in used and f"{word}s" not in used for word in _written_words(text))
+
+
 def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: Mapping[str, str],
             shared: Collection[str] = frozenset()) -> tuple[dict[str, dict[str, Mapping[str, Any]]], Counter[str]]:
     """The answers with each contradicted one replaced, and how many each check replaced. `accepted` is each slot's
@@ -62,6 +75,8 @@ def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: 
                 written = short_forms.before_aside(link["counterparty"])
                 yield slot, ordinal, link, written, words(written), answer
 
+    used = {word for slot in slots.values() for link in slot["links"] for text in (link["quote"], link["counterparty"])
+            for word in _written_words(text)}
     named = {slot: {words(short_forms.before_aside(link["counterparty"])) for link in slots[slot]["links"]} for slot in answers}
     firms: dict[Key, list[tuple[str, str]]] = defaultdict(list)
     asked: Counter[Key] = Counter()
@@ -82,6 +97,11 @@ def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: 
                 for short in _short_forms(link["counterparty"], key, given):
                     known[short].append((accepted[slot], answer["entity"]))
 
+    def usual(key: Key, slot: str, written: str) -> str:
+        """The firm most answers give the name in filings accepted by the slot's, else the name as written."""
+        earlier = Counter(firm for at, firm in firms[key] if at <= accepted[slot])
+        return earlier.most_common(1)[0][0] if earlier else written
+
     out: dict[str, dict[str, Mapping[str, Any]]] = {slot: dict(found) for slot, found in answers.items()}
     counts: Counter[str] = Counter()
     groups: dict[str, dict[Key, str]] = defaultdict(dict)
@@ -93,12 +113,13 @@ def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: 
         entity = None
         if not answer["entity"]:
             if answer["kind"] != "not_a_business" and 2 * len(firms[key]) > asked[key] and not short_forms.described(written):
-                earlier = Counter(entity for at, entity in firms[key] if at <= accepted[slot])
-                entity, check = earlier.most_common(1)[0][0] if earlier else written, DROPPED
-            elif answer["kind"] == "unnamed" and key in known and first_word(written) not in shared \
-                    and _a_name_throughout(written):
-                meant = {words(firm): firm for at, firm in known[key] if at <= accepted[slot]}
-                entity, check = next(iter(meant.values())) if len(meant) == 1 else written, KNOWN
+                entity, check = usual(key, slot, written), DROPPED
+            elif answer["kind"] == "unnamed" and first_word(written) not in shared and _a_name_throughout(written):
+                if key in known:
+                    meant = {words(firm): firm for at, firm in known[key] if at <= accepted[slot]}
+                    entity, check = next(iter(meant.values())) if len(meant) == 1 else written, KNOWN
+                elif _proper(written, used):
+                    entity, check = usual(key, slot, written), PROPER
             elif answer["kind"] == "several" and _a_name_throughout(written):
                 # A group is several firms by the model's reading, but one counterparty by the filing's.
                 group = {firm for at, firm in families[link["issuer"], key[0]] if at <= accepted[slot]}
