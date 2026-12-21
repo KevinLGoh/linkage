@@ -132,7 +132,7 @@ export function Legend({ viewer }: { viewer: Viewer }) {
         </section>
         <section className="legend-section">
           <h3>Link styles</h3>
-          <p>Select a company to see its links, or hover over one to preview them. Colour shows status or relationship type. Line patterns distinguish non-supply links.</p>
+          <p>Select a company to see its links, or hover over one to preview them. While a company is selected, hovering over another shows only the links they share. Colour shows status or relationship type. Line patterns distinguish non-supply links.</p>
           <div className="legend-link-grid">{statuses.map((status) => <span key={status}>
             <i className="stroke" style={{ color: STATUS_STROKE[status], borderTopStyle: status === "stale" ? "dashed" : undefined }} />
             {statusLabel[status]}</span>)}

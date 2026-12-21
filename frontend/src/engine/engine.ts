@@ -2,7 +2,7 @@
 // from the viewer store on each frame.
 import { clamp, colourOf, DIRECTED, keyOf, relationshipLabel, STATUS_STROKE, TYPE_STROKE } from "../data";
 import type { Highlight, Item, Scene, SceneEdge, SceneNode } from "../types";
-import { EMPTY_SCENE, shownLinks } from "./scene";
+import { EMPTY_SCENE, previewLinks, shownLinks } from "./scene";
 import { Layout } from "./layout";
 
 // The best-linked filers keep their names at any zoom, so the opening view has places to start from.
@@ -384,12 +384,13 @@ export class GraphEngine {
     this.nodeLabels = [];
     const near = this.related(active);
     const pointed = this.hovered && keyOf(this.hovered) !== keyOf(active) ? this.hovered : null;
-    if (pointed) {
-      for (const id of this.related(pointed)) near.add(id);
-    }
     const searching = found !== null;
     const shown = shownLinks(this.scene, this.highlight.pinned);
-    const preview = shownLinks(this.scene, this.hovered || this.highlight.hover);
+    const preview = previewLinks(this.scene, this.hovered || this.highlight.hover, this.highlight.pinned);
+    if (pointed) {
+      if (hoveredId) near.add(hoveredId);
+      for (const { source, target } of preview) near.add(source).add(target);
+    }
     const solid = new Set(shown.map(({ id }) => id));
     const entered = (edge: SceneEdge) => (transition?.enteringEdges.has(edge.id) ? progress : 1);
     for (const edge of preview) {
