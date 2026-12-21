@@ -13,7 +13,11 @@ pinned by digest (`sources.pinned`), so the match is repeated from disk and chan
 with `--repin`. A search with more than `MAX_RECORDS` records is not saved whole and abstains. A name matches a record
 when its words, legal form kept, equal those of the record's legal name or any of its other or transliterated names, so
 "X Inc." never meets "X GmbH". A name that matches exactly one LEI is that LEI; one that matches several is ambiguous and
-abstains, as does one that matches none. A record GLEIF marks as a duplicate or annulled registration is left out. Successor and parent links are not followed: a takeover is not the same entity.
+abstains, as does one that matches none. A record GLEIF marks as a duplicate or annulled registration is left out. Successor and parent links join no names: a takeover is not the same entity.
+
+`--fetch` also saves the parents GLEIF gives each matched LEI today, which the page shows as a company's current owner
+(`current_owners`). They are not dated: GLEIF often starts a parent link on the day the subsidiary was founded, long before
+it was bought.
 """
 
 from __future__ import annotations
@@ -26,7 +30,7 @@ import time
 import urllib.parse
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping
+from typing import Any, Callable, Collection, Iterable, Mapping
 
 from ..core.errors import LinkgraphError
 from ..sources import pinned, public
@@ -34,6 +38,8 @@ from .names import tokens
 
 ROOT = Path(__file__).resolve().parent.parent / "annotation" / "gleif"
 SEARCH = "https://api.gleif.org/api/v1/lei-records?filter[entity.names]={query}&page[size]={size}&page[number]={page}"
+RECORDS = "https://api.gleif.org/api/v1/lei-records?filter[lei]={leis}&page[size]={size}"
+PARENTS = "parents.json"
 PAGE_SIZE = 200                 # GLEIF's largest page
 MAX_RECORDS = 2000              # a search wider than this names nothing in particular
 PAUSE_SECONDS = 1.0             # GLEIF asks for at most 60 requests a minute
@@ -138,6 +144,97 @@ def saved(name: str, folder: Path = ROOT) -> dict[str, Any] | None:
     return json.loads(pinned.read(folder / file_of(name))) if current(name, folder) else None
 
 
+def records_of(leis: Iterable[str], get: Callable[[str], bytes], pause: float) -> dict[str, dict[str, Any]]:
+    """GLEIF's whole record of each LEI it holds, a page of them to a request."""
+    wanted, out = sorted(set(leis)), {}
+    for start in range(0, len(wanted), PAGE_SIZE):
+        url = RECORDS.format(leis=",".join(wanted[start:start + PAGE_SIZE]), size=PAGE_SIZE)
+        try:
+            out.update({record["id"]: record for record in json.loads(get(url))["data"]})
+        except (ValueError, KeyError, TypeError) as exc:
+            raise LinkgraphError(f"{url} did not answer with LEI records ({exc})") from exc
+        time.sleep(pause)
+    return out
+
+
+def fetch_parents(leis: Iterable[str], folder: Path = ROOT, *, repin: bool = False,
+                  get: Callable[[str], bytes] = public.fetch, pause: float = PAUSE_SECONDS) -> int:
+    """Save the direct and ultimate parent GLEIF gives each LEI not asked about yet, or every LEI with `repin`; returns how
+    many were asked about. A parent link that is no longer active is left out."""
+    held = {} if repin else saved_parents(folder)
+    new = sorted(set(leis) - held.keys())
+    if not new:
+        return 0
+    found: dict[str, dict[str, str]] = {lei: {} for lei in new}
+    for lei, record in records_of(new, get, pause).items():
+        for kind in ("direct", "ultimate"):
+            url = ((record.get("relationships") or {}).get(f"{kind}-parent") or {}).get("links", {}).get("relationship-record")
+            if url is None:
+                continue
+            try:
+                link = json.loads(get(url))["data"]["attributes"]["relationship"]
+                if link["status"] == "ACTIVE":
+                    found[lei][kind] = link["endNode"]["id"]
+            except (ValueError, KeyError, TypeError) as exc:
+                raise LinkgraphError(f"{url} did not answer with a parent link ({exc})") from exc
+            time.sleep(pause)
+    names = {lei: next((n for n in names_of(record) if tokens(n)), record["legal_name"]) for lei, record in
+             ((lei, trimmed(record)) for lei, record in
+              records_of({lei for parents in found.values() for lei in parents.values()}, get, pause).items())}
+    out = {**held, **{lei: {kind: {"lei": parent, "name": names[parent]} for kind, parent in parents.items() if parent in names}
+                      for lei, parents in found.items()}}
+    raw = json.dumps(out, ensure_ascii=False, sort_keys=True, indent=0).encode("utf-8")
+    pinned.record(folder, PARENTS, raw, RECORDS.format(leis="", size=PAGE_SIZE), repin=True)
+    return len(new)
+
+
+def saved_parents(folder: Path = ROOT) -> dict[str, dict[str, dict[str, str]]]:
+    """By LEI, its `direct` and `ultimate` parent's LEI and name, for every LEI asked about; empty when none is saved."""
+    return json.loads(pinned.read(folder / PARENTS)) if pinned.entry(folder, PARENTS) else {}
+
+
+def parent_names(parents: Mapping[str, Mapping[str, Mapping[str, str]]]) -> dict[tuple[str, ...], str]:
+    """The LEI of each saved parent by its legal name, for a company whose own name was not looked up or matched several
+    LEIs. A name two parents share is left out."""
+    named: dict[tuple[str, ...], set[str]] = defaultdict(set)
+    for above in parents.values():
+        for parent in above.values():
+            named[tokens(parent["name"])].add(parent["lei"])
+    return {name: next(iter(leis)) for name, leis in named.items() if name and len(leis) == 1}
+
+
+def current_owners(leis: Mapping[str, Collection[str]], parents: Mapping[str, Mapping[str, Mapping[str, str]]]
+                   ) -> dict[str, dict[str, str]]:
+    """Each company's owner today, as its `name` and, when it is one of these companies, its `id`. `leis` gives the LEIs each
+    company's names matched. The owner is the direct parent when that is one of the companies, else the ultimate one, so a
+    holding company in between is passed over. When several companies hold the owner's LEI, only a single filer is taken. An LEI
+    whose parent is the company itself says nothing, and a company whose other LEIs do not all give one owner has none."""
+    holders: dict[str, set[str]] = defaultdict(set)
+    for company, mine in leis.items():
+        for lei in mine:
+            holders[lei].add(company)
+
+    def holder(lei: str) -> str:
+        filers = {company for company in holders.get(lei, ()) if company.startswith("business:")}
+        only = filers or holders.get(lei, set())
+        return next(iter(only)) if len(only) == 1 else ""
+
+    out = {}
+    for company, mine in leis.items():
+        found: list[tuple[str, str] | None] = []
+        for lei in sorted(mine):
+            known = parents.get(lei) or {}
+            above = [known[kind] for kind in ("direct", "ultimate") if kind in known]
+            if any(parent["lei"] in mine for parent in above):
+                continue
+            here = [(parent["name"], owner) for parent in above if (owner := holder(parent["lei"]))]
+            found.append(here[0] if here else (above[-1]["name"], "") if above else None)
+        if len(set(found)) == 1 and found[0] is not None:
+            name, owner = found[0]
+            out[company] = {"name": name, **({"id": owner} if owner else {})}
+    return out
+
+
 def entity_names(run: Mapping[str, Any]) -> set[str]:
     """The businesses a name_entities run names, and those its passes named for a link they did not agree on."""
     return {named["entity"] for answers in run["entities"].values() for answer in answers.values()
@@ -169,6 +266,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.fetch:
         print(f"{fetch(names, args.folder, repin=args.repin)} name(s) fetched from GLEIF.")
     found = matched(names, args.folder)
+    if args.fetch:
+        leis = {match["lei"] for match in found.values() if match["lei"]}
+        print(f"{fetch_parents(leis, args.folder, repin=args.repin)} LEI(s) asked for their parents.")
     bases = Counter(m["basis"] for m in found.values())
     print(f"{len(found)} business name(s): {json.dumps(dict(sorted(bases.items())))}")
     for name, m in found.items():

@@ -129,5 +129,56 @@ class FetchTest(unittest.TestCase):
         self.assertEqual(gleif.entity_names(run), {"Acme Inc.", "Beta"})
 
 
+def parent(lei: str, name: str) -> dict:
+    return {"lei": lei, "name": name}
+
+
+class ParentTest(unittest.TestCase):
+    def reply(self, url: str) -> bytes:
+        self.asked.append(url)
+        if url.startswith("link:"):
+            _, target, status = url.split(":")
+            return json.dumps({"data": {"attributes": {"relationship": {
+                "status": status, "endNode": {"id": target}}}}}).encode()
+        records = []
+        for lei in url.split("filter[lei]=")[1].split("&")[0].split(","):
+            links = {f"{kind}-parent": {"links": {"relationship-record": link}} for kind, link in self.links.get(lei, {}).items()}
+            entity = {"legalName": {"name": "親会社" if lei == "P" else f"{lei} Inc."},
+                      "transliteratedOtherNames": [{"name": "Parent K.K."}] if lei == "P" else []}
+            records.append({"id": lei, "attributes": {"lei": lei, "entity": entity}, "relationships": links})
+        return json.dumps({"data": records}).encode()
+
+    def test_only_active_parents_are_saved_and_no_lei_is_asked_about_twice(self):
+        folder, self.asked = Path(tempfile.mkdtemp()), []
+        self.links = {"A": {"direct": "link:P:ACTIVE", "ultimate": "link:U:INACTIVE"}}
+        self.assertEqual(gleif.fetch_parents(["A", "B"], folder, get=self.reply, pause=0), 2)
+        self.assertEqual(gleif.saved_parents(folder), {"A": {"direct": parent("P", "Parent K.K.")}, "B": {}})
+        asked = len(self.asked)
+        self.assertEqual(gleif.fetch_parents(["A", "B"], folder, get=self.reply, pause=0), 0)
+        self.assertEqual(len(self.asked), asked)
+        self.assertEqual(gleif.fetch_parents(["A", "C"], folder, get=self.reply, pause=0), 1)
+        self.assertEqual(set(gleif.saved_parents(folder)), {"A", "B", "C"})
+
+    def test_the_owner_is_the_nearest_parent_that_is_a_company_here(self):
+        parents = {"A": {"direct": parent("P", "Parent Inc."), "ultimate": parent("U", "Top Inc.")},
+                   "B": {"direct": parent("X", "Shell LLC"), "ultimate": parent("U", "Top Inc.")},
+                   "C": {"direct": parent("X", "Shell LLC"), "ultimate": parent("Y", "Elsewhere AG")}}
+        self.assertEqual(gleif.current_owners({"a": {"A"}, "b": {"B"}, "c": {"C"}, "p": {"P"}, "top": {"U"}}, parents),
+                         {"a": {"name": "Parent Inc.", "id": "p"}, "b": {"name": "Top Inc.", "id": "top"},
+                          "c": {"name": "Elsewhere AG"}})
+
+    def test_an_owner_two_companies_here_match_is_the_filer_among_them(self):
+        parents = {"A": {"direct": parent("P", "Parent Inc.")}}
+        self.assertEqual(gleif.current_owners({"a": {"A"}, "name:p": {"P"}, "business:p": {"P"}}, parents)["a"]["id"], "business:p")
+        self.assertEqual(gleif.current_owners({"a": {"A"}, "name:p": {"P"}, "name:q": {"P"}}, parents)["a"], {"name": "Parent Inc."})
+
+    def test_a_companys_own_units_do_not_make_it_owned_and_two_owners_are_none(self):
+        parents = {"UNIT": {"direct": parent("HEAD", "Head Inc."), "ultimate": parent("U", "Top Inc.")},
+                   "HEAD": {"direct": parent("U", "Top Inc.")}, "Q": {"direct": parent("V", "Other Inc.")}}
+        self.assertEqual(gleif.current_owners({"n": {"UNIT", "HEAD"}}, parents), {"n": {"name": "Top Inc."}})
+        self.assertEqual(gleif.current_owners({"n": {"HEAD", "Q"}}, parents), {})
+        self.assertEqual(gleif.current_owners({"n": {"HEAD", "FREE"}}, parents), {})
+
+
 if __name__ == "__main__":
     unittest.main()
