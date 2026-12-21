@@ -21,7 +21,7 @@ def matched(lei: str) -> dict:
 
 
 class Joined(unittest.TestCase):
-    def build(self, named: list[tuple[dict, str | None]], matches: dict | None) -> None:
+    def build(self, named: list[tuple[dict, str | None]], matches: dict | None, parents: dict | None = None) -> None:
         """`named` pairs each link with the business a name_entities run gave it; None leaves the link unanswered."""
         slots: dict[str, dict] = {}
         entities: dict[str, dict] = {}
@@ -35,7 +35,7 @@ class Joined(unittest.TestCase):
                 slots.setdefault(f"{anchor}_{year}", {"links": [link(f"{anchor}_{year}", f"{anchor} sub one", "subsidiary")]})
         acceptance = {slot: f"{slot[-4:]}-02-20T21:00:00.000Z" for slot in slots}
         self.store = Store()
-        self.counts = load(self.store, slots, acceptance, INGESTED, entities=entities, matches=matches)
+        self.counts = load(self.store, slots, acceptance, INGESTED, entities=entities, matches=matches, parents=parents)
 
     def targets(self) -> set[str]:
         return {row[0] for row in self.store.db.execute("SELECT target FROM relationships WHERE type = 'supplies_to'")}
@@ -73,6 +73,18 @@ class Joined(unittest.TestCase):
         self.build([(link("nvidia_2014", "Xilinx"), "Xilinx, Inc."), (link("nvidia_2024", "XLNX Holdings"), "XLNX Corp.")],
                    {"Xilinx, Inc.": matched(OTHER), "XLNX Corp.": matched(OTHER)})
         self.assertEqual(self.targets(), {"business:xilinx", "name:xlnx"})
+
+    def test_each_node_keeps_the_leis_its_names_matched(self):
+        self.build([*self.RENAMED, (link("nvidia_2014", "Xilinx"), "Xilinx, Inc.")],
+                   {"Hewlett-Packard Company": matched(HP), "HP Inc.": matched(HP), "Xilinx, Inc.": matched(OTHER)})
+        self.assertEqual(self.store.leis(), {f"lei:{HP}": {HP}, "business:xilinx": {OTHER}})
+        self.build(self.RENAMED, None)
+        self.assertEqual(self.store.leis(), {})
+
+    def test_a_parents_exact_legal_name_gives_its_lei_where_no_lookup_did(self):
+        parents = {HP: {"direct": {"lei": "P", "name": "PARENT CORP."}, "ultimate": {"lei": "Q", "name": "AMD Inc."}}}
+        self.build([(link("nvidia_2014", "Parent"), "Parent Corp."), (link("nvidia_2024", "Parent Europe"), "Parent GmbH")], {}, parents)
+        self.assertEqual({node for node, leis in self.store.leis().items() if "P" in leis}, {"name:parent"})
 
     def test_a_cutoff_before_the_rename_shows_only_the_name_filed_by_then(self):
         self.build(self.RENAMED, {"Hewlett-Packard Company": matched(HP), "HP Inc.": matched(HP)})

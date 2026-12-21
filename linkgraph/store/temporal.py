@@ -102,6 +102,9 @@ NAME_TABLES = (
     " BEGIN SELECT RAISE(ABORT, 'assertion names are written once'); END",
 )
 
+# The LEIs the business names given to a node's links matched in GLEIF's register, so its owner can be looked up there.
+LEI_TABLES = ("CREATE TABLE IF NOT EXISTS node_leis (node TEXT NOT NULL, lei TEXT NOT NULL, PRIMARY KEY (node, lei))",)
+
 
 def _iso(moment: datetime) -> str:
     if moment.tzinfo is None:
@@ -435,6 +438,19 @@ class Store:
         """Write once the `name:` node an assertion's counterparty took before a join, creating the table if absent."""
         _create(self.db, NAME_TABLES)
         self.db.execute("INSERT INTO assertion_names VALUES (?, ?)", (assertion_id, name))
+
+    def record_leis(self, rows: Iterable[tuple[str, str]]) -> None:
+        """Write each node and an LEI its names matched, creating the table if absent; the caller commits."""
+        _create(self.db, LEI_TABLES)
+        self.db.executemany("INSERT INTO node_leis VALUES (?, ?)", sorted(set(rows)))
+
+    def leis(self) -> dict[str, set[str]]:
+        """The LEIs each node's names matched; empty for a graph loaded without GLEIF."""
+        out: dict[str, set[str]] = {}
+        if has_table(self.db, "node_leis"):
+            for node, lei in self.db.execute("SELECT node, lei FROM node_leis"):
+                out.setdefault(node, set()).add(lei)
+        return out
 
     def record_unnamed(self, rows: Iterable[Unnamed]) -> int:
         """Write once each unnamed counterparty, creating the table if absent; the caller commits."""

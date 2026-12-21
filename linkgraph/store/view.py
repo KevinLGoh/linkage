@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
 from . import fragments
+from ..reference import gleif
 from ..reference.names import legal_forms_of, without_legal_form
 from ..annotation import corpora
 from . import master as company_master
@@ -286,7 +287,8 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
             industry: Callable[[datetime], Mapping[str, tuple[str, str]]] | None = None, peel: bool = True,
             known: Callable[[datetime], Mapping[str, tuple[list[str], list[str]]]] | None = None,
             registrants: Callable[[datetime], Mapping[str, str]] | None = None,
-            submissions: Mapping[str, Mapping[str, Any]] | None = None) -> dict[str, Any]:
+            submissions: Mapping[str, Mapping[str, Any]] | None = None,
+            parents: Mapping[str, Mapping[str, Mapping[str, str]]] | None = None) -> dict[str, Any]:
     """Everything the page shows; with `semantic`, from only the assertions that semantic check run does not deny. Snapshots
     hold, per cutoff, the nodes and edges visible then, but never ownership: `include_owns` adds that as `owns`, with its own
     claims and, per cutoff, its edges and the nodes only they reach. Every quote, document and claim is stored once and named
@@ -297,7 +299,8 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
     that cutoff, and its `spellings` and `more_spellings` the other ways the filings write its name (`spellings_of`): `known` gives tickers and EDGAR names (`known_as`), and the evidence visible then gives the rest. The first
     reference ticker, when available, is also written separately for display. `registrants`
     maps a counterparty node to the SEC registrant it is at a cutoff (`cik:` id), written as its `cik`, so the page can tell a
-    registrant whose filings are not loaded from a company that is not one."""
+    registrant whose filings are not loaded from a company that is not one. `parents`, GLEIF's by LEI
+    (`gleif.saved_parents`), gives `owners`: each company's owner today, whatever the cutoff (`gleif.current_owners`)."""
     types = {row[0] for row in store.db.execute("SELECT DISTINCT type FROM relationships")}
     snapshots, cited, owned, owned_cited = [], set(), [], set()
     previous: dict[str, int] = {}
@@ -372,6 +375,8 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
     used_ciks = {node["cik"] for snapshot in [*snapshots, *owned] for node in snapshot["nodes"] if "cik" in node}
     references = {cik: fields for cik in sorted(used_ciks)
                   if (fields := sec_reference((submissions or {}).get(cik, {})))}
+    shown = {node["id"] for snapshot in snapshots for node in snapshot["nodes"]}
+    owners = gleif.current_owners({node: leis for node, leis in store.leis().items() if node in shown}, parents or {})
     by_id = {str(k): v for k, v in sorted(claims.items())}
     return {"types": sorted(t for t in types if include_owns or t != "owns"),
             "community_types": list(COMMUNITY_TYPES), "snapshots": snapshots,
@@ -380,6 +385,7 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
             **({"owns": {"snapshots": owned, "claims": {k: v for k, v in by_id.items() if int(k) in owned_cited}}}
                if include_owns else {}),
             **({"company_reference": references} if references else {}),
+            **({"owners": owners} if owners else {}),
             "stale_after_days": STALE_AFTER.days}
 
 
@@ -479,8 +485,10 @@ def write(store: Store, cutoffs: list[datetime], out: Path, include_owns: bool =
           peel: bool = True, template: Path = BUILT,
           known: Callable[[datetime], Mapping[str, tuple[list[str], list[str]]]] | None = None,
           registrants: Callable[[datetime], Mapping[str, str]] | None = None,
-          submissions: Mapping[str, Mapping[str, Any]] | None = None, logo_catalogue: Path | None = None) -> dict[str, Any]:
-    data = payload(store, cutoffs, include_owns, method, documents, jobs, semantic, industry, peel, known, registrants, submissions)
+          submissions: Mapping[str, Mapping[str, Any]] | None = None, logo_catalogue: Path | None = None,
+          parents: Mapping[str, Mapping[str, Mapping[str, str]]] | None = None) -> dict[str, Any]:
+    data = payload(store, cutoffs, include_owns, method, documents, jobs, semantic, industry, peel, known, registrants, submissions,
+                   parents)
     if logo_catalogue is not None:
         companies: dict[str, set[str]] = {}
         for snapshot in [*data["snapshots"], *data.get("owns", {}).get("snapshots", [])]:
@@ -593,7 +601,8 @@ def main(argv: list[str] | None = None) -> int:
 
     data = write(store, cutoffs, out, args.include_owns, args.communities, filings(manifests),
                  f"Company links - {args.db.stem}", args.jobs, semantic, lambda at: industries(master, submissions, at),
-                 not args.whole_graph, BUILT, known, company_ciks, submissions, args.company_logos)
+                 not args.whole_graph, BUILT, known, company_ciks, submissions, args.company_logos,
+                 gleif.saved_parents())
     for snapshot in data["snapshots"]:
         print(f"{snapshot['cutoff'][:10]}: {len(snapshot['nodes'])} nodes, {len(snapshot['edges'])} edges, "
               f"communities by {snapshot['communities_by']}")

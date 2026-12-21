@@ -29,7 +29,7 @@ from ..annotation import short_forms
 from ..annotation.businesses import business
 from ..parsing.tree import decode
 from ..reference import gleif, legal_forms
-from ..reference.names import first_word, legal_form, same_firm, words
+from ..reference.names import first_word, legal_form, same_firm, tokens, words
 from ..annotation import corpora
 from . import entity_answers
 from .master import MANIFEST_NAMES, STATE_SUFFIX, STILL_FILING_WITHIN, SUBMISSIONS, registrant_names
@@ -422,7 +422,8 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
          entities: Mapping[str, Mapping[str, Mapping[str, str]]] | None = None,
          matches: Mapping[str, Mapping[str, Any]] | None = None,
          source_extractions: Mapping[str, Extraction] | None = None,
-         forms: Mapping[str, str] | None = None, shared: Collection[str] = frozenset()) -> Counter[str]:
+         forms: Mapping[str, str] | None = None, shared: Collection[str] = frozenset(),
+         parents: Mapping[str, Mapping[str, Mapping[str, str]]] | None = None) -> Counter[str]:
     """Write one document per slot and one assertion per loadable link; returns counts of what was written and skipped.
     `slots` has the shape of semis_links.json, `acceptance` maps each slot to EDGAR's acceptanceDateTime (UTC), and
     `submissions` holds saved EDGAR submission histories by 10-digit CIK, for dated former names. Each assertion's ordinal
@@ -440,7 +441,9 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
     one node; one it found no single business behind makes no node. An answer the filings contradict is first replaced
     (`entity_answers.checked`). The name as written stays in the assertion. With
     `entities` and `matches`, each business name's GLEIF match, the name nodes of one LEI are one `lei:` node
-    (`lei_nodes`), and each of its assertions keeps the name node it took on its filing date (`Store.record_name`)."""
+    (`lei_nodes`), and each of its assertions keeps the name node it took on its filing date (`Store.record_name`). The LEIs a
+    node's names matched, or that `parents`, GLEIF's parents by LEI, give under the same legal name, are kept to find owners
+    with (`Store.record_leis`)."""
     issuers = issuer_names(slots, acceptance, submissions, filed_elsewhere, forms)
     resolver = Resolver(issuers, shared)
     corrected: Counter[str] = Counter()
@@ -454,6 +457,9 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
     counts: Counter[str] = Counter(corrected)
     outcomes: list[CheckOutcome] = []
     unnamed: list[Unnamed] = []
+    parent_leis = gleif.parent_names(parents or {})
+    leis = {(f"business:{issuer.business}", parent_leis[name]) for issuer in issuers
+            if (name := tokens(issuer.name)) in parent_leis}
 
     def reported(link: Mapping[str, Any], slot: str, ordinal: int, parent: str,
                  runs: Sequence[Mapping[str, Any]]) -> list[Unnamed]:
@@ -532,6 +538,10 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
             dated = None
             if link["role"] != "subsidiary" and counterparty.startswith("name:") and letters(counterparty) in joined:
                 dated, counterparty = counterparty, joined[letters(counterparty)]
+            if answer is not None:
+                lei = (matches or {}).get(answer["entity"], {}).get("lei") or parent_leis.get(tokens(answer["entity"]))
+                if lei:
+                    leis.add((counterparty, lei))
             source, target, type = edge(link, f"business:{parent}", counterparty)
             if source == target:
                 counts["skipped self-link"] += 1
@@ -572,6 +582,8 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
             if link["source"] == "llm" and (link.get("model") or link.get("prompt_version")):
                 store.record_model(assertion, link.get("model") or None, link.get("prompt_version") or None)
                 counts["llm assertions with a model or prompt version"] += 1
+    if leis:
+        store.record_leis(leis)
     if outcomes:
         store.record_check_outcomes(outcomes)
     if unnamed:
@@ -720,7 +732,8 @@ def main(argv: list[str] | None = None) -> int:
         counts = load(store, slots, acceptance, args.ingested_at or datetime.now(timezone.utc).replace(microsecond=0),
                       submissions, verdicts=verdicts, definitions=filing_definitions(manifest, roots),
                       filed_elsewhere=pinned_filings(), entities=entities, matches=matches,
-                      source_extractions=extractions, forms=forms, shared=shared_first_words(TICKERS))
+                      source_extractions=extractions, forms=forms, shared=shared_first_words(TICKERS),
+                      parents=gleif.saved_parents(args.gleif) if args.gleif else None)
     except BaseException:
         store.db.close()
         building.unlink(missing_ok=True)
