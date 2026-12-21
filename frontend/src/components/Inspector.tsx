@@ -5,6 +5,7 @@ import type { Community, FilingDocument, PayloadEdge, RangedEdge, SceneNode, Sna
 import { companyChanges, describeChange, type Change } from "../changes";
 import { exposureCsv, exposureView, shareText, type ExposureRow, type ExposureView } from "../exposure";
 import { namedByLabel, namesLabel, namingView, sentence, type Naming, type NamingView } from "../naming";
+import { ownedBy } from "../owners";
 import { usePanel } from "../panels";
 import { useViewer, type Viewer } from "../viewer";
 import { KeptDetails } from "./ui/kept-details";
@@ -341,6 +342,13 @@ function ChangesPanel({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
   </section>;
 }
 
+/** Company names, each a button when the company is in the view. */
+function CompanyLinks({ viewer, companies }: { viewer: Viewer; companies: { id?: string; name: string }[] }) {
+  return companies.map(({ id, name }, i) => <Fragment key={id ?? name}>{i > 0 && "; "}
+    {id && viewer.scene.byId.has(id) ? <button type="button" className="text-toggle" onClick={() => viewer.selectCompany(id)}>
+      {name}</button> : name}</Fragment>);
+}
+
 type Group = [string, (e: RangedEdge) => boolean, (e: RangedEdge) => string];
 
 function NodePanel({ viewer, node, tab, onTab, library }: {
@@ -382,12 +390,17 @@ function NodePanel({ viewer, node, tab, onTab, library }: {
   const listings = filedListings ?? reference?.listings ?? [];
   const exchanges = [...new Set(listings.map(([, exchange]) => exchange.trim()).filter(Boolean))];
 
+  const owner = viewer.data.owners?.[node.id];
+  const owned = ownedBy(viewer.data, node.id);
+
   const overview = <section className="note-body company-overview">
       <h2>Company overview</h2>
       <dl className="facts">
         <dt>Company</dt><dd>{node.label}</dd>
         {node.spellings && <><dt>Also written as</dt>
           <dd>{[...node.spellings, ...(node.more_spellings ? [`${node.more_spellings} more`] : [])].join("; ")}</dd></>}
+        {owner && <><dt>Current owner (GLEIF)</dt><dd><CompanyLinks viewer={viewer} companies={[owner]} /></dd></>}
+        {owned.length > 0 && <><dt>Currently owns (GLEIF)</dt><dd><CompanyLinks viewer={viewer} companies={owned} /></dd></>}
         {node.ticker && <><dt>Ticker</dt><dd>{node.ticker}</dd></>}
         {cik && <><dt>CIK</dt><dd>{cik}</dd></>}
         {(office || reference?.office) && <><dt>{office ? "Headquarters" : "Business office (SEC reference)"}</dt><dd>{office || reference?.office}</dd></>}

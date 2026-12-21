@@ -345,6 +345,12 @@ class AliasTest(Built):
                          (["Maxtek and its affiliates", "Maxtek, Inc."], 0))
         self.assertEqual(spellings_of("A", [f"A{n}" for n in range(9)]), ([f"A{n}" for n in range(6)], 3))
 
+    def test_the_page_is_given_the_owners_of_the_companies_it_shows(self):
+        self.store.record_leis([("name:tsmc", "T"), ("name:intel", "I"), ("name:nvidia-sub", "S")])
+        parents = {lei: {"direct": {"lei": "I", "name": "INTEL CORPORATION"}} for lei in ("T", "S")}
+        self.assertEqual(self.build(parents=parents)["owners"], {"name:tsmc": {"name": "INTEL CORPORATION", "id": "name:intel"}})
+        self.assertNotIn("owners", self.build())
+
     def test_the_page_is_given_the_legal_forms_its_names_end_in(self):
         self.assertEqual(legal_forms_in([{"label": "Broadcom Inc."}, {"label": "The Gap", "aliases": ["Infineon Technologies AG"]}]),
                          ["ag", "inc"])

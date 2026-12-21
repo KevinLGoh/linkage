@@ -69,6 +69,8 @@ export interface Payload {
   documents: Record<string, FilingDocument>; failures: string[]; stale_after_days: number; unnamed?: Unnamed[];
   generated_at?: string;
   company_reference?: Record<string, CompanyProfile>;
+  /** Each company's owner today by GLEIF, whatever the cutoff; `id` only when the owner is a company here. */
+  owners?: Record<string, { name: string; id?: string }>;
   company_logos?: Record<string, CompanyLogo>;
 }
 
