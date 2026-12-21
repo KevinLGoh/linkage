@@ -259,9 +259,12 @@ export class GraphEngine {
     }
   }
 
-  /** `held` is the side a hovered label was on. It stays there, so it cannot move away from the pointer before a click. */
+  /**
+   * A selected or hovered company always gets its name, even where that covers something else.
+   * `held` is the side a hovered label was on. It stays there, so it cannot move away from the pointer before a click.
+   */
   private drawNodeLabel({ node, selected, radius, alpha }: LabelCandidate, scale: number, visible: Box, boxes: Box[],
-    squares: { id: string; box: Box }[], held: number | undefined) {
+    squares: { id: string; box: Box }[], hovered: boolean, held: number | undefined) {
     const { ctx } = this;
     const font = `${selected ? 600 : 500} ${(selected ? 14 : 11) / scale}px "Outfit Variable", ui-sans-serif, system-ui, sans-serif`;
     const tickerFont = `400 ${10 / scale}px "Outfit Variable", ui-sans-serif, system-ui, sans-serif`;
@@ -288,15 +291,15 @@ export class GraphEngine {
     ].map(({ left, top }) => ({ left, top, right: left + width, bottom: top + height }));
     const fits = (box: Box) => box.left >= visible.left && box.right <= visible.right && box.top >= visible.top && box.bottom <= visible.bottom;
     const margin = LABEL_MARGIN / scale;
-    const free = (box: Box) => {
-      const room = { left: box.left - margin, right: box.right + margin, top: box.top - margin, bottom: box.bottom + margin };
-      return !boxes.some((other) => overlaps(room, other))
-        && !squares.some((square) => square.id !== node.id && overlaps(room, square.box));
-    };
+    const always = selected || hovered;
+    const around = (box: Box) => ({ left: box.left - margin, right: box.right + margin, top: box.top - margin, bottom: box.bottom + margin });
+    const clearOfLabels = (box: Box) => fits(box) && !boxes.some((other) => overlaps(around(box), other));
+    const free = (box: Box) => clearOfLabels(box)
+      && !squares.some((square) => square.id !== node.id && overlaps(around(box), square.box));
     let box = held !== undefined ? undefined
-      : candidates.find((candidate) => fits(candidate) && free(candidate)) ?? (selected ? candidates.find(fits) : undefined);
+      : candidates.find(free) ?? (always ? candidates.find(clearOfLabels) ?? candidates.find(fits) : undefined);
     const side = box ? candidates.indexOf(box) : held ?? 0;
-    if (!box && (selected || held !== undefined) && height <= visible.bottom - visible.top) {
+    if (!box && always && height <= visible.bottom - visible.top) {
       const left = clamp(candidates[side].left, visible.left, visible.right - width);
       const top = clamp(candidates[side].top, visible.top, visible.bottom - height);
       box = { left, top, right: left + width, bottom: top + height };
@@ -431,7 +434,8 @@ export class GraphEngine {
     const squares = labels.filter(({ node }) => node.kind === "issuer").map(({ node, radius }) => ({ id: node.id,
       box: { left: node.x - radius, right: node.x + radius, top: node.y - radius, bottom: node.y + radius } }));
     for (const label of labels) {
-      this.drawNodeLabel(label, scale, visible, boxes, squares, label.node.id === hoveredId ? held : undefined);
+      this.drawNodeLabel(label, scale, visible, boxes, squares, label.node.id === hoveredId,
+        label.node.id === hoveredId ? held : undefined);
     }
     ctx.globalAlpha = 1;
     for (const item of [active, pointed]) {
