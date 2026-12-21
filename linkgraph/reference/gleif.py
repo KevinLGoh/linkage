@@ -119,17 +119,18 @@ def names_of(record: Mapping[str, Any]) -> list[str]:
 
 
 def match(name: str, found: Mapping[str, Any] | None) -> dict[str, Any]:
-    """The LEI `name` matches in its saved search, with how it was decided. A name with no Latin words matches nothing,
-    and a duplicate or annulled registration is not a second candidate."""
+    """The LEI `name` matches in its saved search, with its legal name today and how it was decided. A name with no Latin
+    words matches nothing, and a duplicate or annulled registration is not a second candidate."""
     if found is None:
         return {"basis": NOT_FETCHED, "lei": None, "candidates": []}
     if found["too_wide"]:
         return {"basis": TOO_WIDE, "lei": None, "candidates": []}
     key = tokens(name)
-    leis = sorted({record["lei"] for record in found["records"]
-                   if key and record.get("registration") not in NOT_AN_ENTITY and any(tokens(n) == key for n in names_of(record))})
+    held = {record["lei"]: record["legal_name"] for record in found["records"]
+            if key and record.get("registration") not in NOT_AN_ENTITY and any(tokens(n) == key for n in names_of(record))}
+    leis = sorted(held)
     if len(leis) == 1:
-        return {"basis": MATCHED, "lei": leis[0], "candidates": leis}
+        return {"basis": MATCHED, "lei": leis[0], "candidates": leis, "legal_name": held[leis[0]]}
     return {"basis": AMBIGUOUS if leis else NONE, "lei": None, "candidates": leis}
 
 

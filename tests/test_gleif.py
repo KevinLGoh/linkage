@@ -43,7 +43,8 @@ class MatchTest(unittest.TestCase):
     def test_a_name_in_another_language_field_matches_its_lei(self):
         hon_hai = found(*map(gleif.trimmed, reply("hon_hai.json")["data"]))
         self.assertEqual(gleif.match("Hon Hai Precision Industry Co., Ltd.", hon_hai),
-                         {"basis": gleif.MATCHED, "lei": HON_HAI, "candidates": [HON_HAI]})
+                         {"basis": gleif.MATCHED, "lei": HON_HAI, "candidates": [HON_HAI],
+                          "legal_name": hon_hai["records"][0]["legal_name"]})
 
     def test_a_brand_alone_matches_nothing_and_case_does_not_matter(self):
         foxconn = found(*map(gleif.trimmed, reply("foxconn.json")["data"]))

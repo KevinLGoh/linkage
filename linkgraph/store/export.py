@@ -25,12 +25,12 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from ..core.errors import LinkgraphError
-from ..reference.names import legal_forms_of
+from ..reference.names import legal_forms_of, words
 from . import master as company_master
 from .communities import supply_communities
-from .load import DEFAULT_DB
+from .load import DEFAULT_DB, letters
 from .master import STATE_SUFFIX, Master
-from .temporal import Semantic, Store, chosen_run
+from .temporal import Semantic, Store, chosen_run, has_table
 
 GEXF_NS = "http://gexf.net/1.3"
 
@@ -80,6 +80,7 @@ def edges(store: Store, cutoff: datetime, include_owns: bool = False, include_pr
 def labels(store: Store, cutoff: datetime, nodes: set[str]) -> dict[str, str]:
     """A display name per node from evidence visible at the cutoff: a business's latest issuer name, otherwise the most
     common spelling of the counterparty that is not another spelling with a description after it (`adds_a_description`).
+    A firm GLEIF joined under several names takes a spelling of its legal name today once a filing has used that name.
     Falls back to the node id when no visible assertion records the raw names."""
     return names(store, cutoff, nodes)[0]
 
@@ -100,9 +101,12 @@ def names(store: Store, cutoff: datetime, nodes: set[str]) -> tuple[dict[str, st
     spellings of it, most used first."""
     issuer: dict[str, str] = {}
     spelled: dict[str, Counter[str]] = defaultdict(Counter)
+    renamed: dict[str, Counter[str]] = defaultdict(Counter)
+    current = dict(store.db.execute("SELECT node, name FROM current_names")) if has_table(store.db, "current_names") else {}
+    dated, kept = ("n.name", "LEFT JOIN assertion_names n ON n.assertion_id = a.id ") if current else ("NULL", "")
     rows = store.db.execute(
-        "SELECT r.source, r.target, a.role, a.raw_issuer, a.raw_counterparty FROM assertions a "
-        "JOIN relationships r ON r.id = a.relationship_id JOIN documents d ON d.id = a.document_id "
+        f"SELECT r.source, r.target, a.role, a.raw_issuer, a.raw_counterparty, {dated} AS dated FROM assertions a "
+        f"JOIN relationships r ON r.id = a.relationship_id JOIN documents d ON d.id = a.document_id {kept}"
         "WHERE d.available_at <= ? AND a.role IS NOT NULL AND a.raw_issuer IS NOT NULL AND a.raw_counterparty IS NOT NULL "
         "ORDER BY d.published_at, a.ordinal, a.id", (cutoff.astimezone(timezone.utc).isoformat(timespec="seconds"),))
     for row in rows:
@@ -111,11 +115,18 @@ def names(store: Store, cutoff: datetime, nodes: set[str]) -> tuple[dict[str, st
         issuer[issuer_node] = STATE_SUFFIX.sub("", row["raw_issuer"])
         spelled[issuer_node][issuer[issuer_node]] += 1
         spelled[other][row["raw_counterparty"]] += 1
+        # A filing's spelling counts only where it was read as today's firm: "HP" was short for Hewlett-Packard at first.
+        if other in current and row["dated"] and letters(current[other]) == letters(row["dated"]) \
+                == "".join(words(row["raw_counterparty"])):
+            renamed[other][row["raw_counterparty"]] += 1
     out, others = {}, {}
     for node in nodes:
-        ranked = [name for name, _ in sorted(spelled[node].items(), key=lambda item: (-item[1], item[0]))]
+        ranked, today = ([name for name, _ in sorted(found[node].items(), key=lambda item: (-item[1], item[0]))]
+                         for found in (spelled, renamed))
         if node in issuer:
             out[node] = issuer[node]
+        elif today:
+            out[node] = today[0]
         elif ranked:
             out[node] = next((name for name in ranked if not any(adds_a_description(name, other) for other in ranked)),
                              ranked[0])
