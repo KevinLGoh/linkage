@@ -11,7 +11,8 @@ export function GraphCanvas({ viewer }: { viewer: Viewer }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const preview = useRef<HTMLDivElement>(null);
   const { ui } = useViewer(viewer);
-  const hovered = keyOf(ui.hover) === keyOf(ui.pinned) ? null : ui.hover;
+  // A hovered company already gets its name and ticker drawn beside it, so only links need the card.
+  const hovered = ui.hover?.kind !== "edge" || keyOf(ui.hover) === keyOf(ui.pinned) ? null : ui.hover;
   useEffect(() => {
     const shell = canvas.current!.parentElement!;
     const dock = shell.closest(".app-shell")?.querySelector<HTMLElement>(".information-dock");
@@ -46,8 +47,7 @@ export function GraphCanvas({ viewer }: { viewer: Viewer }) {
     }}
     aria-label="Company link network. Arrow keys move to the nearest company in that direction and Enter selects it." />
     <div ref={preview} className="graph-preview" aria-hidden="true" hidden={!hovered}>
-      {hovered?.kind === "node" && <><b>{hovered.data.label}</b>{hovered.data.ticker && <span>{hovered.data.ticker}</span>}</>}
-      {hovered?.kind === "edge" && <>
+      {hovered && <>
         <b>{viewer.label(hovered.data.source)} {DIRECTED.has(hovered.data.type) ? "→" : "↔"} {viewer.label(hovered.data.target)}</b>
         <span>{relationshipLabel(hovered.data)}</span></>}
     </div>
