@@ -58,6 +58,7 @@ DEFAULT_LOGO_CATALOGUE = ANNOTATION / "company_logos.json"
 COMMUNITY_TYPES = SUPPLY_TYPES
 # A few other names are enough to find a company by; the label is always searched.
 MAX_ALIASES = 5
+MAX_SPELLINGS = 6
 # The files `resolve_semis.fetch` saves, without which no name resolves to a registrant.
 SEC_NAME_LISTS = ("company_tickers.json", "cik-lookup-data.txt")
 # Reading each filing's HTML is the slow part; it is CPU-bound, so it runs in processes.
@@ -206,6 +207,21 @@ def aliases_of(label: str, tickers: Iterable[str], named: Iterable[str]) -> list
     return kept
 
 
+def spellings_of(label: str, spelled: Iterable[str]) -> tuple[list[str], int]:
+    """The first `MAX_SPELLINGS` other ways the filings write a company's name, most used first, for the page to show, and
+    how many more there are. Unlike `aliases_of`, a spelling that begins with the label stays, since it shows how a filing
+    wrote the name; only one that differs from the label or a kept spelling in case or punctuation alone is dropped."""
+    def key(name: str) -> str:
+        return "".join(c for c in name.casefold() if c.isalnum())
+
+    seen, kept = {key(label)}, []
+    for name in spelled:
+        if key(name) and key(name) not in seen:
+            seen.add(key(name))
+            kept.append(name)
+    return kept[:MAX_SPELLINGS], max(0, len(kept) - MAX_SPELLINGS)
+
+
 class CentralColours:
     """Gives each community the colour of its most central company. A company is given a colour the first time it is a
     community's most central member and keeps it, at every later cutoff where it is central, until it leaves the graph.
@@ -278,7 +294,7 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
     whose quotes could not be placed. `industry` gives each filer's SIC code and description at a cutoff (`industries`)
     to describe communities with; without it they are described by their members alone. `peel` is as in
     `supply_communities`. Each node's `aliases`, left out when it has none, are the other names it can be searched by at
-    that cutoff: `known` gives tickers and EDGAR names (`known_as`), and the evidence visible then gives the rest. The first
+    that cutoff, and its `spellings` and `more_spellings` the other ways the filings write its name (`spellings_of`): `known` gives tickers and EDGAR names (`known_as`), and the evidence visible then gives the rest. The first
     reference ticker, when available, is also written separately for display. `registrants`
     maps a counterparty node to the SEC registrant it is at a cutoff (`cik:` id), written as its `cik`, so the page can tell a
     registrant whose filings are not loaded from a company that is not one."""
@@ -414,6 +430,11 @@ def _node(node: str, label: str, community: int | None, colour: int | None,
     aliases = aliases_of(label, tickers, [*names, *spelled])
     if aliases:
         out["aliases"] = aliases
+    spellings, more = spellings_of(label, spelled)
+    if spellings:
+        out["spellings"] = spellings
+    if more:
+        out["more_spellings"] = more
     if tickers:
         out["ticker"] = tickers[0]
     if cik:

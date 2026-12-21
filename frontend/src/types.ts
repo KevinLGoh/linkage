@@ -3,11 +3,12 @@
 export type NodeKind = "issuer" | "counterparty";
 
 /**
- * `aliases` are search names available at the cutoff, tickers first. `cik` identifies the SEC registrant at that cutoff.
+ * `aliases` are search names available at the cutoff, tickers first. `spellings` are other ways the filings write the name,
+ * most used first, with `more_spellings` left unlisted. `cik` identifies the SEC registrant at that cutoff.
  */
 export interface PayloadNode {
   id: string; label: string; kind: NodeKind; community: number | null; colour: number | null; aliases?: string[]; cik?: string;
-  ticker?: string;
+  ticker?: string; spellings?: string[]; more_spellings?: number;
 }
 
 export interface PayloadEdge {

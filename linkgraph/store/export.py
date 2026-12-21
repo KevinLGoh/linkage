@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from ..core.errors import LinkgraphError
+from ..reference.names import legal_forms_of
 from . import master as company_master
 from .communities import supply_communities
 from .load import DEFAULT_DB
@@ -78,8 +79,20 @@ def edges(store: Store, cutoff: datetime, include_owns: bool = False, include_pr
 
 def labels(store: Store, cutoff: datetime, nodes: set[str]) -> dict[str, str]:
     """A display name per node from evidence visible at the cutoff: a business's latest issuer name, otherwise the most
-    common spelling of the counterparty. Falls back to the node id when no visible assertion records the raw names."""
+    common spelling of the counterparty that is not another spelling with a description after it (`adds_a_description`).
+    Falls back to the node id when no visible assertion records the raw names."""
     return names(store, cutoff, nodes)[0]
+
+
+def adds_a_description(longer: str, shorter: str) -> bool:
+    """Whether a spelling is the other one with a description written after it, "Maxtek and its affiliates" for "Maxtek" or
+    "Intega, a subsidiary of Air Liquide" for "Intega". A legal form such as "plc" is part of the name, not a description."""
+    extra = longer[len(shorter):]
+    if longer == shorter or not longer.startswith(shorter) or extra[:1].isalnum():
+        return False
+    added = "".join(c if c.isalnum() else " " for c in extra).split()
+    # A description is a phrase: one word, as in "SK hynix", is part of the name.
+    return len(added) > 1 and any(word[0].isalpha() and word[0].islower() for word in added) and not legal_forms_of(extra.strip(" ,.()"))
 
 
 def names(store: Store, cutoff: datetime, nodes: set[str]) -> tuple[dict[str, str], dict[str, list[str]]]:
@@ -104,7 +117,8 @@ def names(store: Store, cutoff: datetime, nodes: set[str]) -> tuple[dict[str, st
         if node in issuer:
             out[node] = issuer[node]
         elif ranked:
-            out[node] = ranked[0]
+            out[node] = next((name for name in ranked if not any(adds_a_description(name, other) for other in ranked)),
+                             ranked[0])
         else:
             out[node] = node.split(":", 1)[1]
         others[node] = [name for name in ranked if name != out[node]]

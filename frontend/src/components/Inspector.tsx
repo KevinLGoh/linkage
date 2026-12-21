@@ -386,6 +386,8 @@ function NodePanel({ viewer, node, tab, onTab, library }: {
       <h2>Company overview</h2>
       <dl className="facts">
         <dt>Company</dt><dd>{node.label}</dd>
+        {node.spellings && <><dt>Also written as</dt>
+          <dd>{[...node.spellings, ...(node.more_spellings ? [`${node.more_spellings} more`] : [])].join("; ")}</dd></>}
         {node.ticker && <><dt>Ticker</dt><dd>{node.ticker}</dd></>}
         {cik && <><dt>CIK</dt><dd>{cik}</dd></>}
         {(office || reference?.office) && <><dt>{office ? "Headquarters" : "Business office (SEC reference)"}</dt><dd>{office || reference?.office}</dd></>}

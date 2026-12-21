@@ -16,6 +16,15 @@ const { scene } = buildScene(snapshot, { types: new Set(["supplies_to"]), status
   changedEdges: null, start: null, focus: null, community: null }, new Map(), new Map<string, SceneNode>());
 const ids = (selected: Parameters<typeof shownLinks>[1]) => shownLinks(scene, selected).map(({ id }) => id).sort();
 
+test("a company's spellings are those of the cutoff shown", () => {
+  const cache = new Map<string, SceneNode>();
+  const at = (spellings?: string[]) => buildScene({ ...snapshot, nodes: snapshot.nodes.map((node) =>
+    node.id === "a" ? { ...node, spellings } : node) }, { types: new Set(["supplies_to"]), statuses: null, minimumEvidence: 1,
+    scope: "all", changedEdges: null, start: null, focus: null, community: null }, new Map(), cache).scene.byId.get("a")!;
+  assert.deepEqual(at(["A Corp"]).spellings, ["A Corp"]);
+  assert.equal(at().spellings, undefined);
+});
+
 test("links are drawn only for the company or link in question", () => {
   assert.deepEqual(ids(null), []);
   assert.deepEqual(ids({ kind: "node", data: scene.byId.get("a")! }), [1, 3]);
