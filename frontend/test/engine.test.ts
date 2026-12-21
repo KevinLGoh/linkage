@@ -121,3 +121,16 @@ test("a label does not cover the square of another named company", (t) => {
   const label = texts.find(({ text }) => text === "Example Corp")!;
   assert.ok(label.x + 72 < 50 || Math.abs(label.y) > 18, `label drawn at ${label.x}, ${label.y}`);
 });
+
+test("a hovered company is named even when the selected one's label is in the way", (t) => {
+  const { engine, scene, texts, draw, send } = setup(t, true);
+  Object.assign(scene.byId.get("a")!, { x: 0, y: 0 });
+  // Squeezed into the view's corner, beside the selected company's label.
+  Object.assign(scene.byId.get("b")!, { x: -14, y: 24 });
+  engine.setCamera({ x: 24, y: 370, scale: 1 }, false);
+  draw();
+  assert.ok(!texts.some(({ text }) => text === "Supplier"));
+  send("pointermove", 10, 394);
+  draw();
+  assert.ok(texts.some(({ text }) => text === "Supplier"));
+});

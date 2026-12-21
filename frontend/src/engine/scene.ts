@@ -86,6 +86,17 @@ export function shownLinks(scene: Scene, item: Item | null): SceneEdge[] {
   return rows.flatMap((row) => scene.edgeById.get(row.id) ?? []);
 }
 
+/**
+ * The links to preview for a hovered item. While another company is selected these are only what the two share:
+ * the links between them, and the hovered company's links to companies the selected one also links to.
+ */
+export function previewLinks(scene: Scene, hovered: Item | null, pinned: Item | null): SceneEdge[] {
+  const links = shownLinks(scene, hovered);
+  if (hovered?.kind !== "node" || pinned?.kind !== "node" || hovered.data.id === pinned.data.id) return links;
+  const reach = new Set([pinned.data.id, ...shownLinks(scene, pinned).flatMap(({ source, target }) => [source, target])]);
+  return links.filter(({ source, target }) => reach.has(source === hovered.data.id ? target : source));
+}
+
 /** The links among companies at most `hops` links from `focus.id`, leaving out those between two at the outer edge. */
 function withinHops(rows: RangedEdge[], focus: { id: string; hops: number }) {
   const neighbours = new Map<string, string[]>();
