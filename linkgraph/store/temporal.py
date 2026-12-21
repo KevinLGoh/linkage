@@ -14,7 +14,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from itertools import groupby
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 from zoneinfo import ZoneInfo
 
 from ..core.errors import LinkgraphError
@@ -104,6 +104,9 @@ NAME_TABLES = (
 
 # The LEIs the business names given to a node's links matched in GLEIF's register, so its owner can be looked up there.
 LEI_TABLES = ("CREATE TABLE IF NOT EXISTS node_leis (node TEXT NOT NULL, lei TEXT NOT NULL, PRIMARY KEY (node, lei))",)
+
+# The name node of a joined firm's legal name today, among those its assertions keep in `assertion_names`.
+CURRENT_NAME_TABLES = ("CREATE TABLE IF NOT EXISTS current_names (node TEXT PRIMARY KEY, name TEXT NOT NULL)",)
 
 
 def _iso(moment: datetime) -> str:
@@ -443,6 +446,11 @@ class Store:
         """Write each node and an LEI its names matched, creating the table if absent; the caller commits."""
         _create(self.db, LEI_TABLES)
         self.db.executemany("INSERT INTO node_leis VALUES (?, ?)", sorted(set(rows)))
+
+    def record_current_names(self, names: Mapping[str, str]) -> None:
+        """Write the name node each joined node goes by today, creating the table if absent; the caller commits."""
+        _create(self.db, CURRENT_NAME_TABLES)
+        self.db.executemany("INSERT INTO current_names VALUES (?, ?)", sorted(names.items()))
 
     def leis(self) -> dict[str, set[str]]:
         """The LEIs each node's names matched; empty for a graph loaded without GLEIF."""

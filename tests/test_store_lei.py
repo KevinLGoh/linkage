@@ -16,8 +16,8 @@ OTHER = "549300OTHER000000000"
 OLD_HP = "name:" + "-".join(words("Hewlett-Packard Company"))
 
 
-def matched(lei: str) -> dict:
-    return {"basis": MATCHED, "lei": lei, "candidates": [lei]}
+def matched(lei: str, legal_name: str = "") -> dict:
+    return {"basis": MATCHED, "lei": lei, "candidates": [lei], "legal_name": legal_name}
 
 
 class Joined(unittest.TestCase):
@@ -73,6 +73,19 @@ class Joined(unittest.TestCase):
         self.build([(link("nvidia_2014", "Xilinx"), "Xilinx, Inc."), (link("nvidia_2024", "XLNX Holdings"), "XLNX Corp.")],
                    {"Xilinx, Inc.": matched(OTHER), "XLNX Corp.": matched(OTHER)})
         self.assertEqual(self.targets(), {"business:xilinx", "name:xlnx"})
+
+    def label(self, year: int) -> str:
+        node = f"lei:{HP}"
+        return names(self.store, datetime(year, 1, 1, tzinfo=timezone.utc), {node})[0][node]
+
+    def test_a_renamed_firm_is_labelled_by_its_name_today_once_filings_use_it(self):
+        old = [(link("nvidia_2014", written), "Hewlett-Packard Company") for written in ("Hewlett-Packard", "Hewlett-Packard", "HP")]
+        new = [(link("nvidia_2024", "Hewlett-Packard"), "HP Inc."), (link("nvidia_2024", "HP Inc."), "HP Inc.")]
+        matches = {name: matched(HP, "HP INC.") for name in ("Hewlett-Packard Company", "HP Inc.")}
+        self.build([*old, *new], matches)
+        self.assertEqual((self.label(2015), self.label(2025)), ("Hewlett-Packard", "HP Inc."))
+        self.build([*old, *new], {name: matched(HP, "HP Global Inc.") for name in matches})
+        self.assertEqual(self.label(2025), "Hewlett-Packard")
 
     def test_each_node_keeps_the_leis_its_names_matched(self):
         self.build([*self.RENAMED, (link("nvidia_2014", "Xilinx"), "Xilinx, Inc.")],

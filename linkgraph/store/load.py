@@ -276,6 +276,16 @@ def lei_nodes(slots: Mapping[str, Mapping[str, Any]], acceptance: Mapping[str, s
     return {key: f"lei:{lei}" for lei, joined in keys.items() if len(joined) > 1 for key in joined}
 
 
+def current_names(joined: Mapping[str, str], matches: Mapping[str, Mapping[str, Any]]) -> dict[str, str]:
+    """The name node of each `lei:` node's legal name today, where the filings use that name (`lei_nodes`)."""
+    out = {}
+    for match in matches.values():
+        name = "name:" + "-".join(words(match.get("legal_name") or ""))
+        if joined.get(letters(name)) == f"lei:{match['lei']}":
+            out[f"lei:{match['lei']}"] = name
+    return out
+
+
 def edge(link: dict[str, Any], issuer_node: str, counterparty_node: str) -> tuple[str, str, str]:
     """(source, target, type): supplies_to runs from supplier to customer, owns from parent to subsidiary, whichever of the
     two the filing's issuer is.
@@ -584,6 +594,8 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
                 counts["llm assertions with a model or prompt version"] += 1
     if leis:
         store.record_leis(leis)
+    if joined:
+        store.record_current_names(current_names(joined, matches or {}))
     if outcomes:
         store.record_check_outcomes(outcomes)
     if unnamed:
