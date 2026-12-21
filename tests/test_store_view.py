@@ -16,7 +16,7 @@ from linkgraph.store.temporal import STALE_AFTER, CheckOutcome, Provenance
 from linkgraph.store.export import adds_a_description, known_as, registrant_known
 from linkgraph.store.master import build as build_master
 from linkgraph.store import view_pack
-from linkgraph.store.view import (BUILT, PALETTE_SIZE, CentralColours, _lineage, aliases_of, default_cutoffs, legal_forms_in,
+from linkgraph.store.view import (BUILT, PALETTE_SIZE, CentralColours, _lineage, aliases_of, default_cutoffs, spellings_of, legal_forms_in,
                                   filings, main, page, payload, place_claims)
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
@@ -324,12 +324,13 @@ class AliasTest(Built):
         self.assertEqual(aliases_of("ON SEMICONDUCTOR CORP", ["ON"], ["ON Semi"]), ["ON"])
 
 
-    def test_a_description_after_a_name_is_left_out_of_the_label(self):
+    def test_a_description_after_a_name_is_left_out_of_the_label_but_shown_as_a_spelling(self):
         for _ in range(2):
             self.claim(self.amkor, "nvidia_2016", "Amkor and its affiliates assemble our chips.", "supplier",
                        "Amkor and its affiliates")
         amkor = next(node for node in self.build()["snapshots"][1]["nodes"] if node["id"] == "name:amkor")
-        self.assertEqual(amkor["label"], "Amkor")
+        self.assertEqual((amkor["label"], amkor["spellings"]), ("Amkor", ["Amkor and its affiliates"]))
+        self.assertNotIn("more_spellings", amkor)
 
     def test_only_a_description_counts_as_one(self):
         for longer, shorter in (("Maxtek and its affiliates", "Maxtek"), ("Intega, a subsidiary of Air Liquide", "Intega"),
@@ -338,6 +339,11 @@ class AliasTest(Built):
         for longer, shorter in (("ARM Holdings plc", "ARM Holdings"), ("SK hynix", "SK"), ("Amkor Technology", "Amkor"),
                                 ("Maxtek", "Maxtek"), ("Maxteks", "Maxtek")):
             self.assertFalse(adds_a_description(longer, shorter), longer)
+
+    def test_spellings_differ_from_the_label_by_more_than_case_or_punctuation(self):
+        self.assertEqual(spellings_of("Maxtek", ["MAXTEK", "Maxtek and its affiliates", "Maxtek, Inc.", "Maxtek Inc"]),
+                         (["Maxtek and its affiliates", "Maxtek, Inc."], 0))
+        self.assertEqual(spellings_of("A", [f"A{n}" for n in range(9)]), ([f"A{n}" for n in range(6)], 3))
 
     def test_the_page_is_given_the_legal_forms_its_names_end_in(self):
         self.assertEqual(legal_forms_in([{"label": "Broadcom Inc."}, {"label": "The Gap", "aliases": ["Infineon Technologies AG"]}]),
