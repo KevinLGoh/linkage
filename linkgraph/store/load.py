@@ -9,7 +9,8 @@ files, the pinned ISO 20275 legal forms (`reference.legal_forms`) and whatever s
 has saved. With `--verdicts`, each link's semantic check outcome from a
 verify_corpus run is stored beside its assertion, so rebuilding the graph never loses them. With `--entities`, each
 counterparty is named by the business a name_entities run gives for it, and with `--gleif` too, the names of one legal
-entity, by the LEI each matched in the GLEIF lookups saved by `reference.gleif --fetch`, are one node."""
+entity, by the LEI each matched in the GLEIF lookups saved by `reference.gleif --fetch`, are one node. So are the old and
+new names of a firm the filers themselves switched between (`renames`)."""
 
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ import os
 import re
 import sys
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
@@ -35,6 +36,7 @@ from . import entity_answers
 from .master import MANIFEST_NAMES, STATE_SUFFIX, STILL_FILING_WITHIN, SUBMISSIONS, registrant_names
 from ..extract import llm_arm, verify
 from .fragments import document_text
+from .renames import Mention, renames
 from .temporal import (NO_SEMANTIC_RUN, SEMANTIC_SOURCES, CheckOutcome, Extraction, Provenance, Store, Unnamed,
                        _iso, available_from_acceptance)
 
@@ -247,33 +249,65 @@ def letters(node: str) -> str:
     return node.removeprefix("name:").replace("-", "")
 
 
-def lei_nodes(slots: Mapping[str, Mapping[str, Any]], acceptance: Mapping[str, str], resolver: Resolver,
-              entities: Mapping[str, Mapping[str, Mapping[str, str]]], matches: Mapping[str, Mapping[str, Any]]
-              ) -> dict[str, str]:
-    """The `lei:<LEI>` node each name node joins, by its `letters`. `matches` gives each business name's GLEIF match
-    (`reference.gleif.matched`), and only a single exact match counts. A name node joins when the business names its
-    links were given matched one LEI between them and another name node matched that LEI too. So a renamed firm's names
-    become one node, while a node whose names matched two LEIs, or whose LEI joins nothing, keeps its name key. The id
-    holds no name, so it shows none a firm took later, and it depends on no load order. `resolver` must be a fresh one,
-    as resolving counts what it finds."""
-    found: dict[str, set[str]] = defaultdict(set)
+def named_mentions(slots: Mapping[str, Mapping[str, Any]], acceptance: Mapping[str, str], resolver: Resolver,
+                   entities: Mapping[str, Mapping[str, Mapping[str, str]]]) -> list[tuple[Mention, str]]:
+    """Each link whose counterparty a name_entities run named and no corpus business matches, with that business name.
+    `resolver` must be a fresh one, as resolving counts what it finds."""
+    out = []
     for slot in sorted(slots):
         for ordinal, link in enumerate(slots[slot]["links"]):
             answer = entities.get(slot, {}).get(str(ordinal))
             if (answer is None or not answer["entity"] or link["role"] == "subsidiary" or KIND.get(link["status"]) is None
                     or link["counterparty"].strip().lower() == llm_arm.UNNAMED):
                 continue
-            match = matches.get(answer["entity"]) or {}
-            if match.get("basis") != gleif.MATCHED:
-                continue
-            node = resolver.node(answer["entity"], link["role"], business(link["anchor"]), acceptance[slot])
+            filer = business(link["anchor"])
+            node = resolver.node(answer["entity"], link["role"], filer, acceptance[slot])
             if node is not None and node.startswith("name:"):
-                found[letters(node)].add(match["lei"])
+                out.append((Mention(node, filer, words(link["counterparty"]), date.fromisoformat(acceptance[slot][:10])),
+                            answer["entity"]))
+    return out
+
+
+def lei_nodes(leis: Mapping[str, set[str]]) -> dict[str, str]:
+    """The `lei:<LEI>` node each name node joins, by its `letters`. `leis` holds the LEIs the business names given to a
+    node's links matched in GLEIF (`reference.gleif.matched`), where only a single exact match counts. A name node joins
+    when they matched one LEI between them and another name node matched that LEI too. So a renamed firm's names become one
+    node, while a node whose names matched two LEIs, or whose LEI joins nothing, keeps its name key. The id holds no name,
+    so it shows none a firm took later, and it depends on no load order."""
     keys: dict[str, list[str]] = defaultdict(list)
-    for key, leis in found.items():
-        if len(leis) == 1:
-            keys[leis.pop()].append(key)
+    for key, found in leis.items():
+        if len(found) == 1:
+            keys[next(iter(found))].append(key)
     return {key: f"lei:{lei}" for lei, joined in keys.items() if len(joined) > 1 for key in joined}
+
+
+def joined_nodes(mentions: Sequence[tuple[Mention, str]], matches: Mapping[str, Mapping[str, Any]]
+                 ) -> tuple[dict[str, str], dict[str, str]]:
+    """The node each name node joins, by its `letters`, and the name node each joined node goes by today. GLEIF joins names
+    first (`lei_nodes`), then the filers' own switch from one name to the next (`renames`), whose node takes the `lei:` node
+    of either name, or else the older name, so its id shows no name the firm took later."""
+    leis: dict[str, set[str]] = defaultdict(set)
+    for mention, entity in mentions:
+        match = matches.get(entity) or {}
+        if match.get("basis") == gleif.MATCHED:
+            leis[letters(mention.node)].add(match["lei"])
+    joined = lei_nodes(leis)
+    current = current_names(joined, matches)
+    # Every spacing of one name is one node (`letters`), which the first mention spells.
+    spelled: dict[str, str] = {}
+    by_node: dict[str, set[str]] = defaultdict(set)
+    grouped = []
+    for mention, _ in mentions:
+        key = letters(mention.node)
+        node = joined.get(key) or spelled.setdefault(key, mention.node)
+        by_node[node] |= leis.get(key, set())
+        grouped.append(replace(mention, node=node))
+    for old, new in renames(grouped, by_node).items():
+        node = new if new.startswith("lei:") else old
+        joined.update({letters(name): node for name in (old, new) if name.startswith("name:")})
+        if new.startswith("name:"):
+            current[node] = new
+    return joined, current
 
 
 def current_names(joined: Mapping[str, str], matches: Mapping[str, Mapping[str, Any]]) -> dict[str, str]:
@@ -459,7 +493,7 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
     corrected: Counter[str] = Counter()
     if entities:
         entities, corrected = entity_answers.checked(slots, entities, acceptance, shared)
-    joined = lei_nodes(slots, acceptance, Resolver(issuers, shared), entities, matches) if entities and matches else {}
+    joined, current = joined_nodes(named_mentions(slots, acceptance, Resolver(issuers, shared), entities or {}), matches or {})
     earlier = defined_before(slots, acceptance, definitions) if definitions is not None else None
     verdicts = [{**run, "name_kinds": name_kinds(slots, run)} for run in verdicts]
     semantic_runs = {(run["model"], run["prompt_version"]): run for run in verdicts}
@@ -566,7 +600,7 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
             counts[f"assertions {kind}"] += 1
             if dated is not None:
                 store.record_name(assertion, dated)
-                counts["assertions joined by LEI"] += 1
+                counts["assertions joined by LEI" if counterparty.startswith("lei:") else "assertions joined by a rename"] += 1
             for run in runs:
                 verdict = run["verdicts"].get(slot, {}).get(str(ordinal))
                 majority = run["name_kinds"].get(words(short_forms.before_aside(link["counterparty"])))
@@ -595,7 +629,7 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
     if leis:
         store.record_leis(leis)
     if joined:
-        store.record_current_names(current_names(joined, matches or {}))
+        store.record_current_names(current)
     if outcomes:
         store.record_check_outcomes(outcomes)
     if unnamed:
@@ -603,9 +637,9 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
     counts["relationships"] = store.db.execute("SELECT COUNT(*) FROM relationships").fetchone()[0]
     counts["ambiguous names"] = sum(resolver.ambiguous.values())
     counts["names of another legal form"] = sum(resolver.other_form.values())
-    if joined:
-        counts["name nodes joined by LEI"] = len(joined)
-        counts["LEI nodes"] = len(set(joined.values()))
+    if by_lei := [node for node in joined.values() if node.startswith("lei:")]:
+        counts["name nodes joined by LEI"] = len(by_lei)
+        counts["LEI nodes"] = len(set(by_lei))
     store.db.commit()
     return counts
 
