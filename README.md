@@ -27,14 +27,6 @@ You can also export a snapshot to Gephi.
 **[Open the live demo](https://kevinlgoh.github.io/linkage/)**, built from 776 semiconductor 10-Ks filed from 2009 to 2026.
 It is a single 4.4 MB page.
 
-## Screenshots
-
-![The network of semiconductor companies, coloured by community](docs/images/viewer-overview.png)
-
-![NVIDIA selected, with its suppliers, customers and company details](docs/images/viewer-company.png)
-
-![NVIDIA in the company focus layout, with suppliers on the left and customers on the right](docs/images/viewer-focus.png)
-
 ## How it works
 
 ```mermaid
