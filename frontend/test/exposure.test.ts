@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { exposureCsv, exposureView, parseExposure, shareText } from "../src/exposure.ts";
+import { byMetric, exposureCsv, exposureView, parseExposure, shareText } from "../src/exposure.ts";
 import type { RangedEdge, Unnamed } from "../src/types.ts";
 
 const at = (date: string) => Date.parse(`${date}T00:00:00Z`);
@@ -20,7 +20,8 @@ test("a stated share gives its percentage, whether it is a floor, and its measur
   assert.equal(parseExposure("turnover 14%")?.atLeast, false);
   assert.equal(parseExposure("% SalesRevenueNet"), null);
   assert.equal(parseExposure("named"), null);
-  assert.equal(shareText(parseExposure("10% or more of total revenue")!), "10% or more of revenue");
+  assert.equal(shareText(parseExposure("10% or more of total revenue")!, "Acme"), "10% or more of Acme’s revenue");
+  assert.equal(shareText(parseExposure("turnover 14%")!, "Acme"), "14%, stated by Acme as “turnover 14%”");
 });
 
 test("the latest filing's shares come first, and older figures are kept apart", () => {
@@ -94,4 +95,13 @@ test("labelled customers and thresholds with equal shares stay apart", () => {
     said("one distributor", "more than 10% revenue"), said("two others", "more than 10% revenue")];
   const view = exposureView("maker", [], {}, new Map(), unnamed, () => at("2026-02-20"), label, opts);
   assert.equal(view.latest?.rows.length, 4);
+});
+
+test("a filer's latest filing keeps its share of each measure, grouped with revenue first", () => {
+  const claims = { 1: { role: "customer", exposure: "30% revenue", document_id: "old" }, 2: { role: "customer", exposure: "40% receivables", document_id: "new" },
+    3: { role: "customer", exposure: "10% or more of revenue", document_id: "new" }, 4: { role: "customer", exposure: "35% revenue", document_id: "new" } };
+  const times = new Map([[1, at("2020-03-01")], [2, at("2022-03-01")], [3, at("2022-03-01")], [4, at("2022-03-01")]]);
+  const view = exposureView("buyer", [edge(1, "seller", "buyer", [1, 2, 3, 4])], claims, times, [], () => NaN, label, opts);
+  assert.deepEqual(byMetric(view.others).map(([metric, rows]) => [metric, rows.map((row) => row.figure.value)]),
+    [["revenue", [35]], ["receivables", [40]]]);
 });

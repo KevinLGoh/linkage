@@ -21,9 +21,9 @@ export interface ExposureRow {
 export interface ExposureView {
   /** The company's latest filing that states any share, and the shares it states. */
   latest: { time: number; document: string; rows: ExposureRow[] } | null;
-  /** Named counterparties whose last stated share is in an earlier filing, each with that share. */
+  /** Named counterparties whose last stated shares are in an earlier filing, each with those shares. */
   earlier: ExposureRow[];
-  /** The latest share each other filer states for the company. */
+  /** The shares each other filer states for the company in its latest filing with a figure. */
   others: ExposureRow[];
 }
 
@@ -37,11 +37,39 @@ export function parseExposure(text: string | undefined): Figure | null {
   return { value: Number(match[1]), atLeast: /more than|or more|at least|greater than|\bover\b|exceed|>/.test(lower), metric, text };
 }
 
-export const METRIC_LABEL: Record<Metric, string> = { revenue: "of revenue", receivables: "of receivables", purchases: "of purchases",
-  other: "" };
-/** "12% of revenue", "10% or more of receivables". */
-export const shareText = (figure: Figure) =>
-  [`${figure.value}%${figure.atLeast ? " or more" : ""}`, METRIC_LABEL[figure.metric]].filter(Boolean).join(" ");
+export const amountText = (figure: Figure) => `${figure.value}%${figure.atLeast ? " or more" : ""}`;
+/** "12% of Acme’s revenue", "10% or more of Acme’s receivables", where `owner` is the filer whose total it is. */
+export const shareText = (figure: Figure, owner: string) => figure.metric === "other"
+  ? `${amountText(figure)}, stated by ${owner} as “${figure.text}”` : `${amountText(figure)} of ${owner}’s ${figure.metric}`;
+
+const METRICS: Metric[] = ["revenue", "receivables", "purchases", "other"];
+/** The rows of each measure that has any, revenue first, keeping the rows' order. */
+export const byMetric = (rows: ExposureRow[]): [Metric, ExposureRow[]][] =>
+  METRICS.map((metric): [Metric, ExposureRow[]] => [metric, rows.filter((row) => row.figure.metric === metric)]).filter(([, group]) => group.length);
+
+/**
+ * A filing can state one counterparty's share several times and for several years, so one row per counterparty and measure
+ * keeps the first exact share stated, or the threshold when it gives none, and lists the other exact shares.
+ */
+function onePerMeasure(rows: ExposureRow[]): ExposureRow[] {
+  const groups = new Map<string, ExposureRow[]>();
+  for (const row of rows) {
+    const key = JSON.stringify([row.other ?? `unnamed:${row.label}`, row.figure.metric]);
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  return [...groups.values()].map((group) => {
+    const first = group.find((row) => !row.figure.atLeast) ?? group[0];
+    const also = [...new Set(group.filter((row) => !row.figure.atLeast && row.figure.value !== first.figure.value).map((row) => row.figure.value))];
+    return { ...first, also };
+  });
+}
+
+/** Each named counterparty's rows from the latest filing that states any share for it. */
+function latestPerCompany(rows: ExposureRow[]): ExposureRow[] {
+  const last = new Map<string | null, number>();
+  for (const row of rows) last.set(row.other, Math.max(last.get(row.other) ?? -Infinity, row.time));
+  return onePerMeasure(rows.filter((row) => row.time === last.get(row.other)));
+}
 
 /**
  * Joins a statement that gives no name to a row of the same filing with the same role, measure and exact share. A threshold
@@ -71,7 +99,7 @@ export function exposureView(nodeId: string, edges: RangedEdge[], claims: Record
   const inRange = (time: number) => Number.isFinite(time) && time <= opts.cutoff && (opts.start === null || time >= opts.start);
   const own: ExposureRow[] = [];
   const nameless = new Set<string>();
-  const others = new Map<string, ExposureRow>();
+  const stated: ExposureRow[] = [];
   for (const edge of edges) {
     if (edge.type !== "supplies_to" || (edge.source !== nodeId && edge.target !== nodeId)) continue;
     const other = edge.source === nodeId ? edge.target : edge.source;
@@ -82,7 +110,7 @@ export function exposureView(nodeId: string, edges: RangedEdge[], claims: Record
       const reporter = reporterOf(edge, claim);
       const row = { other, label: label(other), role: claim.role!, figure, time, document: claim.document_id, claim: id };
       if (reporter === nodeId) own.push(row);
-      else if (reporter === other && (others.get(other)?.time ?? -Infinity) < time) others.set(other, row);
+      else if (reporter === other) stated.push(row);
     }
   }
   for (const record of unnamed) {
@@ -92,29 +120,14 @@ export function exposureView(nodeId: string, edges: RangedEdge[], claims: Record
     // The store labels a counterparty with its whole quote when the filing gives it no name or label.
     if (record.label === record.quote) nameless.add(record.label);
   }
-  if (!own.length) return { latest: null, earlier: [], others: [...others.values()].sort(byShare) };
+  const others = latestPerCompany(stated).sort(byShare);
+  if (!own.length) return { latest: null, earlier: [], others };
   const time = Math.max(...own.map((row) => row.time));
-  // A filing can state one counterparty's share several times and for several years, so one row per counterparty and
-  // measure keeps the first exact share stated, or the threshold when it gives none, and lists the other exact shares.
-  const groups = new Map<string, ExposureRow[]>();
-  for (const row of own.filter((row) => row.time === time)) {
-    const key = JSON.stringify([row.other ?? `unnamed:${row.label}`, row.figure.metric]);
-    groups.set(key, [...(groups.get(key) ?? []), row]);
-  }
-  const rows = joinRepeats([...groups.values()].map((group) => {
-    const first = group.find((row) => !row.figure.atLeast) ?? group[0];
-    const also = [...new Set(group.filter((row) => !row.figure.atLeast && row.figure.value !== first.figure.value).map((row) => row.figure.value))];
-    return { ...first, also };
-  }), nameless);
+  const rows = joinRepeats(onePerMeasure(own.filter((row) => row.time === time)), nameless);
   const document = rows[0].document;
   const named = new Set(rows.flatMap((row) => (row.other ? [row.other] : [])));
-  const earlier = new Map<string, ExposureRow>();
-  for (const row of own) {
-    if (!row.other || named.has(row.other)) continue;
-    if ((earlier.get(row.other)?.time ?? -Infinity) < row.time) earlier.set(row.other, row);
-  }
-  return { latest: { time, document, rows: rows.sort(byShare) }, earlier: [...earlier.values()].sort((x, y) => y.time - x.time || byShare(x, y)),
-    others: [...others.values()].sort(byShare) };
+  const earlier = latestPerCompany(own.filter((row) => row.other && !named.has(row.other)));
+  return { latest: { time, document, rows: rows.sort(byShare) }, earlier: earlier.sort((x, y) => y.time - x.time || byShare(x, y)), others };
 }
 
 // A cell that starts like a formula is read as text, since filing text is untrusted.
