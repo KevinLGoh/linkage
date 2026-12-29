@@ -15,7 +15,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections import Counter
+from bisect import bisect_left, bisect_right
+from collections import Counter, defaultdict, deque
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
@@ -108,6 +109,8 @@ def _hidden_characters(table: SourceTable) -> int:
 
 def _increasing(pairs: list[tuple[int, int]]) -> list[tuple[int, int]]:
     """The longest run of pairs in which both orders rise, so no pairing crosses another."""
+    if all(left[1] < right[1] for left, right in zip(pairs, pairs[1:])):
+        return pairs
     best: list[list[tuple[int, int]]] = []
     for pair in pairs:
         before = max((run for run in best if run[-1][1] < pair[1]), key=len, default=[])
@@ -183,8 +186,9 @@ def _pair_tables(index_texts: Sequence[str], hint_texts: Sequence[str], hides: S
     paired: dict[int, _Pairing] = {i: _Pairing((j,), TEXT_UNIQUE) for i, j in anchors}
     edges = [(-1, -1), *anchors, (len(index_texts), len(hint_texts))]
     for (after_ours, after_theirs), (before_ours, before_theirs) in zip(edges, edges[1:]):
-        _pair_gap([i for i in ours if after_ours < i < before_ours], [j for j in theirs if after_theirs < j < before_theirs],
-                  index_texts, hint_texts, hides, rows, paired)
+        ours_gap = ours[bisect_right(ours, after_ours):bisect_left(ours, before_ours)]
+        theirs_gap = theirs[bisect_right(theirs, after_theirs):bisect_left(theirs, before_theirs)]
+        _pair_gap(ours_gap, theirs_gap, index_texts, hint_texts, hides, rows, paired)
     return paired
 
 
@@ -201,6 +205,10 @@ def _row_roles(table: SourceTable, theirs: Sequence[tuple[str, str]], start: int
     a heading partway down a table a header too. So its rows are not in the table's order, and a row of the index
     takes the first row of edgartools' not yet taken that has its text, looked for from `start` onwards first. Where
     the row hides text, edgartools' row may hold that text as well."""
+    order = (*range(start, len(theirs)), *range(min(start, len(theirs))))
+    by_text: dict[str, deque[int]] = defaultdict(deque)
+    for position in order:
+        by_text[theirs[position][1]].append(position)
     taken: set[int] = set()
     roles: list[str] = []
     for row in table.rows:
@@ -209,10 +217,12 @@ def _row_roles(table: SourceTable, theirs: Sequence[tuple[str, str]], start: int
         if not text and not hidden:
             roles.append(EMPTY)
             continue
-        candidates = [k for k in (*range(start, len(theirs)), *range(min(start, len(theirs)))) if k not in taken]
-        found = next((k for k in candidates if theirs[k][1] == text), None)
+        matches = by_text.get(text)
+        while matches and matches[0] in taken:
+            matches.popleft()
+        found = matches.popleft() if matches else None
         if found is None and hidden:
-            found = next((k for k in candidates if _shows_hidden(text, theirs[k][1], hidden)), None)
+            found = next((k for k in order if k not in taken and _shows_hidden(text, theirs[k][1], hidden)), None)
         if found is None:
             roles.append(UNMATCHED if text else EMPTY)
             continue
@@ -224,8 +234,8 @@ def _row_roles(table: SourceTable, theirs: Sequence[tuple[str, str]], start: int
 def join(index: SourceIndex, hints: TableHints) -> TableJoin:
     """What edgartools says of each table of `index`. `hints` are its tables for the same document text."""
     index_texts = [_table_text(table) for table in index.tables]
-    hint_texts = [alnum("".join(text for _, text in _hint_rows(hint))) for hint in hints.tables]
     hint_rows = [[row for row in _hint_rows(hint) if row[1]] for hint in hints.tables]
+    hint_texts = ["".join(text for _, text in rows) for rows in hint_rows]
     paired = _pair_tables(index_texts, hint_texts, [_hidden_characters(table) for table in index.tables],
                           [sum(1 for row in table.rows if alnum("".join(cell.text for cell in row))) for table in index.tables])
     structures: list[TableStructure] = []
