@@ -22,6 +22,11 @@ const tabs = ["Summary", "Connections", "Changes", "Exposure", "Evidence", "Comm
 type Tab = typeof tabs[number];
 type DockSize = "collapsed" | "standard" | "expanded";
 const dockHeight = (size: Exclude<DockSize, "collapsed">, viewportHeight: number) => {
+  if (window.matchMedia(COMPACT_LAYOUT).matches) {
+    const taken = [".topbar", ".dock-bottom"].reduce((sum, part) => sum + (document.querySelector<HTMLElement>(part)?.offsetHeight ?? 0), 0);
+    const full = Math.max(0, viewportHeight - taken);
+    return size === "standard" ? Math.min(clamp(viewportHeight * .38, 180, 340), full) : full;
+  }
   const available = Math.max(0, viewportHeight - (size === "standard" ? 300 : 290) - 51);
   const preferred = size === "standard"
     ? clamp(viewportHeight * .32, 220, 380)
