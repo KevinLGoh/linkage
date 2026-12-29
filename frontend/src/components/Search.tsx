@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { kindLabel } from "../data";
 import type { SearchEntry } from "../search";
-import { useViewer, type Reach, type Viewer } from "../viewer";
+import { COMPACT_LAYOUT, useViewer, type Reach, type Viewer } from "../viewer";
 
 interface Option { entry: SearchEntry; reach: Reach; group?: string; alias?: string }
 
@@ -40,6 +40,8 @@ export function SearchBox({ viewer, input }: { viewer: Viewer; input: RefObject<
     (document.getElementById("graph") ?? document.getElementById("relationship-view"))?.focus({ preventScroll: true });
   };
 
+  const close = () => { viewer.setQuery(""); input.current?.blur(); };
+
   return (
     <div className="search-wrapper">
       <div className="search-control">
@@ -48,7 +50,8 @@ export function SearchBox({ viewer, input }: { viewer: Viewer; input: RefObject<
           role="combobox" aria-label="Find a company" aria-autocomplete="list" aria-expanded={expanded} aria-controls="search-results"
           aria-activedescendant={expanded && options.length ? `search-option-${current}` : undefined}
           value={ui.query} onChange={(event) => { viewer.setQuery(event.currentTarget.value); setOpen(true); }}
-          onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
+          onFocus={() => { setOpen(true); if (window.matchMedia(COMPACT_LAYOUT).matches) viewer.searchOpened(close); }}
+          onBlur={() => { setOpen(false); viewer.searchClosed(); }}
           onKeyDown={(event) => {
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault();
@@ -62,8 +65,7 @@ export function SearchBox({ viewer, input }: { viewer: Viewer; input: RefObject<
               // Escape here belongs to the search; the page-wide Escape, which clears the selection, must not see it.
               event.stopPropagation();
               if (expanded && query) { setOpen(false); return; }
-              viewer.setQuery("");
-              event.currentTarget.blur();
+              close();
             }
           }} />
         <kbd className="search-key" aria-hidden="true">/</kbd>

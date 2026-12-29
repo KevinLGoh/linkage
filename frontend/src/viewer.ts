@@ -20,6 +20,8 @@ type UndoView = Pick<UI, "selection" | "focus" | "origin" | "index" | "from" | "
   | "statuses" | "minimumEvidence" | "scope" | "changesOnly" | "community" | "layoutType" | "labelDensity" | "query">;
 interface UndoStep { view: UndoView; key: string; camera: Camera | null; panels: Panels; scroll: ReturnType<typeof readScroll> }
 
+/** Matches the phone layout in styles.css. */
+export const COMPACT_LAYOUT = "(max-width: 760px), (max-height: 600px) and (pointer: coarse)";
 const DEFAULT_STATUSES = "active stale";
 const MAX_HOPS = 3;
 const UNDO_LIMIT = 50;
@@ -84,6 +86,10 @@ export class Viewer {
   private browserHistory = true;
   /** Marks this page load's history entries, since entries from before a reload carry step numbers this load never made. */
   private readonly load = Math.random().toString(36).slice(2);
+  /** Whether the browser is on the extra history entry that lets Back close the phone search. */
+  private onSearchEntry = false;
+  /** Set while the phone search is open. */
+  private closeSearch: (() => void) | null = null;
   private inRange: { key: string; ids: Set<string> } | null = null;
   /** Set while a search brings a company back, so the steps on the way do not each move the camera. */
   private holdCamera = false;
@@ -634,9 +640,30 @@ export class Viewer {
     this.entries.splice(this.cursor + 1);
     this.entries.push(this.entry());
     this.cursor = this.entries.length - 1;
-    try { history.pushState({ linkage: this.cursor, load: this.load }, "", this.hash() || location.pathname + location.search); }
+    const state = { linkage: this.cursor, load: this.load };
+    const url = this.hash() || location.pathname + location.search;
+    // A step taken from the search replaces its entry, so one Back returns to the step before.
+    try { if (this.onSearchEntry) history.replaceState(state, "", url); else history.pushState(state, "", url); }
     catch { this.browserHistory = false; }
+    this.onSearchEntry = false;
   }
+
+  /** Gives the open phone search its own history entry, so Back runs `close` instead of leaving the current step. */
+  searchOpened(close: () => void) {
+    this.closeSearch = close;
+    if (this.onSearchEntry || !this.browserHistory) return;
+    try { history.pushState({ linkage: this.cursor, load: this.load, search: true }, "", location.href); }
+    catch { this.browserHistory = false; return; }
+    this.onSearchEntry = true;
+    // The browser has just dropped its forward entries.
+    this.entries.splice(this.cursor + 1);
+  }
+
+  /**
+   * The search closed without Back. Its history entry stays until the next step or Back, because `history.back()` is
+   * asynchronous and could undo a step taken by the same tap.
+   */
+  searchClosed() { this.closeSearch = null; }
 
   private apply(next: Omit<Entry, "camera">) {
     const { ui } = this;
@@ -780,7 +807,17 @@ export class Viewer {
   listenHistory() {
     try { history.replaceState({ linkage: this.cursor, load: this.load }, "", location.href); } catch { this.browserHistory = false; }
     const onPop = (event: PopStateEvent) => {
-      const state = event.state as { linkage?: unknown; load?: unknown } | null;
+      const state = event.state as { linkage?: unknown; load?: unknown; search?: unknown } | null;
+      const leftSearch = this.onSearchEntry;
+      const close = this.closeSearch;
+      this.onSearchEntry = state?.load === this.load && state.search === true;
+      close?.();
+      if (state?.load === this.load && state.linkage === this.cursor && (leftSearch || this.onSearchEntry)) {
+        // The search was already closed, so this Back was meant for the step before it.
+        if (leftSearch && !this.onSearchEntry && !close) history.back();
+        else this.syncHash();
+        return;
+      }
       if (state?.load === this.load && typeof state.linkage === "number" && this.entries[state.linkage]) { this.restore(state.linkage); return; }
       // A link pasted or edited in the address bar starts a fresh trail.
       this.readHash(location.hash);

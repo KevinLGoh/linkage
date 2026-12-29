@@ -7,7 +7,7 @@ import { exposureCsv, exposureView, shareText, type ExposureRow, type ExposureVi
 import { namedByLabel, namesLabel, namingView, sentence, type Naming, type NamingView } from "../naming";
 import { ownedBy } from "../owners";
 import { usePanel } from "../panels";
-import { useViewer, type Viewer } from "../viewer";
+import { COMPACT_LAYOUT, useViewer, type Viewer } from "../viewer";
 import { KeptDetails } from "./ui/kept-details";
 import { CompanyActions } from "./CompanyLibrary";
 import { Timeline } from "./Timeline";
@@ -645,7 +645,7 @@ export function Inspector({ viewer, library }: { viewer: Viewer; library: Compan
   const active = ui.pinned;
   const community = ui.community === null ? undefined : groupOf(viewer.snapshot(), ui.community);
   const selectionKey = ui.selection ? `${ui.selection.kind}:${ui.selection.id}` : `community:${ui.community}`;
-  const compactLayout = ui.focus && window.matchMedia("(max-width: 760px), (max-height: 600px) and (pointer: coarse)").matches;
+  const compactLayout = ui.focus && window.matchMedia(COMPACT_LAYOUT).matches;
   const defaultSize = ui.selection?.kind === "edge" ? "expanded"
     : compactLayout ? "collapsed" : ui.selection || ui.community !== null ? "standard" : "collapsed";
   const defaultTab = ui.selection?.kind === "edge" ? "Evidence" : "Summary";
