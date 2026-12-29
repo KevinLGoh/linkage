@@ -14,15 +14,11 @@ export interface SceneFilter {
 
 export const EMPTY_SCENE: Scene = { nodes: [], edges: [], byId: new Map(), edgeById: new Map(), adjacency: new Map() };
 
-/**
- * The nodes and edges a snapshot shows under a filter. Nodes are kept in `cache` across scenes, so a company keeps its
- * place as the view moves; `placed` counts the newcomers laid out afresh, which decides how long the layout runs.
- */
-export function buildScene(snap: Snapshot, filter: SceneFilter, claimTime: Map<number, number>,
-  cache: Map<string, SceneNode>): { scene: Scene; placed: number } {
+/** The edges a snapshot shows under a filter, each with the claims in the view's range. */
+export function visibleEdges(snap: Snapshot, filter: SceneFilter, claimTime: Map<number, number>): RangedEdge[] {
   const meta = new Map(snap.nodes.map((node) => [node.id, node]));
   const { start } = filter;
-  let rows: RangedEdge[] = snap.edges.filter((edge) => filter.types.has(edge.type) && (!filter.statuses || filter.statuses.has(edge.status)))
+  const rows: RangedEdge[] = snap.edges.filter((edge) => filter.types.has(edge.type) && (!filter.statuses || filter.statuses.has(edge.status)))
     .filter((edge) => !filter.changedEdges || filter.changedEdges.has(edge.id))
     .filter((edge) => edge.evidence_count >= filter.minimumEvidence)
     .filter((edge) => {
@@ -35,7 +31,17 @@ export function buildScene(snap: Snapshot, filter: SceneFilter, claimTime: Map<n
     .filter((edge) => start === null || edge.range.length)
     .filter((edge) => filter.community === null
       || (meta.get(edge.source)?.colour === filter.community && meta.get(edge.target)?.colour === filter.community));
-  if (filter.focus) rows = withinHops(rows, filter.focus);
+  return filter.focus ? withinHops(rows, filter.focus) : rows;
+}
+
+/**
+ * The nodes and edges a snapshot shows under a filter. Nodes are kept in `cache` across scenes, so a company keeps its
+ * place as the view moves; `placed` counts the newcomers laid out afresh, which decides how long the layout runs.
+ */
+export function buildScene(snap: Snapshot, filter: SceneFilter, claimTime: Map<number, number>,
+  cache: Map<string, SceneNode>): { scene: Scene; placed: number } {
+  const meta = new Map(snap.nodes.map((node) => [node.id, node]));
+  const rows = visibleEdges(snap, filter, claimTime);
   const ids = new Set(rows.flatMap((edge) => [edge.source, edge.target]));
   const adjacency = new Map<string, RangedEdge[]>([...ids].map((id) => [id, []]));
   for (const edge of rows) { adjacency.get(edge.source)!.push(edge); adjacency.get(edge.target)!.push(edge); }

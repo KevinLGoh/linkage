@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { GraphEngine } from "../engine/engine";
 import { DIRECTED, keyOf, NO_COMMUNITY, relationshipLabel, STATUS_STROKE, swatchColour, TYPE_LABEL, TYPE_STROKE } from "../data";
 import { useViewer, type Viewer } from "../viewer";
-import { groupTitle } from "./Inspector";
+import { groupTitle } from "./panel-parts";
 import { Button } from "./ui/button";
 import { useCloseOnOutside } from "./ui/useCloseOnOutside";
 

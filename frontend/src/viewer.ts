@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from "react";
 import { clamp, claimTimes, day, isNewYear, keyOf } from "./data";
 import type { Camera, GraphEngine } from "./engine/engine";
-import { buildScene, EMPTY_SCENE } from "./engine/scene";
+import { buildScene, EMPTY_SCENE, visibleEdges, type SceneFilter } from "./engine/scene";
 import { sentence } from "./naming";
 import { applyScroll, readScroll, withoutGroup, type Panels } from "./panels";
 import { companyIndex, search, setLegalForms, type SearchEntry, type SearchHit } from "./search";
-import type { Highlight, Item, Payload, Scene, SceneNode, Snapshot } from "./types";
+import type { Highlight, Item, Payload, RangedEdge, Scene, SceneNode, Snapshot } from "./types";
 
 /** What is selected, by id, so a selection outlives a filter or a period that hides it. */
 export type Selection = { kind: "node"; id: string } | { kind: "edge"; id: number };
@@ -339,7 +339,7 @@ export class Viewer {
     requestAnimationFrame(() => applyScroll(step.scroll));
   }
 
-  private buildScene() {
+  private sceneFilter(): SceneFilter {
     const { ui, data } = this;
     // A range keeps the view knowable at its end and shows only evidence that became public on or after its start, so
     // every claim it can show was already in the end cutoff's snapshot.
@@ -351,10 +351,21 @@ export class Viewer {
       const old = before.get(edge.id);
       return !old || old.status !== edge.status || old.evidence_count !== edge.evidence_count || old.claims.length !== edge.claims.length;
     }).map((edge) => edge.id)) : null;
-    const built = buildScene(snap, {
-      types: this.relationshipTypes, statuses: ui.statuses, minimumEvidence: ui.minimumEvidence, scope: ui.scope,
-      changedEdges, start, focus: ui.focus, community: ui.community,
-    }, this.claimTime, this.nodeCache);
+    return { types: this.relationshipTypes, statuses: ui.statuses, minimumEvidence: ui.minimumEvidence, scope: ui.scope,
+      changedEdges, start, focus: ui.focus, community: ui.community };
+  }
+
+  /** A company's links that only the status filter keeps out of the view. */
+  linksHiddenByStatus(id: string): RangedEdge[] {
+    const { statuses } = this.ui;
+    if (!statuses) return [];
+    return visibleEdges(this.snapshot(), { ...this.sceneFilter(), statuses: null }, this.claimTime)
+      .filter((edge) => !statuses.has(edge.status) && (edge.source === id || edge.target === id));
+  }
+
+  private buildScene() {
+    const { ui } = this;
+    const built = buildScene(this.snapshot(), this.sceneFilter(), this.claimTime, this.nodeCache);
     this.scene = built.scene;
     this.placed = built.placed;
     this.version += 1;
@@ -482,6 +493,19 @@ export class Viewer {
       this.ui.community = this.ui.community === colour ? null : colour;
       if (!this.ui.selection) this.panels = withoutGroup(this.panels, "inspector");
       this.buildScene(); this.refit();
+    });
+  }
+
+  /** Isolates a community in the network and fits it, keeping the selection. */
+  showCommunity(colour: number) {
+    this.changeView(() => {
+      const { ui } = this;
+      if (ui.focus) this.navigate({ selection: ui.selection, focus: null, origin: ui.origin });
+      ui.community = colour;
+      // A community's own links are never between communities.
+      if (ui.scope === "between") ui.scope = "all";
+      this.buildScene();
+      this.engine?.fitSoon();
     });
   }
 
