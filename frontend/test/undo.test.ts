@@ -8,6 +8,7 @@ const react = "data:text/javascript,export const useCallback = 0, useState = 0, 
 registerHooks({ resolve: (specifier, context, next) => next(specifier === "react" ? react
   : /^\.{1,2}\//.test(specifier) && !specifier.endsWith(".ts") ? `${specifier}.ts` : specifier, context) });
 Object.assign(globalThis, {
+  window: { matchMedia: () => ({ matches: false }) },
   location: { hash: "", pathname: "/", search: "", href: "/" },
   history: { state: null, pushState() {}, replaceState() {} },
   document: { querySelectorAll: () => [] },
