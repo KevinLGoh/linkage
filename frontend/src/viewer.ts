@@ -86,8 +86,8 @@ export class Viewer {
   private browserHistory = true;
   /** Marks this page load's history entries, since entries from before a reload carry step numbers this load never made. */
   private readonly load = Math.random().toString(36).slice(2);
-  /** Whether the browser is on the extra history entry that lets Back close the phone search. */
-  private onSearchEntry = false;
+  /** Whether the browser is on the extra history entry that lets Back close the phone's search or lists. */
+  private onOverlayEntry = false;
   /** Set while the phone search is open. */
   private closeSearch: (() => void) | null = null;
   private inRange: { key: string; ids: Set<string> } | null = null;
@@ -642,19 +642,32 @@ export class Viewer {
     this.cursor = this.entries.length - 1;
     const state = { linkage: this.cursor, load: this.load };
     const url = this.hash() || location.pathname + location.search;
-    // A step taken from the search replaces its entry, so one Back returns to the step before.
-    try { if (this.onSearchEntry) history.replaceState(state, "", url); else history.pushState(state, "", url); }
+    // A step taken from the search or the lists replaces their entry, so one Back returns to the step before.
+    try { if (this.onOverlayEntry) history.replaceState(state, "", url); else history.pushState(state, "", url); }
     catch { this.browserHistory = false; }
-    this.onSearchEntry = false;
+    this.onOverlayEntry = false;
+    // The lists stay open over a company picked from them, so Back must still close them first.
+    this.listsOpened();
   }
 
   /** Gives the open phone search its own history entry, so Back runs `close` instead of leaving the current step. */
   searchOpened(close: () => void) {
+    // The lists would cover the company the search finds.
+    if (this.listsCoverPage()) this.closeLists();
     this.closeSearch = close;
-    if (this.onSearchEntry || !this.browserHistory) return;
-    try { history.pushState({ linkage: this.cursor, load: this.load, search: true }, "", location.href); }
+    this.pushOverlayEntry();
+  }
+
+  /** Gives lists that cover the page their own history entry, so Back closes them. */
+  listsOpened() { if (this.listsCoverPage()) this.pushOverlayEntry(); }
+
+  private listsCoverPage() { return this.panels["lists.open"] === true && window.matchMedia(COMPACT_LAYOUT).matches; }
+
+  private pushOverlayEntry() {
+    if (this.onOverlayEntry || !this.browserHistory) return;
+    try { history.pushState({ linkage: this.cursor, load: this.load, overlay: true }, "", location.href); }
     catch { this.browserHistory = false; return; }
-    this.onSearchEntry = true;
+    this.onOverlayEntry = true;
     // The browser has just dropped its forward entries.
     this.entries.splice(this.cursor + 1);
   }
@@ -807,14 +820,14 @@ export class Viewer {
   listenHistory() {
     try { history.replaceState({ linkage: this.cursor, load: this.load }, "", location.href); } catch { this.browserHistory = false; }
     const onPop = (event: PopStateEvent) => {
-      const state = event.state as { linkage?: unknown; load?: unknown; search?: unknown } | null;
-      const leftSearch = this.onSearchEntry;
-      const close = this.closeSearch;
-      this.onSearchEntry = state?.load === this.load && state.search === true;
+      const state = event.state as { linkage?: unknown; load?: unknown; overlay?: unknown } | null;
+      const leftOverlay = this.onOverlayEntry;
+      const close = this.closeSearch ?? (leftOverlay && this.listsCoverPage() ? () => this.closeLists() : null);
+      this.onOverlayEntry = state?.load === this.load && state.overlay === true;
       close?.();
-      if (state?.load === this.load && state.linkage === this.cursor && (leftSearch || this.onSearchEntry)) {
-        // The search was already closed, so this Back was meant for the step before it.
-        if (leftSearch && !this.onSearchEntry && !close) history.back();
+      if (state?.load === this.load && state.linkage === this.cursor && (leftOverlay || this.onOverlayEntry)) {
+        // The search or the lists were already closed, so this Back was meant for the step before it.
+        if (leftOverlay && !this.onOverlayEntry && !close) history.back();
         else this.syncHash();
         return;
       }

@@ -8,6 +8,7 @@ const react = "data:text/javascript,export const useCallback = 0, useState = 0, 
 registerHooks({ resolve: (specifier, context, next) => next(specifier === "react" ? react
   : /^\.{1,2}\//.test(specifier) && !specifier.endsWith(".ts") ? `${specifier}.ts` : specifier, context) });
 
+let compact = true;
 let onPop: (event: { state: unknown }) => void = () => {};
 /** A synchronous stand-in for the browser's history. */
 const browser = {
@@ -21,7 +22,7 @@ const browser = {
 Object.assign(globalThis, {
   location: { hash: "", pathname: "/", search: "", href: "/" },
   history: browser,
-  window: { addEventListener: (_: string, listener: typeof onPop) => { onPop = listener; }, removeEventListener() {} },
+  window: { matchMedia: () => ({ matches: compact }), addEventListener: (_: string, listener: typeof onPop) => { onPop = listener; }, removeEventListener() {} },
   document: { querySelectorAll: () => [] },
   localStorage: { getItem: () => null, setItem() {} },
   requestAnimationFrame: (run: () => void) => { run(); return 0; },
@@ -41,7 +42,7 @@ const open = () => viewer.searchOpened(() => { closed += 1; viewer.searchClosed(
 const selected = () => viewer.ui.selection?.id;
 
 beforeEach(() => {
-  browser.states = [null]; browser.at = 0; closed = 0;
+  browser.states = [null]; browser.at = 0; closed = 0; compact = true;
   viewer = new Viewer(data);
   viewer.listenHistory();
   viewer.selectCompany("maker");
@@ -81,4 +82,46 @@ test("forward after back closed the search keeps the step and its undo", () => {
   assert.equal(viewer.canUndo(), true);
   browser.back();
   assert.equal(selected(), undefined);
+});
+
+const openLists = () => { viewer.setPanels({ "lists.open": true }); viewer.listsOpened(); };
+const listsOpen = () => viewer.panels["lists.open"] === true;
+
+test("back closes the lists on a phone and keeps the selection, then leaves the step", () => {
+  openLists();
+  browser.back();
+  assert.deepEqual([listsOpen(), selected()], [false, "maker"]);
+  browser.back();
+  assert.equal(selected(), undefined);
+});
+
+test("back closes the lists before it leaves a company picked from them", () => {
+  openLists();
+  viewer.selectCompany("apple");
+  browser.back();
+  assert.deepEqual([listsOpen(), selected()], [false, "apple"]);
+  browser.back();
+  assert.equal(selected(), "maker");
+});
+
+test("lists closed another way cost no extra back", () => {
+  openLists();
+  viewer.closeLists();
+  browser.back();
+  assert.equal(selected(), undefined);
+});
+
+test("opening the search on a phone closes the lists, and one back closes the search", () => {
+  openLists();
+  open();
+  assert.equal(listsOpen(), false);
+  browser.back();
+  assert.deepEqual([closed, selected()], [1, "maker"]);
+});
+
+test("lists beside the graph on a wide screen leave back alone", () => {
+  compact = false;
+  openLists();
+  browser.back();
+  assert.deepEqual([listsOpen(), selected()], [true, undefined]);
 });

@@ -855,7 +855,7 @@ button.filing-date-card:hover { background: color-mix(in oklch, var(--accent) 62
   .lists-rows { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
   .graph-shell.lists-open .graph-toolbar, .graph-shell.lists-open .legend { display: none; }
   .relationship-view, .graph-shell.lists-open .relationship-view { padding: 10px 12px 14px; }
-  .app-shell:has(.information-dock.dock-collapsed) .relationship-view { padding-bottom: calc(var(--viewer-dock-height, 84px) + 14px); }
+  .app-shell:has(.information-dock:not(.dock-expanded)) .relationship-view { padding-bottom: calc(var(--viewer-dock-height, 84px) + 14px); }
   .legend-panel { width: min(340px, calc(100vw - 32px)); }
   .information-dock, .information-dock:not(.dock-collapsed) {
     --dock-content-inset: 14px;
@@ -863,11 +863,14 @@ button.filing-date-card:hover { background: color-mix(in oklch, var(--accent) 62
     border: 1px solid #2e3643; border-bottom: 0; border-radius: 18px 18px 0 0;
     box-shadow: 0 -14px 38px rgba(0,0,0,.34);
   }
-  .information-dock:not(.dock-collapsed) { top: var(--viewer-header-height, 104px); display: flex; flex-direction: column; overflow: hidden; }
-  .information-dock:not(.dock-collapsed) .dock-detail { flex: 1; height: auto; min-height: 0; }
+  .information-dock:not(.dock-collapsed) {
+    --dock-standard-height: clamp(180px, 38dvh, 340px); --dock-expanded-height: 100dvh;
+    max-height: calc(100dvh - var(--viewer-header-height, 104px)); display: flex; flex-direction: column; overflow: hidden;
+  }
+  .information-dock:not(.dock-collapsed) .dock-detail { flex: 0 1 auto; min-height: 0; }
   .information-dock:not(.dock-collapsed) .dock-bottom { flex: none; }
-  .dock-resize, .dock-size-toggle { display: none; }
-  .dock-header { min-height: 58px; padding-top: 10px; background: var(--card); }
+  .dock-resize { width: 120px; height: 22px; }
+  .dock-header { min-height: 58px; padding-top: 22px; background: var(--card); }
   .dock-tabs { flex: none; background: var(--card); scrollbar-width: none; }
   .dock-tabs::-webkit-scrollbar { display: none; }
   .dock-tabs button { flex: none; min-width: max-content; }
@@ -941,7 +944,7 @@ button.filing-date-card:hover { background: color-mix(in oklch, var(--accent) 62
   .relationship-columns { padding: 0; background: transparent; }
   .relationship-columns > .note-body { padding: 18px var(--dock-content-inset) 40px; border: 0; border-radius: 0; background: transparent; }
   .app-shell:has(.graph-shell.lists-open) .information-dock { display: none; }
-  .app-shell:has(.information-dock:not(.dock-collapsed)) .graph-canvas { opacity: .48; }
+  .app-shell:has(.information-dock.dock-expanded) .graph-canvas { opacity: .48; }
   .app-shell:has(.information-dock:not(.dock-collapsed)) .graph-toolbar,
   .app-shell:has(.information-dock:not(.dock-collapsed)) .legend { display: none; }
   .company-overview .facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -951,6 +954,14 @@ button.filing-date-card:hover { background: color-mix(in oklch, var(--accent) 62
   .company-overview .facts dt:first-child { margin-top: 0; }
   .company-overview .facts dd { padding: 2px 0 10px; border-bottom: 1px solid var(--border); font-size: 14px; line-height: 1.45; }
   .information-dock .dock-bottom { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  /* iOS Safari zooms the page when a focused field has smaller text. */
+  :root :is(input, select):not([type="range"], [type="checkbox"]) { font-size: 16px; }
+}
+
+/* Too short for half a sheet to show anything useful. */
+@media (max-width: 760px) and (max-height: 500px), (max-height: 500px) and (pointer: coarse) {
+  .information-dock:not(.dock-collapsed) { --dock-standard-height: 100dvh; }
+  .dock-size-toggle { display: none; }
 }
 
 @media (max-width: 389px) {

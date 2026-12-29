@@ -19,8 +19,11 @@ export function GraphCanvas({ viewer }: { viewer: Viewer }) {
     const measure = () => {
       const height = shell.clientHeight;
       const top = height >= 220 ? 62 : 16;
-      const fixedDock = dock && getComputedStyle(dock).position === "fixed";
-      const bottom = fixedDock ? dock.getBoundingClientRect().height + 12 : 16;
+      const dockStyle = dock && getComputedStyle(dock);
+      const fixedDock = dockStyle?.position === "fixed";
+      // The lists cover the graph and hide the sheet, so a refit now would leave the selection behind the sheet later.
+      if (fixedDock && dockStyle.display === "none") return;
+      const bottom = dock && fixedDock ? dock.getBoundingClientRect().height + 12 : 16;
       viewer.setInsets(Math.max(0, Math.min(top, height - 48)), Math.max(16, Math.min(bottom, height - 48)));
     };
     measure();

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CompanyLibrary } from "../company-library";
 import type { Payload } from "../types";
-import { useViewer, Viewer, type Layout } from "../viewer";
+import { COMPACT_LAYOUT, useViewer, Viewer, type Layout } from "../viewer";
 import { CompanyFocus } from "./CompanyFocus";
 import { CompanyPicker } from "./CompanyPicker";
 import { DisplayControls, EmptyState, GraphCanvas, GraphHint, Legend, ZoomControls } from "./GraphPane";
@@ -26,7 +26,9 @@ export function App({ data }: { data: Payload }) {
   const openLists = () => {
     viewer.setPanels({ "lists.open": true });
     // Not on mount, since undo can also open the lists and must not move focus into the field.
-    requestAnimationFrame(() => document.getElementById("lists-filter")?.focus());
+    // On a phone the field would bring up the keyboard over the list.
+    const target = window.matchMedia(COMPACT_LAYOUT).matches ? "lists-rows" : "lists-filter";
+    requestAnimationFrame(() => document.getElementById(target)?.focus());
   };
   const closeLists = () => { viewer.closeLists(); document.getElementById("lists-button")?.focus(); };
   const changeLayout = (layout: Layout) => { if (!viewer.setLayout(layout)) setPickerOpen(true); };
@@ -49,6 +51,7 @@ export function App({ data }: { data: Payload }) {
 
   useEffect(() => () => viewer.stopPlay(), [viewer]);
   useEffect(() => viewer.listenHistory(), [viewer]);
+  useEffect(() => { if (listsOpen) viewer.listsOpened(); }, [viewer, listsOpen]);
   useEffect(() => {
     const closePopover = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing || document.querySelector("dialog[open]")) return;
