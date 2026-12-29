@@ -954,6 +954,8 @@ button.filing-date-card:hover { background: color-mix(in oklch, var(--accent) 62
   .company-overview .facts dt:first-child { margin-top: 0; }
   .company-overview .facts dd { padding: 2px 0 10px; border-bottom: 1px solid var(--border); font-size: 14px; line-height: 1.45; }
   .information-dock .dock-bottom { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  /* iOS Safari zooms the page when a focused field has smaller text. */
+  :root :is(input, select):not([type="range"], [type="checkbox"]) { font-size: 16px; }
 }
 
 /* Too short for half a sheet to show anything useful. */
