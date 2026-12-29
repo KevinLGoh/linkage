@@ -1,23 +1,23 @@
 import { Fragment, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import type { CompanyLibrary } from "../company-library";
-import { clamp, colourOf, companyInitials, companyLogo, day, DIRECTED, filedCompanyDetails, swatchColour, TYPE_LABEL } from "../data";
-import type { Community, FilingDocument, PayloadEdge, RangedEdge, SceneNode, Snapshot, Unnamed } from "../types";
-import { companyChanges, describeChange, type Change } from "../changes";
-import { exposureCsv, exposureView, shareText, type ExposureRow, type ExposureView } from "../exposure";
+import { clamp, colourOf, companyInitials, companyLogo, day, DIRECTED, filedCompanyDetails, TYPE_LABEL } from "../data";
+import type { FilingDocument, RangedEdge, SceneNode, Unnamed } from "../types";
 import { namedByLabel, namesLabel, namingView, sentence, type Naming, type NamingView } from "../naming";
 import { ownedBy } from "../owners";
 import { usePanel } from "../panels";
 import { COMPACT_LAYOUT, useViewer, type Viewer } from "../viewer";
 import { KeptDetails } from "./ui/kept-details";
+import { ChangesPanel } from "./ChangesPanel";
+import { CommunityPanel, CompanyCommunity, RelationshipCommunity } from "./CommunityPanel";
 import { CompanyActions } from "./CompanyLibrary";
+import { ExposurePanel } from "./ExposurePanel";
+import { companies, filingLink, groupOf, groupTitle, nodeName, plural } from "./panel-parts";
 import { Timeline } from "./Timeline";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
 import { StatusBadge } from "./ui/status-badge";
 import { useCloseOnOutside } from "./ui/useCloseOnOutside";
 
-const Swatch = ({ colour }: { colour: number }) => <i className="dot" style={{ background: swatchColour(colour) }} />;
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const tabs = ["Summary", "Connections", "Changes", "Exposure", "Evidence", "Community"] as const;
 type Tab = typeof tabs[number];
 type DockSize = "collapsed" | "standard" | "expanded";
@@ -48,44 +48,6 @@ function CompanyMark({ node, logo }: { node: SceneNode; logo?: string }) {
     {logo && !failed ? <img src={logo} alt="" onError={() => setFailed(true)} /> : companyInitials(node.label)}
   </span>;
 }
-const filingLink = (url: string | undefined) => url?.startsWith("https://www.sec.gov/") ? url.split("#")[0] : null;
-
-// Every community value comes from the snapshot; the page only looks them up by colour and names their members.
-const groupOf = (snap: Snapshot, colour: number | null) => (snap.communities || []).find((group) => group.colour === colour);
-const labelIn = (snap: Snapshot, id: string) => snap.nodes.find((node) => node.id === id)?.label || id.split(":").slice(1).join(":");
-export const groupTitle = (snap: Snapshot, group: Community) => labelIn(snap, group.central[0]);
-
-function CommunityPanel({ viewer }: { viewer: Viewer }) {
-  const snap = viewer.snapshot();
-  const selected = viewer.ui.community === null ? undefined : groupOf(snap, viewer.ui.community);
-  if (!selected) return null;
-  const meta = new Map(snap.nodes.map((node) => [node.id, node]));
-  const external = snap.edges.filter((edge) => {
-    const source = meta.get(edge.source)?.colour, target = meta.get(edge.target)?.colour;
-    return (source === selected.colour || target === selected.colour) && source !== target;
-  }).length;
-  const central = selected.central.flatMap((id) => {
-    const node = viewer.scene.byId.get(id);
-    return node ? [node] : [];
-  });
-  return <>
-    <div className="note-heading"><h1>{groupTitle(snap, selected)}</h1>
-      <p>A network community grouped from the currently selected relationship types.</p></div>
-    <div className="note-actions"><Button variant="outline" size="sm" onClick={() => viewer.setCommunity(selected.colour)}>
-      Return to full graph</Button></div>
-    <div className="note-body">
-      <dl className="facts"><dt>Companies</dt><dd>{selected.size}</dd><dt>External links</dt><dd>{external}</dd>
-        <dt>Industry coverage</dt><dd>{`${selected.with_industry} of ${selected.size}`}</dd></dl>
-      {selected.industries.length > 0 && <><h2>Industries</h2>
-        <p><IndustryList key={selected.colour} viewer={viewer} colour={selected.colour} industries={selected.industries} /></p></>}
-      {central.length > 0 && <><h2>Leading companies</h2><ul className="link-list">{central.map((node) =>
-        <li key={node.id}><button type="button" onClick={() => viewer.pin({ kind: "node", data: node })}>
-          <span className="name">{node.label}</span><span className="count">{plural(node.degree, "link")}</span>
-        </button></li>)}</ul></>}
-    </div>
-  </>;
-}
-
 /** A company the selected one links to: its name opens the company, the rest opens the relationship and its evidence. */
 function LinkRow({ viewer, edge, otherId, originId }: { viewer: Viewer; edge: RangedEdge; otherId: string; originId: string }) {
   const count = viewer.ui.from === null ? plural(edge.evidence_count, "claim") : `${edge.range.length} in range`;
@@ -96,56 +58,6 @@ function LinkRow({ viewer, edge, otherId, originId }: { viewer: Viewer; edge: Ra
       <button type="button" className="evidence-link" aria-label={`Relationship with ${name}: ${edge.status}, ${count}`}
         onClick={() => viewer.pin({ kind: "edge", data: edge }, originId)}>
         <StatusBadge status={edge.status} /><span className="count">{count}</span><span aria-hidden="true">›</span></button></li>
-  );
-}
-
-const companies = (count: number) => `${count} ${count === 1 ? "company" : "companies"}`;
-const nodeName = (viewer: Viewer, id: string) => viewer.scene.byId.get(id)?.label || id.split(":").slice(1).join(":");
-
-const SHOWN_INDUSTRIES = 4;
-
-/** The commonest industries first, with the rest behind a toggle because a large community can span dozens. */
-function IndustryList({ viewer, colour, industries }: { viewer: Viewer; colour: number; industries: Community["industries"] }) {
-  const [all, setAll] = usePanel(viewer, `inspector.industries:${colour}`, false);
-  const hidden = industries.length - SHOWN_INDUSTRIES;
-  const shown = all ? industries : industries.slice(0, SHOWN_INDUSTRIES);
-  return <>{`${shown.map(([name, n]) => `${name} (${n})`).join(", ")}${hidden > 0 && !all ? ", …" : "."}`}
-    {hidden > 0 && <> <button type="button" className="text-toggle" aria-expanded={all} onClick={() => setAll(!all)}>
-      {all ? "Show fewer" : `Show ${hidden} more`}</button></>}</>;
-}
-
-function CommunitySection({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
-  const snap = viewer.snapshot();
-  const group = node.colour === null || node.colour === undefined ? undefined : groupOf(snap, node.colour);
-  if (!group) return null;
-  const index = viewer.snapshotIndex();
-  const before = index > 0 ? viewer.data.snapshots[index - 1] : null;
-  const earlier = (colour: number) => { const old = before && groupOf(before, colour); return old ? groupTitle(before, old) : "an earlier community"; };
-  const industries = group.industries.length
-    ? <>{`The SEC records an industry for ${group.with_industry} of ${group.size} members. By count they are `}
-      <IndustryList key={group.colour} viewer={viewer} colour={group.colour} industries={group.industries} /></>
-    : "The SEC does not record an industry for any member.";
-  const linkItem = (id: number) => {
-    const edge = viewer.scene.edgeById.get(id), row = (edge || snap.edges.find((e) => e.id === id)) as PayloadEdge;
-    const text = `${labelIn(snap, row.source)} → ${labelIn(snap, row.target)}`;
-    return (
-      <li key={id}>{edge ? <button type="button" onClick={() => viewer.pin({ kind: "edge", data: edge })}>
-        <span className="name">{text}</span><StatusBadge status={edge.status} /></button> : <span className="name">{text}</span>}</li>
-    );
-  };
-  const lineage = group.from.map(([colour, n]) => <li key={colour}><Swatch colour={colour} />{`${n} from ${earlier(colour)}`}</li>);
-  if (group.new) lineage.push(<li key="new">{`${group.new} in no community then`}</li>);
-  const split = group.split_with.map(([colour, n]) => <li key={colour}><Swatch colour={colour} />
-    {`${n} now in ${groupTitle(snap, groupOf(snap, colour)!)}`}</li>);
-  return (
-    <>
-      <h2>Network community<small>{`${group.size} members`}</small></h2>
-      <p>{industries}</p>
-      <p>{sentence(`The most connected members are ${group.central.map((id) => labelIn(snap, id)).join(", ")}`)}</p>
-      {group.links.length ? <ul className="link-list">{group.links.map(linkItem)}</ul> : null}
-      {before ? <><h2>Previous period<small>{day(before.cutoff)}</small></h2><ul className="lineage">{lineage}</ul></> : null}
-      {split.length ? <><p>Other members from the previous community moved to these groups.</p><ul className="lineage">{split}</ul></> : null}
-    </>
   );
 }
 
@@ -210,143 +122,6 @@ function NamingSection({ viewer, node, view }: { viewer: Viewer; node: SceneNode
   </>;
 }
 
-const ONE_STEP_ROWS = 3;
-
-function companyExposure(viewer: Viewer, id: string): ExposureView {
-  const { data, ui } = viewer;
-  return exposureView(id, viewer.scene.adjacency.get(id) || [], data.claims, viewer.claimTime, data.unnamed || [],
-    (doc) => Date.parse(data.documents[doc]?.available_at ?? ""), (other) => nodeName(viewer, other),
-    { start: ui.from === null ? null : Date.parse(data.snapshots[ui.from].cutoff), cutoff: Date.parse(viewer.snapshot().cutoff) });
-}
-
-function ExposureList({ viewer, node, rows, dated = false, reading }: {
-  viewer: Viewer; node: SceneNode; rows: ExposureRow[]; dated?: boolean; reading(row: ExposureRow): string;
-}) {
-  const edgeOf = (row: ExposureRow) => row.claim === null ? undefined
-    : (viewer.scene.adjacency.get(node.id) || []).find((edge) => edge.range.includes(row.claim!));
-  const open = (row: ExposureRow) => {
-    const edge = edgeOf(row);
-    if (!edge) return;
-    viewer.pin({ kind: "edge", data: edge }, node.id);
-    requestAnimationFrame(() => requestAnimationFrame(() =>
-      document.getElementById(`claim-${row.claim}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" })));
-  };
-  return <ul className="exposure-list">{rows.map((row, index) => {
-    const date = new Date(row.time).toISOString();
-    const body = <>
-      <span className="exposure-bar" aria-hidden="true"><i style={{ width: `${Math.min(100, row.figure.value)}%` }} /></span>
-      <span className="exposure-name">{row.label}</span>
-      <span className="exposure-share">{shareText(row.figure)}</span>
-      <span className="exposure-note">{reading(row)}{dated && <>, <time dateTime={date}>{day(date)}</time></>}
-        {row.also?.length ? `, also ${row.also.map((value) => `${value}%`).join(", ")}` : ""}
-        {row.repeats?.length ? <span title={`The same share, stated without a name:\n${row.repeats.map((text) => `“${text}”`).join("\n")}`}>
-          {`, stated ${row.repeats.length + 1} times`}</span> : null}</span>
-    </>;
-    return <li key={`${row.label}:${row.document}:${index}`}>{edgeOf(row)
-      ? <button type="button" className="exposure-row" title={`“${row.figure.text}”. Open the quote.`} onClick={() => open(row)}>{body}</button>
-      : <div className="exposure-row" title={`“${row.figure.text}”, reported without a company name`}>{body}</div>}</li>;
-  })}</ul>;
-}
-
-/** How much of the company rests on each customer and supplier, and how much of theirs rests on it, as filings state it. */
-function ExposurePanel({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
-  const view = companyExposure(viewer, node.id);
-  const filed = (time: number) => new Date(time).toISOString().slice(0, 10);
-  const stepped = new Set<string>();
-  const stepOut = (view.latest?.rows ?? []).flatMap((row) => {
-    if (!row.other || stepped.has(row.other) || viewer.scene.byId.get(row.other)?.kind !== "issuer") return [];
-    stepped.add(row.other);
-    const theirs = companyExposure(viewer, row.other).latest;
-    return theirs ? [{ row, theirs }] : [];
-  });
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([exposureCsv(node.label, view, filed)], { type: "text/csv" }));
-    const link = Object.assign(document.createElement("a"), { href: url,
-      download: `${node.label.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").toLowerCase() || "company"}-exposure.csv` });
-    link.click();
-    URL.revokeObjectURL(url);
-  };
-  const ownReading = (row: ExposureRow) => row.role;
-  const empty = !view.latest && !view.others.length;
-  const thresholds = [view.latest?.rows ?? [], view.earlier, view.others, ...stepOut.map(({ theirs }) => theirs.rows.slice(0, ONE_STEP_ROWS))]
-    .some((rows) => rows.some((row) => row.figure.atLeast));
-  return <section className="note-body exposure-panel">
-    <h2>Stated exposure<small>{viewer.ui.from === null ? `to ${day(viewer.snapshot().cutoff)}` : viewer.rangeLabel()}</small></h2>
-    {thresholds && <p>“Or more” marks a reporting threshold, not an exact share.</p>}
-    {empty ? <p>{sentence(`No filing in the links shown states a share for ${node.label}`)}</p> : <>
-      {view.latest && <>
-        <h3>{`${node.label}’s latest filing with figures`}<small>{day(new Date(view.latest.time).toISOString())}</small></h3>
-        <ExposureList viewer={viewer} node={node} rows={view.latest.rows} reading={ownReading} />
-      </>}
-      {view.earlier.length > 0 && <KeptDetails viewer={viewer} slot="inspector.earlier-figures" className="earlier">
-        <summary>{`${view.earlier.length} named ${view.earlier.length === 1 ? "counterparty" : "counterparties"} with only an earlier figure`}</summary>
-        <ExposureList viewer={viewer} node={node} rows={view.earlier} dated reading={ownReading} />
-      </KeptDetails>}
-      {view.others.length > 0 && <>
-        <h3>{`What others state about ${node.label}`}</h3>
-        <p className="provenance">Shares of each filer’s own total, from its latest filing with a figure.</p>
-        <ExposureList viewer={viewer} node={node} rows={view.others} dated reading={(row) => `calls it ${row.role === "customer" ? "a customer" : "a supplier"}`} />
-      </>}
-      {stepOut.length > 0 && <>
-        <h3>One step out</h3>
-        <p className="provenance">The largest shares each counterparty states for itself. They cannot be multiplied together.</p>
-        {stepOut.map(({ row, theirs }) => <section className="connection-group" key={row.other}>
-          <h3>{row.label}<small>{day(new Date(theirs.time).toISOString())}</small></h3>
-          <ExposureList viewer={viewer} node={viewer.scene.byId.get(row.other!)!} rows={theirs.rows.slice(0, ONE_STEP_ROWS)} reading={ownReading} />
-        </section>)}
-      </>}
-      <div className="dock-actions"><Button variant="outline" size="sm" onClick={download}>Download CSV</Button></div>
-    </>}
-  </section>;
-}
-
-const SHOWN_CHANGES = 40;
-const SIDES = [["all", "All"], ["own", "Its filings"], ["others", "Others’ filings"]] as const;
-const SIDE_TAG = { own: "Own filing", others: "Their filing" } as const;
-
-/** What changed around a company, newest first: its own filings beside what its neighbours' filings say. */
-function ChangesPanel({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
-  const [side] = usePanel<typeof SIDES[number][0]>(viewer, "inspector.side", "all");
-  const [confirmations, setConfirmations] = usePanel(viewer, "inspector.confirmations", false);
-  const [limit, setLimit] = usePanel(viewer, "inspector.limit", SHOWN_CHANGES);
-  const { data, ui } = viewer;
-  const start = ui.from === null ? null : Date.parse(data.snapshots[ui.from].cutoff);
-  const all = companyChanges(node.id, viewer.scene.adjacency.get(node.id) || [], data.claims, viewer.claimTime,
-    { start, staleAfterDays: data.stale_after_days });
-  const counted = confirmations ? all : all.filter((change) => change.kind !== "confirmed");
-  const own = counted.filter((change) => change.side === "own").length, others = counted.filter((change) => change.side === "others").length;
-  const shown = counted.filter((change) => side === "all" || change.side === side);
-  const open = (change: Change) => {
-    const edge = viewer.scene.edgeById.get(change.edgeId);
-    if (!edge) return;
-    viewer.pin({ kind: "edge", data: edge }, node.id);
-    if (change.claim !== null) requestAnimationFrame(() => requestAnimationFrame(() =>
-      document.getElementById(`claim-${change.claim}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" })));
-  };
-  return <section className="note-body changes-panel">
-    <h2>What changed around {node.label}<small>{ui.from === null ? `to ${day(data.snapshots[ui.index].cutoff)}` : viewer.rangeLabel()}</small></h2>
-    <p>{`${plural(own, "change")} from ${node.label}’s own filings and ${plural(others, "change")} from the filings of companies linked to it. Each opens its quote.`}</p>
-    <div className="changes-controls" role="group" aria-label="Whose filings">
-      {SIDES.map(([value, label]) => <Button key={value} variant="ghost" size="sm" aria-pressed={side === value}
-        onClick={() => side !== value && viewer.setPanels({ "inspector.side": value, "inspector.limit": SHOWN_CHANGES })}>{label}</Button>)}
-      <label className="changes-toggle"><input type="checkbox" checked={confirmations} onChange={(event) => setConfirmations(event.target.checked)} />
-        Include repeat statements</label>
-    </div>
-    {shown.length ? <ol className="change-list">{shown.slice(0, limit).map((change) => {
-      const date = new Date(change.time).toISOString();
-      return <li key={`${change.edgeId}:${change.kind}:${change.claim ?? change.time}`}>
-        <button type="button" className={`change-row k-${change.kind}`} onClick={() => open(change)}>
-          <time dateTime={date}>{day(date)}</time>
-          <span className="change-text">{describeChange(change, node.label, nodeName(viewer, change.other), TYPE_LABEL[change.type] || change.type,
-            data.stale_after_days)}</span>
-          <span className="form-tag">{change.side ? SIDE_TAG[change.side] : "No filing"}</span>
-        </button></li>;
-    })}</ol> : <p>No changes in the links shown for this period.</p>}
-    {shown.length > limit && <Button variant="ghost" size="sm" onClick={() => setLimit(limit + SHOWN_CHANGES)}>
-      {`Show ${Math.min(SHOWN_CHANGES, shown.length - limit)} more of ${shown.length - limit}`}</Button>}
-  </section>;
-}
-
 /** Company names, each a button when the company is in the view. */
 function CompanyLinks({ viewer, companies }: { viewer: Viewer; companies: { id?: string; name: string }[] }) {
   return companies.map(({ id, name }, i) => <Fragment key={id ?? name}>{i > 0 && "; "}
@@ -375,7 +150,7 @@ function NodePanel({ viewer, node, tab, onTab, library }: {
       .sort((x, y) => y.evidence_count - x.evidence_count || nodeName(viewer, other(x)).localeCompare(nodeName(viewer, other(y))));
     return list.length ? [{ title, list, other }] : [];
   });
-  const snap = viewer.snapshot(), group = groupOf(snap, node.colour);
+  const snap = viewer.snapshot();
   const cik = node.cik || (node.id.startsWith("cik:") ? node.id.slice(4) : null);
   const latestFiling = mine.flatMap((edge) => edge.range).reduce<FilingDocument | undefined>((latest, id) => {
     const doc = viewer.data.documents[viewer.data.claims[String(id)]?.document_id];
@@ -384,9 +159,7 @@ function NodePanel({ viewer, node, tab, onTab, library }: {
   const latestUrl = filingLink(latestFiling?.url);
   if (tab === "Changes") return <ChangesPanel viewer={viewer} node={node} />;
   if (tab === "Exposure") return <ExposurePanel viewer={viewer} node={node} />;
-  if (tab === "Community") return <div className="note-body">
-    {group ? <CommunitySection viewer={viewer} node={node} /> : <p>No network community for this company in this period.</p>}
-  </div>;
+  if (tab === "Community") return <CompanyCommunity viewer={viewer} node={node} />;
 
   const reference = cik ? viewer.data.company_reference?.[cik] : undefined;
   const filed = cik ? filedCompanyDetails(viewer.data, cik, snap.cutoff) : undefined;
@@ -585,16 +358,12 @@ function EdgePanel({ viewer, edge, tab, onTab }: { viewer: Viewer; edge: RangedE
   const evidenceFacts = ([["Filing statements", claims.length], ["Filing dates", filingDates.size],
     ["Last reported", lastReported && day(lastReported)]] as [string, ReactNode][]).filter(([, value]) => value !== undefined);
   const endpoints = [...new Set([edge.source, edge.target])];
-  if (tab === "Connections" || tab === "Community") return <div className="dock-columns">{endpoints.map((id) => {
-    const node = viewer.scene.byId.get(id);
-    return <section className="note-body" key={id}>
-      <h2>{viewer.label(id)}</h2>
-      {tab === "Community" && (node && groupOf(viewer.snapshot(), node.colour)
-        ? <CommunitySection viewer={viewer} node={node} /> : <p>No network community for this company in this period.</p>)}
-      <Button variant="outline" size="sm" onClick={() => viewer.selectCompany(id)}>Open company details</Button>
-      {tab === "Connections" && <Button variant="ghost" size="sm" onClick={() => viewer.explore(id)}>Explore connections</Button>}
-    </section>;
-  })}</div>;
+  if (tab === "Community") return <RelationshipCommunity viewer={viewer} edge={edge} />;
+  if (tab === "Connections") return <div className="dock-columns">{endpoints.map((id) => <section className="note-body" key={id}>
+    <h2>{viewer.label(id)}</h2>
+    <Button variant="outline" size="sm" onClick={() => viewer.selectCompany(id)}>Open company details</Button>
+    <Button variant="ghost" size="sm" onClick={() => viewer.explore(id)}>Explore connections</Button>
+  </section>)}</div>;
 
   if (tab === "Summary") return <div className="dock-columns relationship-columns">
       <section className="note-body">
