@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { byMetric, exposureCsv, exposureView, parseExposure, shareText } from "../src/exposure.ts";
+import { byMetric, exposureCsv, exposureView, needsWording, parseExposure, splitQuote } from "../src/exposure.ts";
 import type { RangedEdge, Unnamed } from "../src/types.ts";
 
 const at = (date: string) => Date.parse(`${date}T00:00:00Z`);
@@ -12,7 +12,7 @@ const label = (id: string) => id.toUpperCase();
 const opts = { start: null, cutoff: at("2030-01-01") };
 
 test("a stated share gives its percentage, whether it is a floor, and its measure", () => {
-  assert.deepEqual(parseExposure("12% revenue"), { value: 12, atLeast: false, metric: "revenue", text: "12% revenue" });
+  assert.deepEqual(parseExposure("12% revenue"), { value: 12, amount: "12%", bounded: false, atLeast: false, metric: "revenue", text: "12% revenue" });
   assert.equal(parseExposure("more than 10% net accounts receivable")?.atLeast, true);
   assert.equal(parseExposure("more than 10% net accounts receivable")?.metric, "receivables");
   assert.equal(parseExposure(">10% total revenues")?.atLeast, true);
@@ -20,8 +20,36 @@ test("a stated share gives its percentage, whether it is a floor, and its measur
   assert.equal(parseExposure("turnover 14%")?.atLeast, false);
   assert.equal(parseExposure("% SalesRevenueNet"), null);
   assert.equal(parseExposure("named"), null);
-  assert.equal(shareText(parseExposure("10% or more of total revenue")!, "Acme"), "10% or more of Acme’s revenue");
-  assert.equal(shareText(parseExposure("turnover 14%")!, "Acme"), "14%, stated by Acme as “turnover 14%”");
+});
+
+test("bounds and ranges keep their wording and are not read as exact shares", () => {
+  const read = (text: string) => { const figure = parseExposure(text)!; return [figure.value, figure.amount, figure.bounded, figure.atLeast]; };
+  assert.deepEqual(read("10% or more of total revenue"), [10, "10% or more", true, true]);
+  assert.deepEqual(read(">10% total revenues"), [10, "more than 10%", true, true]);
+  assert.deepEqual(read("10% or less of revenue"), [10, "10% or less", true, false]);
+  assert.deepEqual(read("less than 10% revenue"), [10, "less than 10%", true, false]);
+  assert.deepEqual(read("not more than 10% revenue"), [10, "not more than 10%", true, false]);
+  assert.deepEqual(read("12% to 18%, inclusive, of revenue"), [12, "12% to 18%, inclusive", true, false]);
+  assert.deepEqual(read("more than 12%, less than 18% of revenue"), [12, "more than 12%, less than 18%", true, false]);
+  assert.deepEqual(read("51%–73% of annual sales"), [51, "51%–73%", true, false]);
+  assert.deepEqual(read("approximately 12% revenue"), [12, "approximately 12%", false, false]);
+});
+
+test("only the first percentage's own bound counts", () => {
+  assert.equal(parseExposure("88% sales collectively in 2008; >10% total sales in 2008")?.bounded, false);
+  assert.equal(parseExposure("39%, 30% and 26% of revenue")?.amount, "39%");
+  assert.equal(parseExposure("12% revenue (2017); 11% (2016)")?.amount, "12%");
+});
+
+test("a quote is split around its figure, or not at all when it does not state it", () => {
+  assert.deepEqual(splitQuote("In 2025, 8% and 10 percent or less of sales", parseExposure("10% or less of sales")!),
+    ["In 2025, 8% and ", "10 percent or less", " of sales"]);
+  assert.equal(splitQuote("Acme 110% 24.5%", parseExposure("24% revenue")!), null);
+});
+
+test("a share that may not be of the whole total needs its wording", () => {
+  assert.deepEqual(["24% revenue", "24% of segment revenue", "40% sales combined", "14% of wafers", "14%"].map((text) => needsWording(parseExposure(text)!)),
+    [false, true, true, true, false]);
 });
 
 test("the latest filing's shares come first, and older figures are kept apart", () => {
@@ -55,9 +83,9 @@ test("shares outside the range or after the cutoff are left out", () => {
 
 test("CSV cells that look like formulas are kept as text", () => {
   const view = { latest: { time: at("2021-02-01"), document: "k", rows: [{ other: null, label: "=HYPERLINK(\"x\")", role: "customer",
-    figure: parseExposure("12% revenue")!, time: at("2021-02-01"), document: "k", claim: null }] }, earlier: [], others: [] };
+    figure: parseExposure("12% revenue")!, time: at("2021-02-01"), document: "k", claim: null, quote: "" }] }, earlier: [], others: [] };
   const csv = exposureCsv("Maker", view, (time) => new Date(time).toISOString().slice(0, 10));
-  assert.equal(csv.split("\n")[1], `Maker,latest own filing,"'=HYPERLINK(""x"")",customer,12,false,revenue,12% revenue,,,2021-02-01,k`);
+  assert.equal(csv.split("\n")[1], `Maker,latest own filing,"'=HYPERLINK(""x"")",customer,12,12%,false,revenue,12% revenue,,,2021-02-01,k`);
 });
 
 test("one filing's repeated shares for a counterparty make one row", () => {

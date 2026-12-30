@@ -1,4 +1,4 @@
-import { amountText, parseExposure, type Figure } from "./exposure.ts";
+import { parseExposure, type Figure } from "./exposure.ts";
 import { article, reporterOf } from "./naming.ts";
 import type { Claim, RangedEdge } from "./types";
 
@@ -60,7 +60,7 @@ export function companyChanges(nodeId: string, edges: RangedEdge[], claims: Reco
         const dated = state.shares.get(measure) ?? new Map<number, Stated>();
         state.shares.set(measure, dated);
         const held = dated.get(time);
-        if (!held || (held.figure.atLeast && !figure.atLeast)) dated.set(time, { figure, claim: id });
+        if (!held || (held.figure.bounded && !figure.bounded)) dated.set(time, { figure, claim: id });
       }
     }
     for (const [key, { shares }] of seen) for (const dated of shares.values()) {
@@ -120,7 +120,7 @@ export function describeChange(change: Change, company: string, other: string, s
     case "exposure": {
       const { metric } = change.after!;
       const share = metric === "other" ? `${subject}’s stated share` : `${subject}’s share of ${reporter}’s ${metric}`;
-      return `${share} changed from ${amountText(change.before!)} to ${amountText(change.after!)}`;
+      return `${share} changed from ${change.before!.amount} to ${change.after!.amount}`;
     }
     case "stale": return `No filing has confirmed this link for ${staleAfterDays} days`;
   }
