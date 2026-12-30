@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { GraphEngine } from "../engine/engine";
 import { DIRECTED, keyOf, NO_COMMUNITY, relationshipLabel, STATUS_STROKE, swatchColour, TYPE_LABEL, TYPE_STROKE } from "../data";
 import { useViewer, type Viewer } from "../viewer";
-import { groupTitle } from "./panel-parts";
+import { groupNames } from "./panel-parts";
 import { Button } from "./ui/button";
 import { useCloseOnOutside } from "./ui/useCloseOnOutside";
 
@@ -123,12 +123,12 @@ export function Legend({ viewer }: { viewer: Viewer }) {
         <section className="legend-section">
           <h3>Node colours</h3>
           <p>Companies with the same colour buy from and sell to the same circle of firms. The groups are worked out again for
-            each year. Each group is named after its most central company. Select one to isolate it.</p>
-          <div className="legend-list">{visible.map((group) => <button type="button" key={group.colour}
+            each year. Each group is named by its two most connected companies. Select one to isolate it.</p>
+          <div className="legend-list legend-communities">{visible.map((group) => <button type="button" key={group.colour}
             className={viewer.ui.community === group.colour ? "active" : undefined} aria-pressed={viewer.ui.community === group.colour}
             onClick={() => viewer.setCommunity(group.colour)}>
             <i className="legend-swatch" style={{ background: swatchColour(group.colour) }} />
-            <b>{groupTitle(snap, group)}</b><small>{`${group.size} companies`}</small></button>)}
+            <b>{groupNames(snap, group).slice(0, 2).join(" and ")}</b><small>{`${group.size} companies`}</small></button>)}
             {shownColours.has(null) && <span><i className="legend-swatch" style={{ background: NO_COMMUNITY }} />
               <b>No group</b><small>Too few links to group</small></span>}
           </div>

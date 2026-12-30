@@ -2,7 +2,7 @@ import { day } from "../data";
 import { usePanel } from "../panels";
 import type { Community, PayloadEdge, RangedEdge, SceneNode } from "../types";
 import type { Viewer } from "../viewer";
-import { companies, groupOf, groupTitle, labelIn, plural, Swatch } from "./panel-parts";
+import { companies, groupOf, groupTitle, labelIn, plural, possessive, Swatch } from "./panel-parts";
 import { Button } from "./ui/button";
 import { KeptDetails } from "./ui/kept-details";
 import { StatusBadge } from "./ui/status-badge";
@@ -48,21 +48,23 @@ export function CommunityPanel({ viewer }: { viewer: Viewer }) {
   </>;
 }
 
-const MembershipNote = ({ viewer }: { viewer: Viewer }) =>
-  <p>{`Membership is calculated from the active and stale supply links at the cutoff, ${day(viewer.snapshot().cutoff)}.`}</p>;
+const MembershipNote = ({ viewer, named = false }: { viewer: Viewer; named?: boolean }) =>
+  <p>{`${named ? "Its most connected members are named here. " : ""}Companies are grouped by their active and stale supply links up to ${day(viewer.snapshot().cutoff)}.`}</p>;
 
-function CommunityOverview({ viewer, group, compact = false }: { viewer: Viewer; group: Community; compact?: boolean }) {
+function CommunityOverview({ viewer, group, title, compact = false }: { viewer: Viewer; group: Community; title: string; compact?: boolean }) {
   const snap = viewer.snapshot(), isolated = viewer.ui.community === group.colour;
-  const members = compact ? group.central.slice(0, COMPACT_ROWS) : group.central;
+  const rest = group.size - group.central.length;
   return <>
     <div className="community-lead">
-      <h2><Swatch colour={group.colour} />{groupTitle(snap, group)}<small>{companies(group.size)}</small></h2>
+      <h2>{title}</h2>
       <Button variant="outline" size="sm" onClick={() => isolated ? viewer.setCommunity(group.colour) : viewer.showCommunity(group.colour)}>
         {isolated ? "Show all communities" : "Show community on graph"}</Button>
     </div>
-    <h3>Most connected members</h3>
-    <ul className="community-members">{members.map((id) => <li key={id}>
-      <button type="button" className="text-toggle" onClick={() => viewer.selectCompany(id)}>{labelIn(snap, id)}</button></li>)}</ul>
+    <div className="community-label"><Swatch colour={group.colour} />
+      <ul className="community-members" aria-label="Most connected members">{group.central.map((id) => <li key={id}>
+        <button type="button" className="text-toggle" onClick={() => viewer.selectCompany(id)}>{labelIn(snap, id)}</button></li>)}
+        {rest > 0 && <li>{`+ ${rest} more`}</li>}</ul></div>
+    {!compact && <MembershipNote viewer={viewer} named />}
     <h3>Leading industries</h3>
     {group.industries.length ? <p>{compact ? `${industryText(group.industries.slice(0, COMPACT_ROWS))}. ` : <><IndustryList viewer={viewer} group={group} /><br /></>}
       <small>{`${group.with_industry} of ${companies(group.size)} ${group.with_industry === 1 ? "has" : "have"} industry data.`}</small></p>
@@ -108,9 +110,8 @@ const NO_GROUP = "in no community at this cutoff, because it has too few supply 
 export function CompanyCommunity({ viewer, node }: { viewer: Viewer; node: SceneNode }) {
   const group = groupOf(viewer.snapshot(), node.colour);
   return <section className="note-body community-panel">
-    {group ? <><CommunityOverview viewer={viewer} group={group} /><KeyLinks viewer={viewer} group={group} /></>
-      : <p>{`${node.label} is ${NO_GROUP}`}</p>}
-    <MembershipNote viewer={viewer} />
+    {group ? <><CommunityOverview viewer={viewer} group={group} title={`${possessive(node.label)} community`} /><KeyLinks viewer={viewer} group={group} /></>
+      : <><p>{`${node.label} is ${NO_GROUP}`}</p><MembershipNote viewer={viewer} /></>}
     {group && <MembershipHistory viewer={viewer} group={group} />}
   </section>;
 }
@@ -124,11 +125,10 @@ export function RelationshipCommunity({ viewer, edge }: { viewer: Viewer; edge: 
   return <div className="note-body community-panel">
     {shared ? <>
       <p>{`${ends.map(({ name }) => name).join(" and ")} ${ends.length > 1 ? "are in the same community" : "is in this community"}.`}</p>
-      <CommunityOverview viewer={viewer} group={shared} />
-    </> : <div className="community-pair">{ends.map(({ id, name, group }) => <section key={id}>
-      <p>{group ? `${name}’s community` : `${name} is ${NO_GROUP}`}</p>
-      {group && <CommunityOverview viewer={viewer} group={group} compact />}
-    </section>)}</div>}
-    <MembershipNote viewer={viewer} />
+      <CommunityOverview viewer={viewer} group={shared} title={ends.length > 1 ? "Shared community" : `${possessive(ends[0].name)} community`} />
+    </> : <><div className="community-pair">{ends.map(({ id, name, group }) => <section key={id}>
+      {group ? <CommunityOverview viewer={viewer} group={group} title={`${possessive(name)} community`} compact />
+        : <p>{`${name} is ${NO_GROUP}`}</p>}
+    </section>)}</div><MembershipNote viewer={viewer} /></>}
   </div>;
 }
