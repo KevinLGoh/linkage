@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { namedByLabel, namesLabel, namingView, reporterOf, sentence } from "../src/naming.ts";
+import { communityLabel, namedByLabel, namesLabel, namingView, reporterOf, sentence } from "../src/naming.ts";
 import type { RangedEdge } from "../src/types.ts";
 
 const edge = (id: number, type: string, source: string, target: string, range: number[]): RangedEdge => ({
@@ -53,4 +53,9 @@ test("roles read as a short phrase on each side", () => {
 test("a sentence ending in a company name has one full stop", () => {
   assert.equal(sentence("Filings that name AMKOR TECHNOLOGY, INC."), "Filings that name AMKOR TECHNOLOGY, INC.");
   assert.equal(sentence("Filings that name NVIDIA CORP"), "Filings that name NVIDIA CORP.");
+});
+
+test("a community is named by its most connected members and how many others it has", () => {
+  assert.equal(communityLabel(["A", "B", "C", "D"], 136), "A and B + 134");
+  assert.equal(communityLabel(["A", "B"], 2), "A and B");
 });

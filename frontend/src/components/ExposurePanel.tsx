@@ -3,12 +3,11 @@ import { byMetric, exposureCsv, exposureView, needsWording, splitQuote, type Exp
 import { usePanel } from "../panels";
 import type { SceneNode } from "../types";
 import type { Viewer } from "../viewer";
-import { filingLink, nodeName, openRelationship, ResultScope } from "./panel-parts";
+import { filingLink, nodeName, openRelationship, possessive, ResultScope } from "./panel-parts";
 import { Button } from "./ui/button";
 import { KeptDetails } from "./ui/kept-details";
 
 const ONE_STEP_ROWS = 3;
-const possessive = (name: string) => `${name}${/s$/i.test(name) ? "’" : "’s"}`;
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const METRIC_TITLE: Record<Metric, string> = { revenue: "Revenue", receivables: "Receivables", purchases: "Purchases", other: "Other measures" };
 type Side = "own" | "others";

@@ -68,3 +68,12 @@ export function namingView(nodeId: string, edges: RangedEdge[], claims: Record<s
     namedBy: list(namedBy, names, () => hasFilings(nodeId)),
   };
 }
+
+/**
+ * Names a community by its most connected members and how many others it has, because one name alone reads as an owner.
+ * `names` holds the most connected members first. They are joined by "and", since many names hold a comma themselves.
+ */
+export function communityLabel(names: string[], size: number): string {
+  const listed = names.slice(0, 2), rest = size - listed.length;
+  return `${listed.join(" and ")}${rest > 0 ? ` + ${rest}` : ""}`;
+}

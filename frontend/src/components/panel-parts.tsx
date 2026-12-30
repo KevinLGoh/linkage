@@ -1,4 +1,5 @@
 import { day, swatchColour, TYPE_LABEL } from "../data";
+import { communityLabel } from "../naming";
 import type { Community, RangedEdge, Snapshot } from "../types";
 import type { Viewer } from "../viewer";
 
@@ -12,7 +13,9 @@ export const nodeName = (viewer: Viewer, id: string) => viewer.scene.byId.get(id
 export const groupOf = (snap: Snapshot, colour: number | null | undefined) =>
   colour === null || colour === undefined ? undefined : (snap.communities || []).find((group) => group.colour === colour);
 export const labelIn = (snap: Snapshot, id: string) => snap.nodes.find((node) => node.id === id)?.label || id.split(":").slice(1).join(":");
-export const groupTitle = (snap: Snapshot, group: Community) => labelIn(snap, group.central[0]);
+export const groupNames = (snap: Snapshot, group: Community) => group.central.map((id) => labelIn(snap, id));
+export const groupTitle = (snap: Snapshot, group: Community) => communityLabel(groupNames(snap, group), group.size);
+export const possessive = (name: string) => `${name}${/s$/i.test(name) ? "’" : "’s"}`;
 
 /** Opens a relationship and, when a claim is given, brings its quote into view. */
 export function openRelationship(viewer: Viewer, edge: RangedEdge, origin: string, claim: number | null = null) {
