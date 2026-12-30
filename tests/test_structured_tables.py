@@ -3,6 +3,7 @@
 import unittest
 
 from linkgraph.parsing import build_index
+from linkgraph.parsing.model import Cell, SourceTable
 from linkgraph.structured import tables
 from linkgraph.structured.edgartools import TableHint, TableHints
 
@@ -139,6 +140,13 @@ class HiddenText(unittest.TestCase):
 
 
 class Rows(unittest.TestCase):
+    def test_a_hidden_match_cannot_be_reused_by_a_later_exact_match(self):
+        rows = tuple((Cell(text, None, None, 1, 1, False, hidden),)
+                     for text, hidden in [("Acme", 1), ("Acme1", 0), ("Acme1", 0)])
+        source = SourceTable(0, 0, 0, "", 0, rows)
+        theirs = [(tables.HEADER, "Acme1"), (tables.BODY, "Acme1")]
+        self.assertEqual(tables._row_roles(source, theirs, start=1), (tables.BODY, tables.HEADER, tables.UNMATCHED))
+
     def test_a_row_edgartools_lacks_is_unmatched_and_the_rows_after_it_keep_their_roles(self):
         joined = tables.join(index_of(CUSTOMERS), hints(hint(0, header=[("Customer", "2025", "2024")], body=[("Bolt Inc.", "10%", "9%")])))
         # The one table on each side is paired by its place, and with other text no row of it is named.
