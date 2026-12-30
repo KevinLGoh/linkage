@@ -1007,20 +1007,32 @@ button.filing-date-card:hover { background: color-mix(in oklch, var(--accent) 62
 .change-company { font-weight: 600; text-align: left; text-decoration-color: transparent; }
 .change-company:hover { text-decoration-color: currentColor; }
 .change-source { display: flex; flex-wrap: wrap; gap: 0 12px; color: var(--muted-foreground); font-size: 11.5px; }
-.exposure-group h3, .community-panel h3 { margin: 14px 0 4px; color: var(--ring); font-size: 13px; font-weight: 550; }
-.exposure-list { list-style: none; margin: 0 0 6px; padding: 0; }
-.exposure-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); grid-template-areas: "bar name" ". share" ". note"; align-items: center;
-  gap: 1px 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
-.exposure-bar { grid-area: bar; height: 6px; border-radius: 3px; background: rgb(255 255 255 / 8%); overflow: hidden; }
-.exposure-bar i { display: block; height: 100%; background: var(--ring); }
-/* A threshold is a floor, so its bar is solid up to it and hatched for the share it leaves open. */
-.exposure-row.threshold .exposure-bar { background: repeating-linear-gradient(115deg, color-mix(in oklch, var(--conflicted) 55%, transparent) 0 2px, transparent 2px 5px); }
-.exposure-row.threshold .exposure-bar i { background: var(--conflicted); }
-.exposure-row.threshold .form-tag { margin-left: 8px; border-style: dashed; border-color: var(--conflicted); color: var(--conflicted); }
-.exposure-name { grid-area: name; overflow-wrap: anywhere; }
-.exposure-share { grid-area: share; color: var(--foreground); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.exposure-note { grid-area: note; display: flex; flex-wrap: wrap; gap: 0 12px; color: var(--muted-foreground); font-size: 11.5px; }
-.exposure-note a { color: var(--ring); }
+.community-panel h3 { margin: 14px 0 4px; color: var(--ring); font-size: 13px; font-weight: 550; }
+.exposure-panel .changes-controls button[aria-pressed="true"] { border-color: var(--input); }
+/* The dock can span the window, where a share would sit too far from its name. */
+.exposure-group { max-width: 720px; }
+.exposure-group > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin-top: 14px; padding-bottom: 8px;
+  color: var(--muted-foreground); font-size: 12px; }
+.exposure-group h3 { margin: 0; color: var(--ring); font-size: 14px; font-weight: 600; }
+.exposure-list { list-style: none; margin: 0 0 6px; padding: 0; border-top: 1px solid var(--border); }
+.exposure-row { border-bottom: 1px solid var(--border); }
+.exposure-row:last-child { border-bottom: 0; }
+.exposure-details { --exposure-inset: 6px; }
+.exposure-details > summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) 16px; align-items: center; gap: 2px 10px;
+  margin: 0; padding: 10px var(--exposure-inset); color: var(--foreground); font-size: 14px; font-weight: 600; list-style: none; cursor: pointer; }
+.exposure-details > summary::-webkit-details-marker { display: none; }
+.exposure-details > summary:hover { background: rgb(255 255 255 / 4%); }
+.exposure-details > summary svg { width: 16px; fill: none; stroke: var(--muted-foreground); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.exposure-details[open] > summary svg { transform: rotate(180deg); stroke: var(--ring); }
+.exposure-details[open] .exposure-name { color: var(--ring); }
+.exposure-name { overflow-wrap: anywhere; }
+.exposure-share { text-align: right; font-variant-numeric: tabular-nums; }
+.exposure-row.bounded :is(.exposure-share, blockquote b) { color: var(--conflicted); }
+.exposure-wording { grid-column: 1 / -1; color: var(--muted-foreground); font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
+.exposure-evidence { padding: 0 var(--exposure-inset) 14px; color: var(--muted-foreground); font-size: 12px; }
+.exposure-evidence blockquote { margin: 0 0 4px; color: var(--foreground); font-size: 13px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
+.exposure-evidence p { margin: 0 0 3px; }
+.exposure-evidence a { color: inherit; }
 .exposure-panel .earlier { margin-top: 12px; }
 .community-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .community-lead h2 { margin: 0; align-items: center; }

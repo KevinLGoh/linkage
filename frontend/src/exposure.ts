@@ -3,8 +3,11 @@ import type { Claim, RangedEdge, Unnamed } from "./types";
 
 export type Metric = "revenue" | "receivables" | "purchases" | "other";
 
-/** A share as a filing states it. `atLeast` marks a threshold ("10% or more"), which is a floor, not the share itself. */
-export interface Figure { value: number; atLeast: boolean; metric: Metric; text: string }
+/**
+ * A share as recorded from a filing. `amount` keeps its bound, such as "10% or more", and `value` is its first percentage.
+ * `bounded` marks a bound or a range, whose value is not the share itself, and `atLeast` a floor with no ceiling.
+ */
+export interface Figure { value: number; amount: string; bounded: boolean; atLeast: boolean; metric: Metric; text: string }
 
 /**
  * One stated share. On the company's own side the counterparty accounts for the share of the company's measure; on the
@@ -12,6 +15,9 @@ export interface Figure { value: number; atLeast: boolean; metric: Metric; text:
  */
 export interface ExposureRow {
   other: string | null; label: string; role: string; figure: Figure; time: number; document: string; claim: number | null;
+  quote: string;
+  /** Set when the filing gives the counterparty no name or label, so `label` is the whole quote. */
+  nameless?: boolean;
   /** Other shares the same filing states for this counterparty and measure, often for earlier years. */
   also?: number[];
   /** Other statements of the same share in the same filing that give no name or label, so they may be this counterparty. */
@@ -27,20 +33,51 @@ export interface ExposureView {
   others: ExposureRow[];
 }
 
+const NUMBER = String.raw`(?<![\w.])\d{1,3}(?:\.\d+)?`;
+const UNIT = String.raw`\s*(?:%|per\s?cent\b)`;
+const FLOOR = String.raw`(?<![a-z])(?:(?:more|greater|higher) than|(?:not|no) less than|at least|over|above|exceed(?:s|ed|ing)?|in excess of|>=?|≥)\s*`;
+const CEILING = String.raw`(?<![a-z])(?:(?:not|no) (?:more|greater) than|(?:less|fewer|lower) than|at most|up to|under|below|<=?|≤)\s*`;
+const ABOUT = String.raw`(?:approximately|about|nearly|almost|roughly|around)\s+`;
+const AMOUNT = [
+  String.raw`(?<range>(?:${FLOOR}(?<low>${NUMBER})${UNIT}(?:,| and| but|, but|, and)\s*${CEILING}|between (?<from>${NUMBER})(?:${UNIT})? and |(?<start>${NUMBER})(?:${UNIT})?\s*(?:to|-|–|—)\s*)(?<high>\d{1,3}(?:\.\d+)?)${UNIT}(?:,? inclusive)?)`,
+  String.raw`(?:(?<ceiling>${CEILING})|(?<floor>${FLOOR})|${ABOUT})?(?<value>${NUMBER})${UNIT}(?:(?<more> (?:or|and) (?:more|greater|above|over|higher))|(?<less> (?:or|and) (?:less|fewer|below|under|lower)))?`,
+].join("|");
+
+interface Amount { value: number; high: number | null; bounded: boolean; atLeast: boolean; text: string; index: number }
+
+function amounts(text: string): Amount[] {
+  return [...text.matchAll(new RegExp(AMOUNT, "gi"))].flatMap((match): Amount[] => {
+    const part = match.groups!, at = { text: match[0], index: match.index };
+    if (!part.range) return [{ ...at, value: Number(part.value), high: null, atLeast: Boolean(part.floor || part.more),
+      bounded: Boolean(part.floor || part.more || part.ceiling || part.less) }];
+    return [{ ...at, value: Number(part.low ?? part.from ?? part.start), high: Number(part.high), atLeast: false, bounded: true }];
+  });
+}
+
+const SYMBOLS: Record<string, string> = { ">": "more than ", ">=": "at least ", "≥": "at least ", "<": "less than ", "<=": "at most ", "≤": "at most " };
+const tidyAmount = (text: string) => text.toLowerCase().replace(/(?:[<>]=?|[≤≥])\s*/g, (symbol) => SYMBOLS[symbol.trim()])
+  .replace(/exceed(?:s|ed|ing)?/, "more than").replace(/\s*(?:%|per\s?cent\b)/g, "%");
+
 /** Reads the first percentage in an exposure. Text without a number, such as an XBRL concept name, gives null. */
 export function parseExposure(text: string | undefined): Figure | null {
-  const match = text?.match(/(\d+(?:\.\d+)?)\s*%/);
-  if (!text || !match) return null;
+  const first = text && amounts(text)[0];
+  if (!text || !first) return null;
   const lower = text.toLowerCase();
   const metric: Metric = /receivable/.test(lower) ? "receivables" : /purchas|cost of|inventor/.test(lower) ? "purchases"
     : /revenue|sales/.test(lower) ? "revenue" : "other";
-  return { value: Number(match[1]), atLeast: /more than|or more|at least|greater than|\bover\b|exceed|>/.test(lower), metric, text };
+  return { value: first.value, amount: tidyAmount(first.text), bounded: first.bounded, atLeast: first.atLeast, metric, text };
 }
 
-export const amountText = (figure: Figure) => `${figure.value}%${figure.atLeast ? " or more" : ""}`;
-/** "12% of Acme’s revenue", "10% or more of Acme’s receivables", where `owner` is the filer whose total it is. */
-export const shareText = (figure: Figure, owner: string) => figure.metric === "other"
-  ? `${amountText(figure)}, stated by ${owner} as “${figure.text}”` : `${amountText(figure)} of ${owner}’s ${figure.metric}`;
+/** Splits a quote around the figure recorded from it, or gives null when the quote does not state that percentage. */
+export function splitQuote(quote: string, figure: Figure): [before: string, amount: string, after: string] | null {
+  const found = amounts(quote), wanted = amounts(figure.text)[0];
+  const match = found.find((amount) => amount.value === wanted?.value && amount.high === wanted.high);
+  return match ? [quote.slice(0, match.index), match.text, quote.slice(match.index + match.text.length)] : null;
+}
+
+/** Whether the share may be of something other than the filer's whole total, or not the counterparty's alone. */
+export const needsWording = (figure: Figure) => figure.metric === "other" ? tidyAmount(figure.text).trim() !== figure.amount
+  : /segment|product|division|combined|collective|aggregate|group|together|among|jointly/i.test(figure.text);
 
 const METRICS: Metric[] = ["revenue", "receivables", "purchases", "other"];
 /** The rows of each measure that has any, revenue first, keeping the rows' order. */
@@ -49,7 +86,7 @@ export const byMetric = (rows: ExposureRow[]): [Metric, ExposureRow[]][] =>
 
 /**
  * A filing can state one counterparty's share several times and for several years, so one row per counterparty and measure
- * keeps the first exact share stated, or the threshold when it gives none, and lists the other exact shares.
+ * keeps the first exact share stated, or the bound when it gives none, and lists the other exact shares.
  */
 function onePerMeasure(rows: ExposureRow[]): ExposureRow[] {
   const groups = new Map<string, ExposureRow[]>();
@@ -58,8 +95,8 @@ function onePerMeasure(rows: ExposureRow[]): ExposureRow[] {
     groups.set(key, [...(groups.get(key) ?? []), row]);
   }
   return [...groups.values()].map((group) => {
-    const first = group.find((row) => !row.figure.atLeast) ?? group[0];
-    const also = [...new Set(group.filter((row) => !row.figure.atLeast && row.figure.value !== first.figure.value).map((row) => row.figure.value))];
+    const first = group.find((row) => !row.figure.bounded) ?? group[0];
+    const also = [...new Set(group.filter((row) => !row.figure.bounded && row.figure.value !== first.figure.value).map((row) => row.figure.value))];
     return { ...first, also };
   });
 }
@@ -72,16 +109,16 @@ function latestPerCompany(rows: ExposureRow[]): ExposureRow[] {
 }
 
 /**
- * Joins a statement that gives no name to a row of the same filing with the same role, measure and exact share. A threshold
- * is never joined, since many customers can pass one, and neither is a statement that gives several shares of its own.
+ * Joins a statement that gives no name to a row of the same filing with the same role, measure and exact share. A bound
+ * is never joined, since many customers can meet one, and neither is a statement that gives several shares of its own.
  */
-function joinRepeats(rows: ExposureRow[], nameless: Set<string>): ExposureRow[] {
-  const isNameless = (row: ExposureRow) => row.other === null && nameless.has(row.label);
+function joinRepeats(rows: ExposureRow[]): ExposureRow[] {
+  const isNameless = (row: ExposureRow) => Boolean(row.nameless);
   const kept = new Map<string, ExposureRow>(), out: ExposureRow[] = [];
   for (const row of [...rows].sort((x, y) => Number(isNameless(x)) - Number(isNameless(y)))) {
     const key = JSON.stringify([row.role, row.figure.metric, row.figure.value]), first = kept.get(key);
-    if (first && isNameless(row) && !row.figure.atLeast && !row.also?.length) { (first.repeats ??= []).push(row.label); continue; }
-    if (!first && !row.figure.atLeast) kept.set(key, row);
+    if (first && isNameless(row) && !row.figure.bounded && !row.also?.length) { (first.repeats ??= []).push(row.label); continue; }
+    if (!first && !row.figure.bounded) kept.set(key, row);
     out.push(row);
   }
   return out;
@@ -93,12 +130,11 @@ const byShare = (x: ExposureRow, y: ExposureRow) => y.figure.value - x.figure.va
  * The shares filings state between a company and its customers and suppliers, public between `start` and the cutoff.
  * Each edge's claims are already limited to the cutoff; unnamed counterparties are limited here by `available`.
  */
-export function exposureView(nodeId: string, edges: RangedEdge[], claims: Record<string, Pick<Claim, "role" | "exposure" | "document_id">>,
+export function exposureView(nodeId: string, edges: RangedEdge[], claims: Record<string, Pick<Claim, "role" | "exposure" | "document_id"> & Partial<Pick<Claim, "quote">>>,
   claimTime: Map<number, number>, unnamed: Unnamed[], available: (document: string) => number, label: (id: string) => string,
   opts: { start: number | null; cutoff: number }): ExposureView {
   const inRange = (time: number) => Number.isFinite(time) && time <= opts.cutoff && (opts.start === null || time >= opts.start);
   const own: ExposureRow[] = [];
-  const nameless = new Set<string>();
   const stated: ExposureRow[] = [];
   for (const edge of edges) {
     if (edge.type !== "supplies_to" || (edge.source !== nodeId && edge.target !== nodeId)) continue;
@@ -108,7 +144,7 @@ export function exposureView(nodeId: string, edges: RangedEdge[], claims: Record
       const figure = claim && parseExposure(claim.exposure);
       if (!figure || !inRange(time)) continue;
       const reporter = reporterOf(edge, claim);
-      const row = { other, label: label(other), role: claim.role!, figure, time, document: claim.document_id, claim: id };
+      const row = { other, label: label(other), role: claim.role!, figure, time, document: claim.document_id, claim: id, quote: claim.quote ?? "" };
       if (reporter === nodeId) own.push(row);
       else if (reporter === other) stated.push(row);
     }
@@ -116,14 +152,14 @@ export function exposureView(nodeId: string, edges: RangedEdge[], claims: Record
   for (const record of unnamed) {
     const figure = parseExposure(record.exposure), time = available(record.document_id);
     if (record.issuer !== nodeId || !figure || !inRange(time)) continue;
-    own.push({ other: null, label: record.label, role: record.role, figure, time, document: record.document_id, claim: null });
     // The store labels a counterparty with its whole quote when the filing gives it no name or label.
-    if (record.label === record.quote) nameless.add(record.label);
+    own.push({ other: null, label: record.label, role: record.role, figure, time, document: record.document_id, claim: null,
+      quote: record.quote, nameless: record.label === record.quote });
   }
   const others = latestPerCompany(stated).sort(byShare);
   if (!own.length) return { latest: null, earlier: [], others };
   const time = Math.max(...own.map((row) => row.time));
-  const rows = joinRepeats(onePerMeasure(own.filter((row) => row.time === time)), nameless);
+  const rows = joinRepeats(onePerMeasure(own.filter((row) => row.time === time)));
   const document = rows[0].document;
   const named = new Set(rows.flatMap((row) => (row.other ? [row.other] : [])));
   const earlier = latestPerCompany(own.filter((row) => row.other && !named.has(row.other)));
@@ -139,8 +175,8 @@ const cell = (value: string | number | boolean) => {
 
 /** The view as CSV, one row per stated share, with the filing date and document it comes from. */
 export function exposureCsv(company: string, view: ExposureView, date: (time: number) => string): string {
-  const header = ["company", "side", "counterparty", "role", "share_percent", "at_least", "measure", "as_stated", "also_stated_percent", "also_stated_as", "filed", "document"];
-  const line = (side: string, row: ExposureRow) => [company, side, row.label, row.role, row.figure.value, row.figure.atLeast,
+  const header = ["company", "side", "counterparty", "role", "share_percent", "amount", "at_least", "measure", "as_stated", "also_stated_percent", "also_stated_as", "filed", "document"];
+  const line = (side: string, row: ExposureRow) => [company, side, row.label, row.role, row.figure.value, row.figure.amount, row.figure.atLeast,
     row.figure.metric, row.figure.text, (row.also ?? []).join("; "), (row.repeats ?? []).join("; "), date(row.time), row.document].map(cell).join(",");
   return [header.join(","), ...(view.latest?.rows ?? []).map((row) => line("latest own filing", row)),
     ...view.earlier.map((row) => line("earlier own filing", row)), ...view.others.map((row) => line("counterparty filing", row))].join("\n") + "\n";
