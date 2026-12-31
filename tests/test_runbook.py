@@ -14,7 +14,7 @@ from linkgraph.annotation import corpora, runbook
 from linkgraph.annotation.fetch_semis import survey_name
 from linkgraph.annotation.runbook import (COMPARE, CORPUS, EX21_JUDGE, EXPORT, FETCH, LEGAL_FORMS, LLM_ARM, LOAD,
                                           MATCH_JUDGE, MODEL_ARM, PATTERNS, PLACES, RESOLVE, RESOLVE_JUDGE, LATE_START, RESOLUTION, RUNS,
-                                          SUCCESSIONS, SURVEY, VERIFY, VERIFY_CORPUS, XBRL_MEMBERS, NAME_ENTITIES, run_count, cutoffs,
+                                          SUCCESSIONS, SURVEY, VERIFY, VERIFY_CORPUS, XBRL_MEMBERS, NAME_ENTITIES, cutoffs,
                                           filing_years, partial_warnings, survey_problems)
 
 AGENT = {"SEC_USER_AGENT": "Test Runner test@example.com"}
@@ -137,7 +137,7 @@ class RunbookTest(unittest.TestCase):
         self.assertEqual(commands[DRY_ORDER.index(XBRL_MEMBERS)][3:], ["--fetch"])
         for paid in (XBRL_MEMBERS, EX21_JUDGE, MODEL_ARM, RESOLVE_JUDGE, VERIFY_CORPUS, NAME_ENTITIES):
             self.assertEqual(commands[len(DRY_ORDER) - 1 - DRY_ORDER[::-1].index(paid)][-2:], MODEL)
-        self.assertIn("up to 14 model runs", out)
+        self.assertIn("(models: 3 sheets", out)
         self.assertFalse(any(self.root.iterdir()))
 
     def write_anchors(self, name="cars.json"):
@@ -212,7 +212,7 @@ class RunbookTest(unittest.TestCase):
         modules = [line[2:].split()[2] for line in out.splitlines() if line.startswith("$ ")]
         for skipped in (LLM_ARM, VERIFY, COMPARE, RESOLVE_JUDGE):
             self.assertNotIn(skipped, modules)
-        self.assertIn(f"{runbook.CHAIN_RUNS} model runs: the production chain only", out)
+        self.assertIn("the model runs are the production chain only", out)
 
     def test_a_corpus_sheet_in_labels_is_run_by_the_arms(self):
         self.write_anchors()
@@ -223,7 +223,7 @@ class RunbookTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(fake.modules()[:3], [LLM_ARM, VERIFY, COMPARE])
         self.assertTrue(all(args[0].endswith("relations_corpus_cars.csv") for m, args in fake.calls if m in (LLM_ARM, VERIFY)))
-        self.assertIn(f"{run_count(1)} model runs", out)
+        self.assertIn("the production chain and the arms on relations_corpus_cars.csv", out)
 
     def test_a_corpus_needs_an_anchor_file_and_a_valid_name(self):
         self.write_anchors()
@@ -479,7 +479,7 @@ class RunbookTest(unittest.TestCase):
         self.assertEqual(fake.modules(), [LLM_ARM, VERIFY] * 5 + [COMPARE])
         self.assertEqual([Path(args[0]).stem for module, args in fake.calls if module == LLM_ARM],
                          ["relations_dev", "relations_holdout", "relations_fresh", "relations_eval", "relations_recall"])
-        self.assertIn("up to 18 model runs", out)
+        self.assertIn("(models: 5 sheets", out)
         self.assertIn("python -m linkgraph.annotation.score_recall", out)
 
         (self.root / runbook.EVAL_SHEETS[1]).unlink()
@@ -487,7 +487,7 @@ class RunbookTest(unittest.TestCase):
         code, out = self.run_book(["models", *MODEL, "--dry-run"], fake)
         commands = [line[2:].split() for line in out.splitlines() if line.startswith("$ ")]
         self.assertEqual([c[2] for c in commands], [LLM_ARM, VERIFY] * 4 + [COMPARE] + CHAIN)
-        self.assertIn("up to 16 model runs", out)
+        self.assertIn("(models: 4 sheets", out)
         self.assertNotIn("score_recall", out)
 
     def test_partial_model_runs_are_warned_about(self):
@@ -577,9 +577,6 @@ class RunbookTest(unittest.TestCase):
         self.assertEqual(partial_warnings("7 request(s), 3 without a usable answer."),
                          ["3 without a usable answer"])
         self.assertEqual(partial_warnings("0 passage(s) without a usable reply"), [])
-
-    def test_the_run_count_is_two_runs_a_sheet_and_the_chain(self):
-        self.assertEqual((run_count(3), run_count(5)), (14, 18))
 
 
 if __name__ == "__main__":
