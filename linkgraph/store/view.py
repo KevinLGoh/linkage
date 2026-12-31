@@ -296,7 +296,7 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
     whose quotes could not be placed. `industry` gives each filer's SIC code and description at a cutoff (`industries`)
     to describe communities with; without it they are described by their members alone. `peel` is as in
     `supply_communities`. Each node's `aliases`, left out when it has none, are the other names it can be searched by at
-    that cutoff, and its `spellings` and `more_spellings` the other ways the filings write its name (`spellings_of`): `known` gives tickers and EDGAR names (`known_as`), and the evidence visible then gives the rest. The first
+    that cutoff, its `full_name` the name with its legal form where the label leaves that out, and its `spellings` and `more_spellings` the other ways the filings write its name (`spellings_of`): `known` gives tickers and EDGAR names (`known_as`), and the evidence visible then gives the rest. The first
     reference ticker, when available, is also written separately for display. `registrants`
     maps a counterparty node to the SEC registrant it is at a cutoff (`cik:` id), written as its `cik`, so the page can tell a
     registrant whose filings are not loaded from a company that is not one. `parents`, GLEIF's by LEI
@@ -312,7 +312,7 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
         owns = [link for link in visible if link.type == "owns"]
         nodes = sorted(_ends(links))
         only_owned = sorted(_ends(owns) - set(nodes))
-        label, spelled = names(store, cutoff, {*nodes, *only_owned})
+        label, spelled, full = names(store, cutoff, {*nodes, *only_owned})
         other_names = known(cutoff) if known else {}
         cik_of = registrants(cutoff) if registrants else {}
         community, found_by = supply_communities(links, method, peel)
@@ -338,14 +338,14 @@ def payload(store: Store, cutoffs: list[datetime], include_owns: bool = False, m
         cited.update(claim for row in rows for claim in row["claims"])
         if include_owns:
             # Kept apart from the snapshot, so the page without it is the same page, down to its communities' colours.
-            owned.append({"nodes": [_node(node, label[node], None, None, other_names.get(node), spelled[node], cik_of.get(node))
-                                    for node in only_owned], "edges": _rows(owns, states)})
+            owned.append({"nodes": [_node(node, label[node], None, None, other_names.get(node), spelled[node], cik_of.get(node),
+                                          full.get(node)) for node in only_owned], "edges": _rows(owns, states)})
             owned_cited.update(claim for row in owned[-1]["edges"] for claim in row["claims"])
         snapshots.append({
             "cutoff": cutoff.astimezone(timezone.utc).isoformat(timespec="seconds"), "communities_by": found_by,
             "communities": groups, "nodes": [_node(node, label[node], community.get(node), colour_of.get(node),
-                                                    other_names.get(node), spelled[node], cik_of.get(node))
-                                              for node in nodes],
+                                                    other_names.get(node), spelled[node], cik_of.get(node),
+                                                    full.get(node)) for node in nodes],
             "edges": rows})
     claims, used_documents = {}, set()
     for chunk in _chunks(sorted(cited | owned_cited), 500):
@@ -429,14 +429,17 @@ def registrants_of(store: Store) -> Callable[[datetime], dict[str, str]] | None:
 
 
 def _node(node: str, label: str, community: int | None, colour: int | None,
-          known: tuple[list[str], list[str]] | None, spelled: list[str], cik: str | None) -> dict[str, Any]:
+          known: tuple[list[str], list[str]] | None, spelled: list[str], cik: str | None,
+          full: str | None = None) -> dict[str, Any]:
     issuer = node.startswith("business:")
     out = {"id": node, "label": label, "kind": "issuer" if issuer else "counterparty", "community": community, "colour": colour}
+    if full:
+        out["full_name"] = full
     tickers, names = known or ([], [])
     aliases = aliases_of(label, tickers, [*names, *spelled])
     if aliases:
         out["aliases"] = aliases
-    spellings, more = spellings_of(label, spelled)
+    spellings, more = spellings_of(label, (name for name in spelled if name != full))
     if spellings:
         out["spellings"] = spellings
     if more:

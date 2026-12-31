@@ -83,7 +83,7 @@ class Joined(unittest.TestCase):
         new = [(link("nvidia_2024", "Hewlett-Packard"), "HP Inc."), (link("nvidia_2024", "HP Inc."), "HP Inc.")]
         matches = {name: matched(HP, "HP INC.") for name in ("Hewlett-Packard Company", "HP Inc.")}
         self.build([*old, *new], matches)
-        self.assertEqual((self.label(2015), self.label(2025)), ("Hewlett-Packard", "HP Inc."))
+        self.assertEqual((self.label(2015), self.label(2025)), ("Hewlett-Packard", "HP"))
         self.build([*old, *new], {name: matched(HP, "HP Global Inc.") for name in matches})
         self.assertEqual(self.label(2025), "Hewlett-Packard")
 
@@ -102,9 +102,9 @@ class Joined(unittest.TestCase):
     def test_a_cutoff_before_the_rename_shows_only_the_name_filed_by_then(self):
         self.build(self.RENAMED, {"Hewlett-Packard Company": matched(HP), "HP Inc.": matched(HP)})
         node = f"lei:{HP}"
-        label, spelled = names(self.store, datetime(2015, 1, 1, tzinfo=timezone.utc), {node})
+        label, spelled, _ = names(self.store, datetime(2015, 1, 1, tzinfo=timezone.utc), {node})
         self.assertEqual((label[node], spelled[node]), ("Hewlett-Packard", []))
-        label, spelled = names(self.store, datetime(2025, 1, 1, tzinfo=timezone.utc), {node})
+        label, spelled, _ = names(self.store, datetime(2025, 1, 1, tzinfo=timezone.utc), {node})
         self.assertEqual({label[node], *spelled[node]}, {"Hewlett-Packard", "HP"})
 
 
