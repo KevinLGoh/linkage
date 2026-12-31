@@ -41,7 +41,7 @@ REPEATED_MARK = re.compile(r"^(\S)\1*\s+(?=[A-Z0-9])")
 ASIDE = re.compile(r"\s*\(an?\s+([^()]+)\)", re.IGNORECASE)
 # The capitalised words an aside opens with, before what it calls the company in lower case: "Swiss" in "a Swiss limited
 # liability company".
-CAPITALISED = re.compile(r"((?:[A-Z][\w.'’-]*\s+)+)(?=[a-z])")
+CAPITALISED = re.compile(r"\A((?:[A-Z][\w.'’-]*\s+)+)(?=[a-z])")
 
 JURISDICTION_QUESTION = judge.Question("ex21_jurisdiction", """You read the end of a line in a company's list of
 subsidiaries (Exhibit 21 to an SEC filing). Say whether the text, taken whole, names the jurisdiction a company is organised
