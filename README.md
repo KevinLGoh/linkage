@@ -150,5 +150,6 @@ pull requests. See [the checks workflow](.github/workflows/checks.yml).
 ## Licence
 
 The code is released under the [MIT Licence](LICENSE). The filings it reads come from SEC EDGAR, and the industry returns
-used in the research come from the Kenneth French data library under its own terms. The viewer includes the Outfit font
-under the SIL Open Font License 1.1.
+used in the research come from the Kenneth French data library under its own terms. Legal forms and company owners come from
+[GLEIF](https://www.gleif.org/en/meta/lei-data-terms-of-use) under its terms of use, and place names from Unicode CLDR under the
+[Unicode License](https://www.unicode.org/license.txt). The viewer's page carries the licence of each package it includes.
