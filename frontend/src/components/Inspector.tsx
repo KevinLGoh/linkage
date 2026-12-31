@@ -1,6 +1,6 @@
 import { Fragment, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import type { CompanyLibrary } from "../company-library";
-import { clamp, colourOf, companyInitials, companyLogo, day, DIRECTED, filedCompanyDetails, TYPE_LABEL } from "../data";
+import { claimKindLabel, claimMethodLabel, clamp, colourOf, companyInitials, companyLogo, day, DIRECTED, filedCompanyDetails, TYPE_LABEL } from "../data";
 import type { FilingDocument, RangedEdge, SceneNode, Unnamed } from "../types";
 import { namedByLabel, namesLabel, namingView, sentence, type Naming, type NamingView } from "../naming";
 import { ownedBy } from "../owners";
@@ -29,7 +29,7 @@ const dockHeight = (size: Exclude<DockSize, "collapsed">, viewportHeight: number
   }
   const available = Math.max(0, viewportHeight - (size === "standard" ? 300 : 290) - 51);
   const preferred = size === "standard"
-    ? clamp(viewportHeight * .32, 220, 380)
+    ? clamp(viewportHeight * .38, 220, 440)
     : clamp(viewportHeight * .62, 420, 720);
   return Math.min(preferred, available);
 };
@@ -126,7 +126,7 @@ function NamingSection({ viewer, node, view }: { viewer: Viewer; node: SceneNode
 function CompanyLinks({ viewer, companies }: { viewer: Viewer; companies: { id?: string; name: string }[] }) {
   return companies.map(({ id, name }, i) => <Fragment key={id ?? name}>{i > 0 && "; "}
     {id && viewer.scene.byId.has(id) ? <button type="button" className="text-toggle" onClick={() => viewer.selectCompany(id)}>
-      {name}</button> : name}</Fragment>);
+      {viewer.label(id)}</button> : name}</Fragment>);
 }
 
 type Group = [string, (e: RangedEdge) => boolean, (e: RangedEdge) => string];
@@ -175,6 +175,7 @@ function NodePanel({ viewer, node, tab, onTab, library }: {
       <h2>Company overview</h2>
       <dl className="facts">
         <dt>Company</dt><dd>{node.label}</dd>
+        {node.full_name && <><dt>Full name in filings</dt><dd>{node.full_name}</dd></>}
         {node.spellings && <><dt>Also written as</dt>
           <dd>{[...node.spellings, ...(node.more_spellings ? [`${node.more_spellings} more`] : [])].join("; ")}</dd></>}
         {owner && <><dt>Current owner (GLEIF)</dt><dd><CompanyLinks viewer={viewer} companies={[owner]} /></dd></>}
@@ -209,13 +210,13 @@ function NodePanel({ viewer, node, tab, onTab, library }: {
     {tab === "Connections" && <NamingSection viewer={viewer} node={node} view={naming} />}
     {tab === "Connections" && connections.length > 0 && <h2>By relationship</h2>}
     {tab === "Summary" && <h2>Key relationships</h2>}
-    {connections.length ? connections.map(({ title, list, other }) => <section className="connection-group" key={title}>
+    {connections.length ? <div className={tab === "Summary" ? "key-relationships" : undefined}>{connections.map(({ title, list, other }) => <section className="connection-group" key={title}>
       <h3>{title}<small>{list.length}</small></h3>
       <ul className="link-list">{(tab === "Summary" ? list.slice(0, 3) : list).map((edge) =>
         <LinkRow key={edge.id} viewer={viewer} edge={edge} otherId={other(edge)} originId={node.id} />)}</ul>
       {tab === "Summary" && list.length > 3 && <Button variant="ghost" size="sm" onClick={() => onTab("Connections")}>
         View all {list.length} {title.toLowerCase()}</Button>}
-    </section>) : <p>No matching links are shown.</p>}
+    </section>)}</div> : <p>No matching links are shown.</p>}
     {tab === "Connections" && <UnnamedSection viewer={viewer} node={node} />}
   </section>;
   return tab === "Summary" ? <div className="dock-columns">{overview}{links}</div> : links;
@@ -264,7 +265,7 @@ function ClaimCard({ viewer, id }: { viewer: Viewer; id: number }) {
           <div className="claim-meta">
             {doc.published_at && <time dateTime={doc.published_at}>{day(doc.published_at)}</time>}
             {doc.accession && <span>{doc.accession}</span>}
-            <span className={`kind k-${claim.kind}`}>{claim.kind}</span>
+            <span className={`kind k-${claim.kind}`}>{claimKindLabel(claim.kind)}</span>
           </div>
         </div>
         <div className="claim-check">{check}</div>
@@ -272,8 +273,8 @@ function ClaimCard({ viewer, id }: { viewer: Viewer; id: number }) {
       <blockquote>{claim.quote}</blockquote>
       <div className="claim-foot">
         {claim.raw_counterparty && <span>{`Named as “${claim.raw_counterparty}”`}</span>}
-        {claim.exposure && <span>{`Exposure ${claim.exposure}`}</span>}
-        {claim.method && <span>{`By ${claim.method}`}</span>}
+        {claim.exposure && <span>{`Share or amount: ${claim.exposure}`}</span>}
+        {claim.method && <span>{claimMethodLabel(claim.method)}</span>}
         {claim.source_status && claim.source_status !== "current" && <span>{claim.source_status}</span>}
         {href && <a href={href} title={title} target="_blank" rel="noopener noreferrer"
           className={claim.fragment && !claim.located ? "unchecked" : undefined}>{label}</a>}</div>
@@ -348,7 +349,7 @@ function EdgePanel({ viewer, edge, tab, onTab }: { viewer: Viewer; edge: RangedE
   const ranged = viewer.ui.from !== null;
   const cutoff = day(viewer.snapshot().cutoff);
   const facts = ([["Type", TYPE_LABEL[edge.type] || edge.type], ["Status", <StatusBadge status={edge.status} />],
-    ["Exposure", edge.exposure], ["Valid from", edge.valid_from], ["Valid to", edge.valid_to]] as
+    ["Share or amount", edge.exposure], ["Valid from", edge.valid_from], ["Valid to", edge.valid_to]] as
     [string, ReactNode][]).filter(([, value]) => value);
   const filingDates = new Set(claims.flatMap((id) => {
     const available = data.documents[data.claims[String(id)]?.document_id]?.available_at;
@@ -493,7 +494,7 @@ export function Inspector({ viewer, library }: { viewer: Viewer; library: Compan
   const arrow = edge && DIRECTED.has(edge.type) ? "→" : "↔";
   const title = edge ? `${viewer.label(edge.source)} ${arrow} ${viewer.label(edge.target)}`
     : nodeLabel ?? (ui.selection ? "Selected relationship" : community ? groupTitle(viewer.snapshot(), community) : "");
-  const meta = node ? `${plural(node.degree, "link")} shown` : edge ? TYPE_LABEL[edge.type] || edge.type : ui.selection ? "Not shown" : "";
+  const meta = node ? `${plural(node.degree, "link")} ${viewer.showsCompanyFocus ? "of all types" : "shown"}` : edge ? TYPE_LABEL[edge.type] || edge.type : ui.selection ? "Not shown" : "";
   const style = dragHeight === undefined ? undefined : { "--dock-drag-height": `${dragHeight}px` } as CSSProperties;
 
   return <aside className={`information-dock dock-${size}`} aria-label="Graph details" style={style}>
@@ -525,7 +526,7 @@ export function Inspector({ viewer, library }: { viewer: Viewer; library: Compan
         {shownTabs.map((name) => <button key={name} id={`dock-tab-${name}`} type="button" role="tab"
           tabIndex={tab === name ? 0 : -1} aria-selected={tab === name} aria-controls="dock-panel"
           onClick={() => changeTab(name)}><DockIcon name={name} />
-          {name === "Connections" ? "Links" : edge && name === "Summary" ? "Overview" : name}</button>)}
+          {name === "Connections" ? "Links" : name === "Exposure" ? "Shares" : edge && name === "Summary" ? "Overview" : name}</button>)}
       </div>}
       <div className="dock-panel" id="dock-panel" data-keep-scroll="inspector" role={active ? "tabpanel" : undefined}
         aria-labelledby={active ? `dock-tab-${tab}` : undefined} tabIndex={active ? 0 : undefined}>

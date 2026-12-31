@@ -87,7 +87,7 @@ function OwnExposure({ viewer, node, view }: { viewer: Viewer; node: SceneNode; 
       <ExposureGroups viewer={viewer} node={node} rows={view.earlier} side="own" slot="inspector.exposure-earlier" />
     </KeptDetails>}
     {counterparties.length > 0 && <KeptDetails viewer={viewer} slot="inspector.counterparty-exposures" className="earlier">
-      <summary>{`Counterparties’ own exposures (${counterparties.length})`}</summary>
+      <summary>{`Counterparties’ own figures (${counterparties.length})`}</summary>
       <p>{`The largest shares each counterparty reports for itself. They cannot be multiplied by ${node.label}’s figures.`}</p>
       {counterparties.map(({ other, rows }) => <section className="connection-group" key={other.id}>
         <h3>{`Reported by ${other.label}`}</h3>
@@ -111,9 +111,9 @@ export function ExposurePanel({ viewer, node }: { viewer: Viewer; node: SceneNod
   const sides: [Side, string, number][] = [["own", "Reported by this company", view.latest?.rows.length ?? 0],
     ["others", "Reported by counterparties", view.others.length]];
   return <section className="note-body exposure-panel">
-    <h2>Stated exposure</h2>
+    <h2>Shares of sales and purchases</h2>
     <ResultScope viewer={viewer} nodeId={node.id} types={["supplies_to"]} />
-    <div className="changes-controls" role="group" aria-label="Whose exposure">
+    <div className="changes-controls" role="group" aria-label="Whose figures">
       {sides.map(([value, label, count]) => <Button key={value} variant="ghost" size="sm" aria-pressed={side === value}
         onClick={() => setSide(value)}>{`${label} (${count})`}</Button>)}
     </div>

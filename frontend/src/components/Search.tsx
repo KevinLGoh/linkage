@@ -79,7 +79,7 @@ export function SearchBox({ viewer, input }: { viewer: Viewer; input: RefObject<
           onClick={() => choose(option)}>
           <span><b>{option.entry.label}{option.alias && <span className="search-alias">{` (matched ${option.alias})`}</span>}</b>
             <small>{kindLabel(option.entry)}{option.reach !== "shown" && <em>{`, ${REACH_NOTE[option.reach]}`}</em>}</small></span>
-          <small>{`${option.entry.degree} links`}</small></li>])
+          <small>{`${option.entry.degree} links of all types`}</small></li>])
           : <li className="search-empty" role="presentation">No company matches “{query}”.</li>}
       </ul>}
     </div>

@@ -89,16 +89,19 @@ const savedHintState = () => {
   try { return localStorage.getItem("linkage:readability-hint") === "dismissed"; } catch { return false; }
 };
 
-export function GraphHint() {
+/** What the page is, until dismissed. Over the network it also says how to read it. */
+export function Introduction({ network = false }: { network?: boolean }) {
   const [dismissed, setDismissed] = useState(savedHintState);
   if (dismissed) return null;
   const dismiss = () => {
     setDismissed(true);
     try { localStorage.setItem("linkage:readability-hint", "dismissed"); } catch { /* File URLs may deny storage. */ }
   };
-  return <aside className="graph-hint" aria-label="Graph instructions"><div><b>Select a company to explore its links</b>
-    <span>Search by name, browse the lists, or click a node. Press ? for keyboard shortcuts.</span></div>
-    <Button variant="ghost" size="icon" aria-label="Dismiss graph instructions" onClick={dismiss}>×</Button></aside>;
+  return <aside className={network ? "graph-hint" : "graph-hint focus-introduction"} aria-label="Introduction"><div>
+    <b>See who supplies, competes with and partners with whom, as companies state it in their SEC filings</b>
+    <span>{network ? "Select a company to see its links. Companies of one colour trade with the same circle of firms."
+      : "Select a link to read the filing quote behind it, or open Network to see every company."}</span></div>
+    <Button variant="ghost" size="icon" aria-label="Dismiss introduction" onClick={dismiss}>×</Button></aside>;
 }
 
 export function Legend({ viewer }: { viewer: Viewer }) {

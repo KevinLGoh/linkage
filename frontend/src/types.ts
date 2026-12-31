@@ -8,6 +8,8 @@ export type NodeKind = "issuer" | "counterparty";
  */
 export interface PayloadNode {
   id: string; label: string; kind: NodeKind; community: number | null; colour: number | null; aliases?: string[]; cik?: string;
+  /** The name with its legal form, where the label leaves that out. */
+  full_name?: string;
   ticker?: string; spellings?: string[]; more_spellings?: number;
 }
 
@@ -68,6 +70,8 @@ export interface Payload {
   companies: Company[]; claim_blocks: ClaimBlock[]; owns?: Ownership;
   documents: Record<string, FilingDocument>; failures: string[]; stale_after_days: number; unnamed?: Unnamed[];
   generated_at?: string;
+  /** The company the page opens on; without one it opens on the whole network. */
+  start?: string;
   company_reference?: Record<string, CompanyProfile>;
   /** Each company's owner today by GLEIF, whatever the cutoff; `id` only when the owner is a company here. */
   owners?: Record<string, { name: string; id?: string }>;

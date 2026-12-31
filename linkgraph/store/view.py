@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
 from . import fragments
+from ..core.errors import LinkgraphError
 from ..reference import gleif
 from ..reference.names import legal_forms_of, without_legal_form
 from ..annotation import corpora
@@ -57,6 +58,9 @@ VIEW_SUFFIX = "_view.html"
 SEMANTIC_VIEW_SUFFIX = "_semantic_view.html"
 DEFAULT_LOGO_CATALOGUE = ANNOTATION / "company_logos.json"
 COMMUNITY_TYPES = SUPPLY_TYPES
+PAGE_TITLE = "Linkage: company links from SEC filings"
+# `--start` with this opens the page on the whole network.
+WHOLE_NETWORK = "network"
 # A few other names are enough to find a company by; the label is always searched.
 MAX_ALIASES = 5
 MAX_SPELLINGS = 6
@@ -482,14 +486,24 @@ def page(data: dict[str, Any], title: str, template: Path = BUILT) -> str:
     return html
 
 
+def most_linked_filer(snapshot: Mapping[str, Any], since: str = "") -> str | None:
+    """The filer with the most active and stale customer and supplier links confirmed since then, which the page draws first."""
+    filers = {node["id"] for node in snapshot["nodes"] if node["kind"] == "issuer"}
+    links = Counter(node for edge in snapshot["edges"] if edge["type"] in COMMUNITY_TYPES and edge["status"] in PRESENT_STATUSES
+                    and (edge["last_confirmed_at"] or "") >= since
+                    for node in (edge["source"], edge["target"]) if node in filers)
+    return min(links, key=lambda node: (-links[node], node), default=None)
+
+
 def write(store: Store, cutoffs: list[datetime], out: Path, include_owns: bool = False, method: str = "auto",
-          documents: dict[str, dict[str, Any]] | None = None, title: str = "Company links", jobs: int = 1,
+          documents: dict[str, dict[str, Any]] | None = None, title: str = PAGE_TITLE, jobs: int = 1,
           semantic: Semantic | None = None, industry: Callable[[datetime], Mapping[str, tuple[str, str]]] | None = None,
           peel: bool = True, template: Path = BUILT,
           known: Callable[[datetime], Mapping[str, tuple[list[str], list[str]]]] | None = None,
           registrants: Callable[[datetime], Mapping[str, str]] | None = None,
           submissions: Mapping[str, Mapping[str, Any]] | None = None, logo_catalogue: Path | None = None,
-          parents: Mapping[str, Mapping[str, Mapping[str, str]]] | None = None) -> dict[str, Any]:
+          parents: Mapping[str, Mapping[str, Mapping[str, str]]] | None = None, start: str | None = None) -> dict[str, Any]:
+    """`start` is the company the page opens on, or `WHOLE_NETWORK`; without it, the filer with the most links."""
     data = payload(store, cutoffs, include_owns, method, documents, jobs, semantic, industry, peel, known, registrants, submissions,
                    parents)
     if logo_catalogue is not None:
@@ -503,6 +517,13 @@ def write(store: Store, cutoffs: list[datetime], out: Path, include_owns: bool =
         if logos:
             data["company_logos"] = logos
         data["failures"].extend(warnings)
+    # The page opens on the filings between its first and last cutoffs.
+    since = data["snapshots"][0]["cutoff"] if len(data["snapshots"]) > 1 else ""
+    opening = start or most_linked_filer(data["snapshots"][-1], since) if data["snapshots"] else None
+    if opening and opening != WHOLE_NETWORK:
+        if not any(node["id"] == opening for node in data["snapshots"][-1]["nodes"]):
+            raise LinkgraphError(f"{opening} is not a company in the last cutoff, so the page cannot open on it")
+        data["start"] = opening
     data["generated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     out.write_text(page(data, title, template), encoding="utf-8")
     return data
@@ -535,6 +556,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="processes that read the filings to place each quote (default: %(default)s)")
     parser.add_argument("--company-logos", type=Path, default=DEFAULT_LOGO_CATALOGUE if DEFAULT_LOGO_CATALOGUE.is_file() else None,
                         help="JSON catalogue of filing-sourced company logos (default: the bundled catalogue if present)")
+    parser.add_argument("--start", metavar="COMPANY", help=f"company the page opens on, such as business:nvidia, or {WHOLE_NETWORK} "
+                                                           "for the whole network (default: the filer with the most links)")
     add_semantic_options(parser)
     unspecified_semantic = object()
     parser.set_defaults(semantic=unspecified_semantic)
@@ -603,9 +626,9 @@ def main(argv: list[str] | None = None) -> int:
         return {**(registrants(at) if registrants else {}), **anchors}
 
     data = write(store, cutoffs, out, args.include_owns, args.communities, filings(manifests),
-                 f"Company links - {args.db.stem}", args.jobs, semantic, lambda at: industries(master, submissions, at),
+                 PAGE_TITLE, args.jobs, semantic, lambda at: industries(master, submissions, at),
                  not args.whole_graph, BUILT, known, company_ciks, submissions, args.company_logos,
-                 gleif.saved_parents())
+                 gleif.saved_parents(), args.start)
     for snapshot in data["snapshots"]:
         print(f"{snapshot['cutoff'][:10]}: {len(snapshot['nodes'])} nodes, {len(snapshot['edges'])} edges, "
               f"communities by {snapshot['communities_by']}")

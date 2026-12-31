@@ -251,6 +251,16 @@ browser reads each snapshot, block of quotes and set of ownership links only whe
 the view needs it. Add `--include-owns` to include Exhibit 21 subsidiaries, which
 load when you pick **Owns** or **All relationships**.
 
+The page opens on the filer with the most customer and supplier links. Pass
+`--start business:nvidia` to open on another company, or `--start network` for the
+whole network.
+
+A company is labelled by the short name most filers use for it at the cutoff, and
+its details give the name in full. A filer is only ever labelled by a form of the
+name it filed under last by then. When several companies would share a label, one
+keeps it and the others are told apart by their full name or, for a filer, the
+year of its last filing.
+
 Evidence links open the SEC filing at the relevant quote
 when its location is available. Company details use annual filing covers
 available at the cutoff and label SEC reference fields separately. Saved lists

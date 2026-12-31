@@ -237,8 +237,8 @@ button, select { cursor: pointer; }
 .graph-hint span { color: var(--muted-foreground); font-size: 11.5px; line-height: 1.45; }
 .graph-hint button { width: 28px; height: 28px; padding: 0; margin: -4px -4px 0 0; color: var(--muted-foreground); font-size: 18px; }
 
-.graph-shell.lists-open .graph-hint { left: 392px; }
-.graph-shell.lists-open .graph-hint { display: none; }
+.graph-hint.focus-introduction { position: static; max-width: 1240px; margin: 0 auto 14px; justify-content: space-between; box-shadow: none; }
+.graph-shell.lists-open .graph-hint:not(.focus-introduction) { display: none; }
 /* On a short desktop window the details panel would squeeze the lists to their tabs. */
 @media (min-width: 761px) and (max-height: 760px) { .app-shell:has(.graph-shell.lists-open) .information-dock { display: none; } }
 .graph-shell { container-type: inline-size; }
@@ -502,7 +502,7 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px soli
   --dock-available-height: max(0px, calc(100dvh - 300px - 51px));
   /* Leaves the graph about 130px when expanded, enough for the zoom controls. */
   --dock-expanded-available-height: max(0px, calc(100dvh - 290px - 51px));
-  --dock-standard-height: min(clamp(220px, 32dvh, 380px), var(--dock-available-height));
+  --dock-standard-height: min(clamp(220px, 38dvh, 440px), var(--dock-available-height));
   --dock-expanded-height: min(clamp(420px, 62dvh, 720px), var(--dock-expanded-available-height));
   position: relative; z-index: 7; min-width: 0; background: var(--card); border-top: 1px solid var(--border);
 }
@@ -576,6 +576,10 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px soli
 .company-list-dialog select { --select-inset: 8px; }
 .relationship-columns .facts { padding: 12px; border: 1px solid var(--input); border-radius: 8px; background: var(--background); }
 .connection-group { margin: 0 0 8px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 7px; }
+/* Side by side, so customers, suppliers, competitors and partners are all in sight without scrolling. */
+.key-relationships { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px; align-items: start; }
+.key-relationships .connection-group { margin: 0; min-width: 0; }
+.lists-hidden { margin: 0; color: var(--muted-foreground); font-size: 11.5px; line-height: 1.45; }
 .connection-group h3 { margin: 0 0 3px; color: var(--ring); font-size: 13px; font-weight: 550; }
 .connection-group h3 small { margin-left: 8px; color: var(--muted-foreground); }
 .filing-history { min-width: 0; }
@@ -810,7 +814,7 @@ button.filing-date-card:hover { background: color-mix(in oklch, var(--accent) 62
   .graph-zoom { left: 12px; top: 16px; right: auto; bottom: auto; }
   .graph-display { display: none; }
   .graph-corner { right: 12px; }
-  .graph-hint { display: none; }
+  .graph-hint:not(.focus-introduction) { display: none; }
   .legend > summary { width: 40px; min-height: 40px; padding: 0; justify-content: center; font-size: 0; }
   .legend > summary::before { width: 12px; height: 8px; margin: 0; }
   .lists-button { width: 40px; padding: 0; font-size: 0; gap: 0; }

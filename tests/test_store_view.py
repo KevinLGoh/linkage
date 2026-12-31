@@ -18,7 +18,7 @@ from linkgraph.store.export import (_filer_label, _most_used, _told_apart, adds_
 from linkgraph.store.master import build as build_master
 from linkgraph.store import view_pack
 from linkgraph.store.view import (BUILT, PALETTE_SIZE, CentralColours, _lineage, aliases_of, default_cutoffs, spellings_of, legal_forms_in,
-                                  filings, main, page, payload, place_claims)
+                                  filings, main, most_linked_filer, page, payload, place_claims)
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 # The built viewer's shape, so these tests run without Node or a build.
@@ -582,6 +582,9 @@ class LabelTest(Built):
         self.assertEqual(stopped, {"business:old": "SanDisk (filings to 2016)", "name:new": "Sandisk"})
         renamed = _told_apart({"name:arris": "Arris", "name:commscope": "Arris"}, {}, {}, {"name:arris": 9}, "", {"name:commscope": "CommScope"})
         self.assertEqual(renamed, {"name:arris": "Arris", "name:commscope": "CommScope"})
+
+    def test_the_page_opens_on_the_filer_with_the_most_supply_links(self):
+        self.assertEqual(most_linked_filer(self.build()["snapshots"][-1]), "business:nvidia")
 
 
 if __name__ == "__main__":

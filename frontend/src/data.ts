@@ -13,6 +13,13 @@ export const TYPE_STROKE: Record<string, string> = { competes_with: "rgba(219,12
 export const TYPE_LABEL: Record<string, string> = { supplies_to: "Supplies to", owns: "Owns", competes_with: "Competes with",
   partners_with: "Partners with" };
 export const relationshipLabel = ({ type, status }: Pick<PayloadEdge, "type" | "status">) => `${TYPE_LABEL[type] || type} (${status})`;
+const CLAIM_KIND: Record<string, string> = { asserts: "States the link", terminates: "Says it ended", negates: "Denies the link",
+  proposes: "Says it is planned" };
+export const claimKindLabel = (kind: string) => CLAIM_KIND[kind] || kind;
+const CLAIM_METHOD: Record<string, string> = { llm: "Found by a language model", xbrl: "Found in the filing’s tagged data",
+  ex21: "Found in the list of subsidiaries", text: "Found by text rules", table: "Found by table rules" };
+/** How the link was found in its filing. A method with no wording here shows its own name, never another's. */
+export const claimMethodLabel = (method: string) => CLAIM_METHOD[method] || `Found by ${method}`;
 export const DIRECTED = new Set(["supplies_to", "owns"]);
 
 /** Filers' own reports are loaded; a registrant files with the SEC but only others' reports name it. */

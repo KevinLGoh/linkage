@@ -62,3 +62,22 @@ test("lists closed and undone come back as they were", () => {
   viewer.undo();
   assert.deepEqual(viewer.panels, { "lists.open": true, "lists.tab": "relationships" });
 });
+
+test("the page opens on its start company, unless the address names a view", () => {
+  const opened = new Viewer({ ...data, start: "maker" });
+  assert.deepEqual([opened.ui.focus, opened.ui.selection], [{ id: "maker", hops: 1 }, { kind: "node", id: "maker" }]);
+  location.hash = "#company=apple";
+  const linked = new Viewer({ ...data, start: "maker" });
+  location.hash = "";
+  assert.deepEqual([linked.ui.focus, linked.ui.selection?.id], [null, "apple"]);
+  assert.equal(new Viewer({ ...data, start: "gone" }).ui.focus, null);
+});
+
+test("showing all links drops the opening status and type filters in one step", () => {
+  const viewer = new Viewer({ ...data, types: ["supplies_to", "competes_with"] });
+  viewer.showAllLinks();
+  assert.equal(viewer.ui.statuses, null);
+  assert.deepEqual([...viewer.ui.types], ["supplies_to", "competes_with"]);
+  viewer.undo();
+  assert.deepEqual([...viewer.ui.statuses!], ["active", "stale"]);
+});
