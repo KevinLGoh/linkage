@@ -41,7 +41,7 @@ from typing import Any, Callable, Iterable, Mapping
 from . import fragments
 from ..core.errors import LinkgraphError
 from ..reference import gleif
-from ..reference.names import legal_forms_of, without_legal_form
+from ..reference.names import legal_forms_of, without_legal_form, words
 from ..annotation import corpora
 from . import master as company_master
 from .company_reference import filing_profile, load_logos, sec_reference
@@ -408,7 +408,7 @@ def _rows(links: Iterable[Edge], states: Mapping[int, State]) -> list[dict[str, 
     return rows
 
 
-def registrants_of(store: Store) -> Callable[[datetime], dict[str, str]] | None:
+def registrants_of(store: Store, parents: Mapping[str, Mapping[str, Mapping[str, str]]] | None = None) -> Callable[[datetime], dict[str, str]] | None:
     """Each name node's SEC registrant at a cutoff, from the research SecurityMap (`research/securities.py`), which reads
     only files under `linkgraph/annotation/`; None when SEC's name lists are not saved there, as in a fresh checkout. A
     cutoff's answer is kept, as `known` and the payload both ask for it."""
@@ -420,6 +420,12 @@ def registrants_of(store: Store) -> Callable[[datetime], dict[str, str]] | None:
         return None
 
     found = securities.checked_mentions(store)
+    # A firm of several names that another group owns is not the registrant one of them resolves to: Arrow's Richardson
+    # RFPD, once "Richardson Electronics", which is also another company's name.
+    for node, owner in gleif.current_owners(store.leis(), parents or {}).items():
+        names_of = {mention.name or node for mention in found.get(node, ())}
+        if len(names_of) > 1 and not any(name.removeprefix("name:").split("-")[0] == words(owner["name"])[0] for name in names_of):
+            del found[node]
     registrant_map = securities.RegistrantMap({}, found, securities.filing_lives())
     cache: dict[datetime, dict[str, str]] = {}
 
@@ -606,7 +612,8 @@ def main(argv: list[str] | None = None) -> int:
     out = args.out or args.db.with_name(f"{args.db.stem}{suffix}")
     manifests = corpora.saved_manifests(ANNOTATION) if args.manifest is None else args.manifest
     master, submissions = company_master.load(), company_master.submission_histories()
-    registrants = registrants_of(store)
+    parents = gleif.saved_parents()
+    registrants = registrants_of(store, parents)
     if registrants is None:
         print("warning: SEC's name lists are not saved, so no counterparty is marked as a registrant; save them with "
               "python -m linkgraph.annotation.resolve_semis --fetch", file=sys.stderr)
@@ -627,7 +634,7 @@ def main(argv: list[str] | None = None) -> int:
     data = write(store, cutoffs, out, args.include_owns, args.communities, filings(manifests),
                  PAGE_TITLE, args.jobs, semantic, lambda at: industries(master, submissions, at),
                  not args.whole_graph, BUILT, known, company_ciks, submissions, args.company_logos,
-                 gleif.saved_parents(), args.start)
+                 parents, args.start)
     for snapshot in data["snapshots"]:
         print(f"{snapshot['cutoff'][:10]}: {len(snapshot['nodes'])} nodes, {len(snapshot['edges'])} edges, "
               f"communities by {snapshot['communities_by']}")
