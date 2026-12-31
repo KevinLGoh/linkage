@@ -144,7 +144,6 @@ button, select { cursor: pointer; }
 .controls { display: flex; align-items: center; gap: 8px; justify-content: flex-end; min-width: 0; }
 .undo-button { flex: none; width: 40px; height: 40px; }
 .undo-button svg { width: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.view-notice { grid-column: 1 / -1; margin: 0; color: var(--conflicted); font-size: 12px; }
 .search-control, .filter-menu > summary {
   height: 40px; border: 1px solid var(--border); background: var(--background); border-radius: 7px;
   display: flex; align-items: center; transition: border-color .18s, background .18s; backdrop-filter: blur(12px);
@@ -285,6 +284,8 @@ button, select { cursor: pointer; }
 .shortcuts-head h2 { margin: 0; font: 500 17px var(--heading-font); }
 .shortcuts-head button { font-size: 18px; color: var(--muted-foreground); }
 .shortcuts > p { margin: 6px 0 14px; color: var(--muted-foreground); font-size: 12px; line-height: 1.5; }
+.shortcuts h3 { margin: 14px 0 6px; font: 500 14px var(--heading-font); }
+.shortcuts > ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; color: var(--muted-foreground); font-size: 12.5px; line-height: 1.5; }
 .shortcuts dl { margin: 0; display: grid; gap: 2px; }
 .shortcuts dl > div { display: grid; grid-template-columns: 130px 1fr; gap: 12px; align-items: center; padding: 6px 0; border-top: 1px solid var(--border); font-size: 12.5px; }
 .shortcuts dt { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -687,6 +688,8 @@ button.filing-date-card:hover { background: color-mix(in oklch, var(--accent) 62
 .relation-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; margin: 0 0 12px; }
 .relation-heading h2 { margin: 0; font: 500 clamp(18px, 3vw, 26px)/1.2 var(--heading-font); overflow-wrap: anywhere; }
 .relation-heading p, .relation-empty { margin: 4px 0 0; color: var(--muted-foreground); font-size: 13px; }
+.relation-heading .relation-note { max-width: 70ch; font-size: 12px; }
+.relation-empty button { margin: 10px 8px 0 0; }
 .relation-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .relation-scroll { overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); scrollbar-color: #35445a transparent; }
 .focus-view { --relation-accent: #a5bfff; }
@@ -701,15 +704,16 @@ button.filing-date-card:hover { background: color-mix(in oklch, var(--accent) 62
 :is(.focus-wires, .focus-key) [data-status]:not([data-status="active"], [data-status="stale"]) path:not(.focus-arrow) { stroke-dasharray: 2 4; }
 :is(.focus-wires, .focus-key) [data-status="stale"] path:not(.focus-arrow) { stroke-dasharray: 5 4; }
 .focus-wires [data-picked="true"] path { stroke: var(--relation-accent); stroke-width: 2; opacity: 1; }
-.focus-company, .focus-centre { position: absolute; display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.focus-company { max-width: 21%; transform: translateY(-50%); border-color: #3e4f6d; background: #192438; }
+.focus-company, .focus-centre { position: absolute; display: block; min-width: 0; height: auto; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
+:is(.focus-company, .focus-centre) > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.focus-company { max-width: 21%; padding-block: 5px; transform: translateY(-50%); border-color: #3e4f6d; background: #192438; }
 .focus-company.left { transform: translate(-100%, -50%); }
 .focus-company.centre { transform: translate(-50%, -50%); }
 .focus-company[aria-pressed="true"], .focus-centre { border: 1px solid var(--relation-accent); background: color-mix(in srgb, var(--relation-accent) 15%, #182235); }
 .focus-centre { left: 50%; top: 50%; width: 14%; transform: translate(-50%, -50%); padding: 13px 8px; border-radius: 12px;
   font: 500 16px var(--heading-font); text-align: center; }
 .focus-flow .focus-company { width: 21%; transform: translate(-50%, -50%); }
-.focus-flow .focus-centre { height: 70px; line-height: 42px; }
+.focus-flow .focus-centre { display: grid; align-content: center; min-height: 70px; }
 .flow-labels { display: flex; justify-content: space-between; padding: 12px 5%; font-size: 13px; font-weight: 500; }
 .focus-key { container: focus-key / inline-size; display: flex; flex-wrap: wrap; align-items: center; gap: 7px 16px; margin: 10px 0; font-size: 12.5px; }
 .focus-key-statuses { display: flex; flex-wrap: wrap; gap: 7px 16px; margin: 0; padding: 0; list-style: none; }
@@ -764,7 +768,7 @@ button.filing-date-card:hover { background: color-mix(in oklch, var(--accent) 62
 .focus-side-company::before { content: ""; flex: 0 0 11px; border-top: 2px dotted var(--muted-foreground); }
 .focus-side-row[data-status="active"] .focus-side-company::before { border-top: 2px solid var(--active); }
 .focus-side-row[data-status="stale"] .focus-side-company::before { border-top: 2px dashed var(--stale); }
-.focus-side-row small { color: var(--muted-foreground); text-transform: capitalize; }
+.focus-side-row small { color: var(--muted-foreground); }
 .focus-side-arrow { color: var(--muted-foreground); }
 .focus-side-row[aria-pressed="true"] { background: var(--accent); border-color: var(--relation-accent); }
 .focus-side-panel .pair-evidence { overflow-wrap: anywhere; }

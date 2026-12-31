@@ -50,12 +50,12 @@ export function Topbar({ viewer, search, listsOpen, onLists, onLayout }: {
                     onChange={(event) => viewer.setStatuses(event.currentTarget.value)}>
                     <option value="">All statuses</option>
                     <option value="active">Active only</option>
-                    <option value="active stale">Active and stale</option>
+                    <option value="active stale">Active and not confirmed recently</option>
                     <option value="ended conflicted">Ended or conflicted</option>
                   </Select>
                   <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg>
                 </span></label>
-              <label className="filter-field"><span>Evidence</span><span className="filter-select">
+              <label className="filter-field"><span>{ui.from === null ? "Evidence" : `Evidence in ${viewer.rangeLabel()}`}</span><span className="filter-select">
                   <Select aria-label="Minimum filing statements" value={String(ui.minimumEvidence)}
                     onChange={(event) => viewer.setMinimumEvidence(Number(event.currentTarget.value))}>
                     <option value="1">One or more statements</option>
@@ -86,7 +86,6 @@ export function Topbar({ viewer, search, listsOpen, onLists, onLayout }: {
           </div>
         </details>
       </div>
-      {ui.notice && <p className="view-notice">{ui.notice}</p>}
       <div className="view-controls">
         <div className="view-layouts" role="group" aria-label="Graph layout">
           {LAYOUTS.map(([layout, label]) => <Button key={layout} variant="ghost" size="sm" aria-pressed={(companyFocus ? "focus" : "network") === layout}

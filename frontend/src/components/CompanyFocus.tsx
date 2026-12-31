@@ -1,9 +1,10 @@
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
-import { DIRECTED } from "../data";
+import { DIRECTED, staleMeaning, statusesText, statusLabel, TYPE_LABEL } from "../data";
 import { namedByLabel, namesLabel, namingView } from "../naming";
 import { usePanel } from "../panels";
 import { companyPairs, type CompanyPair } from "../relationship-view";
 import { useViewer, type Viewer } from "../viewer";
+import { plural } from "./panel-parts";
 import { KeptDetails } from "./ui/kept-details";
 import { Button } from "./ui/button";
 
@@ -33,7 +34,7 @@ function PairEvidence({ pair, viewer, company, onClose }: { pair: CompanyPair; v
     <ul>{pair.edges.map((edge) => <li key={edge.id}>
       <Button variant="outline" size="sm" onClick={() => viewer.select({ kind: "edge", data: edge }, company)}>
         <span>{DIRECTED.has(edge.type) ? viewer.label(edge.source) : `Filed by ${viewer.label(edge.source)}`}</span>
-        <small>{edge.status}, {statements(edge.range.length)}</small>
+        <small>{statusLabel(edge.status)}, {statements(edge.range.length)}</small>
       </Button>
     </li>)}</ul>
   </section>;
@@ -66,7 +67,7 @@ function PortraitConnections({ groups, viewer, company, type, selection }: {
     changeTab(next);
     document.getElementById(tabId(next))?.focus();
   };
-  const companyLabel = viewer.scene.byId.get(company)?.ticker || viewer.label(company);
+  const companyLabel = viewer.label(company);
 
   return <div className="focus-portrait">
     {hasTabs && <div className="focus-side-tabs" role="tablist" aria-label="Connection direction" onKeyDown={onTabKey}>
@@ -86,7 +87,7 @@ function PortraitConnections({ groups, viewer, company, type, selection }: {
           <Button variant="outline" className="focus-side-row" data-status={status(pair)} aria-pressed={selection.isPicked(pair)}
             aria-expanded={pair.edges.length > 1 ? selection.options === pair : undefined} onClick={() => selection.open(pair, company)}>
             <span className="focus-side-company">{viewer.label(otherCompany(pair, company))}</span>
-            <small>{pair.statuses.join(" and ")}</small><span className="focus-side-arrow" aria-hidden="true">›</span>
+            <small>{pair.statuses.map(statusLabel).join(" and ")}</small><span className="focus-side-arrow" aria-hidden="true">›</span>
           </Button>
           {selection.options === pair && <PairEvidence pair={pair} viewer={viewer} company={company} onClose={selection.close} />}
         </li>)}</ul> : <p className="relation-empty">No {title.toLowerCase()} match the current filters and period.</p>}
@@ -131,7 +132,7 @@ const PLOT_LIMIT = 12;
 const FLOW_LIMIT = PLOT_LIMIT / 2;
 const KEY_STATUSES = [
   { status: "active", label: "Active", line: "Solid line" },
-  { status: "stale", label: "Stale", line: "Dashed line" },
+  { status: "stale", label: statusLabel("stale"), line: "Dashed line" },
   { status: "other", label: "Other statuses", line: "Dotted line" },
 ];
 
@@ -149,7 +150,8 @@ export function CompanyFocus({ viewer, onPick }: { viewer: Viewer; onPick(): voi
     return () => media.removeEventListener("change", update);
   }, []);
   const company = ui.focus!.id;
-  const all = [...pairs.values()].sort((a, b) => b.statements - a.statements || a.key.localeCompare(b.key));
+  // Current links come first, so the diagram never leaves one out for a link no recent filing confirms.
+  const all = [...pairs.values()].sort((a, b) => statusOrder(a) - statusOrder(b) || b.statements - a.statements || a.key.localeCompare(b.key));
   const directed = DIRECTED.has(type);
   const incoming = all.filter((pair) => pair.target === company);
   const outgoing = all.filter((pair) => pair.source === company);
@@ -157,7 +159,13 @@ export function CompanyFocus({ viewer, onPick }: { viewer: Viewer; onPick(): voi
     { title: type === "owns" ? "Parents" : "Suppliers", pairs: incoming },
     { title: type === "owns" ? "Subsidiaries" : "Customers", pairs: outgoing },
   ] : [{ title: kind(type), pairs: all }];
-  const listedGroups = groups.map(({ title, pairs }) => ({ title, pairs: [...pairs].sort((a, b) => statusOrder(a) - statusOrder(b)) }));
+  const recent = all.filter((pair) => pair.statuses.includes("active")).length;
+  const unconfirmed = all.filter((pair) => statusOrder(pair) === 1).length;
+  const others = all.length - recent - unconfirmed;
+  const breakdown = [`${recent} active`, unconfirmed && `${unconfirmed} not confirmed recently`, others && `${others} with another status`]
+    .filter(Boolean).join(", ");
+  const otherTypes = [...new Set((viewer.scene.adjacency.get(company) ?? []).map((edge) => edge.type))].filter((other) => other !== type);
+  const [allOpen, setAllOpen] = usePanel(viewer, "focus.all", false);
   const other = (pair: CompanyPair) => otherCompany(pair, company);
   const radial = all.slice(0, PLOT_LIMIT).map((pair, index, visible): Point => {
     const angle = (index / visible.length - .25) * 2 * Math.PI;
@@ -172,12 +180,27 @@ export function CompanyFocus({ viewer, onPick }: { viewer: Viewer; onPick(): voi
   const accent = type === "competes_with" ? "competition" : type === "partners_with" ? "partnership" : "supply";
   return <section className={`focus-view ${accent}`} aria-label="Company focus">
     <div className="relation-heading"><div><h2>{viewer.label(company)}</h2>
-      {all.length > 0 && <p>{groups.map((group) => `${group.pairs.length} ${group.title.toLowerCase()}`).join(" & ")}</p>}</div>
-      <div className="relation-actions"><Button variant="outline" size="sm" onClick={onPick}>Change company</Button>
+      {all.length > 0 && <>
+        <p>{groups.map((group) => plural(group.pairs.length, group.title.toLowerCase().slice(0, -1))).join(" and ")}
+          {ui.from !== null && ` in filings from ${viewer.rangeLabel()}`}: {breakdown}</p>
+        {unconfirmed > 0 && <p className="relation-note">{staleMeaning(viewer.data.stale_after_days)}</p>}</>}</div>
+      <div className="relation-actions">{all.length > 0 && !portrait && <Button variant="outline" size="sm" aria-expanded={allOpen}
+          onClick={() => {
+            setAllOpen(!allOpen);
+            if (!allOpen) requestAnimationFrame(() => document.getElementById("all-connections")?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+          }}>{allOpen ? "Hide list" : `List all ${all.length}`}</Button>}
+        <Button variant="outline" size="sm" onClick={onPick}>Change company</Button>
         <Button variant="ghost" size="sm" disabled={!viewer.canExpand()} onClick={() => viewer.expand()}>Expand neighbours</Button></div>
     </div>
-    {!all.length ? <p className="relation-empty">No links for this company match the selected relationships, filters and period.</p>
-      : portrait ? <PortraitConnections key={JSON.stringify([company, type])} groups={listedGroups} viewer={viewer} company={company} type={type} selection={selection} /> : <>
+    {!all.length ? <div className="relation-empty"><p>{viewer.scene.byId.has(company)
+      ? `No “${TYPE_LABEL[type] || type}” links match the filters and period.`
+      : viewer.reach(company) === "period" ? `No filing names this company in ${viewer.rangeLabel()}.`
+      : "The current filters hide this company’s links."}</p>
+      {otherTypes.map((other) => <Button key={other} variant="outline" size="sm" onClick={() => viewer.setLayoutType(other)}>
+        Show “{TYPE_LABEL[other] || other}”</Button>)}
+      {!viewer.scene.byId.has(company) && <Button variant="outline" size="sm" onClick={() => viewer.showCompany(company)}>
+        Change the view to show {viewer.label(company)}</Button>}</div>
+      : portrait ? <PortraitConnections key={JSON.stringify([company, type])} groups={groups} viewer={viewer} company={company} type={type} selection={selection} /> : <>
       {selection.options && <PairEvidence pair={selection.options} viewer={viewer} company={company} onClose={selection.close} />}
       <div className="relation-scroll" tabIndex={0} aria-label="Connection diagram">
         <div className={`focus-plot ${directed ? "focus-flow" : "focus-radial"}`}>
@@ -196,10 +219,10 @@ export function CompanyFocus({ viewer, onPick }: { viewer: Viewer; onPick(): voi
               </g>;
             })}
           </svg>
-          <span className="focus-centre" title={viewer.label(company)}>{viewer.scene.byId.get(company)?.ticker || viewer.label(company)}</span>
+          <span className="focus-centre" title={viewer.label(company)}><span>{viewer.label(company)}</span></span>
           {points.map(({ pair, id, x, y, side }) => <Button key={`${pair.key}:${side}`} variant="outline" size="sm" className={`focus-company ${side}`}
-            style={{ left: `${x}%`, top: `${y}%` }} title={viewer.label(id)} aria-label={`${viewer.label(id)}, ${pair.statuses.join(" and ")}, ${statements(pair.statements)}`}
-            aria-pressed={selection.isPicked(pair)} onClick={() => selection.open(pair, company)}>{viewer.label(id)}</Button>)}
+            style={{ left: `${x}%`, top: `${y}%` }} title={viewer.label(id)} aria-label={`${viewer.label(id)}, ${statusesText(pair.statuses)}, ${statements(pair.statements)}`}
+            aria-pressed={selection.isPicked(pair)} onClick={() => selection.open(pair, company)}><span>{viewer.label(id)}</span></Button>)}
         </div>
       </div>
       <div className="focus-key">
@@ -217,15 +240,15 @@ export function CompanyFocus({ viewer, onPick }: { viewer: Viewer; onPick(): voi
         </span>}
         {points.length < all.length && <span className="focus-key-count">{points.length} of {all.length} links drawn</span>}
       </div>
-      <KeptDetails viewer={viewer} slot="focus.all" className="focus-connections"><summary>All connections ({all.length})</summary>
-        <div>{listedGroups.filter((group) => group.pairs.length).map((group) => <section key={group.title}>
+      <div id="all-connections"><KeptDetails viewer={viewer} slot="focus.all" className="focus-connections"><summary>All connections ({all.length})</summary>
+        <div>{groups.filter((group) => group.pairs.length).map((group) => <section key={group.title}>
           <h3>{group.title}</h3><ul>{group.pairs.map((pair) => <li key={pair.key}>
             <Button variant="ghost" size="sm" aria-pressed={selection.isPicked(pair)} onClick={() => selection.open(pair, company)}>
-              <span>{viewer.label(other(pair))}</span><small>{pair.statuses.join(" and ")}, {statements(pair.statements)}</small>
+              <span>{viewer.label(other(pair))}</span><small>{statusesText(pair.statuses)}, {statements(pair.statements)}</small>
             </Button>
           </li>)}</ul>
         </section>)}</div>
-      </KeptDetails>
+      </KeptDetails></div>
     </>}
     {all.length > 0 && <FocusNaming viewer={viewer} company={company} type={type} pairs={all} selection={selection} />}
   </section>;

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { kindLabel } from "../data";
+import { day, kindLabel } from "../data";
 import type { SearchEntry } from "../search";
+import { plural } from "./panel-parts";
 import { COMPACT_LAYOUT, useViewer, type Reach, type Viewer } from "../viewer";
 
 interface Option { entry: SearchEntry; reach: Reach; group?: string; alias?: string }
@@ -9,7 +10,7 @@ const REACH_NOTE: Record<Reach, string> = { shown: "", filters: "hidden by filte
 
 /**
  * A combobox over every company in the page. Up and Down move through the results, Enter picks one and Escape
- * closes the list, then clears the box. With nothing typed it offers recent and suggested companies.
+ * clears the box and leaves it. With nothing typed it offers recent and suggested companies.
  */
 export function SearchBox({ viewer, input }: { viewer: Viewer; input: RefObject<HTMLInputElement | null> }) {
   const { ui } = useViewer(viewer);
@@ -51,7 +52,8 @@ export function SearchBox({ viewer, input }: { viewer: Viewer; input: RefObject<
           aria-activedescendant={expanded && options.length ? `search-option-${current}` : undefined}
           value={ui.query} onChange={(event) => { viewer.setQuery(event.currentTarget.value); setOpen(true); }}
           onFocus={() => { setOpen(true); if (window.matchMedia(COMPACT_LAYOUT).matches) viewer.searchOpened(close); }}
-          onBlur={() => { setOpen(false); viewer.searchClosed(); }}
+          // Text left behind would keep the rest of the graph dimmed.
+          onBlur={() => { setOpen(false); viewer.setQuery(""); viewer.searchClosed(); }}
           onKeyDown={(event) => {
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault();
@@ -64,7 +66,6 @@ export function SearchBox({ viewer, input }: { viewer: Viewer; input: RefObject<
             } else if (event.key === "Escape") {
               // Escape here belongs to the search; the page-wide Escape, which clears the selection, must not see it.
               event.stopPropagation();
-              if (expanded && query) { setOpen(false); return; }
               close();
             }
           }} />
@@ -78,8 +79,9 @@ export function SearchBox({ viewer, input }: { viewer: Viewer; input: RefObject<
           onMouseDown={(event) => event.preventDefault()} onMouseMove={() => { if (i !== current) setActive(i); }}
           onClick={() => choose(option)}>
           <span><b>{option.entry.label}{option.alias && <span className="search-alias">{` (matched ${option.alias})`}</span>}</b>
-            <small>{kindLabel(option.entry)}{option.reach !== "shown" && <em>{`, ${REACH_NOTE[option.reach]}`}</em>}</small></span>
-          <small>{`${option.entry.degree} links of all types`}</small></li>])
+            <small>{kindLabel(option.entry)}{option.reach !== "shown" && <em>{`, ${REACH_NOTE[option.reach]}`}</em>}
+              {viewer.data.successions?.[option.entry.id] && `, taken over by ${viewer.data.successions[option.entry.id].name} (${day(viewer.data.successions[option.entry.id].date)})`}</small></span>
+          <small>{`${plural(option.entry.degree, "link")} in total, before filters`}</small></li>])
           : <li className="search-empty" role="presentation">No company matches “{query}”.</li>}
       </ul>}
     </div>
