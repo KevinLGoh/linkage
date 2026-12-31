@@ -269,8 +269,8 @@ and tracked companies live in the browser. Import and export them under
 
 ### Company logo catalogue
 
-The viewer uses the default company logo catalogue. Pass `--company-logos`
-to use another file. See the [default catalogue](annotation/company_logos.json).
+The viewer shows each company's initials. To show logos instead, pass a JSON
+catalogue of your own with `--company-logos`.
 
 Key each record by its stable graph company ID. Record the SEC `filing`, the
 `filing_website` named in it, the `official_site` it resolves to, the reviewed

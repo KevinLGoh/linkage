@@ -56,7 +56,6 @@ FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 BUILT = FRONTEND / "dist" / "index.html"
 VIEW_SUFFIX = "_view.html"
 SEMANTIC_VIEW_SUFFIX = "_semantic_view.html"
-DEFAULT_LOGO_CATALOGUE = ANNOTATION / "company_logos.json"
 COMMUNITY_TYPES = SUPPLY_TYPES
 PAGE_TITLE = "Linkage: company links from SEC filings"
 # `--start` with this opens the page on the whole network.
@@ -554,8 +553,8 @@ def main(argv: list[str] | None = None) -> int:
                              "in the annotation folder)")
     parser.add_argument("--jobs", type=int, default=DEFAULT_JOBS,
                         help="processes that read the filings to place each quote (default: %(default)s)")
-    parser.add_argument("--company-logos", type=Path, default=DEFAULT_LOGO_CATALOGUE if DEFAULT_LOGO_CATALOGUE.is_file() else None,
-                        help="JSON catalogue of filing-sourced company logos (default: the bundled catalogue if present)")
+    parser.add_argument("--company-logos", type=Path,
+                        help="JSON catalogue of filing-sourced company logos (default: show each company's initials)")
     parser.add_argument("--start", metavar="COMPANY", help=f"company the page opens on, such as business:nvidia, or {WHOLE_NETWORK} "
                                                            "for the whole network (default: the filer with the most links)")
     add_semantic_options(parser)
