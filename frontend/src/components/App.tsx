@@ -7,7 +7,7 @@ import { CompanyPicker } from "./CompanyPicker";
 import { DisplayControls, EmptyState, GraphCanvas, Introduction, Legend, ZoomControls } from "./GraphPane";
 import { Inspector } from "./Inspector";
 import { ListBrowser } from "./ListBrowser";
-import { Shortcuts } from "./Shortcuts";
+import { Help } from "./Help";
 import { Topbar } from "./Topbar";
 
 /** Keys typed here belong to the control, not to the page's shortcuts. */
@@ -19,7 +19,7 @@ export function App({ data }: { data: Payload }) {
   const [library] = useState(() => new CompanyLibrary());
   const app = useRef<HTMLElement>(null);
   const search = useRef<HTMLInputElement>(null);
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const canvas = useSyncExternalStore(viewer.subscribe, () => !viewer.showsCompanyFocus);
   const listsOpen = useSyncExternalStore(viewer.subscribe, () => viewer.panels["lists.open"] === true);
@@ -84,7 +84,7 @@ export function App({ data }: { data: Payload }) {
       if (command || event.altKey) return;
       const actions: Record<string, () => void> = {
         "/": () => search.current?.focus(),
-        "?": () => setShortcutsOpen(true),
+        "?": () => setHelpOpen(true),
         Escape: () => viewer.select(null),
         ArrowLeft: () => { viewer.stopPlay(); viewer.step(-1); },
         ArrowRight: () => { viewer.stopPlay(); viewer.step(1); },
@@ -123,7 +123,7 @@ export function App({ data }: { data: Payload }) {
             <GraphCanvas viewer={viewer} />
             <HintWhileIdle viewer={viewer} />
             <div className="graph-corner">
-              <DisplayControls viewer={viewer} onShortcuts={() => setShortcutsOpen(true)} />
+              <DisplayControls viewer={viewer} onHelp={() => setHelpOpen(true)} />
               <Legend viewer={viewer} />
             </div>
             <ZoomControls viewer={viewer} />
@@ -137,7 +137,7 @@ export function App({ data }: { data: Payload }) {
       </section>
       <Inspector viewer={viewer} library={library} />
       <Announcer viewer={viewer} />
-      <Shortcuts open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      <Help open={helpOpen} staleAfterDays={viewer.data.stale_after_days} onClose={() => setHelpOpen(false)} />
       {pickerOpen && <CompanyPicker viewer={viewer} onClose={() => setPickerOpen(false)} />}
     </main>
   );

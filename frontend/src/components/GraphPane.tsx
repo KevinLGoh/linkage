@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { GraphEngine } from "../engine/engine";
-import { DIRECTED, keyOf, NO_COMMUNITY, relationshipLabel, STATUS_STROKE, swatchColour, TYPE_LABEL, TYPE_STROKE } from "../data";
+import { DIRECTED, keyOf, NO_COMMUNITY, relationshipLabel, staleMeaning, STATUS_STROKE, swatchColour, TYPE_LABEL, TYPE_STROKE } from "../data";
 import { useViewer, type Viewer } from "../viewer";
 import { groupNames } from "./panel-parts";
 import { Button } from "./ui/button";
@@ -55,7 +55,7 @@ export function GraphCanvas({ viewer }: { viewer: Viewer }) {
         <span>{relationshipLabel(hovered.data)}</span></>}
     </div>
     <span className="visually-hidden" id="graph-help">Drag to pan. Pinch with two fingers or use the mouse wheel to zoom. Hover to preview, and tap or click to select.
-      Press question mark for keyboard shortcuts, or use Browse as lists to reach every company and relationship without the canvas.</span></>;
+      Press question mark for help and keyboard shortcuts, or use Browse as lists to reach every company and relationship without the canvas.</span></>;
 }
 
 /** Zoom and fit, kept apart from the display options so it can sit in its own corner like a map's controls. */
@@ -72,15 +72,15 @@ export function ZoomControls({ viewer }: { viewer: Viewer }) {
   );
 }
 
-export function DisplayControls({ viewer, onShortcuts }: { viewer: Viewer; onShortcuts(): void }) {
+export function DisplayControls({ viewer, onHelp }: { viewer: Viewer; onHelp(): void }) {
   const { ui } = useViewer(viewer);
   return (
     <div className="graph-toolbar graph-display" role="group" aria-label="Display">
       <Button variant="ghost" size="icon" title={ui.labelDensity === "key" ? "Show more labels" : "Show key labels only"}
         aria-label={ui.labelDensity === "key" ? "Show more labels" : "Show key labels only"} aria-pressed={ui.labelDensity === "more"}
         onClick={() => viewer.toggleLabelDensity()}><span className="label-icon" aria-hidden="true">Aa</span></Button>
-      <Button variant="ghost" size="icon" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"
-        onClick={onShortcuts}><span className="label-icon" aria-hidden="true">?</span></Button>
+      <Button variant="ghost" size="icon" title="Help (?)" aria-label="Help"
+        onClick={onHelp}><span className="label-icon" aria-hidden="true">?</span></Button>
     </div>
   );
 }
@@ -112,7 +112,7 @@ export function Legend({ viewer }: { viewer: Viewer }) {
   const shownColours = new Set(scene.nodes.map((node) => node.colour));
   const visible = (snap.communities || []).filter((group) => shownColours.has(group.colour)).sort((a, b) => b.size - a.size);
   const statuses = ["active", "stale", "ended", "conflicted", "proposed"];
-  const statusLabel: Record<string, string> = { active: "Active supply link", stale: "Stale supply link", ended: "Ended link",
+  const statusLabel: Record<string, string> = { active: "Active supply link", stale: "Supply link not confirmed recently", ended: "Ended link",
     conflicted: "Conflicting evidence", proposed: "Proposed link" };
   const relationshipTypes = ["competes_with", "partners_with", "owns"].filter((type) => viewer.data.types.includes(type));
   return (
@@ -138,6 +138,7 @@ export function Legend({ viewer }: { viewer: Viewer }) {
         </section>
         <section className="legend-section">
           <h3>Link styles</h3>
+          <p>{staleMeaning(viewer.data.stale_after_days)}</p>
           <p>Select a company to see its links, or hover over one to preview them. While a company is selected, hovering over another shows only the links they share. Colour shows status or relationship type. Line patterns distinguish non-supply links.</p>
           <div className="legend-link-grid">{statuses.map((status) => <span key={status}>
             <i className="stroke" style={{ color: STATUS_STROKE[status], borderTopStyle: status === "stale" ? "dashed" : undefined }} />
