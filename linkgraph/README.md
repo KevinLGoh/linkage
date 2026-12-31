@@ -326,8 +326,8 @@ Settings can be exported in the shell or added as `NAME=value` entries to `.env`
 | `EDGAR_LOCAL_DATA_DIR` | Directory used by `edgartools` for local data |
 | `EDGAR_CACHE_DIR` | Directory used by `edgartools` for its cache |
 | `LINKGRAPH_HINTS_CACHE` | Set to 1 to cache how `edgartools` reads each document |
-| `LINKGRAPH_LLM_CONTEXT_TOKENS` | Context limit for a model without a profile. Required for local model servers |
-| `LINKGRAPH_LLM_OUTPUT_TOKENS` | Output limit for a model without a profile when the limit is below 32,000 |
+| `LINKGRAPH_LLM_CONTEXT_TOKENS` | Context the model holds. Required for local model servers, and 128,000 for a hosted model when unset |
+| `LINKGRAPH_LLM_OUTPUT_TOKENS` | Output limit of a model that writes fewer than 32,000 tokens in one reply |
 | `ANTHROPIC_API_KEY` | API key for Claude models. Not needed after `ant auth login` |
 | `OPENROUTER_API_KEY` | API key for OpenRouter models |
 | `OPENAI_API_KEY` | API key for OpenAI models |

@@ -26,10 +26,10 @@ server-side clearing of old tool results, a fallback on refusal), is passed thro
 `options` for the adapter that understands it and ignored by the rest.
 
 A model is named by a spec: `provider:model`, split at the first colon because model
-names hold colons too. A Claude model may also be named by its bare id, as before, so
-`anthropic:claude-sonnet-5-5` and `claude-sonnet-5-5` are the same model. Others:
-`openrouter:qwen/qwen3-max`, `ollama:qwen3:32b`. Such a model needs no entry here. What
-the application must know about it is how much it holds, and a model run on this
+names hold colons too. A model may also be named by its bare id: one that starts with
+"claude" is Anthropic's and any other is OpenAI's, so `anthropic:claude-sonnet-5-5` and
+`claude-sonnet-5-5` are the same model. Others: `openrouter:qwen/qwen3-max`,
+`ollama:qwen3:32b`. No model needs an entry here. What the application must know about it is how much it holds, and a model run on this
 machine holds what its server was started with, which only whoever started it knows:
 that is LINKGRAPH_LLM_CONTEXT_TOKENS.
 """
@@ -95,7 +95,8 @@ class Callbacks:
 class ModelError(Exception):
     """A model request that did not produce a turn. `kind` says whether asking again later can help."""
 
-    def __init__(self, kind: str, message: str, retry_after: float | None = None, patterns: tuple[str, ...] = ()) -> None:
+    def __init__(self, kind: str, message: str, retry_after: float | None = None, patterns: tuple[str, ...] = (),
+                 status: int | None = None) -> None:
         super().__init__(message)
         # "unreachable", "busy" (both worth trying again), "rejected" (the request or the account), "unreadable",
         # "context_full" (the request was longer than the model holds), "blocked" (a filter in front of the model stopped
@@ -103,6 +104,7 @@ class ModelError(Exception):
         self.kind = kind
         self.retry_after = retry_after      # seconds the endpoint asked to be left alone for, where it said
         self.patterns = patterns            # what a filter said it stopped the request for, where it said
+        self.status = status                # the HTTP status it came with, where it had one
 
 
 class ModelClient(Protocol):
@@ -136,42 +138,11 @@ def native_for(entry: dict[str, Any], provider: str, model: str) -> dict[str, An
 
 @dataclass(frozen=True)
 class Profile:
-    """What the application needs to know about one model."""
+    """What a model on an OpenAI-compatible endpoint holds, as the environment states it or as `resolve` assumes it. Claude's
+    limits come from Anthropic's own Models API, so a Claude model has none."""
     provider: str
     window: int                          # input tokens it can hold
     max_output: int | None = None        # output tokens it can write in one reply, where known
-    # Whether the model has passed the depth evaluation and may be given analyses. Until it has, every question it is
-    # asked is answered as a lookup. A model earns lookups first (U7 and the short questions) and analyses after.
-    analyses: bool = False
-    # Whether a request to it may ask Anthropic's server for its fallback model on a refusal. False for a Claude model
-    # that has no fallback there: with the parameter, a declined request stays declined, so it would only say that
-    # something is there which is not.
-    refusal_fallback: bool = True
-    # Whether, on Chat Completions, a request with tools must turn reasoning off. gpt-6-luna takes function tools there only
-    # with reasoning_effort "none", and refuses a request that leaves it to its default; its reasoning works with tools only
-    # through the Responses API, which this application has no adapter for.
-    tools_without_reasoning: bool = False
-
-
-PROFILES: dict[str, Profile] = {
-    "claude-sonnet-5-5": Profile("anthropic", 1_000_000, analyses=True),
-    "claude-opus-5-5": Profile("anthropic", 1_000_000, analyses=True),
-    # On a question needing 21 disclosures it handled 4 or fewer, where claude-sonnet-5-5 handles 11 to 16, so `analyses`
-    # stays unset.
-    "claude-haiku-5-5": Profile("anthropic", 1_000_000, refusal_fallback=False),
-    "gpt-5.6-sol": Profile("openai", 1_050_000),
-    "gpt-6-luna": Profile("openai", 1_050_000, max_output=128_000, tools_without_reasoning=True),
-}
-
-# This table is the one place a model's window and limits are written down. The rest of the application asks
-# it, here and through the functions below, so a new model is a change to this file alone.
-
-
-def refusal_fallback(model: str) -> bool:
-    """Whether a request to this Claude model may ask for the server's fallback on a refusal. True for a model with no
-    profile here."""
-    profile = PROFILES.get(model)
-    return profile is None or profile.refusal_fallback
 
 
 # ------------------------------------------------------------------ a model named by a spec
@@ -180,7 +151,7 @@ def refusal_fallback(model: str) -> bool:
 LOCAL = ("ollama", "lmstudio", "llamacpp", "vllm")
 HOSTED = ("openrouter", "openai", "deepseek", "qwen", "litellm")     # a LiteLLM proxy is the user's, but the models behind it are not
 CONTEXT_ENV = "LINKGRAPH_LLM_CONTEXT_TOKENS"
-# The most output tokens the model writes in one reply, for a model with no profile here whose limit is under the 32,000
+# The most output tokens the model writes in one reply, for a model whose limit is under the 32,000
 # asked for otherwise. A host can serve a model with a smaller limit than the model's own: SCX serves Gemma 4 31B with 8,000.
 OUTPUT_ENV = "LINKGRAPH_LLM_OUTPUT_TOKENS"
 # The agent's instructions and tools are about 10,000 tokens, one read of a filing is up to 10,000, and the answer needs
@@ -196,15 +167,14 @@ class ModelConfigError(ValueError):
 
 
 def resolve(spec: str, context: int | None = None) -> tuple[str, str, Profile | None]:
-    """The provider, the model's id as that provider knows it, and its profile. `context` is the input tokens the model
-    holds, for a model with no profile here; left out, it is read from LINKGRAPH_LLM_CONTEXT_TOKENS."""
+    """The provider, the model's id as that provider knows it, and what it holds, which is None for a Claude model. `context`
+    is the input tokens the model holds; left out, it is read from LINKGRAPH_LLM_CONTEXT_TOKENS."""
     provider, _, name = spec.partition(":")
-    if provider == "anthropic" and name:
-        return "anthropic", name, PROFILES.get(name)
-    if spec in PROFILES:
-        return PROFILES[spec].provider, spec, PROFILES[spec]
-    provider, _, name = spec.partition(":")
-    if not name or provider not in LOCAL + HOSTED:
+    if ":" not in spec and not spec.startswith("claude"):
+        provider, name = "openai", spec
+    elif provider == "anthropic" and name:
+        return "anthropic", name, None
+    elif not name or provider not in LOCAL + HOSTED:
         return "anthropic", spec, None
     stated = context or int(os.environ.get(CONTEXT_ENV) or 0)
     writes = int(os.environ.get(OUTPUT_ENV) or 0) or None

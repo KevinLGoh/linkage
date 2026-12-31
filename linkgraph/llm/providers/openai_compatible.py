@@ -23,8 +23,9 @@ a string that is not always valid JSON, and may arrive in pieces or whole; they 
 parsed at the end, and a call that cannot be read is handed to the loop as such, not
 guessed at. `tool_choice` is never sent: support for it differs everywhere, and the
 agent has never needed it. And a request longer than the model holds is refused with
-a 400 by most servers: that is handed back as a turn that stopped because the context
-was full, which the user is told in plain words.
+a 413, or by most servers with a 400 whose wording is their own. So a 400 to a request
+that is longer than the window given for the model is handed back as a turn that
+stopped because the context was full.
 
 What it cannot see: a local server that shortens a long request instead of refusing
 it. Ollama's context length is set when the model is loaded (`num_ctx` in a Modelfile
@@ -58,7 +59,8 @@ takes only for a model that has one: for any other it refuses the whole request 
 400 that names the parameter, unless the proxy was set to drop such parameters. That was
 found on the first real run, on 2026-11-16, against a proxy serving SCX and Bedrock
 models, where all five models tried were refused. So a parameter an endpoint says a
-model does not take is left out for that model from then on, and the request sent again. For a Claude model with thinking it also returns `thinking_blocks`,
+model does not take is left out for that model from then on, and the request sent again.
+A model that takes tools only without reasoning is found the same way. For a Claude model with thinking it also returns `thinking_blocks`,
 which must go back with the tool results or the next request is refused; they are kept
 and sent back like OpenRouter's details. How those blocks arrive in a stream is not in
 its documentation: they are joined here as OpenRouter's are, and the smoke test is what
@@ -95,7 +97,6 @@ from ..model import (
     END,
     ERROR,
     LENGTH,
-    PROFILES,
     REFUSED,
     TOOL_CALLS,
     Callbacks,
@@ -146,13 +147,14 @@ DIALECTS: dict[str, Dialect] = {
 FINISH = {"stop": END, "tool_calls": TOOL_CALLS, "function_call": TOOL_CALLS, "length": LENGTH, "content_filter": REFUSED,
           "error": ERROR, "insufficient_system_resource": ERROR, "aborted": ERROR}
 EFFORT = {"low": "low", "medium": "medium", "high": "high", "xhigh": "high", "max": "high"}   # the levels every `reasoning_effort` takes
-BUSY, REJECTED = {408, 409, 429}, {400, 401, 402, 403, 404, 422}
+BUSY = {408, 409, 429}
+TOO_LARGE, UNUSABLE = 413, {400, 422}
+CHARS_PER_TOKEN = 3              # low, so that a request that fills the window is not taken to fit it
 RETRIES = 3                      # times a request the endpoint was too busy for is sent again
 WAITS = (5.0, 15.0, 45.0)        # seconds before each, unless the endpoint says how long to wait
 LONGEST_WAIT = 60.0              # an endpoint that asks for longer than this is not asked again: a daily limit is not waited out
-# A setting the request can do without. An endpoint that says a model does not take one is sent the request again without it.
+# A setting the request can do without. An endpoint that refuses a request and names one is sent the request again without it.
 OPTIONAL = ("reasoning_effort", "reasoning", "stream_options")
-UNSUPPORTED = re.compile(r"does not support parameters?:\s*\[([^\]]*)\]", re.I)     # as LiteLLM's UnsupportedParamsError says it
 RESET = re.compile(r'X-RateLimit-Reset"?\s*:\s*"?(\d{10,13})')    # as OpenRouter writes it in the body of a refusal
 log = logging.getLogger("linkgraph.llm.providers")
 
@@ -178,11 +180,15 @@ def retry_after(headers: Any = None, said: str = "", now: float | None = None) -
     return seconds if seconds is not None and seconds >= 0 else None
 
 
-# How a server says a request was longer than the model holds. The words differ; these are the ones in use.
-TOO_LONG = re.compile(r"context[ _-]?(?:length|window|size)|maximum context|too many (?:input )?tokens|prompt is too long|exceeds? the (?:available |model's )?context", re.I)
 BLOCKED = re.compile(r"request blocked", re.I)      # how OpenRouter begins the message when a guardrail's filter stops a request
 # OpenAI's code when its usage-policy filter refuses a prompt, with HTTP 400 or inside a streamed reply.
 INVALID_PROMPT = re.compile(r'"code"\s*:\s*"invalid_prompt"')
+
+
+def names_setting(said: str, setting: str) -> bool:
+    """Whether a refusal names this setting of the request. A setting that is also an everyday word counts only in quotes."""
+    before = r"(?<!\w)" if "_" in setting else r"(?<=['\"`])"
+    return re.search(before + setting + r"(?!\w)", said) is not None
 
 
 def filter_patterns(code: Any, said: str) -> tuple[str, ...] | None:
@@ -233,8 +239,9 @@ def http_transport(timeout: float = 600.0) -> Transport:
             said = exc.read(2000).decode("utf-8", errors="replace")
             patterns = filter_patterns(exc.code, said)
             kind = ("blocked" if patterns is not None else "busy" if exc.code in BUSY or exc.code >= 500 else
-                    "context_full" if exc.code in (400, 413, 422) and TOO_LONG.search(said) else "rejected")
-            raise ModelError(kind, f"HTTP {exc.code} from the model endpoint: {said}", retry_after(exc.headers, said), patterns or ()) from exc
+                    "context_full" if exc.code == TOO_LARGE else "rejected")
+            raise ModelError(kind, f"HTTP {exc.code} from the model endpoint: {said}", retry_after(exc.headers, said), patterns or (),
+                             exc.code) from exc
         except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError) as exc:
             raise ModelError("unreachable", f"the model endpoint could not be reached: {exc}") from exc
     return send
@@ -273,10 +280,7 @@ def body_for(request: TurnRequest, dialect: Dialect) -> dict[str, Any]:
                                                            "parameters": tool["input_schema"]}} for tool in request.tools]
     if dialect.usage_in_stream:
         body["stream_options"] = {"include_usage": True}
-    profile = PROFILES.get(request.model)
-    if request.tools and dialect.effort == "reasoning_effort" and profile is not None and profile.tools_without_reasoning:
-        body["reasoning_effort"] = "none"       # whatever effort was asked for: the model takes tools here only without reasoning
-    elif dialect.effort == "reasoning_effort" and request.effort in EFFORT:
+    if dialect.effort == "reasoning_effort" and request.effort in EFFORT:
         body["reasoning_effort"] = EFFORT[request.effort]
     elif dialect.effort == "reasoning" and request.effort in EFFORT:
         body["reasoning"] = {"effort": request.effort}      # OpenRouter takes every level, and maps it for the model behind it
@@ -317,7 +321,7 @@ class OpenAICompatible:
     """A ModelClient for one endpoint of this kind."""
 
     def __init__(self, dialect: str | Dialect, *, base_url: str | None = None, api_key: str | None = None, transport: Transport | None = None,
-                 wait: Callable[[float], None] = time.sleep) -> None:
+                 wait: Callable[[float], None] = time.sleep, window: int | None = None) -> None:
         self.dialect = dialect if isinstance(dialect, Dialect) else DIALECTS[dialect]
         self.provider = self.dialect.name
         # The address can be set per provider, as OLLAMA_BASE_URL, VLLM_BASE_URL and so on: a local server's depends on
@@ -328,7 +332,28 @@ class OpenAICompatible:
         self._key = api_key if api_key is not None else os.environ.get(self.dialect.key_env or f"{name}_API_KEY", "")
         self._send = transport or http_transport()
         self._wait = wait        # between tries of a request the endpoint was too busy for
-        self._left_out: dict[str, set[str]] = {}     # by model: the optional settings the endpoint said it does not take
+        self._window = window    # input tokens the model holds, where given
+        # By model, and by whether the request has tools: what goes in place of a setting the endpoint refused, None for nothing.
+        self._instead: dict[tuple[str, bool], dict[str, str | None]] = {}
+
+    def _too_long(self, body: dict[str, Any]) -> bool:
+        return self._window is not None and len(json.dumps(body, ensure_ascii=False)) // CHARS_PER_TOKEN > self._window
+
+    def _settle(self, request: TurnRequest, body: dict[str, Any], said: str) -> list[str]:
+        """The settings a refusal names that the next request will send differently. A model that will not reason and call
+        tools in one request refuses even its default effort, so with tools reasoning is turned off before it is left out."""
+        settled = self._instead.setdefault((request.model, bool(request.tools)), {})
+        changed = []
+        for name in (n for n in OPTIONAL if names_setting(said, n)):
+            turns_off = name == self.dialect.effort == "reasoning_effort" and bool(request.tools) and body.get(name) != "none"
+            # Another thread may have left the setting out already, and then it stays out.
+            dropped = settled.get(name, "") is None
+            if name not in body and (dropped or not turns_off):
+                continue
+            if not dropped:
+                settled[name] = "none" if turns_off else None
+            changed.append(name)
+        return changed
 
     def turn(self, request: TurnRequest, callbacks: Callbacks) -> ModelTurn:
         if self.dialect.key_env and not self._key:
@@ -340,7 +365,8 @@ class OpenAICompatible:
             text, reasoning, refusal, details = [], [], [], []
             calls: dict[int, dict[str, str]] = {}
             finish, usage = None, None
-            body = {name: value for name, value in body_for(request, self.dialect).items() if name not in self._left_out.get(request.model, ())}
+            body = {**body_for(request, self.dialect), **self._instead.get((request.model, bool(request.tools)), {})}
+            body = {name: value for name, value in body.items() if value is not None}
             try:
                 for payload in self._send(self.url, headers, body):
                     if payload == "[DONE]":
@@ -354,9 +380,9 @@ class OpenAICompatible:
                         code = error.get("code") if isinstance(error, dict) else None
                         patterns = filter_patterns(code, json.dumps(error))
                         kind = ("blocked" if patterns is not None else "busy" if code in BUSY or (isinstance(code, int) and code >= 500) else
-                                "context_full" if TOO_LONG.search(json.dumps(error)) else "rejected")
+                                "context_full" if code == TOO_LARGE else "rejected")
                         raise ModelError(kind, f"the model endpoint reported an error: {json.dumps(error)[:500]}", retry_after(said=json.dumps(error)),
-                                         patterns or ())
+                                         patterns or (), code if isinstance(code, int) else None)
                     usage = chunk.get("usage") or usage
                     for choice in chunk.get("choices") or []:
                         delta = choice.get("delta") or {}
@@ -395,15 +421,13 @@ class OpenAICompatible:
                 # And not when the endpoint says it will be a long time: a day's allowance that is used up is not back in a
                 # minute, and three tries at it only keep the user waiting for the same refusal.
                 untouched = not (text or refusal or calls)
-                # A proxy refuses a request that carries a setting the model behind it does not take. It names the setting,
-                # so it is left out, for this model from now on, and the request is sent again at once. Each time takes at
-                # least one setting out of the request, so this ends.
-                named = UNSUPPORTED.search(str(exc)) if exc.kind == "rejected" and untouched else None
-                refused = {name for name in OPTIONAL if named and name in named.group(1) and name in body}
-                if refused:
-                    self._left_out.setdefault(request.model, set()).update(refused)
+                # An endpoint refuses a request that carries a setting the model behind it does not take, and names it. So it is
+                # changed, for this model from now on, and the request is sent again at once. Each time turns a setting off or
+                # takes it out, so this ends.
+                changed = self._settle(request, body, str(exc)) if exc.kind == "rejected" and untouched else []
+                if changed:
                     log.warning("the model endpoint does not take %s for %s; sending the request again without, and leaving it out from now on",
-                                ", ".join(sorted(refused)), request.model)
+                                ", ".join(changed), request.model)
                     continue
                 soon = exc.retry_after is None or exc.retry_after <= LONGEST_WAIT
                 if exc.kind == "busy" and soon and attempt < RETRIES and untouched:
@@ -413,7 +437,8 @@ class OpenAICompatible:
                                 str(exc)[:160], wait, attempt, RETRIES)
                     self._wait(wait)
                     continue
-                if exc.kind != "context_full":
+                refused_as_long = exc.kind == "rejected" and exc.status in UNUSABLE and self._too_long(body)
+                if exc.kind != "context_full" and not refused_as_long:
                     raise
                 # The request was longer than the model holds. That is an end the loop knows, not a failure of the service.
                 return ModelTurn(text="", tool_calls=[], stop=CONTEXT_FULL, tokens=Tokens(), notes={"finish_reason": None, "error": str(exc)})

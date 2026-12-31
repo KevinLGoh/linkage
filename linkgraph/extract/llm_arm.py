@@ -141,7 +141,7 @@ def client_for(spec: str) -> tuple[ModelClient, str, Profile | None]:
             raise SystemExit(f"{spec}: no provider here serves this. Name a Claude model, such as anthropic:claude-sonnet-5-5, "
                              "or an OpenAI-compatible endpoint, such as openrouter:<model>.")
         return Claude(), model, profile
-    return OpenAICompatible(provider), model, profile
+    return OpenAICompatible(provider, window=profile.window if profile else None), model, profile
 
 
 def run(rows: list[dict[str, str]], client: ModelClient, model: str, cache: Path = CACHE) -> dict[str, Any]:
