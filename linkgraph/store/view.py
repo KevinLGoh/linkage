@@ -41,14 +41,14 @@ from typing import Any, Callable, Iterable, Mapping
 from . import fragments
 from ..core.errors import LinkgraphError
 from ..reference import gleif
-from ..reference.names import legal_forms_of, without_legal_form
+from ..reference.names import legal_forms_of, without_legal_form, words
 from ..annotation import corpora
 from . import master as company_master
 from .company_reference import filing_profile, load_logos, sec_reference
 from .communities import PRESENT_STATUSES, SUPPLY_TYPES, describe, present_supply_pairs, supply_communities
 from .export import (Edge, add_semantic_options, chosen_semantic, edges, industries, known_as, names, parse_cutoff,
                      registrant_known)
-from .load import ANNOTATION, DEFAULT_DB
+from .load import ANNOTATION, DEFAULT_DB, SUCCESSIONS
 from .temporal import STALE_AFTER, Semantic, State, Store, read_unnamed
 from .view_pack import pack
 
@@ -408,7 +408,7 @@ def _rows(links: Iterable[Edge], states: Mapping[int, State]) -> list[dict[str, 
     return rows
 
 
-def registrants_of(store: Store) -> Callable[[datetime], dict[str, str]] | None:
+def registrants_of(store: Store, parents: Mapping[str, Mapping[str, Mapping[str, str]]] | None = None) -> Callable[[datetime], dict[str, str]] | None:
     """Each name node's SEC registrant at a cutoff, from the research SecurityMap (`research/securities.py`), which reads
     only files under `linkgraph/annotation/`; None when SEC's name lists are not saved there, as in a fresh checkout. A
     cutoff's answer is kept, as `known` and the payload both ask for it."""
@@ -420,6 +420,12 @@ def registrants_of(store: Store) -> Callable[[datetime], dict[str, str]] | None:
         return None
 
     found = securities.checked_mentions(store)
+    # A firm of several names that another group owns is not the registrant one of them resolves to: Arrow's Richardson
+    # RFPD, once "Richardson Electronics", which is also another company's name.
+    for node, owner in gleif.current_owners(store.leis(), parents or {}).items():
+        names_of = {mention.name or node for mention in found.get(node, ())}
+        if len(names_of) > 1 and not any(name.removeprefix("name:").split("-")[0] == words(owner["name"])[0] for name in names_of):
+            del found[node]
     registrant_map = securities.RegistrantMap({}, found, securities.filing_lives())
     cache: dict[datetime, dict[str, str]] = {}
 
@@ -429,6 +435,23 @@ def registrants_of(store: Store) -> Callable[[datetime], dict[str, str]] | None:
                              if (cik := registrant_map.name_security_at(node, cutoff))}
         return cache[cutoff]
     return at
+
+
+def successions_of(master: company_master.Master, path: Path = SUCCESSIONS) -> dict[str, dict[str, str]]:
+    """Each filer another took over, by node: the successor's node and name, and the date of the filing that says so. They come
+    from the reorganisation filings `annotation/successions.py` reads that two registrants could have preceded: the one that
+    is another business's, as Broadcom Corporation was when Avago took its name."""
+    if not path.exists():
+        return {}
+    business = {i.value: i.entity_id for i in master.identifiers if i.scheme == "cik"}
+    out = {}
+    for event in json.loads(path.read_text(encoding="utf-8"))["ambiguous"]:
+        successor = business.get(event["successor_cik"])
+        for candidate in event["candidates"] if successor else ():
+            gone = business.get(candidate["cik"])
+            if gone and gone != successor and candidate.get("deregistration"):
+                out[f"business:{gone}"] = {"id": f"business:{successor}", "date": event["filing_date"]}
+    return out
 
 
 def _node(node: str, label: str, community: int | None, colour: int | None,
@@ -501,10 +524,15 @@ def write(store: Store, cutoffs: list[datetime], out: Path, include_owns: bool =
           known: Callable[[datetime], Mapping[str, tuple[list[str], list[str]]]] | None = None,
           registrants: Callable[[datetime], Mapping[str, str]] | None = None,
           submissions: Mapping[str, Mapping[str, Any]] | None = None, logo_catalogue: Path | None = None,
-          parents: Mapping[str, Mapping[str, Mapping[str, str]]] | None = None, start: str | None = None) -> dict[str, Any]:
+          parents: Mapping[str, Mapping[str, Mapping[str, str]]] | None = None, start: str | None = None,
+          successions: Mapping[str, Mapping[str, str]] | None = None) -> dict[str, Any]:
     """`start` is the company the page opens on, or `WHOLE_NETWORK`; without it, the filer with the most links."""
     data = payload(store, cutoffs, include_owns, method, documents, jobs, semantic, industry, peel, known, registrants, submissions,
                    parents)
+    last = {node["id"]: node["label"] for snapshot in data["snapshots"] for node in snapshot["nodes"]}
+    if taken := {gone: {**found, "name": last[found["id"]]} for gone, found in (successions or {}).items()
+                 if gone in last and found["id"] in last}:
+        data["successions"] = taken
     if logo_catalogue is not None:
         companies: dict[str, set[str]] = {}
         for snapshot in [*data["snapshots"], *data.get("owns", {}).get("snapshots", [])]:
@@ -606,7 +634,8 @@ def main(argv: list[str] | None = None) -> int:
     out = args.out or args.db.with_name(f"{args.db.stem}{suffix}")
     manifests = corpora.saved_manifests(ANNOTATION) if args.manifest is None else args.manifest
     master, submissions = company_master.load(), company_master.submission_histories()
-    registrants = registrants_of(store)
+    parents = gleif.saved_parents()
+    registrants = registrants_of(store, parents)
     if registrants is None:
         print("warning: SEC's name lists are not saved, so no counterparty is marked as a registrant; save them with "
               "python -m linkgraph.annotation.resolve_semis --fetch", file=sys.stderr)
@@ -627,7 +656,7 @@ def main(argv: list[str] | None = None) -> int:
     data = write(store, cutoffs, out, args.include_owns, args.communities, filings(manifests),
                  PAGE_TITLE, args.jobs, semantic, lambda at: industries(master, submissions, at),
                  not args.whole_graph, BUILT, known, company_ciks, submissions, args.company_logos,
-                 gleif.saved_parents(), args.start)
+                 parents, args.start, successions_of(master))
     for snapshot in data["snapshots"]:
         print(f"{snapshot['cutoff'][:10]}: {len(snapshot['nodes'])} nodes, {len(snapshot['edges'])} edges, "
               f"communities by {snapshot['communities_by']}")

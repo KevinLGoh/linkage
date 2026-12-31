@@ -14,6 +14,8 @@ join the price source's security ids to these CIKs, by date. Today's ticker is n
   mention available by that day's `formation_cutoff` resolves to. A mention that abstains, or two mentions that
   resolve to different registrants ("Broadcom" in 2014 and in 2019), leave the node with none from then on, so a later
   holder of a name never stands in for the firm an earlier filing meant. A node only ever a subsidiary has none.
+- A `name:` node can join several names of one firm (`store/joins.py`). Each name agrees on a registrant by itself, and the
+  node has the one that carries its names on the date. A name that never resolved leaves the others alone.
 - `lei:<LEI>`: the name nodes of one legal entity, joined at load. Each mention resolves as above by the name node
   its own filing gave, so a former name is resolved on its own dates and a later one never on earlier ones.
 - A claim whose source status is `past` or `unclear` may name a firm as it was then, such as a director's former
@@ -111,23 +113,31 @@ class RegistrantMap:
         self.business = {key: tuple(spans) for key, spans in business.items()}
         self.lives = dict(lives)
         self.wrong = frozenset(wrong)
-        # Per node, the agreed CIK after each mention in order of availability, or CONFLICT once mentions disagree.
+        # Per node, the CIKs its names agree on after each mention in order of availability, or CONFLICT alone once one
+        # name's mentions disagree.
         self._times: dict[str, list[datetime]] = {}
-        self._agreed: dict[str, list[str]] = {}
+        self._agreed: dict[str, list[tuple[str, ...]]] = {}
         for node, found in mentions.items():
-            times, agreed, current = [], [], None
+            times, agreed = [], []
+            by_name: dict[str | None, str] = {}
+            lost = False
             for mention in sorted(found, key=lambda m: m.available_at):
                 life = self.lives.get(mention.cik or "")
                 abstains = mention.cik is None or (life is not None and not _within(mention.filed, *life))
                 if abstains and mention.historical:
                     continue
                 judged = node.startswith("lei:") and (mention.name, mention.cik) in self.wrong
+                current = by_name.get(mention.name)
                 if abstains or judged or (current is not None and mention.cik != current):
-                    current = CONFLICT
+                    # A name that never resolved, "Apple Computer", or whose registrant has stopped filing, as Dell Inc. had
+                    # before Dell Technologies, says nothing against the firm's other names.
+                    held = bool(current) and _within(mention.filed, *self.lives.get(current, (None, None)))
+                    lost |= held or judged or mention.cik == CONFLICT or node.startswith("lei:")
+                    by_name[mention.name] = CONFLICT
                 elif current is None:
-                    current = mention.cik
+                    by_name[mention.name] = mention.cik
                 times.append(mention.available_at)
-                agreed.append(current)
+                agreed.append((CONFLICT,) if lost else tuple(sorted({cik for cik in by_name.values() if cik})) or (CONFLICT,))
             self._times[node], self._agreed[node] = times, agreed
 
     def name_cik(self, node: str, on: date) -> str | None:
@@ -136,7 +146,12 @@ class RegistrantMap:
 
     def _agreed_by(self, node: str, cutoff: datetime) -> str | None:
         k = bisect_right(self._times.get(node, []), cutoff) - 1
-        return (self._agreed[node][k] or None) if k >= 0 else None
+        found = self._agreed[node][k] if k >= 0 else ()
+        if len(found) > 1:
+            # Two of a firm's names can be two registrants', one after the other: Dell and Dell Technologies.
+            day = cutoff.astimezone(timezone.utc).date().isoformat()
+            found = [cik for cik in found if cik in self.lives and _within(day, *self.lives[cik])]
+        return (found[0] or None) if len(found) == 1 else None
 
     def name_nodes(self) -> list[str]:
         return sorted(self._times)
@@ -172,7 +187,7 @@ class RegistrantMap:
 
     def unsaved(self) -> list[tuple[str, str]]:
         """(node, CIK) for every mention resolved to a registrant without a saved history, left out for that reason."""
-        return sorted({(node, cik) for node, agreed in self._agreed.items() for cik in agreed
+        return sorted({(node, cik) for node, agreed in self._agreed.items() for ciks in agreed for cik in ciks
                        if cik and cik not in self.lives})
 
 

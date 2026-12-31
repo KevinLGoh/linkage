@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { CompanyLibrary } from "../company-library";
-import { DIRECTED, keyOf, kindLabel, kindOf, TYPE_LABEL } from "../data";
-import type { Item } from "../types";
+import { DIRECTED, keyOf, kindLabel, kindOf, statusLabel, TYPE_LABEL } from "../data";
+import type { Item, RangedEdge } from "../types";
 import { usePanel } from "../panels";
 import { useViewer, type Viewer } from "../viewer";
 import { CompanyLibraryPanel } from "./CompanyLibrary";
+import { plural } from "./panel-parts";
 import { Button } from "./ui/button";
 import { StatusBadge } from "./ui/status-badge";
 import { useCloseOnOutside } from "./ui/useCloseOnOutside";
@@ -70,23 +71,24 @@ export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; libr
     if (!browsing) return [];
     const needle = text.trim().toLocaleLowerCase();
     const name = (id: string) => scene.byId.get(id)?.label ?? id;
+    const statements = (edge: RangedEdge) => ui.from === null ? edge.evidence_count : edge.range.length;
     if (tab === "companies") {
       return scene.nodes.filter((node) => (kind === "all" || kindOf(node) === kind) && (!needle || node.label.toLocaleLowerCase().includes(needle)))
         .sort((a, b) => sort === "name" ? a.label.localeCompare(b.label)
           : sort === "kind" ? Number(b.kind === "issuer") - Number(a.kind === "issuer") || b.degree - a.degree
           : b.degree - a.degree || a.label.localeCompare(b.label))
         .map((node) => ({ key: `node:${node.id}`, item: { kind: "node", data: node }, name: node.label,
-          detail: kindLabel(node), count: `${node.degree} links` }));
+          detail: kindLabel(node), count: plural(node.degree, "link") }));
     }
     return scene.edges.filter((edge) => (type === "all" || edge.type === type) && (status === "all" || edge.status === status)
       && (!needle || `${name(edge.source)} ${name(edge.target)}`.toLocaleLowerCase().includes(needle)))
       .sort((a, b) => sort === "name" ? name(a.source).localeCompare(name(b.source)) || name(a.target).localeCompare(name(b.target))
-        : sort === "type" ? a.type.localeCompare(b.type) || b.evidence_count - a.evidence_count
-        : sort === "status" ? a.status.localeCompare(b.status) || b.evidence_count - a.evidence_count
-        : b.evidence_count - a.evidence_count || a.id - b.id)
+        : sort === "type" ? a.type.localeCompare(b.type) || statements(b) - statements(a)
+        : sort === "status" ? a.status.localeCompare(b.status) || statements(b) - statements(a)
+        : statements(b) - statements(a) || a.id - b.id)
       .map((edge) => ({ key: `edge:${edge.id}`, item: { kind: "edge", data: edge },
         name: `${name(edge.source)} ${DIRECTED.has(edge.type) ? "→" : "↔"} ${name(edge.target)}`,
-        detail: TYPE_LABEL[edge.type] || edge.type, status: edge.status, count: `${edge.evidence_count} claims` }));
+        detail: TYPE_LABEL[edge.type] || edge.type, status: edge.status, count: plural(statements(edge), "statement") }));
     // `version` changes with every scene build, and `scene` with it.
   }, [tab, text, sort, kind, type, status, version]);
 
@@ -174,7 +176,7 @@ export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; libr
               <select className="ui-select" aria-label="Relationship type" value={type} onChange={(event) => setType(event.currentTarget.value)}>
                 <option value="all">All types</option>{[...relationshipTypes].map((t) => <option key={t} value={t}>{TYPE_LABEL[t] || t}</option>)}</select>
               <select className="ui-select" aria-label="Status" value={status} onChange={(event) => setStatus(event.currentTarget.value)}>
-                <option value="all">All statuses</option>{statuses.map((s) => <option key={s} value={s}>{s}</option>)}</select>
+                <option value="all">All statuses</option>{statuses.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}</select>
             </>}
         </div>
         <div className="lists-mobile-toolbar">
@@ -194,7 +196,7 @@ export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; libr
                   <option value="all">All types</option>{[...relationshipTypes].map((t) => <option key={t} value={t}>{TYPE_LABEL[t] || t}</option>)}</select></label>
                   <label><span>Status</span><select className="ui-select" aria-label="Status" value={status}
                     onChange={(event) => setStatus(event.currentTarget.value)}>
-                    <option value="all">All statuses</option>{statuses.map((s) => <option key={s} value={s}>{s}</option>)}</select></label></>}
+                    <option value="all">All statuses</option>{statuses.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}</select></label></>}
             </div>
           </details>
           <p className="lists-scope" role="status" title={`${rows.length} ${noun} match the current list and graph filters`}>

@@ -18,7 +18,7 @@ import json
 import re
 import sys
 import urllib.parse
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
@@ -141,19 +141,23 @@ class Table:
     abbreviations: frozenset[tuple[str, ...]]
     endings: frozenset[tuple[str, ...]]
     longest: int                                            # words in the longest ending
+    corporate: frozenset[tuple[str, ...]] = frozenset()     # one-word forms the list writes for "Inc"
 
 
 def table_of(forms: Iterable[LegalForm]) -> Table:
     countries: dict[tuple[str, ...], set[str]] = defaultdict(set)
     abbreviations: set[tuple[str, ...]] = set()
+    beside_inc: Counter[tuple[str, ...]] = Counter()
     for form in forms:
-        for abbreviation in form.abbreviations:
-            abbreviations |= spellings(abbreviation)
+        mine = set().union(*map(spellings, form.abbreviations))
+        abbreviations |= mine
+        beside_inc.update(mine if ("inc",) in mine else ())
         for text in (*form.names, *form.abbreviations):
             for key in spellings(text):
                 countries[key].add(form.country)
     return Table({key: frozenset(c) for key, c in countries.items()}, frozenset(abbreviations), frozenset(countries),
-                 max(map(len, countries), default=0))
+                 max(map(len, countries), default=0),
+                 frozenset(key for key, uses in beside_inc.items() if len(key) == 1 and 4 * uses >= beside_inc["inc",]))
 
 
 @functools.cache
@@ -177,6 +181,13 @@ def table() -> Table:
 def abbreviations() -> frozenset[tuple[str, ...]]:
     """Every legal-form abbreviation as name words: ("inc",), ("co", "ltd"), ("s", "a") and ("sa",)."""
     return table().abbreviations
+
+
+def corporate() -> frozenset[tuple[str, ...]]:
+    """The words the list lets a company write for "Inc.", as at least a quarter of the forms with that abbreviation do:
+    "Corporation", "Limited", "Company". They say nothing of the firm, unlike the "Bank", "Trust" or "Association" of a
+    name."""
+    return table().corporate
 
 
 def endings() -> frozenset[tuple[str, ...]]:

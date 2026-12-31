@@ -3,6 +3,7 @@ by what they do say; every other answer stands. No rule holds a list of names or
 
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Iterator, Mapping
 from typing import Any
@@ -12,6 +13,7 @@ from ..reference.names import first_word, legal_form, same_firm, tokens, words
 
 Answers = Mapping[str, Mapping[str, Mapping[str, Any]]]
 Key = tuple[str, ...]
+_ASIDE = re.compile(r"\(([^()]+)\)")
 
 SELF = "answers naming a filer its own competitor"
 RENAMED = "answers naming the filer for a name it gave another firm"
@@ -25,6 +27,7 @@ OWNED = "answers naming no firm for a name the filing gives a subsidiary"
 JOINED = "answers naming no firm for joined names of which the filings know one"
 DEFINED = "answers naming another firm than the one the filing defines the short form for"
 APART = "answers giving a name the firm another name in its quote already has"
+ELSEWHERE = "answers giving a name to a firm without it that other filers' answers give to the firm that has it"
 USUAL = "answers repeating a short form other filers' answers read as a firm"
 SHORT = "answers naming a firm the filing does not for the short form of a group it names"
 
@@ -40,6 +43,34 @@ def _rivals(text: str, given: Key) -> bool:
     ours = {word for word in set(written) - set(given) - lower if word[0].isalnum()}
     theirs = {word for word in set(given) - set(written) if word[0].isalnum()}
     return bool(ours and theirs) and not {word[0] for word in ours} & {word[0] for word in theirs}
+
+
+def _initials_of(short: str, entity: str) -> bool:
+    """Whether a short form's letters fall in order in the firm's words from the first, each word giving at least its first
+    letter: "TSMC" for Taiwan Semiconductor Manufacturing Company, but not "MTC" for Murata Manufacturing Co., which would
+    skip a word."""
+    def fits(letters: str, rest: Key) -> bool:
+        if not letters:
+            return True
+        if not rest:
+            return False
+        word, at = rest[0], 0
+        for used in range(1, len(letters) + 1):
+            at = (word.find(letters[used - 1], at) if used > 1 else word.find(letters[0], 0, 1)) + 1
+            if not at:
+                return False
+            if fits(letters[used:], rest[1:]):
+                return True
+        return False
+
+    return fits("".join(c for c in short.lower() if c.isalnum()), tokens(entity))
+
+
+def _shortens(short: Key, full: Key) -> bool:
+    """Whether a name of several words is another's first words with some cut down: "HH-Grace" for "HuaHong Grace
+    Semiconductor"."""
+    return 1 < len(short) < len(full) and short[-1] == full[len(short) - 1] and any(a == b for a, b in zip(short, full)) \
+        and all(a == b or a[0] == b[0] and _initials_of(a, b) for a, b in zip(short, full))
 
 
 def _a_name_throughout(text: str) -> bool:
@@ -109,16 +140,25 @@ def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: 
     pairs: Counter[tuple[Key, Key]] = Counter()
     known: dict[Key, list[tuple[str, str]]] = defaultdict(list)
     families: dict[tuple[str, str], list[tuple[str, Key]]] = defaultdict(list)
-    quoted: dict[tuple[str, str, Key], set[str]] = defaultdict(set)
+    # The names a filing gives each firm its answers name.
+    given_names: dict[tuple[str, Key], set[str]] = defaultdict(set)
     read_in: dict[tuple[Key, Key], set[tuple[str, str]]] = defaultdict(set)
     read_by: dict[tuple[Key, Key], set[str]] = defaultdict(set)
+    filings: dict[str, set[str]] = defaultdict(set)
+    # The short form a filing gives in parentheses after a name, `Taiwan Sumida Electronics, Inc. ("TSE")`, by filing.
+    asides: dict[str, dict[Key, dict[Key, str]]] = defaultdict(lambda: defaultdict(dict))
     for slot, _, link, written, key, answer in uses():
         asked[key] += 1
+        filings[link["issuer"]].add(slot)
+        if answer["kind"] == "company":
+            for aside in map(words, _ASIDE.findall(link["counterparty"])):
+                if aside and aside not in (key, words(answer["entity"])):
+                    asides[slot][aside][words(answer["entity"])] = answer["entity"]
         whole[tokens(written)] += 1
         whole_read[tokens(written)] += bool(answer["entity"])
         if answer["entity"]:
             given = words(answer["entity"])
-            quoted[slot, link["quote"], given].add(written)
+            given_names[slot, given].add(written)
             read_in[key, given].add((slot, link["quote"]))
             read_by[key, given].add(link["issuer"])
             firms[key].append((accepted[slot], answer["entity"]))
@@ -163,23 +203,37 @@ def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: 
         return {usual(key, slot, "") for key, part in keys.items() if 2 * len(firms[key]) > asked[key]
                 and not (len(key) == 1 and first_word(part) in shared)} - {""}
 
+    meanings: dict[tuple[str, Key], dict[Key, str]] = {}
+
+    def meaning(slot: str, key: Key) -> dict[Key, str]:
+        """The firms one filing defines a short form for, as its answers read the names it gives in full."""
+        if (slot, key) not in meanings:
+            meant = dict(asides[slot].get(key, {}))
+            longs = {words(full) for full in (definitions(slot).get(key, ()) if definitions else ())} - {()}
+            for ordinal, answer in answers[slot].items() if longs else ():
+                full = words(short_forms.before_aside(slots[slot]["links"][int(ordinal)]["counterparty"]))
+                # The words before a definition can miss the start of the name: "Building Administration" of "Maskhouse Building
+                # Administration".
+                if full != key and answer["entity"] and any(full[-len(long):] == long for long in longs):
+                    meant[words(answer["entity"])] = answer["entity"]
+            meanings[slot, key] = meant
+        return meanings[slot, key]
+
     def defined(slot: str, issuer: str, written: str, entity: str) -> str | None:
-        """The firm the filing itself defines the short form for, where the filing also names that firm in full and that name
-        was read as another firm than `entity`: Tejas Silicon for Atmel's "TSI", read as TSMC. A short form other filers use
+        """The firm the filing itself defines the short form for, or else the filer's last earlier filing that defines it, where
+        that filing also names the firm in full and that name was read as another firm than `entity`: Tejas Silicon for Atmel's
+        "TSI", read as TSMC, and Taiwan Sumida Electronics for a later "TSE" of Monolithic Power. A short form other filers use
         as the firm's name is left alone: "ZTE", which one filing defines as Zhongxing Telecommunications Equipment."""
         key, given = words(written), words(entity)
         # A name that ends in what may be a legal form, "ATIC II", is not the short form the rest of it is.
         if tokens(written) != key or given == key and read_by[key, given] != {issuer}:
             return None
-        longs = {words(full) for full in (definitions(slot).get(key, ()) if definitions else ())} - {()}
-        meant: dict[Key, str] = {}
-        for ordinal, answer in answers[slot].items() if longs else ():
-            full = words(short_forms.before_aside(slots[slot]["links"][int(ordinal)]["counterparty"]))
-            # The words before a definition can miss the start of the name: "Building Administration" of "Maskhouse Building
-            # Administration".
-            if full != key and answer["entity"] and any(full[-len(long):] == long for long in longs):
-                meant[words(answer["entity"])] = answer["entity"]
-        return next(iter(meant.values())) if len(meant) == 1 and not same_firm(next(iter(meant.values())), entity) else None
+        so_far = sorted((at for at in filings[issuer] if accepted[at] <= accepted[slot]),
+                        key=lambda at: (at == slot, accepted[at], at), reverse=True)
+        meant = next(filter(None, (meaning(at, key) for at in so_far)), {})
+        firm = next(iter(meant.values())) if len(meant) == 1 else None
+        # An answer that names the filer for its joint venture, "PDMC" of Photronics, would make the link one to itself.
+        return firm if firm and not same_firm(firm, entity) and not same_firm(firm, issuer) else None
 
     def bears(text: str, entity: str) -> bool:
         """Whether a written name reads as the firm's own: its first words, or its letters in order, "HLMC" for "Shanghai
@@ -191,9 +245,30 @@ def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: 
         this one is not: "HH-Grace" beside "HLMC", both read as Shanghai Huali. A list names each firm once. Beside the firm's
         name in full, though, a short name may be its other one, "Foxconn" for Hon Hai, so only a name in full is another firm."""
         full = legal_form(written) is not None
-        return written.split()[0] != entity.split()[0] and not bears(written, entity) and all(
-            any(words(other) != key and (full or words(other) != given) and bears(other, entity) for other in quoted[slot, quote, given])
+        plainly = same_firm(written, entity) or _initials_of(written, entity)
+        return written.split()[0] != entity.split()[0] and not plainly and all(
+            any(words(other) != key and (full or words(other) != given) and bears(other, entity)
+                for other in given_names[slot, given] if other in quote)
             for slot, quote in read_in[key, given])
+
+    def filing_firm(slot: str, key: Key) -> str | None:
+        """The one firm a filing names in full by a name whose first words this name cuts down (`_shortens`)."""
+        meant = {}
+        for ordinal, answer in answers[slot].items():
+            if answer["entity"] and _shortens(key, words(short_forms.before_aside(slots[slot]["links"][int(ordinal)]["counterparty"]))):
+                meant[words(answer["entity"])] = answer["entity"]
+        return next(iter(meant.values())) if len(meant) == 1 else None
+
+    def named_elsewhere(slot: str, issuer: str, written: str, key: Key, entity: str) -> str | None:
+        """The firm whose name holds the written one and that most answers so far, at least two other filers' among them, give
+        it, where this answer's firm shares no word with it: Koninklijke Philips for a "Philips" read as NXP."""
+        given = words(entity)
+        if set(key) & set(given) or bears(written, entity) or tokens(written) != key:
+            return None
+        firm = usual(key, slot, written)
+        meant = words(firm)
+        return firm if meant != given and set(key) <= set(meant) and len(read_by[key, meant] - {issuer}) > 1 \
+            and 2 * pairs[key, meant] > asked[key] else None
 
     out: dict[str, dict[str, Mapping[str, Any]]] = {slot: dict(found) for slot, found in answers.items()}
     counts: Counter[str] = Counter()
@@ -236,9 +311,11 @@ def checked(slots: Mapping[str, Mapping[str, Any]], answers: Answers, accepted: 
         elif answer["kind"] == "company" and (firm := defined(slot, link["issuer"], written, answer["entity"])):
             entity, check = firm, DEFINED
         elif answer["kind"] == "company" and another_has_it(key, written, given, answer["entity"]):
-            entity, check = written, APART
+            entity, check = filing_firm(slot, key) or written, APART
         elif answer["kind"] == "company" and (firm := commonly(slot, link["issuer"], written, key, given)):
             entity, check = firm, USUAL
+        elif answer["kind"] == "company" and (firm := named_elsewhere(slot, link["issuer"], written, key, answer["entity"])):
+            entity, check = firm, ELSEWHERE
         if entity is not None:
             out[slot][ordinal] = {"kind": "company", "entity": entity}
             counts[check] += 1

@@ -81,3 +81,45 @@ test("showing all links drops the opening status and type filters in one step", 
   viewer.undo();
   assert.deepEqual([...viewer.ui.statuses!], ["active", "stale"]);
 });
+
+/** "maker" and "apple" were linked only in 2014, and "maker" and "rival" in 2016 too. */
+const dated = {
+  ...data, companies: ["maker", "apple", "rival"].map((id) => ({ id, label: id.toUpperCase(), kind: "issuer" as const, degree: 1, aliases: [] })),
+  claims: { 1: { document_id: "old", kind: "", quote: "" }, 2: { document_id: "new", kind: "", quote: "" } },
+  claim_blocks: [{ old: [1], new: [2] }],
+  documents: { old: { published_at: "2014-02-01", available_at: "2014-02-01" }, new: { published_at: "2016-02-01", available_at: "2016-02-01" } },
+  snapshots: ["2014", "2015", "2016", "2017"].map((year, at) => ({ ...data.snapshots[0], cutoff: `${year}-01-01T00:00:00Z`,
+    nodes: ["maker", "apple", "rival"].map((id) => ({ ...nodes[0], id, label: id.toUpperCase() })).slice(0, at === 0 ? 0 : at === 3 ? 3 : 2),
+    edges: [{ ...data.snapshots[0].edges[0], claims: [1] }, { ...data.snapshots[0].edges[0], id: 2, target: "rival", claims: [2] }]
+      .slice(0, at === 0 ? 0 : at === 3 ? 2 : 1) })),
+} satisfies Payload;
+
+test("a search keeps the period and filters in both layouts, and showing a hidden company is a step of its own", () => {
+  for (const layout of ["network", "focus"] as const) {
+    const viewer = new Viewer(dated);
+    viewer.selectCompany("maker");
+    viewer.setLayout(layout);
+    viewer.applyYears("2016", "2016");
+    viewer.setMinimumEvidence(2);
+    viewer.findCompany("apple");
+    assert.equal(viewer.ui.selection?.id, "apple");
+    assert.deepEqual([viewer.rangeLabel(), viewer.ui.minimumEvidence, viewer.reach("apple")], ["2016", 2, "period"], layout);
+    assert.equal(viewer.label("rival"), "RIVAL");
+    viewer.showCompany("apple");
+    assert.equal(viewer.reach("apple"), "shown");
+    assert.match(viewer.ui.announcement, /widened the period/);
+    assert.equal(viewer.ui.focus?.id, layout === "focus" ? "apple" : undefined);
+    viewer.undo();
+    assert.deepEqual([viewer.rangeLabel(), viewer.ui.minimumEvidence], ["2016", 2]);
+  }
+});
+
+test("search text is no part of a step, so undo never brings it back", () => {
+  const viewer = new Viewer(data);
+  viewer.setQuery("app");
+  assert.equal(viewer.ui.found?.size, 1);
+  viewer.selectCompany("maker");
+  viewer.setQuery("");
+  viewer.undo();
+  assert.deepEqual([viewer.ui.query, viewer.ui.found], ["", null]);
+});

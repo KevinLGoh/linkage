@@ -4,7 +4,7 @@ import unittest
 from datetime import datetime, timezone
 
 from linkgraph.reference.gleif import AMBIGUOUS, MATCHED, NONE
-from linkgraph.reference.names import words
+from linkgraph.reference.names import first_word, words
 from linkgraph.store import Store
 from linkgraph.store.export import names
 from linkgraph.store.load import load
@@ -21,7 +21,8 @@ def matched(lei: str, legal_name: str = "") -> dict:
 
 
 class Joined(unittest.TestCase):
-    def build(self, named: list[tuple[dict, str | None]], matches: dict | None, parents: dict | None = None) -> None:
+    def build(self, named: list[tuple[dict, str | None]], matches: dict | None, parents: dict | None = None,
+              shared: frozenset[str] = frozenset()) -> None:
         """`named` pairs each link with the business a name_entities run gave it; None leaves the link unanswered."""
         slots: dict[str, dict] = {}
         entities: dict[str, dict] = {}
@@ -35,7 +36,8 @@ class Joined(unittest.TestCase):
                 slots.setdefault(f"{anchor}_{year}", {"links": [link(f"{anchor}_{year}", f"{anchor} sub one", "subsidiary")]})
         acceptance = {slot: f"{slot[-4:]}-02-20T21:00:00.000Z" for slot in slots}
         self.store = Store()
-        self.counts = load(self.store, slots, acceptance, INGESTED, entities=entities, matches=matches, parents=parents)
+        self.counts = load(self.store, slots, acceptance, INGESTED, entities=entities, matches=matches, parents=parents,
+                           shared=shared)
 
     def targets(self) -> set[str]:
         return {row[0] for row in self.store.db.execute("SELECT target FROM relationships WHERE type = 'supplies_to'")}
@@ -86,6 +88,28 @@ class Joined(unittest.TestCase):
         self.assertEqual((self.label(2015), self.label(2025)), ("Hewlett-Packard", "HP"))
         self.build([*old, *new], {name: matched(HP, "HP Global Inc.") for name in matches})
         self.assertEqual(self.label(2025), "Hewlett-Packard")
+
+    def labelled(self, *named: tuple[str, str], shared=frozenset()) -> tuple[str, str]:
+        """The label and full name of the one node the names, each written and read as a firm, make."""
+        self.build([(link("nvidia_2014", written), firm) for written, firm in named], None, shared=shared)
+        node, = self.targets()
+        label, _, full = names(self.store, datetime(2025, 1, 1, tzinfo=timezone.utc), {node})
+        return label[node], full.get(node, "")
+
+    def test_a_label_is_the_firms_own_spelling_without_what_only_means_inc(self):
+        for named, expected in (((("Abbot Labs", "Abbott Laboratories"),), "Abbott Laboratories"),
+                                ((("IbidenCo", "Ibiden Co., Ltd."),), "Ibiden"),
+                                ((("VIVA", "viva Mobile Co., Ltd."),), "viva"),
+                                ((("Gadget Incorporated", "Gadget Incorporated"),), "Gadget"),
+                                ((("Deutsche Bank", "Deutsche Bank AG"),), "Deutsche Bank"),
+                                ((("LSC", "Lite-On Semiconductor Corp."),), "Lite-On Semiconductor")):
+            with self.subTest(named=named):
+                self.assertEqual(self.labelled(*named)[0], expected)
+
+    def test_a_first_word_several_firms_share_is_no_label(self):
+        named = ("Atlas", "Atlas Technology Group, Inc.")
+        self.assertEqual(self.labelled(named)[0], "Atlas")
+        self.assertEqual(self.labelled(named, shared={first_word("Atlas")}), ("Atlas Technology Group", "Atlas Technology Group, Inc."))
 
     def test_each_node_keeps_the_leis_its_names_matched(self):
         self.build([*self.RENAMED, (link("nvidia_2014", "Xilinx"), "Xilinx, Inc.")],

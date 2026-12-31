@@ -49,7 +49,7 @@ export function CommunityPanel({ viewer }: { viewer: Viewer }) {
 }
 
 const MembershipNote = ({ viewer, named = false }: { viewer: Viewer; named?: boolean }) =>
-  <p>{`${named ? "Its most connected members are named here. " : ""}Companies are grouped by their active and stale supply links up to ${day(viewer.snapshot().cutoff)}.`}</p>;
+  <p>{`${named ? "Its most connected members are named here. " : ""}Companies are grouped by their supply links, whether or not confirmed recently, up to ${day(viewer.snapshot().cutoff)}.`}</p>;
 
 function CommunityOverview({ viewer, group, title, compact = false }: { viewer: Viewer; group: Community; title: string; compact?: boolean }) {
   const snap = viewer.snapshot(), isolated = viewer.ui.community === group.colour;

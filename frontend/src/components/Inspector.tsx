@@ -1,6 +1,6 @@
 import { Fragment, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import type { CompanyLibrary } from "../company-library";
-import { claimKindLabel, claimMethodLabel, clamp, colourOf, companyInitials, companyLogo, day, DIRECTED, filedCompanyDetails, TYPE_LABEL } from "../data";
+import { claimKindLabel, claimMethodLabel, clamp, colourOf, companyInitials, companyLogo, day, DIRECTED, filedCompanyDetails, staleMeaning, statusesText, TYPE_LABEL } from "../data";
 import type { FilingDocument, RangedEdge, SceneNode, Unnamed } from "../types";
 import { namedByLabel, namesLabel, namingView, sentence, type Naming, type NamingView } from "../naming";
 import { ownedBy } from "../owners";
@@ -50,12 +50,12 @@ function CompanyMark({ node, logo }: { node: SceneNode; logo?: string }) {
 }
 /** A company the selected one links to: its name opens the company, the rest opens the relationship and its evidence. */
 function LinkRow({ viewer, edge, otherId, originId }: { viewer: Viewer; edge: RangedEdge; otherId: string; originId: string }) {
-  const count = viewer.ui.from === null ? plural(edge.evidence_count, "claim") : `${edge.range.length} in range`;
+  const count = viewer.ui.from === null ? plural(edge.evidence_count, "statement") : `${plural(edge.range.length, "statement")} in ${viewer.rangeLabel()}`;
   const name = nodeName(viewer, otherId);
   return (
     <li className="link-row"><button type="button" className="company-link" title={`Select ${name}`} onClick={() => viewer.selectCompany(otherId)}>
       <span className="name">{name}</span></button>
-      <button type="button" className="evidence-link" aria-label={`Relationship with ${name}: ${edge.status}, ${count}`}
+      <button type="button" className="evidence-link" aria-label={`Relationship with ${name}: ${statusesText([edge.status])}, ${count}`}
         onClick={() => viewer.pin({ kind: "edge", data: edge }, originId)}>
         <StatusBadge status={edge.status} /><span className="count">{count}</span><span aria-hidden="true">›</span></button></li>
   );
@@ -147,7 +147,7 @@ function NodePanel({ viewer, node, tab, onTab, library }: {
     (id) => nodeName(viewer, id));
   const connections = groups.flatMap(([title, test, other]) => {
     const list = mine.filter(test)
-      .sort((x, y) => y.evidence_count - x.evidence_count || nodeName(viewer, other(x)).localeCompare(nodeName(viewer, other(y))));
+      .sort((x, y) => Number(y.status === "active") - Number(x.status === "active") || y.range.length - x.range.length || nodeName(viewer, other(x)).localeCompare(nodeName(viewer, other(y))));
     return list.length ? [{ title, list, other }] : [];
   });
   const snap = viewer.snapshot();
@@ -170,12 +170,14 @@ function NodePanel({ viewer, node, tab, onTab, library }: {
 
   const owner = viewer.data.owners?.[node.id];
   const owned = ownedBy(viewer.data, node.id);
+  const succession = viewer.successionOf(node.id);
 
   const overview = <section className="note-body company-overview">
       <h2>Company overview</h2>
       <dl className="facts">
         <dt>Company</dt><dd>{node.label}</dd>
-        {node.full_name && <><dt>Full name in filings</dt><dd>{node.full_name}</dd></>}
+        {node.full_name && <><dt>Full name</dt><dd>{node.full_name}</dd></>}
+        {succession && <><dt>Taken over</dt><dd><CompanyLinks viewer={viewer} companies={[succession]} /> took its place on the market in a filing of {day(succession.date)}. Links here come from before that.</dd></>}
         {node.spellings && <><dt>Also written as</dt>
           <dd>{[...node.spellings, ...(node.more_spellings ? [`${node.more_spellings} more`] : [])].join("; ")}</dd></>}
         {owner && <><dt>Current owner (GLEIF)</dt><dd><CompanyLinks viewer={viewer} companies={[owner]} /></dd></>}
@@ -233,7 +235,7 @@ function HiddenPanel({ viewer }: { viewer: Viewer }) {
   return <>
     <div className="note-heading"><h1>{company ?? "Selected relationship"}</h1><p>{`Not shown in this view. ${reason}`}</p></div>
     <div className="note-actions">
-      {id !== null && <Button variant="outline" size="sm" onClick={() => viewer.findCompany(id)}>Show {company}</Button>}
+      {id !== null && <Button variant="outline" size="sm" onClick={() => viewer.showCompany(id)}>Change the view to show {company}</Button>}
       <Button variant="ghost" size="sm" onClick={() => viewer.select(null)}>Clear selection</Button>
     </div>
   </>;
@@ -410,7 +412,8 @@ function GraphSummary({ viewer }: { viewer: Viewer }) {
         <dt>Filing statements</dt><dd>{scene.edges.reduce((sum, edge) => sum + edge.range.length, 0)}</dd>
         <dt>Knowable at</dt><dd><time dateTime={cutoff}>{day(cutoff)}</time></dd>
       </dl>
-      <p>Showing {ui.statuses ? [...ui.statuses].join(" and ") : "all"} links for {shownTypes || "no relationship types"}.</p>
+      <p>{staleMeaning(viewer.data.stale_after_days)}</p>
+      <p>Showing {ui.statuses ? statusesText(ui.statuses) : "all"} links for {shownTypes || "no relationship types"}.</p>
     </div>
   </details>;
 }
@@ -421,8 +424,10 @@ export function Inspector({ viewer, library }: { viewer: Viewer; library: Compan
   const community = ui.community === null ? undefined : groupOf(viewer.snapshot(), ui.community);
   const selectionKey = ui.selection ? `${ui.selection.kind}:${ui.selection.id}` : `community:${ui.community}`;
   const compactLayout = ui.focus && window.matchMedia(COMPACT_LAYOUT).matches;
+  // Company focus already shows its company, so the panel waits below the diagram until something else is selected.
+  const showsItself = viewer.showsCompanyFocus && ui.selection?.kind === "node" && ui.selection.id === ui.focus?.id;
   const defaultSize = ui.selection?.kind === "edge" ? "expanded"
-    : compactLayout ? "collapsed" : ui.selection || ui.community !== null ? "standard" : "collapsed";
+    : compactLayout || showsItself ? "collapsed" : ui.selection || ui.community !== null ? "standard" : "collapsed";
   const defaultTab = ui.selection?.kind === "edge" ? "Evidence" : "Summary";
   // A chosen size stands only while the default it replaced does, so a new selection or layout opens at its own size.
   const chosen = viewer.panels["inspector.size"] as { size: DockSize; over: DockSize } | undefined;
@@ -494,7 +499,7 @@ export function Inspector({ viewer, library }: { viewer: Viewer; library: Compan
   const arrow = edge && DIRECTED.has(edge.type) ? "→" : "↔";
   const title = edge ? `${viewer.label(edge.source)} ${arrow} ${viewer.label(edge.target)}`
     : nodeLabel ?? (ui.selection ? "Selected relationship" : community ? groupTitle(viewer.snapshot(), community) : "");
-  const meta = node ? `${plural(node.degree, "link")} ${viewer.showsCompanyFocus ? "of all types" : "shown"}` : edge ? TYPE_LABEL[edge.type] || edge.type : ui.selection ? "Not shown" : "";
+  const meta = node ? `${plural(node.degree, "link")} ${viewer.showsCompanyFocus ? "of all types in this view" : "shown"}` : edge ? TYPE_LABEL[edge.type] || edge.type : ui.selection ? "Not shown" : "";
   const style = dragHeight === undefined ? undefined : { "--dock-drag-height": `${dragHeight}px` } as CSSProperties;
 
   return <aside className={`information-dock dock-${size}`} aria-label="Graph details" style={style}>
@@ -549,7 +554,7 @@ export function Inspector({ viewer, library }: { viewer: Viewer; library: Compan
         }}>
         {node ? <CompanyMark node={node} logo={companyLogo(viewer.data.company_logos, node.id)} />
           : ui.selection && <span className="dock-selection-icon" aria-hidden="true"><DockIcon name={edge ? "Connections" : "Summary"} /></span>}
-        <b>{title}</b>{meta && <span className="dock-meta">{meta}</span>}
+        <b>{title}</b>{meta && !viewer.showsCompanyFocus && <span className="dock-meta">{meta}</span>}
         {ui.selection && <span className="dock-open-label">Open details</span>}<span className="dock-chevron" aria-hidden="true">⌃</span>
       </button>}
       <Timeline viewer={viewer} collapseOnOpen={expanded} />

@@ -17,7 +17,7 @@ export type Reach = "shown" | "filters" | "period";
 /** One step of navigation: what was selected and explored, and where the camera was when it was left. */
 interface Entry { selection: Selection | null; focus: Focus | null; origin: string | null; camera: Camera | null }
 type UndoView = Pick<UI, "selection" | "focus" | "origin" | "index" | "from" | "single" | "lastRange" | "types"
-  | "statuses" | "minimumEvidence" | "scope" | "changesOnly" | "community" | "layoutType" | "labelDensity" | "query">;
+  | "statuses" | "minimumEvidence" | "scope" | "changesOnly" | "community" | "layoutType" | "labelDensity">;
 interface UndoStep { view: UndoView; key: string; camera: Camera | null; panels: Panels; scroll: ReturnType<typeof readScroll> }
 
 /** Matches the phone layout in styles.css. */
@@ -56,8 +56,6 @@ export interface UI extends Highlight {
   origin: string | null;
   /** The last change worth telling a screen reader about. Hovers never set it. */
   announcement: string;
-  /** A visible note on what the view changed by itself to show what was asked for, until the next step. */
-  notice: string;
 }
 
 /**
@@ -120,7 +118,7 @@ export class Viewer {
       types: new Set(data.community_types), minimumEvidence: 1, scope: "all", changesOnly: false,
       hover: null, pinned: null, playing: null, replay: null, replayLabel: "",
       playhead: null, single: false, lastRange: null, community: null, labelDensity: "key", found: null,
-      layoutType: null, selection: null, focus: null, origin: null, announcement: "", notice: "" };
+      layoutType: null, selection: null, focus: null, origin: null, announcement: "" };
     this.readHash(location.hash);
     if (!location.hash && data.start && this.holds(data.start)) {
       this.ui.focus = { id: data.start, hops: 1 };
@@ -210,6 +208,12 @@ export class Viewer {
   private companiesWith(owned: boolean) { return owned ? this.readOwnership().companies : this.baseCompanies; }
   private get companies() { return this.companiesWith(this.showsOwnership); }
 
+  /** The company that took over a filer by the cutoff shown. */
+  successionOf(id: string) {
+    const found = this.data.successions?.[id];
+    return found && Date.parse(found.date) < Date.parse(this.snapshot().cutoff) ? found : undefined;
+  }
+
   /** Whether this page has the company at any cutoff, through any link. */
   holds(id: string) {
     const listed = (companies: SearchEntry[]) => companies.some((company) => company.id === id);
@@ -269,13 +273,13 @@ export class Viewer {
     return !this.showsCompanyFocus ? this.ui.types : this.showsOwnership ? this.allTypes : this.baseTypes;
   }
 
-  private undoKey() { return JSON.stringify([this.hash(), this.ui.labelDensity, this.ui.query, this.ui.lastRange]); }
+  private undoKey() { return JSON.stringify([this.hash(), this.ui.labelDensity, this.ui.lastRange]); }
 
   private captureUndo(): UndoStep {
     const { selection, focus, origin, index, from, single, lastRange, types, statuses, minimumEvidence, scope, changesOnly,
-      community, layoutType, labelDensity, query } = this.ui;
+      community, layoutType, labelDensity } = this.ui;
     return { view: { selection, focus, origin, index, from, single, lastRange, types, statuses, minimumEvidence, scope,
-      changesOnly, community, layoutType, labelDensity, query }, key: this.undoKey(), camera: this.engine?.camera() ?? null,
+      changesOnly, community, layoutType, labelDensity }, key: this.undoKey(), camera: this.engine?.camera() ?? null,
       panels: this.panels, scroll: readScroll() };
   }
 
@@ -331,7 +335,7 @@ export class Viewer {
     const changedLocation = !sameSelection(ui.selection, step.view.selection) || !sameFocus(ui.focus, step.view.focus)
       || ui.origin !== step.view.origin;
     if (changedLocation) this.entries[this.cursor].camera = this.engine?.camera() ?? null;
-    Object.assign(ui, step.view, { hover: null, notice: "", found: step.view.query.trim() ? new Set<string>() : null });
+    Object.assign(ui, step.view, { hover: null, query: "", found: null });
     this.panels = step.panels;
     this.buildScene();
     if (changedLocation) this.pushNavigation();
@@ -599,20 +603,24 @@ export class Viewer {
   }
 
   /**
-   * Selects a search result in the current layout. The network can widen the period and filters to reveal a hidden
-   * company. Company focus keeps the current period and filters when changing companies.
+   * Selects a search result in the current layout, keeping the period and filters. A company they hide is selected all the
+   * same, and the panel says why it is not drawn and offers `showCompany`.
    */
   findCompany(id: string) {
+    this.changeView(() => {
+      rememberRecent(id);
+      if (this.ui.focus) this.explore(id);
+      else this.navigate({ selection: { kind: "node", id }, focus: null, origin: null }, "centre");
+    });
+  }
+
+  /** Widens the period and the filters only as far as a hidden company needs, and tells a screen reader what it changed. */
+  showCompany(id: string) {
     this.changeView(() => this.revealCompany(id));
   }
 
   private revealCompany(id: string) {
     const { ui } = this;
-    if (ui.focus) {
-      rememberRecent(id);
-      this.explore(id);
-      return;
-    }
     const changes: string[] = [];
     this.holdCamera = true;
     if (!this.scene.byId.has(id) && this.reach(id) === "period") {
@@ -635,12 +643,9 @@ export class Viewer {
     this.holdCamera = false;
     if (!this.scene.byId.has(id)) return;
     rememberRecent(id);
-    this.navigate({ selection: { kind: "node", id }, focus: ui.focus, origin: null }, "centre");
+    this.navigate({ selection: { kind: "node", id }, focus: ui.focus && { ...ui.focus, id }, origin: null }, "centre");
     ui.announcement = this.describe();
-    if (changes.length) {
-      ui.notice = `To show ${this.label(id)}, the view ${changes.join(", then ")}.`;
-      ui.announcement = `${ui.announcement} ${ui.notice}`;
-    }
+    if (changes.length) ui.announcement += ` To show ${this.label(id)}, the view ${changes.join(", then ")}.`;
     this.emit();
   }
 
@@ -720,7 +725,7 @@ export class Viewer {
     const rebuild = !sameFocus(ui.focus, next.focus);
     if (rebuild) this.panels = withoutGroup(this.panels, "focus");
     if (!sameSelection(ui.selection, next.selection)) this.panels = withoutGroup(this.panels, "inspector");
-    ui.selection = next.selection; ui.focus = next.focus; ui.origin = next.origin; ui.hover = null; ui.notice = "";
+    ui.selection = next.selection; ui.focus = next.focus; ui.origin = next.origin; ui.hover = null;
     if (rebuild) this.buildScene(); else ui.pinned = this.resolve(ui.selection);
     ui.announcement = this.describe();
   }
@@ -737,7 +742,7 @@ export class Viewer {
   private describe() {
     const { ui } = this;
     const parts: string[] = [];
-    if (ui.pinned?.kind === "node") parts.push(`Selected ${ui.pinned.data.label}, ${ui.pinned.data.degree} links shown.`);
+    if (ui.pinned?.kind === "node") parts.push(`Selected ${ui.pinned.data.label}, ${ui.pinned.data.degree} ${ui.pinned.data.degree === 1 ? "link" : "links"} shown.`);
     else if (ui.pinned?.kind === "edge") parts.push(sentence(`Selected the link from ${this.label(ui.pinned.data.source)} to ${this.label(ui.pinned.data.target)}`));
     else if (ui.selection) parts.push("The selection is not shown in this view.");
     else parts.push("Selection cleared.");
@@ -745,9 +750,10 @@ export class Viewer {
     return parts.join(" ");
   }
 
-  /** A company's name in this cutoff's snapshot, or what its id says when the snapshot does not have it. */
+  /** A company's name in this cutoff's snapshot, or else the one search finds it by. */
   label(id: string) {
-    return this.scene.byId.get(id)?.label ?? this.snapshot().nodes.find((node) => node.id === id)?.label ?? id.split(":").slice(1).join(":");
+    return this.scene.byId.get(id)?.label ?? this.snapshot().nodes.find((node) => node.id === id)?.label
+      ?? this.companies.find((company) => company.id === id)?.label ?? id.split(":").slice(1).join(":");
   }
 
   /** Selects an item, or clears the selection with null. Exploration stays as it is. */
@@ -799,13 +805,14 @@ export class Viewer {
 
   /**
    * Steps through the selected company's relationships, or those of the company the selected relationship was reached
-   * from, strongest evidence first.
+   * from, active ones first and then those with most evidence.
    */
   stepRelationship(by: number) {
     const { ui } = this;
     const origin = ui.pinned?.kind === "node" ? ui.pinned.data.id : ui.origin;
     if (!origin) return;
-    const links = [...(this.scene.adjacency.get(origin) || [])].sort((a, b) => b.evidence_count - a.evidence_count || a.id - b.id);
+    const links = [...(this.scene.adjacency.get(origin) || [])].sort((a, b) => Number(b.status === "active") - Number(a.status === "active")
+      || b.range.length - a.range.length || a.id - b.id);
     if (!links.length) return;
     const at = ui.pinned?.kind === "edge" ? links.findIndex((edge) => edge.id === ui.pinned!.data.id) : -1;
     const next = at < 0 ? (by > 0 ? 0 : links.length - 1) : (at + by + links.length) % links.length;
@@ -927,7 +934,7 @@ export class Viewer {
     ui.index = this.lastIndex(); ui.from = data.snapshots.length > 1 ? 0 : null; ui.single = false; ui.lastRange = null;
     ui.statuses = new Set(DEFAULT_STATUSES.split(" ")); ui.types = new Set(data.community_types);
     ui.minimumEvidence = 1; ui.scope = "all"; ui.changesOnly = false; ui.community = null;
-    ui.query = ""; ui.found = null; ui.hover = null; ui.notice = "";
+    ui.query = ""; ui.found = null; ui.hover = null;
     const years = params.get("years")?.match(/^(\d+)-(\d+)$/);
     if (years && ui.from !== null) {
       const [first, last] = this.yearly ? [this.yearIndex.get(Number(years[1])), this.yearIndex.get(Number(years[2]))]

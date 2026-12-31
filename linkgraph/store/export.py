@@ -28,11 +28,13 @@ from typing import Any, Callable, Collection, Iterable, Mapping
 from ..core.errors import LinkgraphError
 from ..annotation.short_forms import before_aside, long_form
 from ..reference import legal_forms
-from ..reference.names import legal_form, legal_forms_of, tokens, words
+from ..reference.names import first_word, legal_form, legal_forms_of, one_slip, tokens, words
 from . import master as company_master
 from .communities import supply_communities
+from .joins import MIN_SLIP_WORD
 from .load import DEFAULT_DB, letters
 from .master import STATE_SUFFIX, STILL_FILING_WITHIN, Master
+from .renames import CHANGEOVER
 from .temporal import Semantic, Store, chosen_run, has_table
 
 GEXF_NS = "http://gexf.net/1.3"
@@ -95,12 +97,16 @@ def labels(store: Store, cutoff: datetime, nodes: set[str]) -> dict[str, str]:
 
 def without_form(name: str, used: Collection[tuple[str, ...]] = ()) -> str:
     """A name as written, without the legal form at its end or what follows it: a parenthesis, or a comma and lower case, as
-    in "Best Buy Co., Inc., or Best Buy". A form spelled out goes only where a filing leaves it out too (`used`, the
-    tokens of the firm's other spellings), as it may be part of what the firm is called: "Deutsche Bank", "Wells Fargo Bank,
-    National Association"."""
+    in "Best Buy Co., Inc., or Best Buy". A form spelled out goes if it only means "Inc." (`legal_forms.corporate`), and
+    otherwise only where a filing leaves it out too (`used`, the tokens of the firm's other spellings), as it may be part of
+    what the firm is called: "Deutsche Bank", "Wells Fargo Bank, National Association"."""
     kept = re.split(r",\s+(?=[a-z])", before_aside(name), maxsplit=1)[0].strip()
     while form := legal_form(kept):
-        if (max(map(len, form)) > MAX_INITIALS or form not in legal_forms.abbreviations()) and tokens(kept)[:-len(form)] not in used:
+        spelled_out = max(map(len, form)) > MAX_INITIALS or form not in legal_forms.abbreviations()
+        # "Pty Limited", but not "Trust Company" or "Investment Company".
+        corporate = form[-1:] in legal_forms.corporate() and all(
+            len(word) <= MAX_INITIALS or (word,) in legal_forms.corporate() for word in form)
+        if spelled_out and not corporate and tokens(kept)[:-len(form)] not in used:
             break
         shorter = kept
         while len(tokens(shorter)) > len(tokens(kept)) - len(form) and shorter:
@@ -109,7 +115,27 @@ def without_form(name: str, used: Collection[tuple[str, ...]] = ()) -> str:
         if tokens(shorter) != tokens(kept)[:-len(form)] or not tokens(shorter) or shorter.endswith("&"):
             break
         kept = shorter
+    # "The" goes with the form that called for it: "The Boeing Company".
+    if kept != before_aside(name) and len(tokens(kept)) == 1:
+        kept = re.sub(r"^The\s+", "", kept)
     return _calmed(kept) or name
+
+
+def _shortens(short: str, word: str) -> bool:
+    """Whether a word is another cut down, "Labs" for "Laboratories"."""
+    rest = iter(word)
+    return short != word and short[0] == word[0] and short[-1] == word[-1] and all(letter in rest for letter in short)
+
+
+def _misspelt(name: str, firm: str) -> bool:
+    """Whether a filing's name for a firm is the firm's own, `firm`, with a slip of the pen in a long word, "Abbot Labs" for
+    Abbott Laboratories, or run into its legal form, "IbidenCo"."""
+    a, b, whole = tokens(name), words(firm), tokens(firm)
+    if len(a) <= len(b) and "".join(a) in {"".join(whole[:end]) for end in range(len(b) + 1, len(whole) + 1)}:
+        return True
+    apart = [(x, y) for x, y in zip(a, b) if x != y]
+    slips = [one_slip(x, y) and max(len(x), len(y)) >= MIN_SLIP_WORD for x, y in apart]
+    return len(a) == len(b) and any(slips) and all(slip or _shortens(*pair) for slip, pair in zip(slips, apart))
 
 
 def _calmed(name: str) -> str:
@@ -186,6 +212,28 @@ def _told_apart(labels: Mapping[str, str], full: Mapping[str, str], last_filed: 
     return out
 
 
+def _unclear(name: str, firm: str, uses: Uses, shared: Collection[str]) -> bool:
+    """Whether a label does not say which firm it is: one word that begins several listed firms' names, "Atlas" for Atlas
+    Technology Group, or one filer's own shorthand, "LSC" for Lite-On Semiconductor or "Leshan" for the Leshan-Phoenix
+    Semiconductor it also names in full."""
+    short, long = words(name), words(firm)
+    if len(short) != 1 or len(long) < 2:
+        return False
+    filers: dict[tuple[str, ...], set[str]] = defaultdict(set)
+    for written, found in uses.items():
+        filers[words(before_aside(written))] |= {document.rsplit("_", 1)[0] for document, _ in found}
+    if short[0] == long[0]:
+        return first_word(name) in shared or len(filers[short]) == 1 and filers[short] <= filers[long]
+    return len(filers[short]) == 1 and name.isupper() and short[0] not in "".join(long) and long_form(name, firm) is not None
+
+
+def _cased(name: str, firm: str) -> str:
+    """A name in the capitals of the firm's own, which begins with it: "vivo" where most filings write "VIVO"."""
+    own = firm[:len(name)]
+    return own if own.casefold() == name.casefold() and not firm[len(name):len(name) + 1].isalnum() \
+        and (len(own) <= MAX_INITIALS or not own.isupper()) else name
+
+
 def adds_a_description(longer: str, shorter: str) -> bool:
     """Whether a spelling is the other one with a description written after it, "Maxtek and its affiliates" for "Maxtek" or
     "Intega, a subsidiary of Air Liquide" for "Intega". A legal form such as "plc" is part of the name, not a description."""
@@ -207,11 +255,19 @@ def names(store: Store, cutoff: datetime, nodes: set[str]) -> tuple[dict[str, st
     renamed: dict[str, Uses] = defaultdict(lambda: defaultdict(set))
     current = dict(store.db.execute("SELECT node, name FROM current_names")) if has_table(store.db, "current_names") else {}
     dated, kept = ("n.name", "LEFT JOIN assertion_names n ON n.assertion_id = a.id ") if current else ("NULL", "")
+    read_as, answered = ("f.name", "LEFT JOIN assertion_firms f ON f.assertion_id = a.id ") \
+        if has_table(store.db, "assertion_firms") else ("NULL", "")
+    shared = {word for word, in store.db.execute("SELECT word FROM shared_words")} if has_table(store.db, "shared_words") else set()
+    firms: dict[str, Uses] = defaultdict(lambda: defaultdict(set))
+    # Each name a joined firm went by, with the day a filing last used it and that filing's spellings of it.
+    went_by: dict[str, dict[str, str]] = defaultdict(dict)
+    spelled_by: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+    read_by: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
     visible = "JOIN documents d ON d.id = a.document_id "
     at = (cutoff.astimezone(timezone.utc).isoformat(timespec="seconds"),)
     rows = store.db.execute(
-        f"SELECT r.source, r.target, a.id, a.role, a.raw_issuer, a.raw_counterparty, a.document_id, d.published_at, {dated} AS dated FROM assertions a "
-        f"JOIN relationships r ON r.id = a.relationship_id {visible}{kept}"
+        f"SELECT r.source, r.target, a.id, a.role, a.raw_issuer, a.raw_counterparty, a.document_id, d.published_at, {dated} AS dated, {read_as} AS firm FROM assertions a "
+        f"JOIN relationships r ON r.id = a.relationship_id {visible}{kept}{answered}"
         "WHERE d.available_at <= ? AND a.role IS NOT NULL AND a.raw_issuer IS NOT NULL AND a.raw_counterparty IS NOT NULL "
         "ORDER BY d.published_at, a.ordinal, a.id", at)
     for row in rows:
@@ -220,10 +276,25 @@ def names(store: Store, cutoff: datetime, nodes: set[str]) -> tuple[dict[str, st
         issuer[issuer_node] = STATE_SUFFIX.sub("", row["raw_issuer"])
         last_filed[issuer_node] = row["published_at"]
         spelled[other][row["raw_counterparty"]].add((row["document_id"], row["id"]))
+        if row["firm"]:
+            firms[other][row["firm"]].add((row["document_id"], row["id"]))
+            if row["dated"]:
+                read_by[other][row["firm"]].add(row["dated"])
+        if row["dated"]:
+            went_by[other][row["dated"]] = row["published_at"][:10]
+            spelled_by[other][row["raw_counterparty"]].add(row["dated"])
         # A filing's spelling counts only where it was read as today's firm: "HP" was short for Hewlett-Packard at first.
         if other in current and row["dated"] and letters(current[other]) == letters(row["dated"]) \
                 == "".join(words(row["raw_counterparty"])):
             renamed[other][row["raw_counterparty"]].add((row["document_id"], row["id"]))
+
+    def in_use(node: str, uses: Uses, by: Mapping[str, set[str]], now: str | None = None) -> Uses:
+        """The uses under the name `now`, or else those not under one that filings gave up more than `CHANGEOVER` before the
+        node's latest one; `by` gives the names each spelling was used under."""
+        latest = max(went_by[node].values(), default="")
+        old = {name for name, last in went_by[node].items() if name != now and (
+            now or date.fromisoformat(last) + CHANGEOVER < date.fromisoformat(latest))}
+        return {name: found for name, found in uses.items() if not by[name] or by[name] - old}
 
     def quotes(node: str) -> Iterable[str]:
         return (row["quote"] for row in store.db.execute(
@@ -233,7 +304,9 @@ def names(store: Store, cutoff: datetime, nodes: set[str]) -> tuple[dict[str, st
     out, others, full, named = {}, {}, {}, {}
     for node in nodes:
         own = node.split(":", 1)[1]
-        ranked = _most_used(spelled[node], "".join(words(own.replace("-", " "))))
+        ranked = _most_used(in_use(node, spelled[node], spelled_by[node]), "".join(words(own.replace("-", " "))))
+        called = in_use(node, firms[node], read_by[node], current.get(node) if renamed[node] else None)
+        firm = next(iter(_most_used(called)), "")
         today = _most_used(renamed[node])
         if node in issuer:
             out[node] = _filer_label(issuer[node], spelled[node], lambda node=node: quotes(node))
@@ -242,9 +315,16 @@ def names(store: Store, cutoff: datetime, nodes: set[str]) -> tuple[dict[str, st
             best = today[0] if today else next(
                 (name for name in ranked if not any(adds_a_description(name, other) for other in ranked)), ranked[0])
             out[node] = without_form(best, {tokens(name) for name in ranked})
-            named.update({node: name for name in reversed(ranked) if words(name) == words(own.replace("-", " "))})
+            named.update({node: without_form(name) for name in reversed(ranked) if words(name) == words(own.replace("-", " "))})
             whole = {before_aside(name): None for name in (best, *ranked) if legal_form(before_aside(name))}
             full[node] = next((name for name in whole if words(name) in (words(best), tuple(own.split("-")))), out[node])
+            plain = without_form(firm, {tokens(name) for name in ranked})
+            if firm and (_misspelt(out[node], firm) or _unclear(out[node], firm, spelled[node], shared)):
+                out[node], full[node] = plain, firm
+            elif firm:
+                out[node] = _cased(out[node], plain)
+                if words(plain) != words(out[node]):
+                    named[node] = plain
         else:
             out[node] = full[node] = own
     out = _told_apart(out, full, last_filed, {node: len(set().union(*spelled[node].values())) for node in nodes}, at[0], named)
@@ -281,6 +361,14 @@ def known_as(master: Master, submissions: Mapping[str, Mapping[str, Any]], cutof
     return out
 
 
+def _share_tickers(tickers: list[str], name: str) -> list[str]:
+    """A registrant's first two tickers, or none where they are not its shares'. SEC puts the main share first, so a longer
+    list in alphabetical order has none, unless one shortens the firm's name: UBS AG's are all of notes it sold."""
+    if len(tickers) > 2 and tickers == sorted(tickers) and not any(long_form(ticker, name) for ticker in tickers):
+        return []
+    return tickers[:2]
+
+
 def registrant_known(registrants: Mapping[str, str], submissions: Mapping[str, Mapping[str, Any]], cutoff: datetime
                      ) -> dict[str, tuple[list[str], list[str]]]:
     """`known_as` for nodes outside the corpus: each node's tickers and EDGAR names from the saved submission history of
@@ -295,7 +383,7 @@ def registrant_known(registrants: Mapping[str, str], submissions: Mapping[str, M
         current_from = max((f.get("to") or "" for f in former), default="")[:10]
         if history.get("name") and current_from <= on:
             named.insert(0, history["name"])
-        tickers = [str(t).upper() for t in history.get("tickers") or []][:2]
+        tickers = _share_tickers([str(t).upper() for t in history.get("tickers") or []], history.get("name") or "")
         if tickers or named:
             out[node] = (tickers, list(dict.fromkeys(STATE_SUFFIX.sub("", n) for n in named)))
     return out

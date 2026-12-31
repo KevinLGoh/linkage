@@ -39,6 +39,21 @@ class CheckedTest(unittest.TestCase):
         self.assertEqual(given, [["Flash Ventures", "Flash Alliance, Ltd."]])
         self.assertEqual(counts, {SIBLING: 1})
 
+    def test_a_short_form_keeps_the_meaning_the_filers_earlier_filing_gave_it(self):
+        given, counts = run([('Taiwan Sumida Electronics, Inc. ("TSE")', "customer", firm("Taiwan Sumida Electronics, Inc."))],
+                            [("TSE", "customer", firm("Taiwan Semiconductor Engineering, Inc."))])
+        self.assertEqual(given[1], ["Taiwan Sumida Electronics, Inc."])
+        self.assertEqual(counts, {DEFINED: 1})
+
+    def test_a_short_form_an_earlier_filing_read_as_the_filer_keeps_its_own_firm(self):
+        given, _ = run([('FormFactor ABC Mask Corporation ("FAMC")', "subsidiary", firm("FormFactor, Inc."))],
+                       [("FAMC", "partner", firm("FormFactor ABC Mask Corporation"))])
+        self.assertEqual(given[1], ["FormFactor ABC Mask Corporation"])
+
+    def test_initials_that_skip_a_word_beside_the_firms_own_name_are_another_firm(self):
+        uses = [("Murata", "customer", firm("Murata Manufacturing Co., Ltd.")), ("MTC", "customer", firm("Murata Manufacturing Co., Ltd."))]
+        self.assertEqual(run(uses, quote="Murata and MTC represented 13% and 12%")[0], [["Murata Manufacturing Co., Ltd.", "MTC"]])
+
     def test_other_spellings_of_a_firm_stay_joined(self):
         for written, full in (("Silicon Labs", "Silicon Laboratories, Inc."), ("Foxconn", "Hon Hai Precision Industry Co., Ltd."),
                               ("Northern Bank and Trust Company", "Northern Bank & Trust Company"),

@@ -25,6 +25,15 @@ test("a company's spellings are those of the cutoff shown", () => {
   assert.equal(at().spellings, undefined);
 });
 
+test("the evidence threshold counts only the statements the period shows", () => {
+  const edge = { ...link(1, "a", "b"), evidence_count: 5, claims: [1, 2, 3, 4, 5] };
+  const times = new Map([1, 2, 3, 4, 5].map((id) => [id, id * 10]));
+  const shown = (start: number | null, minimumEvidence: number) => buildScene({ ...snapshot, edges: [edge] }, {
+    types: new Set(["supplies_to"]), statuses: null, minimumEvidence, scope: "all", changedEdges: null, start, focus: null,
+    community: null }, times, new Map()).scene.edges.length;
+  assert.deepEqual([shown(null, 5), shown(10, 5), shown(40, 2), shown(40, 3), shown(60, 1)], [1, 1, 1, 0, 0]);
+});
+
 test("links are drawn only for the company or link in question", () => {
   assert.deepEqual(ids(null), []);
   assert.deepEqual(ids({ kind: "node", data: scene.byId.get("a")! }), [1, 3]);

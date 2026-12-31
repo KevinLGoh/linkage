@@ -102,11 +102,24 @@ NAME_TABLES = (
     " BEGIN SELECT RAISE(ABORT, 'assertion names are written once'); END",
 )
 
+# The business name a name_entities run gave each assertion's counterparty, which its filing may only abbreviate or misspell.
+FIRM_TABLES = (
+    "CREATE TABLE IF NOT EXISTS assertion_firms ("
+    " assertion_id INTEGER PRIMARY KEY REFERENCES assertions(id), name TEXT NOT NULL)",
+    "CREATE TRIGGER IF NOT EXISTS assertion_firms_fixed_u BEFORE UPDATE ON assertion_firms"
+    " BEGIN SELECT RAISE(ABORT, 'assertion firms are written once'); END",
+    "CREATE TRIGGER IF NOT EXISTS assertion_firms_fixed_d BEFORE DELETE ON assertion_firms"
+    " BEGIN SELECT RAISE(ABORT, 'assertion firms are written once'); END",
+)
+
 # The LEIs the business names given to a node's links matched in GLEIF's register, so its owner can be looked up there.
 LEI_TABLES = ("CREATE TABLE IF NOT EXISTS node_leis (node TEXT NOT NULL, lei TEXT NOT NULL, PRIMARY KEY (node, lei))",)
 
 # The name node of a joined firm's legal name today, among those its assertions keep in `assertion_names`.
 CURRENT_NAME_TABLES = ("CREATE TABLE IF NOT EXISTS current_names (node TEXT PRIMARY KEY, name TEXT NOT NULL)",)
+
+# First words that begin several listed firms' names, so that one alone, "Atlas", does not say which firm is meant.
+SHARED_WORD_TABLES = ("CREATE TABLE IF NOT EXISTS shared_words (word TEXT PRIMARY KEY)",)
 
 
 def _iso(moment: datetime) -> str:
@@ -441,6 +454,16 @@ class Store:
         """Write once the `name:` node an assertion's counterparty took before a join, creating the table if absent."""
         _create(self.db, NAME_TABLES)
         self.db.execute("INSERT INTO assertion_names VALUES (?, ?)", (assertion_id, name))
+
+    def record_firms(self, rows: Iterable[tuple[int, str]]) -> None:
+        """Write once the business name given to each assertion's counterparty, creating the table if absent."""
+        _create(self.db, FIRM_TABLES)
+        self.db.executemany("INSERT INTO assertion_firms VALUES (?, ?)", rows)
+
+    def record_shared_words(self, words: Iterable[str]) -> None:
+        """Write the first words several listed firms' names share, creating the table if absent; the caller commits."""
+        _create(self.db, SHARED_WORD_TABLES)
+        self.db.executemany("INSERT INTO shared_words VALUES (?)", [(word,) for word in sorted(words)])
 
     def record_leis(self, rows: Iterable[tuple[str, str]]) -> None:
         """Write each node and an LEI its names matched, creating the table if absent; the caller commits."""

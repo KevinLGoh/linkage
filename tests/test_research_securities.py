@@ -79,6 +79,20 @@ class MapRules(unittest.TestCase):
         self.assertEqual(found.security_of("name:acme", date(2015, 12, 31)), "cik:0000000007")
         self.assertIsNone(found.security_of("name:acme", date(2016, 12, 31)))
 
+    def test_a_joined_name_that_never_resolves_leaves_the_firms_registrant_alone(self):
+        def under(day: str, cik: str | None, name: str) -> Mention:
+            return Mention(at(day), day, cik, name)
+
+        mentions = {"name:pear": [said("2010-03-01", "0000000007"), under("2012-03-01", None, "name:pear-computer")],
+                    "name:dale": [said("2010-03-01", "0000000001"), said("2015-03-01", None),
+                                  under("2018-03-01", "0000000002", "name:dale-technologies")]}
+        found = RegistrantMap({}, mentions, {"0000000007": (None, None), "0000000001": (None, "2014-01-01"),
+                                             "0000000002": ("2016-01-01", None)})
+        self.assertEqual(found.security_of("name:pear", date(2013, 1, 31)), "cik:0000000007")
+        self.assertEqual(found.security_of("name:dale", date(2012, 1, 31)), "cik:0000000001")
+        self.assertIsNone(found.security_of("name:dale", date(2016, 1, 31)))
+        self.assertEqual(found.security_of("name:dale", date(2019, 1, 31)), "cik:0000000002")
+
     def test_a_mention_counts_from_its_availability_at_the_formation_cutoff(self):
         # 4 p.m. New York on 31 March 2015 is 20:00 UTC.
         found = RegistrantMap({}, {"name:acme": [Mention(datetime(2015, 3, 31, 20, 30, tzinfo=timezone.utc),

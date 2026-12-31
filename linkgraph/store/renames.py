@@ -23,6 +23,8 @@ class Mention:
     filer: str
     spelling: tuple[str, ...]
     filed: date
+    written: str = ""                   # as the filing writes it, parentheses kept
+    named: str = ""                     # the name node before any join, where `node` is a joined one
 
 
 def renames(mentions: Iterable[Mention], leis: Mapping[str, Collection[str]]) -> dict[str, str]:
@@ -41,7 +43,7 @@ def renames(mentions: Iterable[Mention], leis: Mapping[str, Collection[str]]) ->
     pairs = {(old, new) for nodes in written.values() for old in nodes for new in nodes
              if old != new and max(nodes[old]) < min(nodes[new])}
     found = sorted(pair for pair in pairs if _is_rename(*(used[node] for node in pair))
-                   and not _different(*(leis.get(node, ()) for node in pair)))
+                   and not different(*(leis.get(node, ()) for node in pair)))
     successors, predecessors = defaultdict(set), defaultdict(set)
     for old, new in found:
         successors[old].add(new)
@@ -58,5 +60,5 @@ def _is_rename(old: Mapping[str, list[date]], new: Mapping[str, list[date]]) -> 
             and abs(max(old_dates) - min(new_dates)) <= CHANGEOVER)
 
 
-def _different(old: Collection[str], new: Collection[str]) -> bool:
+def different(old: Collection[str], new: Collection[str]) -> bool:
     return bool(old) and bool(new) and not set(old) & set(new)

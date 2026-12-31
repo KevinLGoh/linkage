@@ -36,6 +36,7 @@ from . import entity_answers
 from .master import MANIFEST_NAMES, STATE_SUFFIX, STILL_FILING_WITHIN, SUBMISSIONS, registrant_names
 from ..extract import llm_arm, verify
 from .fragments import document_text
+from .joins import joins, merged
 from .renames import Mention, renames
 from .temporal import (NO_SEMANTIC_RUN, SEMANTIC_SOURCES, CheckOutcome, Extraction, Provenance, Store, Unnamed,
                        _iso, available_from_acceptance)
@@ -312,7 +313,8 @@ def named_mentions(slots: Mapping[str, Mapping[str, Any]], acceptance: Mapping[s
             node = resolver.answered(answer["entity"], short_forms.before_aside(link["counterparty"]), link["role"], filer,
                                      acceptance[slot])
             if node is not None and node.startswith("name:"):
-                out.append((Mention(node, filer, words(link["counterparty"]), date.fromisoformat(acceptance[slot][:10])),
+                out.append((Mention(node, filer, words(link["counterparty"]), date.fromisoformat(acceptance[slot][:10]),
+                                    link["counterparty"]),
                             answer["entity"]))
     return out
 
@@ -330,11 +332,13 @@ def lei_nodes(leis: Mapping[str, set[str]]) -> dict[str, str]:
     return {key: f"lei:{lei}" for lei, joined in keys.items() if len(joined) > 1 for key in joined}
 
 
-def joined_nodes(mentions: Sequence[tuple[Mention, str]], matches: Mapping[str, Mapping[str, Any]]
-                 ) -> tuple[dict[str, str], dict[str, str]]:
+def joined_nodes(mentions: Sequence[tuple[Mention, str]], matches: Mapping[str, Mapping[str, Any]],
+                 parents: Mapping[str, Mapping[str, Mapping[str, str]]] | None = None, shared: Collection[str] = frozenset(),
+                 registrants: Mapping[tuple[str, ...], Mapping[str, str]] | None = None) -> tuple[dict[str, str], dict[str, str]]:
     """The node each name node joins, by its `letters`, and the name node each joined node goes by today. GLEIF joins names
     first (`lei_nodes`), then the filers' own switch from one name to the next (`renames`), whose node takes the `lei:` node
-    of either name, or else the older name, so its id shows no name the firm took later."""
+    of either name, or else the older name, so its id shows no name the firm took later. Last come the names other evidence
+    shows to be one firm's (`joins`), from GLEIF's `parents`, first words `shared` by several firms and SEC's `registrants` by name among it."""
     leis: dict[str, set[str]] = defaultdict(set)
     for mention, entity in mentions:
         match = matches.get(entity) or {}
@@ -356,7 +360,23 @@ def joined_nodes(mentions: Sequence[tuple[Mention, str]], matches: Mapping[str, 
         joined.update({letters(name): node for name in (old, new) if name.startswith("name:")})
         if new.startswith("name:"):
             current[node] = new
-    return joined, current
+
+    # By now each mention's node is the one the steps above gave it.
+    placed = [replace(m, node=joined.get(letters(m.node)) or spelled[letters(m.node)], named=m.node) for m, _ in mentions]
+    parent_leis = gleif.parent_names(parents or {})
+    held: dict[str, set[str]] = defaultdict(set)
+    first: dict[str, date] = {}
+    for mention, (_, entity) in zip(placed, mentions):
+        lei = (matches.get(entity) or {}).get("lei") or parent_leis.get(tokens(entity))
+        held[mention.node] |= {lei} if lei else set()
+        first[mention.node] = min(first.get(mention.node, mention.filed), mention.filed)
+    above = {lei: {parent["lei"] for parent in found.values()} for lei, found in (parents or {}).items()}
+    kept, stated = merged(joins(placed, held, above, shared, registrants), first.__getitem__)
+    for mention in placed:
+        if mention.node in kept:
+            joined[letters(mention.named)] = kept[mention.node]
+    names_now = {kept.get(node, node): name for node, name in current.items()}
+    return joined, {**names_now, **stated}
 
 
 def current_names(joined: Mapping[str, str], matches: Mapping[str, Mapping[str, Any]]) -> dict[str, str]:
@@ -536,7 +556,8 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
     one node; one it found no single business behind makes no node. An answer the filings contradict is first replaced
     (`entity_answers.checked`). The name as written stays in the assertion. With
     `entities` and `matches`, each business name's GLEIF match, the name nodes of one LEI are one `lei:` node
-    (`lei_nodes`), and each of its assertions keeps the name node it took on its filing date (`Store.record_name`). The LEIs a
+    (`lei_nodes`), and each of its assertions keeps the name node it took on its filing date (`Store.record_name`). The business name each
+    link was given is kept too (`Store.record_firms`). The LEIs a
     node's names matched, or that `parents`, GLEIF's parents by LEI, give under the same legal name, are kept to find owners
     with (`Store.record_leis`). `succeeded`, `deregistered` and `taken` are as `issuer_names` and `Resolver` read them."""
     issuers = issuer_names(slots, acceptance, submissions, filed_elsewhere, forms, succeeded, deregistered)
@@ -544,7 +565,8 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
     corrected: Counter[str] = Counter()
     if entities:
         entities, corrected = entity_answers.checked(slots, entities, acceptance, shared, definitions)
-    joined, current = joined_nodes(named_mentions(slots, acceptance, Resolver(issuers, shared, taken), entities or {}), matches or {})
+    joined, current = joined_nodes(named_mentions(slots, acceptance, Resolver(issuers, shared, taken), entities or {}), matches or {},
+                                   parents, shared, registrants_by_name(submissions or {}))
     earlier = defined_before(slots, acceptance, definitions) if definitions is not None else None
     verdicts = [{**run, "name_kinds": name_kinds(slots, run)} for run in verdicts]
     semantic_runs = {(run["model"], run["prompt_version"]): run for run in verdicts}
@@ -552,6 +574,7 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
     counts: Counter[str] = Counter(corrected)
     outcomes: list[CheckOutcome] = []
     unnamed: list[Unnamed] = []
+    firms: list[tuple[int, str]] = []
     parent_leis = gleif.parent_names(parents or {})
     leis = {(f"business:{issuer.business}", parent_leis[name]) for issuer in issuers
             if (name := tokens(issuer.name)) in parent_leis}
@@ -654,6 +677,8 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
                                       exposure=link.get("exposure") or None, ordinal=ordinal,
                                       confidence=link.get("confidence"), provenance=provenance)
             counts[f"assertions {kind}"] += 1
+            if answer is not None:
+                firms.append((assertion, answer["entity"]))
             if dated is not None:
                 store.record_name(assertion, dated)
                 counts["assertions joined by LEI" if counterparty.startswith("lei:") else "assertions joined by a rename"] += 1
@@ -682,6 +707,10 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
             if link["source"] == "llm" and (link.get("model") or link.get("prompt_version")):
                 store.record_model(assertion, link.get("model") or None, link.get("prompt_version") or None)
                 counts["llm assertions with a model or prompt version"] += 1
+    if firms:
+        store.record_firms(firms)
+    if shared:
+        store.record_shared_words(shared)
     if leis:
         store.record_leis(leis)
     if joined:
@@ -734,6 +763,17 @@ def succession_dates(path: Path = SUCCESSIONS) -> tuple[dict[str, str], dict[str
     ended.update({candidate["cik"]: candidate["deregistration"] for entry in found["ambiguous"] for candidate in entry["candidates"]})
     return ({entry["successor_cik"]: entry["filing_date"] for entry in found["successions"]},
             {cik: filing.rsplit(" ", 1)[1] for cik, filing in ended.items() if filing})
+
+
+def registrants_by_name(submissions: Mapping[str, Mapping[str, Any]]) -> dict[tuple[str, ...], dict[str, str]]:
+    """The saved registrants that ever filed under each name, by CIK, with the last day each did ("9999" where it still does)."""
+    out: dict[tuple[str, ...], dict[str, str]] = defaultdict(dict)
+    for cik, history in submissions.items():
+        for name, until in ((history.get("name"), "9999"), *((former.get("name"), (former.get("to") or "")[:10])
+                                                             for former in history.get("formerNames") or [])):
+            if name and (key := issuer_words(name)):
+                out[key][cik] = max(until, out[key].get(cik, ""))
+    return dict(out)
 
 
 def names_taken(submissions: Mapping[str, Mapping[str, Any]], ours: Collection[str]) -> dict[tuple[str, ...], str]:
