@@ -76,6 +76,8 @@ export interface Payload {
   /** Each company's owner today by GLEIF, whatever the cutoff; `id` only when the owner is a company here. */
   owners?: Record<string, { name: string; id?: string }>;
   company_logos?: Record<string, CompanyLogo>;
+  /** Each filer another company here took over, with the date of the filing that says so. */
+  successions?: Record<string, { id: string; name: string; date: string }>;
 }
 
 export interface SceneNode extends PayloadNode {

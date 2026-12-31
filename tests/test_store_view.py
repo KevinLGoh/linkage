@@ -9,6 +9,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from linkgraph.store import Store
@@ -17,7 +18,7 @@ from linkgraph.store.export import (_filer_label, _most_used, _share_tickers, _t
                                      without_form)
 from linkgraph.store.master import build as build_master
 from linkgraph.store import view_pack
-from linkgraph.store.view import (BUILT, PALETTE_SIZE, CentralColours, _lineage, aliases_of, default_cutoffs, spellings_of, legal_forms_in,
+from linkgraph.store.view import (BUILT, PALETTE_SIZE, CentralColours, _lineage, aliases_of, default_cutoffs, spellings_of, successions_of, legal_forms_in,
                                   filings, main, most_linked_filer, page, payload, place_claims)
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
@@ -49,6 +50,19 @@ class ShareTickers(unittest.TestCase):
         self.assertEqual(_share_tickers(["AMUB", "BDCX", "BDCZ"], "UBS AG"), [])
         self.assertEqual(_share_tickers(["GOOGL", "GOOG", "GOOGM"], "Alphabet Inc."), ["GOOGL", "GOOG"])
         self.assertEqual(_share_tickers(["LBTYA", "LBTYB", "LBTYK"], "Liberty Global Ltd."), ["LBTYA", "LBTYB"])
+
+
+class Successions(unittest.TestCase):
+    def test_only_another_business_that_stopped_filing_was_taken_over(self):
+        ciks = SimpleNamespace(identifiers=[SimpleNamespace(scheme="cik", value=cik, entity_id=business) for cik, business in (
+            ("1", "maker"), ("2", "maker"), ("3", "rival"), ("4", "bystander"))])
+        event = {"successor_cik": "2", "filing_date": "2016-02-02", "candidates": [
+            {"cik": "1", "deregistration": "2016-02-11"}, {"cik": "3", "deregistration": "2016-02-11"}, {"cik": "4"}]}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "successions.json"
+            self.assertEqual(successions_of(ciks, path), {})
+            path.write_text(json.dumps({"ambiguous": [event]}), encoding="utf-8")
+            self.assertEqual(successions_of(ciks, path), {"business:rival": {"id": "business:maker", "date": "2016-02-02"}})
 
 
 class Built(unittest.TestCase):
