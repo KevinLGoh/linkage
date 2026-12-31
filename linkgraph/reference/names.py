@@ -75,3 +75,14 @@ def same_firm(a: str, b: str) -> bool:
         return False
     short, long = sorted((x, y), key=len)
     return long[:len(short)] == short
+
+
+def one_slip(a: str, b: str) -> bool:
+    """Whether two words differ by one letter added, dropped or changed, or by two neighbours swapped."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    start = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    if len(a) != len(b):
+        short, long = sorted((a, b), key=len)
+        return short[start:] == long[start + 1:]
+    return a[start + 1:] == b[start + 1:] or a[start + 2:] == b[start + 2:] and a[start:start + 2] == b[start:start + 2][::-1]
