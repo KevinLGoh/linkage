@@ -12,7 +12,18 @@ export const TYPE_STROKE: Record<string, string> = { competes_with: "rgba(219,12
   owns: "rgba(120,152,213,.64)" };
 export const TYPE_LABEL: Record<string, string> = { supplies_to: "Supplies to", owns: "Owns", competes_with: "Competes with",
   partners_with: "Partners with" };
-export const relationshipLabel = ({ type, status }: Pick<PayloadEdge, "type" | "status">) => `${TYPE_LABEL[type] || type} (${status})`;
+/** A status in words a reader needs no key for; "stale" is only the data's own name. */
+export const statusLabel = (status: string) => {
+  if (status === "stale") return "Not confirmed recently";
+  const words = status.replaceAll("_", " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+export const statusesText = (statuses: Iterable<string>) => [...statuses].map((status) => lowerFirst(statusLabel(status))).join(" and ");
+/** What a link not confirmed recently is, for beside the counts that include it. */
+export const staleMeaning = (days: number) => `“Not confirmed recently” means no filing has confirmed the link in the last ${days} days. It may still be current.`;
+export const relationshipLabel = ({ type, status }: Pick<PayloadEdge, "type" | "status">) =>
+  `${TYPE_LABEL[type] || type} (${lowerFirst(statusLabel(status))})`;
 const CLAIM_KIND: Record<string, string> = { asserts: "States the link", terminates: "Says it ended", negates: "Denies the link",
   proposes: "Says it is planned" };
 export const claimKindLabel = (kind: string) => CLAIM_KIND[kind] || kind;

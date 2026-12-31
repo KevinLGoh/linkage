@@ -1,4 +1,4 @@
-import { day, swatchColour, TYPE_LABEL } from "../data";
+import { day, statusesText, swatchColour, TYPE_LABEL } from "../data";
 import { communityLabel } from "../naming";
 import type { Community, RangedEdge, Snapshot } from "../types";
 import type { Viewer } from "../viewer";
@@ -31,7 +31,7 @@ export function ResultScope({ viewer, nodeId, types }: { viewer: Viewer; nodeId:
   const community = groupOf(snap, ui.community);
   const shownTypes = types.filter((type) => viewer.relationshipTypes.has(type)).map((type) => TYPE_LABEL[type] || type);
   const filters = [
-    ui.statuses ? `Status: ${[...ui.statuses].join(" and ")}` : "All statuses",
+    ui.statuses ? `Status: ${statusesText(ui.statuses)}` : "All statuses",
     shownTypes.length ? `Type: ${shownTypes.join(", ").toLowerCase()}` : "No matching relationship types",
     ui.minimumEvidence > 1 && `${ui.minimumEvidence} or more statements`,
     ui.scope !== "all" && (ui.scope === "within" ? "Within communities" : "Between communities"),
