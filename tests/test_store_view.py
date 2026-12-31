@@ -13,11 +13,12 @@ from unittest import mock
 
 from linkgraph.store import Store
 from linkgraph.store.temporal import STALE_AFTER, CheckOutcome, Provenance
-from linkgraph.store.export import adds_a_description, known_as, registrant_known
+from linkgraph.store.export import (_filer_label, _most_used, _told_apart, adds_a_description, known_as, registrant_known,
+                                     without_form)
 from linkgraph.store.master import build as build_master
 from linkgraph.store import view_pack
 from linkgraph.store.view import (BUILT, PALETTE_SIZE, CentralColours, _lineage, aliases_of, default_cutoffs, spellings_of, legal_forms_in,
-                                  filings, main, page, payload, place_claims)
+                                  filings, main, most_linked_filer, page, payload, place_claims)
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 # The built viewer's shape, so these tests run without Node or a build.
@@ -208,7 +209,7 @@ class TypesTest(Built):
         self.assertIsNotNone(nodes["name:tsmc"]["community"])
         self.assertEqual(nodes["business:nvidia"]["kind"], "issuer")
         self.assertEqual(nodes["name:tsmc"]["kind"], "counterparty")
-        self.assertEqual(nodes["business:nvidia"]["label"], "NVIDIA CORP")
+        self.assertEqual(nodes["business:nvidia"]["label"], "NVIDIA")
 
     def test_each_community_is_described_by_its_filers_industries_and_traced_to_the_cutoff_before(self):
         industry = lambda at: {"business:nvidia": ("3674", "Semiconductors & Related Devices")}
@@ -550,6 +551,40 @@ class CommandTest(Built):
                 self.assertIn("Amkor assembles our chips.", quotes(filtered_html))
                 self.assertNotIn("We buy wafers from TSMC.", quotes(filtered_html))
                 self.assertEqual(unfiltered.read_text(encoding="utf-8"), unfiltered_html)
+
+
+class LabelTest(Built):
+    def test_a_filer_takes_the_short_name_most_filers_use_for_the_name_it_filed_under(self):
+        named = {"NVIDIA Corporation": {("amd_2015", 1)}, "Nvidia": {("amd_2016", 2), ("intel_2016", 3)}, "Mellanox": {("intel_2017", 4)} }
+        self.assertEqual(_filer_label("NVIDIA CORP", named, list), "Nvidia")
+        self.assertEqual(_filer_label("ADVANCED MICRO DEVICES INC", {"AMD": {("intel_2016", 1)}}, list), "AMD")
+
+    def test_a_filer_no_one_names_takes_its_own_spelling(self):
+        self.assertEqual(_filer_label("FORMFACTOR INC", {}, lambda: ["FormFactor sells probe cards."]), "FormFactor")
+        self.assertEqual(_filer_label("FORMFACTOR INC", {}, list), "Formfactor")
+
+    def test_a_label_leaves_out_the_legal_form_and_what_follows_it(self):
+        for written, label in (("Best Buy Co., Inc., or Best Buy", "Best Buy"), ("FLIR SYSTEMS, INC.", "FLIR Systems"),
+                               ("Silicon Valley Bank", "Silicon Valley Bank"), ("Johnson & Co", "Johnson & Co"),
+                               ("Toshiba Corporation", "Toshiba Corporation")):
+            self.assertEqual(without_form(written), label)
+        self.assertEqual(without_form("Toshiba Corporation", {("toshiba",)}), "Toshiba")
+
+    def test_a_tie_goes_to_the_spelling_the_node_is_named_after(self):
+        self.assertEqual(_most_used({"CAS-FORMER": {("a_2020", 1)}, "XEROX CORP": {("a_2020", 2)}}, "xerox")[0], "XEROX CORP")
+
+    def test_two_nodes_never_share_a_label(self):
+        told = _told_apart({"business:new": "SanDisk", "business:old": "Sandisk", "name:a": "Arris", "name:b": "Arris"},
+                           {"name:b": "Arris Group, Inc."}, {"business:new": "2025-08-01", "business:old": "2016-02-01"}, {"name:a": 3})
+        self.assertEqual(told, {"business:new": "SanDisk", "business:old": "Sandisk (filings to 2016)", "name:a": "Arris",
+                                "name:b": "Arris Group, Inc."})
+        stopped = _told_apart({"business:old": "SanDisk", "name:new": "Sandisk"}, {}, {"business:old": "2016-02-01"}, {}, "2026-01-01")
+        self.assertEqual(stopped, {"business:old": "SanDisk (filings to 2016)", "name:new": "Sandisk"})
+        renamed = _told_apart({"name:arris": "Arris", "name:commscope": "Arris"}, {}, {}, {"name:arris": 9}, "", {"name:commscope": "CommScope"})
+        self.assertEqual(renamed, {"name:arris": "Arris", "name:commscope": "CommScope"})
+
+    def test_the_page_opens_on_the_filer_with_the_most_supply_links(self):
+        self.assertEqual(most_linked_filer(self.build()["snapshots"][-1]), "business:nvidia")
 
 
 if __name__ == "__main__":

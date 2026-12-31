@@ -24,8 +24,7 @@ or end a relationship, while links without fresh evidence become stale. The
 interactive viewer lets you explore the timeline and open the source filings.
 You can also export a snapshot to Gephi.
 
-**[Open the live demo](https://kevinlgoh.github.io/linkage/)**, built from 776 semiconductor 10-Ks filed from 2009 to 2026.
-It is a single 4.4 MB page.
+**[Open the live demo](https://kevinlgoh.github.io/linkage/)**, a single page built from semiconductor 10-Ks.
 
 ## How it works
 
@@ -39,10 +38,9 @@ flowchart LR
 
 ## Results
 
-The demo graph covers 53 companies, 43 of them semiconductor makers, and 776 of their 10-Ks, filed from 2009 to 2026. It holds 66,667
-dated assertions about 11,754 relationships between 7,626 companies: 5,267 subsidiaries from Exhibit 21, 3,378 supply links,
-1,911 competitors and 1,198 partners. All but 18 assertions pass the source check, and no assertion is available before
-its filing was published.
+The demo graph covers semiconductor companies and the customers, suppliers, competitors, partners and subsidiaries their
+10-Ks name, from 2009 onwards. Every link is dated and keeps the sentence or table row behind it, and none is available
+before its filing was published.
 
 **Accuracy.** On a holdout of filings that were labelled by hand and never used for tuning, the first
 extractor, a set of text patterns, found named customers and suppliers with 64% precision and 69% recall. With the semantic
@@ -152,5 +150,6 @@ pull requests. See [the checks workflow](.github/workflows/checks.yml).
 ## Licence
 
 The code is released under the [MIT Licence](LICENSE). The filings it reads come from SEC EDGAR, and the industry returns
-used in the research come from the Kenneth French data library under its own terms. The viewer includes the Outfit font
-under the SIL Open Font License 1.1.
+used in the research come from the Kenneth French data library under its own terms. Legal forms and company owners come from
+[GLEIF](https://www.gleif.org/en/meta/lei-data-terms-of-use) under its terms of use, and place names from Unicode CLDR under the
+[Unicode License](https://www.unicode.org/license.txt). The viewer's page carries the licence of each package it includes.

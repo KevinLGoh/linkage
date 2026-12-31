@@ -41,6 +41,9 @@ COLUMNS = ("ELF Code", "Country of formation", "Country Code (ISO 3166-1)", "Ent
            "Abbreviations transliterated", "ELF Status ACTV/INAC")
 
 
+LATEST = "https://www.gleif.org/lei-data/code-lists/2026-02-19-elf-code-list-v1.6.csv"
+
+
 def code_list(records=RECORDS, columns=COLUMNS) -> bytes:
     """The records as the code-list CSV: one row per form and language, and the placeholder 8888 with no country."""
     held = io.StringIO()
@@ -60,7 +63,7 @@ def code_list(records=RECORDS, columns=COLUMNS) -> bytes:
 
 
 def served(records=RECORDS, columns=COLUMNS) -> dict[str, bytes]:
-    return {legal_forms.URL: code_list(records, columns)}
+    return {legal_forms.PAGE: f'<a href="{LATEST}">CSV</a>'.encode(), LATEST: code_list(records, columns)}
 
 
 def install() -> Path:

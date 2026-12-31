@@ -27,10 +27,11 @@ import hashlib
 import json
 import sys
 import time
+import unicodedata
 import urllib.parse
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Any, Callable, Collection, Iterable, Mapping
+from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from ..core.errors import LinkgraphError
 from ..sources import pinned, public
@@ -118,6 +119,15 @@ def names_of(record: Mapping[str, Any]) -> list[str]:
     return [record["legal_name"], *(n["name"] for n in record["other_names"]), *(n["name"] for n in record["transliterated_names"])]
 
 
+def readable(names: Sequence[str]) -> str:
+    """The first of a firm's names written wholly in Latin letters, else its first: "LG ELECTRONICS INC." for "LG전자(주)"."""
+    return next(filter(_latin, names), names[0])
+
+
+def _latin(name: str) -> bool:
+    return bool(tokens(name)) and all(unicodedata.name(c, "").startswith("LATIN") for c in name if c.isalpha())
+
+
 def match(name: str, found: Mapping[str, Any] | None) -> dict[str, Any]:
     """The LEI `name` matches in its saved search, with its legal name today and how it was decided. A name with no Latin
     words matches nothing, and a duplicate or annulled registration is not a second candidate."""
@@ -162,7 +172,9 @@ def fetch_parents(leis: Iterable[str], folder: Path = ROOT, *, repin: bool = Fal
                   get: Callable[[str], bytes] = public.fetch, pause: float = PAUSE_SECONDS) -> int:
     """Save the direct and ultimate parent GLEIF gives each LEI not asked about yet, or every LEI with `repin`; returns how
     many were asked about. A parent link that is no longer active is left out."""
-    held = {} if repin else saved_parents(folder)
+    # A parent saved with a name few readers can read is asked about again, as GLEIF may list another (`readable`).
+    held = {} if repin else {lei: above for lei, above in saved_parents(folder).items()
+                             if all(_latin(parent["name"]) for parent in above.values())}
     new = sorted(set(leis) - held.keys())
     if not new:
         return 0
@@ -179,7 +191,7 @@ def fetch_parents(leis: Iterable[str], folder: Path = ROOT, *, repin: bool = Fal
             except (ValueError, KeyError, TypeError) as exc:
                 raise LinkgraphError(f"{url} did not answer with a parent link ({exc})") from exc
             time.sleep(pause)
-    names = {lei: next((n for n in names_of(record) if tokens(n)), record["legal_name"]) for lei, record in
+    names = {lei: readable(names_of(record)) for lei, record in
              ((lei, trimmed(record)) for lei, record in
               records_of({lei for parents in found.values() for lei in parents.values()}, get, pause).items())}
     out = {**held, **{lei: {kind: {"lei": parent, "name": names[parent]} for kind, parent in parents.items() if parent in names}

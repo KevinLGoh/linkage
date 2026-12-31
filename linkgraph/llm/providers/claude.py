@@ -11,7 +11,8 @@ What differs from the OpenAI-compatible adapter:
 - The SDK retries a busy or failed request itself, so there is no retry loop here.
 - An assistant turn goes back exactly as it came, thinking blocks and fallback blocks included, when the same model is
   asked again. Another model's turn is rebuilt from its text and tool calls.
-- A profiled model whose profile allows it asks for the server's fallback on a refusal, so a declined request is
+- The Models API says how much a model writes and holds, and which models may answer for it. One that has such a
+  fallback asks for it on a refusal, so a declined request is
   answered by another model in the same call. `notes["served_by"]` says when that happened, and a warning is logged,
   because the arms report results per model.
 - Thinking is left at each model's default and `tool_choice` is never sent. Current Claude models refuse a forced tool.
@@ -29,7 +30,6 @@ from ..model import (
     END,
     ERROR,
     LENGTH,
-    PROFILES,
     REFUSED,
     TOOL_CALLS,
     Callbacks,
@@ -39,15 +39,12 @@ from ..model import (
     ToolCall,
     TurnRequest,
     native_for,
-    refusal_fallback,
 )
-from .openai_compatible import TOO_LONG
 
 PROVIDER = "anthropic"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 MAX_RETRIES = 3
 THINKING_ROOM = 16_000
-CLAUDE_MAX_OUTPUT = 128_000
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 log = logging.getLogger("linkgraph.llm.providers")
 STOPS = {"end_turn": END, "stop_sequence": END, "tool_use": TOOL_CALLS, "max_tokens": LENGTH, "refusal": REFUSED,
@@ -80,8 +77,11 @@ def rebuilt(entry: dict[str, Any]) -> list[dict[str, Any]]:
     return blocks
 
 
-def params_for(request: TurnRequest) -> dict[str, Any]:
-    limit = min(request.max_output_tokens + THINKING_ROOM, CLAUDE_MAX_OUTPUT)
+def params_for(request: TurnRequest, info: Any = None) -> dict[str, Any]:
+    """`info` is what the Models API says of the model, or None when it could not say."""
+    limit = request.max_output_tokens + THINKING_ROOM
+    if info is not None and info.max_tokens:
+        limit = min(limit, info.max_tokens)
     params: dict[str, Any] = {"model": request.model, "max_tokens": limit, "system": request.system,
                               "messages": messages_for(request), "cache_control": {"type": "ephemeral"}}
     if request.tools:
@@ -89,8 +89,7 @@ def params_for(request: TurnRequest) -> dict[str, Any]:
                            for tool in request.tools]
     if request.effort in EFFORTS:
         params["output_config"] = {"effort": request.effort}
-    # An older or unknown Claude id may not take the fallback beta, so only profiled models ask for it.
-    if request.model in PROFILES and refusal_fallback(request.model):
+    if info is not None and info.allowed_fallback_models:
         params["betas"] = [FALLBACK_BETA]
         params["fallbacks"] = "default"
     return params
@@ -117,17 +116,47 @@ class Claude:
                                  "python -m pip install -r linkgraph/requirements-anthropic.txt") from exc
             client = anthropic.Anthropic(max_retries=MAX_RETRIES)
         self._client = client
+        self._infos: dict[str, Any] = {}     # by model: what the Models API says of it
+
+    def _info(self, model: str) -> Any:
+        import anthropic
+
+        if model not in self._infos:
+            try:
+                self._infos[model] = self._client.beta.models.retrieve(model, betas=[FALLBACK_BETA])
+            except anthropic.APIError as exc:
+                log.warning("the Models API did not describe %s (%s), so its limits and fallback are not used", model, exc)
+                # A failure that may pass is asked about again on the next request.
+                if not isinstance(exc, anthropic.APIStatusError) or exc.status_code == 429 or exc.status_code >= 500:
+                    return None
+                self._infos[model] = None
+        return self._infos[model]
+
+    def _too_long(self, params: dict[str, Any]) -> bool:
+        """Whether a request the API refused has more input than the model holds, by the API's own count."""
+        import anthropic
+
+        info = self._info(params["model"])
+        if info is None or not info.max_input_tokens:
+            return False
+        try:
+            counted = self._client.messages.count_tokens(
+                **{name: params[name] for name in ("model", "system", "messages", "tools") if name in params})
+        except anthropic.APIError:
+            return False
+        return counted.input_tokens > info.max_input_tokens
 
     def turn(self, request: TurnRequest, callbacks: Callbacks) -> ModelTurn:
         import anthropic
 
+        params = params_for(request, self._info(request.model))
         try:
-            message = self._stream(request, callbacks)
+            message = self._stream(params, callbacks)
         except anthropic.APIConnectionError as exc:
             raise ModelError("unreachable", f"the Anthropic API could not be reached: {exc}") from exc
         except anthropic.APIStatusError as exc:
             said = str(exc)
-            if exc.status_code in (400, 413) and TOO_LONG.search(said):
+            if exc.status_code == 413 or (exc.status_code == 400 and self._too_long(params)):
                 return ModelTurn(text="", tool_calls=[], stop=CONTEXT_FULL, tokens=Tokens(), notes={"finish_reason": None, "error": said})
             kind = "busy" if exc.status_code in (408, 409, 429) or exc.status_code >= 500 else "rejected"
             raise ModelError(kind, f"HTTP {exc.status_code} from the Anthropic API: {said}", retry_after(exc.response)) from exc
@@ -136,10 +165,10 @@ class Claude:
                              "Run `ant auth login` or set ANTHROPIC_API_KEY") from exc
         return turn_from(message, request.model)
 
-    def _stream(self, request: TurnRequest, callbacks: Callbacks) -> Any:
+    def _stream(self, params: dict[str, Any], callbacks: Callbacks) -> Any:
         calls: dict[int, tuple[int, str]] = {}       # block index -> (call number, tool name)
         inputs: dict[int, str] = {}
-        with self._client.beta.messages.stream(**params_for(request)) as stream:
+        with self._client.beta.messages.stream(**params) as stream:
             for event in stream:
                 if event.type == "content_block_start" and event.content_block.type == "tool_use":
                     calls[event.index] = (len(calls), event.content_block.name)

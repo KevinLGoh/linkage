@@ -45,15 +45,28 @@ TEXT_AND_CALL = reply([({"type": "thinking", "thinking": "", "signature": ""},
                       "tool_use")
 
 
+def described(model_id: str, **changes) -> dict:
+    """A model as the Models API describes it."""
+    return {"type": "model", "id": model_id, "display_name": model_id, "created_at": "2026-01-01T00:00:00Z", "max_input_tokens": 1_000_000,
+            "max_tokens": 128_000, "allowed_fallback_models": ["claude-other"], **changes}
+
+
 @unittest.skipIf(anthropic is None, "needs linkgraph/requirements-anthropic.txt")
 class ClaudeAdapterTests(unittest.TestCase):
-    def client(self, *replies: tuple[int, bytes]):
+    def client(self, *replies: tuple[int, bytes], info: dict | None = None, counted: int = 10):
         from linkgraph.llm.providers.claude import Claude
 
         self.sent: list[tuple[dict, dict]] = []
+        self.asked: list[str] = []
         queue = list(replies)
 
         def handle(request):
+            if "/models/" in request.url.path:
+                self.asked.append(request.url.path)
+                found = info if info is not None else described("claude-sonnet-5-5")
+                return httpx2.Response(200 if found else 404, json=found or {"type": "error", "error": {"type": "not_found_error", "message": "no"}})
+            if request.url.path.endswith("/count_tokens"):
+                return httpx2.Response(200, json={"input_tokens": counted})
             self.sent.append((dict(request.headers), json.loads(request.content)))
             status, body = queue.pop(0)
             kind = "text/event-stream" if status == 200 else "application/json"
@@ -87,13 +100,22 @@ class ClaudeAdapterTests(unittest.TestCase):
         self.assertNotIn("thinking", body)
 
     def test_a_model_without_a_fallback_asks_for_none(self):
-        for model_id in ("claude-haiku-5-5", "claude-unprofiled"):
+        for info in (described("claude-a", allowed_fallback_models=None), {}):      # {}: the Models API does not know it
+            model_id = "claude-a"
             done = reply([({"type": "text", "text": ""}, [{"type": "text_delta", "text": "ok"}])], "end_turn", model_id)
-            self.client((200, done)).turn(self.request(model_id, tools=[]), Callbacks())
+            self.client((200, done), info=info).turn(self.request(model_id, tools=[]), Callbacks())
             headers, body = self.sent[0]
             self.assertNotIn("fallbacks", body)
             self.assertNotIn("server-side-fallback", headers.get("anthropic-beta", ""))
             self.assertNotIn("tools", body)
+
+    def test_a_model_is_described_once_and_never_asked_for_more_than_it_writes(self):
+        done = reply([({"type": "text", "text": ""}, [{"type": "text_delta", "text": "ok"}])], "end_turn")
+        client = self.client((200, done), (200, done), info=described("claude-sonnet-5-5", max_tokens=8_000))
+        for _ in range(2):
+            client.turn(self.request(), Callbacks())
+        self.assertEqual([body["max_tokens"] for _, body in self.sent], [8_000, 8_000])
+        self.assertEqual(len(self.asked), 1)
 
     def test_history_goes_back_whole_to_the_same_model_and_rebuilt_for_another(self):
         done = reply([({"type": "text", "text": ""}, [{"type": "text_delta", "text": "done"}])], "end_turn")
@@ -128,9 +150,10 @@ class ClaudeAdapterTests(unittest.TestCase):
         def error(kind: str, message: str) -> bytes:
             return json.dumps({"type": "error", "error": {"type": kind, "message": message}}).encode()
 
-        long = self.client((400, error("invalid_request_error", "prompt is too long: 1200000 tokens > 1000000 maximum")))
-        self.assertEqual(long.turn(self.request(), Callbacks()).stop, CONTEXT_FULL)
-        for status, kind in ((401, "rejected"), (529, "busy"), (429, "busy")):
+        refused = (400, error("invalid_request_error", "in any words"))
+        self.assertEqual(self.client(refused, counted=1_200_000).turn(self.request(), Callbacks()).stop, CONTEXT_FULL)
+        self.assertEqual(self.client((413, error("request_too_large", "no"))).turn(self.request(), Callbacks()).stop, CONTEXT_FULL)
+        for status, kind in ((400, "rejected"), (401, "rejected"), (529, "busy"), (429, "busy")):
             with self.assertRaises(ModelError) as caught:
                 self.client((status, error("error", "no"))).turn(self.request(), Callbacks())
             self.assertEqual(caught.exception.kind, kind)
@@ -142,7 +165,7 @@ class ClaudeAdapterTests(unittest.TestCase):
         for spec in ("anthropic:claude-sonnet-5-5", "claude-sonnet-5-5"):
             client, name, profile = llm_arm.client_for(spec)
             self.assertIsInstance(client, Claude)
-            self.assertEqual((name, profile.provider), ("claude-sonnet-5-5", "anthropic"))
+            self.assertEqual((name, profile), ("claude-sonnet-5-5", None))
         with self.assertRaises(SystemExit):
             llm_arm.client_for("openrouterr:openai/gpt-5.6-sol")
 

@@ -15,7 +15,7 @@ from unittest import mock
 
 from linkgraph.llm import model
 from linkgraph.llm.model import (
-    CONTEXT_FULL, END, ERROR, LENGTH, PROFILES, REFUSED, TOOL_CALLS, Callbacks, ModelConfigError, ModelError, ModelTurn,
+    CONTEXT_FULL, END, ERROR, LENGTH, REFUSED, TOOL_CALLS, Callbacks, ModelConfigError, ModelError, ModelTurn,
     Profile, Tokens, ToolCall, TurnRequest,
 )
 from linkgraph.llm.providers import openai_compatible as oc
@@ -68,15 +68,8 @@ def client(dialect: str, script: Script, api_key: str = "key", waits: list | Non
                             wait=(waits if waits is not None else []).append)
 
 
-class ProfileTests(unittest.TestCase):
-    def test_published_profiles(self):
-        haiku = PROFILES["claude-haiku-5-5"]
-        self.assertEqual((haiku.provider, haiku.window, haiku.refusal_fallback), ("anthropic", 1_000_000, False))
-
-    def test_refusal_fallback_and_output_limit(self):
-        self.assertFalse(model.refusal_fallback("claude-haiku-5-5"))
-        self.assertTrue(model.refusal_fallback("claude-sonnet-5-5"))
-        self.assertTrue(model.refusal_fallback("unknown"))
+class OutputLimitTests(unittest.TestCase):
+    def test_output_limit(self):
         self.assertEqual(model.output_limit(Profile("x", 100_000), 50_000), 25_000)
         self.assertEqual(model.output_limit(Profile("x", 400_000), 50_000), 32_000)
         self.assertEqual(model.output_limit(Profile("x", 400_000, max_output=8_000), 50_000), 8_000)
@@ -89,9 +82,10 @@ class ResolveTests(unittest.TestCase):
         with mock.patch.dict(os.environ, clean):
             return model.resolve(spec, context)
 
-    def test_a_profiled_model_or_a_bare_id(self):
-        self.assertEqual(self.resolve("claude-sonnet-5-5"), ("anthropic", "claude-sonnet-5-5", PROFILES["claude-sonnet-5-5"]))
+    def test_a_bare_id(self):
         self.assertEqual(self.resolve("claude-x"), ("anthropic", "claude-x", None))
+        self.assertEqual(self.resolve("gpt-x"), ("openai", "gpt-x", Profile("openai", 128_000)))
+        self.assertEqual(self.resolve("gpt-x"), self.resolve("openai:gpt-x"))
         self.assertEqual(self.resolve("nobody:model"), ("anthropic", "nobody:model", None))
 
     def test_the_anthropic_prefix_names_the_same_model(self):
@@ -172,11 +166,23 @@ class RequestTests(unittest.TestCase):
         self.assertFalse({"reasoning", "reasoning_effort"} & deepseek.keys())
         self.assertNotIn("reasoning_effort", self.body("ollama", effort="extreme"))
 
-    def test_a_model_that_takes_tools_only_without_reasoning_gets_effort_none(self):
-        self.assertEqual(self.body("openai", model="gpt-6-luna", tools=TOOLS)["reasoning_effort"], "none")
-        self.assertEqual(self.body("openai", model="gpt-6-luna", tools=TOOLS, effort="high")["reasoning_effort"], "none")
-        self.assertEqual(self.body("openai", model="gpt-6-luna", effort="high")["reasoning_effort"], "high")   # no tools
-        self.assertNotIn("reasoning_effort", self.body("openai", model="gpt-5.6-sol", tools=TOOLS))
+    def test_a_model_that_refuses_tools_with_reasoning_gets_effort_none_from_then_on(self):
+        refusal = ([], ModelError("rejected", 'HTTP 400: {"error": {"message": "no", "param": "reasoning_effort"}}', status=400))
+        for effort in (None, "high"):
+            script = Script(refusal, DONE, DONE, DONE)
+            openai = client("openai", script)
+            with self.assertLogs("linkgraph.llm.providers", "WARNING"):
+                openai.turn(request(tools=TOOLS, effort=effort), Callbacks())
+            openai.turn(request(tools=TOOLS, effort=effort), Callbacks())
+            openai.turn(request(effort="high"), Callbacks())        # no tools
+            self.assertEqual([body.get("reasoning_effort") for body in script.bodies], [effort, "none", "none", "high"])
+
+    def test_a_refusal_that_no_change_answers_is_raised(self):
+        refusal = ([], ModelError("rejected", "reasoning_effort is not taken", status=400))
+        script = Script(refusal, refusal, refusal)
+        with self.assertLogs("linkgraph.llm.providers", "WARNING"), self.assertRaises(ModelError):
+            client("openai", script).turn(request(tools=TOOLS, effort="high"), Callbacks())
+        self.assertEqual([body.get("reasoning_effort") for body in script.bodies], ["high", "none", None])
 
     def history(self, provider: str) -> list[dict]:
         native = {"provider": provider, "model": "m", "data": {"reasoning": "thought", "reasoning_details": [{"type": "t", "text": "d"}]}}
@@ -276,7 +282,9 @@ class ErrorTests(unittest.TestCase):
         blocked = self.fail(error({"code": 403, "message": "Request blocked", "metadata": {"patterns": ["ignore previous"]}}))
         self.assertEqual((blocked.kind, blocked.patterns), ("blocked", ("ignore previous",)))
         self.assertEqual(self.fail(error({"code": 403, "message": "budget"})).kind, "rejected")
-        full = client("openrouter", error({"code": 400, "message": "maximum context length is 8192"})).turn(request(), Callbacks())
+        refused = {"code": 400, "message": "maximum context length is 8192"}
+        self.assertEqual(self.fail(error(refused)).kind, "rejected")
+        full = OpenAICompatible("openrouter", api_key="key", transport=error(refused), window=10).turn(request(), Callbacks())
         self.assertEqual((full.stop, full.text, full.tool_calls, full.tokens, full.notes["finish_reason"]), (CONTEXT_FULL, "", [], Tokens(), None))
         self.assertIn("maximum context length", full.notes["error"])
 
@@ -318,6 +326,11 @@ class ErrorTests(unittest.TestCase):
         self.assertTrue(all("stream_options" in body for body in script.bodies))
         self.assertEqual(self.fail(Script(([], ModelError("rejected", "does not support parameters: ['temperature']"))), "litellm").kind, "rejected")
 
+    def test_a_long_request_refused_for_the_account_is_still_an_error(self):
+        for said in (ModelError("rejected", "bad key", status=401), ModelError("rejected", "no status")):
+            with self.assertRaises(ModelError):
+                OpenAICompatible("openai", api_key="key", transport=Script(([], said)), window=10).turn(request(), Callbacks())
+
     def test_a_context_full_error_from_the_transport_is_a_turn(self):
         turn = client("ollama", Script(([], ModelError("context_full", "too long")))).turn(request(), Callbacks())
         self.assertEqual((turn.stop, turn.notes), (CONTEXT_FULL, {"finish_reason": None, "error": "too long"}))
@@ -351,8 +364,9 @@ class TransportTests(unittest.TestCase):
         self.assertEqual((busy.kind, busy.retry_after), ("busy", 7.0))
         self.assertIn("HTTP 429 from the model endpoint: slow down", str(busy))
         self.assertEqual(self.http_error(502, "").kind, "busy")
-        self.assertEqual(self.http_error(400, "prompt is too long").kind, "context_full")
-        self.assertEqual(self.http_error(400, "bad field").kind, "rejected")
+        self.assertEqual(self.http_error(413, "").kind, "context_full")
+        rejected = self.http_error(400, "bad field")
+        self.assertEqual((rejected.kind, rejected.status), ("rejected", 400))
         blocked = self.http_error(403, json.dumps({"error": {"message": "Request blocked", "metadata": {"patterns": ["p"]}}}))
         self.assertEqual((blocked.kind, blocked.patterns), ("blocked", ("p",)))
         with mock.patch.object(oc._OPENER, "open", side_effect=urllib.error.URLError("refused")), self.assertRaises(ModelError) as caught:

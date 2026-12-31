@@ -41,6 +41,7 @@ from .temporal import (NO_SEMANTIC_RUN, SEMANTIC_SOURCES, CheckOutcome, Extracti
                        _iso, available_from_acceptance)
 
 ANNOTATION = Path(__file__).resolve().parent.parent / "annotation"
+SUCCESSIONS = ANNOTATION / "successions.json"
 DEFAULT_DB = ANNOTATION / "graph" / "semis.sqlite"
 TICKERS = ANNOTATION / "sec_names" / "company_tickers.json"
 DEFAULT_LINKS = ANNOTATION / "semis_links.json"
@@ -89,15 +90,21 @@ def _earlier(a: str | None, b: str | None) -> str | None:
 def issuer_names(slots: Mapping[str, Mapping[str, Any]], acceptance: Mapping[str, str],
                  submissions: Mapping[str, Mapping[str, Any]] | None = None,
                  filed_elsewhere: Mapping[str, Iterable[str]] | None = None,
-                 forms: Mapping[str, str] | None = None) -> list[IssuerName]:
+                 forms: Mapping[str, str] | None = None,
+                 succeeded: Mapping[str, str] | None = None,
+                 deregistered: Mapping[str, str] | None = None) -> list[IssuerName]:
     """The dated names of every registrant in `slots`, which `Resolver` matches counterparties against.
 
     Links carry EDGAR's current name, which can belong to a later owner: IDT's filings all read "Renesas Electronics America",
     so every mention of Renesas, a rival, would match IDT. So a name counts only on dates its registrant could be meant by it:
     - From the registrant's first 10-K, or with no start for the first registrant of its business (Avago, not Broadcom Inc.).
-    - To its last 10-K plus `STILL_FILING_WITHIN`, or with no end while it still files.
+      A registrant that took over from another starts when it did so (`succeeded`, by CIK), often months before its first
+      10-K: Broadcom Limited took over from Avago in February 2016 and first filed a 10-K that December.
+    - To its last 10-K plus `STILL_FILING_WITHIN`, or with no end while it still files. One that deregistered as another took
+      over (`deregistered`, by CIK) ends then, so "Broadcom" never means both Broadcom Corp. and Broadcom Limited.
     - Within the name's own dates when the registrant's submission history is saved (`submissions`, by 10-digit CIK), and
       only if the name was in use on one of the registrant's own filings, so a name taken after the last 10-K never counts.
+      One that respells a name that was in use, "MONOLITHIC POWER SYSTEMS, INC." for "... INC", counts too.
     So "Broadcom" means Broadcom Corp. in 2014, nobody in mid-2016, and Broadcom Inc. from its first 10-K.
 
     `filed_elsewhere` gives, by anchor, the dates of the registrant's other pinned 10-Ks, as the other fetch manifests
@@ -132,16 +139,25 @@ def issuer_names(slots: Mapping[str, Mapping[str, Any]], acceptance: Mapping[str
         first_registrant = min(anchors, key=lambda a: (min(filed[a]), a))
         for anchor in sorted(anchors):
             first, last = min(filed[anchor]), max(filed[anchor])
-            start = None if anchor == first_registrant else first
+            name, cik = current[anchor]
+            start = None if anchor == first_registrant else _earlier(first, (succeeded or {}).get(cik))
             reference_date = annual_newest if annual_newest and anchor in annual_anchors else newest
             still_filing = date.fromisoformat(last) >= reference_date - STILL_FILING_WITHIN
             end = None if still_filing else (date.fromisoformat(last) + STILL_FILING_WITHIN).isoformat()
-            name, cik = current[anchor]
-            for used, since, until, _ in registrant_names(name, (submissions or {}).get(cik)):
-                held = IssuerName(key, used, since, until)
-                if any(held.holds_on(d) for d in filed[anchor]):
-                    out.append(IssuerName(key, used, _later(start, since), _earlier(end, until)))
+            end = _earlier(end, (deregistered or {}).get(cik))
+            used_names = [IssuerName(key, used, since, until)
+                          for used, since, until, _ in registrant_names(name, (submissions or {}).get(cik))]
+            on_filings = {issuer_words(held.name) for held in used_names if any(held.holds_on(d) for d in filed[anchor])}
+            out += [IssuerName(key, held.name, _later(start, held.valid_from), _earlier(end, held.valid_to))
+                    for held in used_names if issuer_words(held.name) in on_filings]
     return out
+
+
+def name_on(name: str, submission: Mapping[str, Any] | None, day: str) -> str:
+    """The name a registrant filed under that day, by its saved submission history; EDGAR's current name where the history
+    is not saved or has a gap there."""
+    held = [IssuerName("", used, since, until) for used, since, until, _ in registrant_names(name, submission)]
+    return max((n for n in held if n.holds_on(day)), key=lambda n: n.valid_from or "", default=held[0]).name
 
 
 def form_family(name: str) -> str | None:
@@ -162,9 +178,15 @@ class Resolver:
     "Micron" is Micron Technology, while "Taiwan", "United" or "Banks" begin several (`shared_first_words`). The match is dropped, leaving a name node, when the
     mention's legal form is of the other family from every name the business has had, on any date. A subsidiary is a legal entity: it is a corpus business
     only when its name, legal form included, equals one of that business's names, on any date, and the business is not the
-    parent itself."""
+    parent itself.
 
-    def __init__(self, issuers: Iterable[IssuerName], shared: Collection[str] = frozenset()) -> None:
+    A name whose business has stopped filing under it still means that business, "Xilinx" after AMD bought it, where the
+    mention is the whole name, no other business here ever held it, and no other registrant had taken it by then (`taken`,
+    each name's first filing date by a registrant outside the corpus): "SanDisk" is the firm Western Digital bought until the
+    one it spun off files."""
+
+    def __init__(self, issuers: Iterable[IssuerName], shared: Collection[str] = frozenset(),
+                 taken: Mapping[tuple[str, ...], str] | None = None) -> None:
         names: dict[str, list[tuple[tuple[str, ...], IssuerName]]] = defaultdict(list)
         entities: dict[str, set[tuple[str, ...]]] = defaultdict(set)
         families: dict[str, set[str | None]] = defaultdict(set)
@@ -175,6 +197,7 @@ class Resolver:
                 families[issuer.business].add(form_family(issuer.name))
         self.names, self.entities, self.families = dict(names), dict(entities), dict(families)
         self.shared = frozenset(shared)
+        self.taken = dict(taken or {})
         self.ambiguous: Counter[str] = Counter()
         self.other_form: Counter[str] = Counter()
         self.spelled: dict[str, tuple[str, ...]] = {}
@@ -191,6 +214,14 @@ class Resolver:
             return self._name(name)
         return f"business:{key}"
 
+    def _lapsed(self, name: tuple[str, ...], on: str) -> str | None:
+        """The one business that ever held exactly this name and no longer files under it, unless another firm took it."""
+        holders = [key for key, forms in self.names.items() if any(f == name for f, _ in forms)]
+        if len(holders) != 1 or self.taken.get(name, "9999") <= on[:10]:
+            return None
+        ends = [issuer.valid_to for f, issuer in self.names[holders[0]] if f == name]
+        return holders[0] if all(end is not None and end < on[:10] for end in ends) else None
+
     def node(self, counterparty: str, role: str, parent: str, on: str) -> str | None:
         if role == "subsidiary":
             entity = entity_words(counterparty)
@@ -201,6 +232,9 @@ class Resolver:
         name = words(counterparty)
         if not name:
             return None
+        # A filer calling itself or its own segment by a name it registered later, as Cree did "Wolfspeed", names itself.
+        if any(form == name for form, _ in self.names.get(parent, ())):
+            return f"business:{parent}"
         held = {key: {form for form, issuer in forms if issuer.holds_on(on[:10])} for key, forms in self.names.items()}
         # A shared word still names a business, under a name it holds on the date, that once registered under exactly that
         # word: "Sony" for SONY CORP, now Sony Group.
@@ -216,7 +250,21 @@ class Resolver:
             if len(exact) == 1:
                 return self._business(exact[0], counterparty, name)
             self.ambiguous[" ".join(name)] += 1
+        elif lapsed := self._lapsed(name, on):
+            return self._business(lapsed, counterparty, name)
         return self._name(name)
+
+    def answered(self, answer: str, written: str, role: str, parent: str, on: str) -> str | None:
+        """The node of the business a name_entities run gives for a written name. Where that is no corpus business but the
+        written name is, the written name decides: a filing's "ON Semiconductor" is the filer registered under it, although
+        the run gives its trade name, "onsemi"."""
+        node = self.node(answer, role, parent, on)
+        if node is None or not node.startswith("name:") or same_firm(answer, written):
+            return node
+        counted = self.ambiguous.copy(), self.other_form.copy()
+        own = self.node(written, role, parent, on)
+        self.ambiguous, self.other_form = counted
+        return own if own is not None and own.startswith("business:") else node
 
     def too_short(self, name: Sequence[str]) -> bool:
         """Whether name words are one word that begins several listed firms' names, too little to name one firm."""
@@ -261,7 +309,8 @@ def named_mentions(slots: Mapping[str, Mapping[str, Any]], acceptance: Mapping[s
                     or link["counterparty"].strip().lower() == llm_arm.UNNAMED):
                 continue
             filer = business(link["anchor"])
-            node = resolver.node(answer["entity"], link["role"], filer, acceptance[slot])
+            node = resolver.answered(answer["entity"], short_forms.before_aside(link["counterparty"]), link["role"], filer,
+                                     acceptance[slot])
             if node is not None and node.startswith("name:"):
                 out.append((Mention(node, filer, words(link["counterparty"]), date.fromisoformat(acceptance[slot][:10])),
                             answer["entity"]))
@@ -467,7 +516,9 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
          matches: Mapping[str, Mapping[str, Any]] | None = None,
          source_extractions: Mapping[str, Extraction] | None = None,
          forms: Mapping[str, str] | None = None, shared: Collection[str] = frozenset(),
-         parents: Mapping[str, Mapping[str, Mapping[str, str]]] | None = None) -> Counter[str]:
+         parents: Mapping[str, Mapping[str, Mapping[str, str]]] | None = None,
+         succeeded: Mapping[str, str] | None = None, deregistered: Mapping[str, str] | None = None,
+         taken: Mapping[tuple[str, ...], str] | None = None) -> Counter[str]:
     """Write one document per slot and one assertion per loadable link; returns counts of what was written and skipped.
     `slots` has the shape of semis_links.json, `acceptance` maps each slot to EDGAR's acceptanceDateTime (UTC), and
     `submissions` holds saved EDGAR submission histories by 10-digit CIK, for dated former names. Each assertion's ordinal
@@ -487,13 +538,13 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
     `entities` and `matches`, each business name's GLEIF match, the name nodes of one LEI are one `lei:` node
     (`lei_nodes`), and each of its assertions keeps the name node it took on its filing date (`Store.record_name`). The LEIs a
     node's names matched, or that `parents`, GLEIF's parents by LEI, give under the same legal name, are kept to find owners
-    with (`Store.record_leis`)."""
-    issuers = issuer_names(slots, acceptance, submissions, filed_elsewhere, forms)
-    resolver = Resolver(issuers, shared)
+    with (`Store.record_leis`). `succeeded`, `deregistered` and `taken` are as `issuer_names` and `Resolver` read them."""
+    issuers = issuer_names(slots, acceptance, submissions, filed_elsewhere, forms, succeeded, deregistered)
+    resolver = Resolver(issuers, shared, taken)
     corrected: Counter[str] = Counter()
     if entities:
-        entities, corrected = entity_answers.checked(slots, entities, acceptance, shared)
-    joined, current = joined_nodes(named_mentions(slots, acceptance, Resolver(issuers, shared), entities or {}), matches or {})
+        entities, corrected = entity_answers.checked(slots, entities, acceptance, shared, definitions)
+    joined, current = joined_nodes(named_mentions(slots, acceptance, Resolver(issuers, shared, taken), entities or {}), matches or {})
     earlier = defined_before(slots, acceptance, definitions) if definitions is not None else None
     verdicts = [{**run, "name_kinds": name_kinds(slots, run)} for run in verdicts]
     semantic_runs = {(run["model"], run["prompt_version"]): run for run in verdicts}
@@ -550,7 +601,8 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
                 counts[f"skipped as {answer['kind']}"] += 1
                 unnamed.extend(reported(link, slot, ordinal, parent, runs))
                 continue
-            named = answer["entity"] if answer is not None else short_forms.before_aside(link["counterparty"])
+            named = answer["entity"] if answer is not None else short_forms.subsidiary_name(link["counterparty"]) \
+                if link["role"] == "subsidiary" else short_forms.before_aside(link["counterparty"])
             counts["named by its entity"] += answer is not None
             if answer is None and link["role"] != "subsidiary" and short_forms.described(named):
                 counts["skipped as described, not named"] += 1
@@ -571,11 +623,14 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
                 if named != full and _too_loose(resolver, named, link["role"], parent, acceptance[slot]):
                     named = full
                 counts["named by a form the filings define"] += named != written
-            counterparty = resolver.node(named, link["role"], parent, acceptance[slot])
-            if counterparty is None and answer is not None:
-                # A business may be given a name with no words to match, such as one in Japanese script.
+            if answer is None:
+                counterparty = resolver.node(named, link["role"], parent, acceptance[slot])
+            else:
                 written = short_forms.before_aside(link["counterparty"])
-                counterparty = resolver.node(written, link["role"], parent, acceptance[slot])
+                counterparty = resolver.answered(named, written, link["role"], parent, acceptance[slot])
+                if counterparty is None:
+                    # A business may be given a name with no words to match, such as one in Japanese script.
+                    counterparty = resolver.node(written, link["role"], parent, acceptance[slot])
             if counterparty is None:
                 counts["skipped unnamed"] += 1
                 continue
@@ -591,7 +646,8 @@ def load(store: Store, slots: dict[str, dict[str, Any]], acceptance: dict[str, s
                 counts["skipped self-link"] += 1
                 continue
             provenance = Provenance(method=link["source"], role=link["role"], source_status=link["status"],
-                                    raw_issuer=link["issuer"], raw_counterparty=link["counterparty"],
+                                    raw_issuer=name_on(link["issuer"], (submissions or {}).get(str(link.get("issuer_cik") or "").zfill(10)),
+                                                       acceptance[slot][:10]), raw_counterparty=link["counterparty"],
                                     narrative_id=link.get("narrative_id") or None, jurisdiction=link.get("jurisdiction"),
                                     source_check=link.get("source_check"))
             assertion = store.assert_(store.relationship(source, target, type), slot, kind, link["quote"],
@@ -668,6 +724,28 @@ def defined_before(slots: Mapping[str, Any], acceptance: Mapping[str, str],
                 out[short] = fulls
         return out
     return before
+
+
+def succession_dates(path: Path = SUCCESSIONS) -> tuple[dict[str, str], dict[str, str]]:
+    """When each registrant that took over from another did so, and when each that gave way deregistered, both by CIK, as
+    `annotation/successions.py` found."""
+    found = json.loads(path.read_text(encoding="utf-8"))
+    ended = {entry["predecessor_cik"]: entry["deregistration"] for entry in found["successions"]}
+    ended.update({candidate["cik"]: candidate["deregistration"] for entry in found["ambiguous"] for candidate in entry["candidates"]})
+    return ({entry["successor_cik"]: entry["filing_date"] for entry in found["successions"]},
+            {cik: filing.rsplit(" ", 1)[1] for cik, filing in ended.items() if filing})
+
+
+def names_taken(submissions: Mapping[str, Mapping[str, Any]], ours: Collection[str]) -> dict[tuple[str, ...], str]:
+    """The first filing date of each name a registrant outside `ours` (10-digit CIKs) files under today, from the saved
+    submission histories. A history that lists only recent filings gives a later date than the true one."""
+    out: dict[tuple[str, ...], str] = {}
+    for cik, history in submissions.items():
+        dates = ((history.get("filings") or {}).get("recent") or {}).get("filingDate") or []
+        name = words(history.get("name") or "")
+        if cik not in ours and dates and name:
+            out[name] = min(out.get(name, "9999"), min(dates))
+    return out
 
 
 def pinned_filings(root: Path = ANNOTATION) -> dict[str, list[str]]:
@@ -768,6 +846,8 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"{path.name} repeats entity names for a slot")
         entities.update(named)
     matches = gleif.matched(gleif.entity_names({"entities": entities}), args.gleif) if args.gleif else None
+    succeeded, deregistered = succession_dates()
+    ours = {str(entry["cik"]).zfill(10) for entry in manifest.values() if entry.get("cik")}
     # The new graph is built beside the old one and takes its place only once complete, so a bad input never costs the
     # graph that was there.
     args.db.parent.mkdir(parents=True, exist_ok=True)
@@ -779,7 +859,8 @@ def main(argv: list[str] | None = None) -> int:
                       submissions, verdicts=verdicts, definitions=filing_definitions(manifest, roots),
                       filed_elsewhere=pinned_filings(), entities=entities, matches=matches,
                       source_extractions=extractions, forms=forms, shared=shared_first_words(TICKERS),
-                      parents=gleif.saved_parents(args.gleif) if args.gleif else None)
+                      parents=gleif.saved_parents(args.gleif) if args.gleif else None,
+                      succeeded=succeeded, deregistered=deregistered, taken=names_taken(submissions, ours))
     except BaseException:
         store.db.close()
         building.unlink(missing_ok=True)

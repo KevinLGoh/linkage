@@ -50,7 +50,7 @@ export function Topbar({ viewer, search, listsOpen, onLists, onLayout }: {
                     onChange={(event) => viewer.setStatuses(event.currentTarget.value)}>
                     <option value="">All statuses</option>
                     <option value="active">Active only</option>
-                    <option value="active stale">Current links</option>
+                    <option value="active stale">Active and stale</option>
                     <option value="ended conflicted">Ended or conflicted</option>
                   </Select>
                   <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg>
@@ -75,7 +75,7 @@ export function Topbar({ viewer, search, listsOpen, onLists, onLayout }: {
                   <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg>
                 </span></label>
               <button type="button" className="filter-change" aria-pressed={ui.changesOnly} onClick={() => viewer.toggleChangesOnly()}>
-                <span aria-hidden="true">✓</span><span>Changes since previous cutoff</span>
+                <span aria-hidden="true">✓</span><span>Changed since the previous period</span>
               </button>
             </div>
             {ui.community !== null && <div className="filter-active"><span>One community isolated</span>

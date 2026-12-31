@@ -25,5 +25,15 @@ class DefinedTest(unittest.TestCase):
                          "United Microelectronics Corporation")
 
 
+class SubsidiaryNameTest(unittest.TestCase):
+    def test_a_place_inside_the_name_stays_and_an_aside_after_it_goes(self):
+        for row, name in (("AMD (EMEA) LTD", "AMD (EMEA) LTD"), ("Acme (Netherlands) B.V.(8)", "Acme (Netherlands) B.V."),
+                          ("Acme (Bermuda) Ltd. (formerly Komag (Bermuda) Ltd.)", "Acme (Bermuda) Ltd."),
+                          ("Acme (Cayman) Limited, a Cayman Islands company", "Acme (Cayman) Limited"),
+                          ("Acme Technology (“AT”)", "Acme Technology"), ("Acme (Shanghai) Co., Ltd. {China (PRC)}", "Acme (Shanghai) Co., Ltd."),
+                          ("Acme [Shanghai] Ltd. ⟨China⟩", "Acme [Shanghai] Ltd."), ("“{ }” Denotes jurisdiction", "")):
+            self.assertEqual(short_forms.subsidiary_name(row), name)
+
+
 if __name__ == "__main__":
     unittest.main()

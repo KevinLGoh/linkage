@@ -180,6 +180,10 @@ class ParentTest(unittest.TestCase):
         self.assertEqual(gleif.current_owners({"n": {"HEAD", "Q"}}, parents), {})
         self.assertEqual(gleif.current_owners({"n": {"HEAD", "FREE"}}, parents), {})
 
+    def test_an_owner_takes_a_name_in_latin_letters_where_gleif_has_one(self):
+        self.assertEqual(gleif.readable(["LG전자(주)", "LG ELECTRONICS INC."]), "LG ELECTRONICS INC.")
+        self.assertEqual(gleif.readable(["マレリ"]), "マレリ")
+
 
 if __name__ == "__main__":
     unittest.main()

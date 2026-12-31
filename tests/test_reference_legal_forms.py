@@ -36,6 +36,16 @@ class Fetch(unittest.TestCase):
             legal_forms.save(self.folder, get=elf_fixture.served(revised).__getitem__)
         legal_forms.save(self.folder, repin=True, get=elf_fixture.served(revised).__getitem__)
 
+    def test_the_newest_list_is_taken_first_and_the_pinned_one_after(self):
+        old, new = elf_fixture.LATEST, elf_fixture.LATEST.replace("2026-02-19", "2027-03-01").replace("v1.6", "v1.10")
+        served = {**elf_fixture.served(), new: elf_fixture.code_list(elf_fixture.RECORDS[1:])}
+        self.assertEqual(legal_forms.save(self.folder, get=served.__getitem__)["url"], old)
+        served[legal_forms.PAGE] = f"<a href='{new}'>new</a> <a href=\"{old}\">old</a> <a href='/{old[-9:]}.xlsx'>x</a>".encode()
+        self.assertEqual(legal_forms.save(self.folder, get=served.__getitem__)["url"], old)
+        self.assertEqual(legal_forms.save(self.folder, repin=True, get=served.__getitem__)["url"], new)
+        with self.assertRaisesRegex(LinkgraphError, "no dated CSV"):
+            legal_forms.newest(b"<a href='list.pdf'>list</a>")
+
     def test_a_file_of_another_shape_is_never_pinned(self):
         renamed = tuple("Abbreviations" if c == "Abbreviations Local language" else c for c in elf_fixture.COLUMNS)
         with self.assertRaisesRegex(LinkgraphError, "missing columns"):

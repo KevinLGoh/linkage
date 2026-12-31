@@ -49,7 +49,7 @@ class RenamedAtLoad(Joined):
         self.assertEqual((self.targets(), self.dated()), ({OLD}, {OLD, NEW}))
         self.assertEqual(self.counts["assertions joined by a rename"], 4)
         shown = [names(self.store, datetime(year, 1, 1, tzinfo=timezone.utc), {OLD})[0][OLD] for year in (2015, 2016)]
-        self.assertEqual(shown, ["Acme", "Zed Acme"])
+        self.assertEqual(shown, ["Acme Semiconductor", "Zed Acme"])
 
     def test_a_rename_joins_the_lei_node_of_its_new_name(self):
         self.build([*self.NAMED, (link("qualcomm_2015", "ZA"), "ZA Corp.")],

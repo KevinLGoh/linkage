@@ -11,6 +11,7 @@ something no registrant is called, and "(Note 5)" or "(formerly known as TJ Texa
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from ..reference.names import tokens, words
 
@@ -114,6 +115,41 @@ def before_aside(name: str) -> str:
     if words(cut) and not described(cut) or not (inside and words(inside) and not described(inside)):
         return cut if words(cut) else name
     return inside
+
+
+def _round_brackets(text: str) -> str:
+    """The text with every kind of bracket written as a parenthesis, each still one character."""
+    return "".join({"Ps": "(", "Pe": ")"}.get(unicodedata.category(c), c) if unicodedata.mirrored(c) else c for c in text)
+
+
+def _without_asides(text: str) -> str:
+    """The text without its parentheses, those inside another first."""
+    shorter = re.sub(r"\([^()]*\)", " ", text)
+    return text if shorter == text else _without_asides(shorter)
+
+
+def subsidiary_name(name: str) -> str:
+    """A subsidiary's name from its Exhibit 21 row. A place in parentheses inside the name tells one subsidiary from its
+    siblings, "AMD (EMEA) LTD" from "AMD (US) Holdings, Inc.", so it stays where more of the name follows it. One that ends
+    the row is an aside, "Photronics (Heilbronn) GmbH (in liquidation)". A comma followed by lower case starts a
+    description, "SanDisk (Ireland) Limited, a Republic of Ireland company". Any kind of bracket counts as a parenthesis."""
+    row = re.split(r",\s+(?=[a-z])", name, maxsplit=1)[0]
+    flat = _round_brackets(row)
+    end = len(row)
+    for found in re.finditer(r"\(([^()]*)(\)|\(|$)", flat):
+        inside, closed = found.groups()
+        after = _without_asides(flat[found.end():])
+        # A parenthesis inside another, "(formerly Komag (Bermuda) Ltd.)", only ever belongs to an aside.
+        if closed != ")" or not tokens(inside) or not tokens(after) or re.search(r"[\"“”]", inside):
+            end = found.start()
+            # "{ } Denotes jurisdiction" explains the list's brackets and names nothing.
+            if closed == ")" and not tokens(inside) and not tokens(flat[:end]):
+                return ""
+            break
+    if "(" in flat[:end]:
+        return " ".join(row[:end].split())
+    kept = before_aside(flat)
+    return row if kept == flat else kept
 
 
 def described(name: str) -> bool:

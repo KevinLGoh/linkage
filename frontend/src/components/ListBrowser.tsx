@@ -132,6 +132,13 @@ export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; libr
   const last = Math.min(rows.length, Math.ceil((scroll.top + scroll.height) / rowHeight) + OVERSCAN);
   const total = tab === "companies" ? viewer.snapshot().nodes.length : viewer.snapshot().edges.length;
   const noun = tab === "companies" ? "companies" : "relationships";
+  const drawn = tab === "companies" ? scene.nodes.length : scene.edges.length;
+  const hidden = total - drawn;
+  const hiddenNote = hidden > 0 && <p className="lists-hidden">
+    {ui.focus ? `${hidden} more are not among the links around ${viewer.label(ui.focus.id)}.`
+      : `${hidden} more are hidden by the graph’s type, status and year filters.`}
+    {" "}<button type="button" className="text-toggle" onClick={() => (ui.focus ? viewer.returnToFullGraph() : viewer.showAllLinks())}>
+      {ui.focus ? "Show the network" : "Show all links"}</button></p>;
   const filterCount = Number(sort !== SORTS[tab as BrowseTab]?.[0][0]) + Number(tab === "companies" ? kind !== "all" : type !== "all")
     + Number(tab === "relationships" && status !== "all");
 
@@ -194,6 +201,7 @@ export function ListBrowser({ viewer, library, onClose }: { viewer: Viewer; libr
             {`${rows.length} of ${total} ${noun} shown`}</p>
         </div>
         <p className="lists-scope lists-scope-desktop" role="status">{`${rows.length} of ${total} ${noun} shown`}</p>
+        {hiddenNote}
       </div>
       <div className="lists-rows" id="lists-rows" ref={box} role="listbox" tabIndex={0}
         aria-labelledby={`lists-${tab}-tab`} aria-activedescendant={rows[current] ? `lists-row-${current}` : undefined}

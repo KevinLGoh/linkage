@@ -21,10 +21,9 @@ corpus_links from its partial file, the model runs from their caches, and the st
 The models stage reads three sheets with the model, checks what it read and compares the runs, then the production chain over the fetched
 corpus: the XBRL member and EX-21 judgements, the ambiguous successions, model_arm's reading of every routed passage,
 corpus_links again to read those answers, the resolver's judgements and its sheet, the semantic check on the all-years
-links (verify_corpus), the business each counterparty names (name_entities), and the graph: fourteen model runs, six on
-the sheets and eight in the chain. The successions question fetches filings, so it is asked only with SEC_USER_AGENT. If
-relations_eval.csv and relations_recall.csv are in labels/, the arms run on them too, so up to eighteen model runs; the recall
-sheet holds whole filings, some 4,500 rows.
+links (verify_corpus), the business each counterparty names (name_entities), and the graph. The successions question
+fetches filings, so it is asked only with SEC_USER_AGENT. If relations_eval.csv and relations_recall.csv are in labels/,
+the arms run on them too, and the recall sheet holds whole filings, some 4,500 rows.
 
 The all-years graph goes to graph/semis_all.sqlite and graph/semis_all_<cutoff>_semantic.gexf, beside the sampled corpus's graph.
 Every build loads each complete verify_corpus run of the links as they are, and the name_entities run of the current
@@ -92,12 +91,6 @@ MODEL_ARM = "linkgraph.extract.model_arm"
 RESOLVE_JUDGE = "linkgraph.annotation.resolve_judge"
 NAME_ENTITIES = "linkgraph.annotation.name_entities"
 MATCH_JUDGE = "linkgraph.annotation.match_judge"
-# The model runs of the production chain: XBRL members, EX-21, successions, model_arm, the
-# resolver, verify_corpus, name_entities and match_judge.
-CHAIN_RUNS = 8
-# The warning prefixes of the model runs, whose answers are cached, so a partial one is finished by running again.
-PAID = ("llm_arm", "verify", "xbrl_members:", "ex21_judge:", "successions:", "model_arm:", "resolve_judge:",
-        "name_entities:", "match_judge:")
 
 # A registrant whose first 10-K came more than seven years into the study period is either young or a newer registrant
 # that took over the ticker; either way the owner looks before fetching it.
@@ -163,11 +156,6 @@ def partial_warnings(output: str) -> list[str]:
     return found + PARTIAL.findall(output)
 
 
-def run_count(sheets: int) -> int:
-    """How many model runs the models stage makes: the reading and its check on each sheet, and the production chain."""
-    return 2 * sheets + CHAIN_RUNS
-
-
 @dataclass
 class Runbook:
     root: Path = PROJECT_ROOT
@@ -180,6 +168,7 @@ class Runbook:
     corpus: corpora.Corpus | None = None    # with `anchors`, a corpus of its own in place of the semiconductor one
     ran: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    partial: bool = False                   # a model run left answers out; those given are cached
     next_steps: list[str] = field(default_factory=list)
 
     def command(self, module: str, *args: object, outputs: tuple[Path, ...] = (), may_fail: bool = False,
@@ -427,8 +416,8 @@ class Runbook:
         if self.corpus:
             sheet = LABELS / f"relations_{self.corpus.stem}.csv"
             labelled = (self.root / sheet).exists()
-            print(f"(models: corpus {self.corpus.name}, so {run_count(1) if labelled else CHAIN_RUNS} model runs: the "
-                  f"production chain{f', and the arms on {sheet.name}' if labelled else ' only'})", flush=True)
+            print(f"(models: corpus {self.corpus.name}, so the model runs are the "
+                  f"production chain{f' and the arms on {sheet.name}' if labelled else ' only'})", flush=True)
             if labelled:
                 self.run_arms(sheet)
                 self.command(COMPARE, "--out", REPORT, outputs=(REPORT,))
@@ -438,13 +427,12 @@ class Runbook:
             else:
                 self.warnings.append(f"models: {ANNOTATION / self.manifest} is missing, so the corpus was not read by the "
                                      "model nor the graph rebuilt; run the sec stage")
-            if any(w.startswith(PAID) for w in self.warnings):
+            if self.partial:
                 self.next_steps.append("Some model runs were partial: run models again. Answers already given are cached.")
             return
         sheets = [*SHEETS, *(sheet for sheet in EVAL_SHEETS if (self.root / sheet).exists())]
         included = f", {', '.join(s.stem for s in sheets[len(SHEETS):])} included" if len(sheets) > len(SHEETS) else ""
-        print(f"(models: {len(sheets)} sheets{included}, so up to {run_count(len(sheets))} model runs, the production "
-              "chain included)", flush=True)
+        print(f"(models: {len(sheets)} sheets{included}, then the production chain)", flush=True)
         for sheet in sheets:
             self.run_arms(sheet)
         self.command(COMPARE, "--out", REPORT, outputs=(REPORT,))
@@ -456,7 +444,7 @@ class Runbook:
         self.next_steps.append(f"Read {REPORT}.")
         if EVAL_SHEETS[1] in sheets:
             self.next_steps.append(f"Once {EVAL_SHEETS[1]} is labelled, its recall by filing: python -m {SCORE_RECALL}")
-        if any(w.startswith(PAID) for w in self.warnings):
+        if self.partial:
             self.next_steps.append("Some model runs were partial: run models again. Answers already given "
                                    "are cached.")
 
@@ -501,7 +489,12 @@ class Runbook:
 
     def paid_run(self, module: str, *args: object, hint: str = "read its output above, fix the cause and run the stage again") -> None:
         output = self.command(module, *args, hint=hint)
-        self.warnings += [f"{module.rpartition('.')[2]}: {w}" for w in partial_warnings(output)]
+        self.warn_partial(module.rpartition(".")[2], output)
+
+    def warn_partial(self, run: str, output: str) -> None:
+        found = partial_warnings(output)
+        self.warnings += [f"{run}: {w}" for w in found]
+        self.partial = self.partial or bool(found)
 
     def run_arms(self, sheet: Path) -> None:
         read = self.model_run(LLM_ARM, sheet, *self.asked)
@@ -519,7 +512,7 @@ class Runbook:
         path = Path(printed.group(1).strip())
         if not (self.root / path).exists():
             raise Stopped(f"{name} on {sheet.stem} finished but {path} is missing")
-        self.warnings += [f"{name} on {sheet.stem}: {w}" for w in partial_warnings(output)]
+        self.warn_partial(f"{name} on {sheet.stem}", output)
         return path
 
 

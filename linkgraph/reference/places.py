@@ -3,10 +3,10 @@
 
     python -m linkgraph.reference.places [--out DIR] [--repin]
 
-The two files are taken from one release of the unicode-org cldr-json repository (`RELEASE`) and pinned by digest
+The two files are taken from the latest release of the unicode-org cldr-json repository and pinned by digest
 (`sources.pinned`); the pipeline reads them and nothing else. `extract/subsidiaries` splits these names off the end of an
-EX-21 line. A later release is taken by changing `RELEASE` and fetching with `--repin`; `save` refuses a file whose
-layout does not fit.
+EX-21 line. Fetching again checks the pinned release, and `--repin` takes the latest; `save` refuses a file whose layout
+does not fit.
 """
 
 from __future__ import annotations
@@ -23,7 +23,9 @@ from ..core.errors import LinkgraphError
 from ..sources import pinned, public
 from . import DATA
 
-RELEASE = "https://raw.githubusercontent.com/unicode-org/cldr-json/49.0.0/cldr-json/"
+REPOSITORY = "https://raw.githubusercontent.com/unicode-org/cldr-json/"
+# Each release is tagged with the version its packages give.
+PACKAGE = REPOSITORY + "main/cldr-json/cldr-core/package.json"
 TERRITORIES_PATH = "cldr-localenames-full/main/en/territories.json"
 SUBDIVISIONS_PATH = "cldr-subdivisions-full/subdivisions/en/en.json"
 TERRITORIES_FILE = "cldr_en_territories.json"
@@ -90,21 +92,41 @@ _READERS: dict[str, tuple[str, Callable[[bytes], list[str]], int]] = {
 }
 
 
+def latest(package: bytes) -> str:
+    """The address of the release the repository's own package file names.
+
+    Raises:
+        LinkgraphError: the file names no version.
+    """
+    try:
+        version = json.loads(package)["version"]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise LinkgraphError(f"{PACKAGE} names no version ({exc!r}), so the latest release was not found") from exc
+    return f"{REPOSITORY}{version}/cldr-json/"
+
+
 def save(folder: Path, *, repin: bool = False, get: Callable[[str], bytes] = public.fetch) -> dict[str, dict[str, Any]]:
-    """Fetch both files and pin them in `folder`, after checking that each reads as enough names, so a misread file is never
+    """Fetch both files and pin them in `folder`: the release already pinned there, or the latest when there is none or
+    `repin` is set. They are pinned only after checking that each reads as enough names, so a misread file is never
     pinned.
 
     Raises:
         LinkgraphError: a file is not as its reader expects, or is pinned with other bytes and `repin` is not set.
     """
+    pins = {name: pinned.entry(folder, name) for name in _READERS}
+    if repin or not all(pins.values()):
+        release = latest(get(PACKAGE))
+        urls = {name: release + path for name, (path, _, _) in _READERS.items()}
+    else:
+        urls = {name: pin["url"] for name, pin in pins.items()}
     fetched = {}
     for name, (path, reader, fewest) in _READERS.items():
-        raw = get(RELEASE + path)
+        raw = get(urls[name])
         found = reader(raw)
         if len(found) < fewest:
             raise LinkgraphError(f"{path} gave {len(found)} names, fewer than the {fewest} it must hold: it was misread")
         fetched[name] = raw
-    return {name: pinned.record(folder, name, raw, RELEASE + _READERS[name][0], repin=repin) for name, raw in fetched.items()}
+    return {name: pinned.record(folder, name, raw, urls[name], repin=repin) for name, raw in fetched.items()}
 
 
 def _saved(folder: Path, name: str) -> bytes:

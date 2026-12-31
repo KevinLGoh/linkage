@@ -2,7 +2,7 @@
 
 import unittest
 
-from linkgraph.store.entity_answers import DROPPED, FAMILY, JOINED, KNOWN, OWNED, PROPER, RENAMED, SELF, SHORT, SIBLING, SLIP, checked
+from linkgraph.store.entity_answers import APART, DEFINED, DROPPED, FAMILY, JOINED, KNOWN, OWNED, PROPER, RENAMED, SELF, SHORT, SIBLING, SLIP, USUAL, checked
 
 NONE = {"kind": "unnamed", "entity": ""}
 NOT_A_BUSINESS = {"kind": "not_a_business", "entity": ""}
@@ -13,7 +13,8 @@ def firm(name, kind="company"):
     return {"kind": kind, "entity": name}
 
 
-def run(*filings, issuer="FORMFACTOR INC", shared=frozenset(), quote="a company that sells compute to OEMs and a bank"):
+def run(*filings, issuer="FORMFACTOR INC", shared=frozenset(), quote="a company that sells compute to OEMs and a bank",
+        definitions=None):
     """`filings` in filing order, each a list of (written name, role, answer)."""
     slots, answers, accepted = {}, {}, {}
     for number, uses in enumerate(filings):
@@ -21,7 +22,7 @@ def run(*filings, issuer="FORMFACTOR INC", shared=frozenset(), quote="a company 
         slots[slot] = {"links": [{"counterparty": name, "role": role, "issuer": issuer, "quote": quote} for name, role, _ in uses]}
         answers[slot] = {str(at): answer for at, (_, _, answer) in enumerate(uses) if answer is not None}
         accepted[slot] = f"20{number + 10}-02-20T21:00:00.000Z"
-    out, counts = checked(slots, answers, accepted, shared)
+    out, counts = checked(slots, answers, accepted, shared, definitions)
     return [[out[slot][at]["entity"] for at in out[slot]] for slot in out], counts
 
 
@@ -169,6 +170,25 @@ class CheckedTest(unittest.TestCase):
                  ("Intel Capital", "partner", firm("Intel Capital Corporation"))]
         for name in ("Intel and AMD", "Intel’s suppliers", "OEMs"):
             self.assertEqual(run([*firms, (name, "customer", SEVERAL)])[0][0][-1], "", name)
+
+    def test_a_name_listed_beside_the_firms_own_short_form_is_another_firm(self):
+        huali = firm("Shanghai Huali Microelectronics Corporation")
+        given, counts = run([("HLMC", "supplier", huali), ("HH-Grace", "supplier", huali)], quote="UMC, HLMC and HH-Grace")
+        self.assertEqual((given, counts), ([[huali["entity"], "HH-Grace"]], {APART: 1}))
+
+    def test_a_repeated_short_form_takes_the_firm_other_filers_mean(self):
+        amd = "Advanced Micro Devices, Inc."
+        slots = {f"{name}_{year}": {"links": [{"counterparty": "AMD", "role": "competitor", "issuer": name, "quote": "AMD"}]}
+                 for name, year in (("Intel", 2012), ("NVIDIA", 2013), ("Xilinx", 2014), ("Marvell", 2023))}
+        answers = {slot: {"0": firm("AMD" if slot == "Marvell_2023" else amd)} for slot in slots}
+        out, counts = checked(slots, answers, {slot: f"{slot[-4:]}-02-20T21:00:00.000Z" for slot in slots})
+        self.assertEqual((out["Marvell_2023"]["0"]["entity"], counts), (amd, {USUAL: 1}))
+
+    def test_a_short_form_means_the_firm_its_own_filing_defines_it_for(self):
+        tsmc = firm("Taiwan Semiconductor Manufacturing Company Limited")
+        given, counts = run([("TSI", "supplier", tsmc), ("Tejas Silicon, Inc.", "partner", firm("Tejas Silicon, Inc."))],
+                            definitions=lambda slot: {("tsi",): {"Tejas Silicon, Inc."}})
+        self.assertEqual((given, counts), ([["Tejas Silicon, Inc."] * 2], {DEFINED: 1}))
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from linkgraph.store import Store
 from linkgraph.store.export import GEXF_NS, communities, edges, export, industries, parse_cutoff
-from linkgraph.store.load import IssuerName, Resolver, load
+from linkgraph.store.load import IssuerName, Resolver, load, name_on
 from linkgraph.store.load import main as load_main
 from linkgraph.store.master import build as build_master
 
@@ -105,6 +105,18 @@ class DirectionTest(Loaded):
                    submissions={CIKS["idt"]: idt})
         self.assertEqual(self.relationships(), {("business:amkor", "name:renesas-electronics"),
                                                 ("business:nvidia", "business:idt")})
+
+    def test_a_filer_is_recorded_under_the_name_it_held_when_it_filed(self):
+        cree = {"name": "WOLFSPEED, INC.", "formerNames": [{"name": "CREE INC", "from": "1994-01-01T00:00:00.000Z",
+                                                             "to": "2021-10-01T00:00:00.000Z"}]}
+        self.assertEqual([name_on("WOLFSPEED, INC.", cree, day) for day in ("2015-08-01", "2024-08-01")],
+                         ["CREE INC", "WOLFSPEED, INC."])
+        self.assertEqual(name_on("ACME INC", None, "2015-08-01"), "ACME INC")
+
+    def test_a_name_whose_filer_stopped_still_means_it_unless_another_took_the_name(self):
+        ended = [IssuerName("xilinx", "XILINX INC", "2009-05-01", "2022-08-01")]
+        for taken, node in (({}, "business:xilinx"), ({("xilinx",): "2023-06-01"}, "name:xilinx")):
+            self.assertEqual(Resolver(ended, taken=taken).node("Xilinx, Inc.", "competitor", "amd", "2024-01-31"), node)
 
     def test_without_a_saved_history_the_current_name_holds_throughout(self):
         self.build(link("amkor_2015", "Renesas Electronics Corporation"))
@@ -260,7 +272,7 @@ class ExportTest(Loaded):
                      for e in root.iterfind(".//g:edge", ns)}
         self.assertEqual(relations, {"supplies_to"})
         nodes = {n.get("id"): n for n in root.iterfind(".//g:node", ns)}
-        self.assertEqual(nodes["business:qualcomm"].get("label"), "QUALCOMM INC")
+        self.assertEqual(nodes["business:qualcomm"].get("label"), "Qualcomm")
         kind = {i: n.find("g:attvalues/g:attvalue[@for='kind']", ns).get("value") for i, n in nodes.items()}
         self.assertEqual(kind["business:amkor"], "issuer")
         self.assertEqual(kind["name:dell"], "counterparty")

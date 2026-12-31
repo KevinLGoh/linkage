@@ -4,7 +4,7 @@ import type { Payload } from "../types";
 import { COMPACT_LAYOUT, useViewer, Viewer, type Layout } from "../viewer";
 import { CompanyFocus } from "./CompanyFocus";
 import { CompanyPicker } from "./CompanyPicker";
-import { DisplayControls, EmptyState, GraphCanvas, GraphHint, Legend, ZoomControls } from "./GraphPane";
+import { DisplayControls, EmptyState, GraphCanvas, Introduction, Legend, ZoomControls } from "./GraphPane";
 import { Inspector } from "./Inspector";
 import { ListBrowser } from "./ListBrowser";
 import { Shortcuts } from "./Shortcuts";
@@ -129,6 +129,7 @@ export function App({ data }: { data: Payload }) {
             <ZoomControls viewer={viewer} />
             <EmptyState viewer={viewer} />
           </> : <div className="relationship-view" id="relationship-view" data-keep-scroll="focus" tabIndex={-1}>
+            <Introduction />
             <CompanyFocus viewer={viewer} onPick={() => setPickerOpen(true)} />
           </div>}
           {listsOpen && <ListBrowser viewer={viewer} library={library} onClose={closeLists} />}
@@ -145,7 +146,7 @@ export function App({ data }: { data: Payload }) {
 /** The first-load hint, which gives way once something is selected or explored. */
 function HintWhileIdle({ viewer }: { viewer: Viewer }) {
   const { ui } = useViewer(viewer);
-  return ui.selection || ui.focus ? null : <GraphHint />;
+  return ui.selection || ui.focus ? null : <Introduction network />;
 }
 
 /** Tells screen readers about selection and exploration changes, never about hovers. */

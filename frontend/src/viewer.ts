@@ -122,6 +122,10 @@ export class Viewer {
       playhead: null, single: false, lastRange: null, community: null, labelDensity: "key", found: null,
       layoutType: null, selection: null, focus: null, origin: null, announcement: "", notice: "" };
     this.readHash(location.hash);
+    if (!location.hash && data.start && this.holds(data.start)) {
+      this.ui.focus = { id: data.start, hops: 1 };
+      this.ui.selection = { kind: "node", id: data.start };
+    }
     this.entries[0] = this.entry();
     this.buildScene();
   }
@@ -522,6 +526,15 @@ export class Viewer {
       this.ui.scope = "all";
       this.ui.changesOnly = false;
       this.ui.community = null;
+      this.buildScene(); this.refit();
+    });
+  }
+
+  /** Shows every status and relationship type but ownership, for the companies the opening filters leave out. */
+  showAllLinks() {
+    this.changeView(() => {
+      this.resetFilters();
+      this.ui.statuses = null; this.ui.types = new Set(this.baseTypes);
       this.buildScene(); this.refit();
     });
   }

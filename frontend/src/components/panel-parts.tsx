@@ -35,7 +35,7 @@ export function ResultScope({ viewer, nodeId, types }: { viewer: Viewer; nodeId:
     shownTypes.length ? `Type: ${shownTypes.join(", ").toLowerCase()}` : "No matching relationship types",
     ui.minimumEvidence > 1 && `${ui.minimumEvidence} or more statements`,
     ui.scope !== "all" && (ui.scope === "within" ? "Within communities" : "Between communities"),
-    ui.changesOnly && "Changed since previous cutoff",
+    ui.changesOnly && "Changed since the previous period",
     community && `Community: ${groupTitle(snap, community)}`,
     ui.focus && ui.focus.id !== nodeId && `Links around ${viewer.label(ui.focus.id)}`,
   ].filter((text): text is string => Boolean(text));
