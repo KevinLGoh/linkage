@@ -20,7 +20,6 @@ export function visibleEdges(snap: Snapshot, filter: SceneFilter, claimTime: Map
   const { start } = filter;
   const rows: RangedEdge[] = snap.edges.filter((edge) => filter.types.has(edge.type) && (!filter.statuses || filter.statuses.has(edge.status)))
     .filter((edge) => !filter.changedEdges || filter.changedEdges.has(edge.id))
-    .filter((edge) => edge.evidence_count >= filter.minimumEvidence)
     .filter((edge) => {
       if (filter.scope === "all") return true;
       const source = meta.get(edge.source)?.colour, target = meta.get(edge.target)?.colour;
@@ -28,7 +27,8 @@ export function visibleEdges(snap: Snapshot, filter: SceneFilter, claimTime: Map
         : source !== null && source !== undefined && target !== null && target !== undefined && source !== target;
     })
     .map((edge) => ({ ...edge, range: start === null ? edge.claims : edge.claims.filter((id) => (claimTime.get(id) ?? NaN) >= start) }))
-    .filter((edge) => start === null || edge.range.length)
+    // A range counts only the statements it shows, so a link confirmed often outside it does not pass.
+    .filter((edge) => (start === null ? edge.evidence_count : edge.range.length) >= Math.max(filter.minimumEvidence, start === null ? 0 : 1))
     .filter((edge) => filter.community === null
       || (meta.get(edge.source)?.colour === filter.community && meta.get(edge.target)?.colour === filter.community));
   return filter.focus ? withinHops(rows, filter.focus) : rows;
