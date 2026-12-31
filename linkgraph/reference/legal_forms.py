@@ -2,9 +2,9 @@
 
     python -m linkgraph.reference.legal_forms [--out DIR] [--repin]
 
-GLEIF's API leaves the abbreviations out, so the list is GLEIF's published code-list file, one version named by `URL`,
-saved as one file pinned by digest (`sources.pinned`); the pipeline reads that file and nothing else. A later version is
-taken by changing `URL` and fetching with `--repin`. `reference.names` strips these forms from the end of a
+GLEIF's API leaves the abbreviations out, so the list is GLEIF's published code-list file, the newest one its page (`PAGE`)
+links to, saved as one file pinned by digest (`sources.pinned`); the pipeline reads that file and nothing else. Fetching
+again checks the pinned version, and `--repin` takes the newest. `reference.names` strips these forms from the end of a
 name. The scorers keep the frozen `annotation/score_relations.LEGAL` on purpose, so recorded scores stay comparable.
 """
 
@@ -17,6 +17,7 @@ import io
 import json
 import re
 import sys
+import urllib.parse
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,7 +27,9 @@ from ..core.errors import LinkgraphError
 from ..sources import pinned, public
 from . import DATA
 
-URL = "https://www.gleif.org/lei-data/code-lists/iso-20275-entity-legal-forms-code-list/2026-02-19-elf-code-list-v1.6.csv"
+PAGE = "https://www.gleif.org/en/lei-data/code-lists/iso-20275-entity-legal-forms-code-list"
+# A link to a CSV file, and the date its name starts with.
+DATED_CSV = re.compile(r"""href=["']([^"']*/(\d{4}-\d{2}-\d{2})[^"'/]*\.csv)["']""", re.IGNORECASE)
 FOLDER = DATA
 FILE = "iso20275_entity_legal_forms.json"
 FETCH_COMMAND = "python -m linkgraph.reference.legal_forms"
@@ -76,7 +79,7 @@ def records_of(csv_bytes: bytes) -> list[dict[str, Any]]:
                "Abbreviations transliterated")
     missing = [c for c in columns if rows and c not in rows[0]]
     if not rows or missing:
-        raise LinkgraphError(f"{URL} is not the code list as read here: missing columns {missing or list(columns)}")
+        raise LinkgraphError(f"the file is not the code list as read here: missing columns {missing or list(columns)}")
     code_of, country_of, local, transliterated, abbreviations, transliterated_abbreviations = columns
     forms: dict[str, dict[str, Any]] = {}
     for row in rows:
@@ -91,19 +94,34 @@ def records_of(csv_bytes: bytes) -> list[dict[str, Any]]:
     return [forms[code] for code in sorted(forms)]
 
 
+def newest(page: bytes) -> str:
+    """The address of the latest code list GLEIF's page links to.
+
+    Raises:
+        LinkgraphError: the page links to no dated CSV file.
+    """
+    found = [(date, link) for link, date in DATED_CSV.findall(page.decode("utf-8", errors="replace"))]
+    if not found:
+        raise LinkgraphError(f"{PAGE} links to no dated CSV file, so the code list was not found")
+    return urllib.parse.urljoin(PAGE, max(found)[1])
+
+
 def save(folder: Path, *, repin: bool = False, get: Callable[[str], bytes] = public.fetch) -> dict[str, Any]:
-    """Fetch the list and pin it in `folder` as one file, after checking that every record parses and some carry
+    """Fetch the list and pin it in `folder` as one file: the version already pinned there, or the newest when there is
+    none or `repin` is set. It is pinned only after checking that every record parses and some carry
     abbreviations, so a misread response is never pinned.
 
     Raises:
         LinkgraphError: the response is not as `parse` reads it, or the file is pinned with other bytes and `repin` is not set.
     """
-    records = records_of(get(URL))
+    pin = pinned.entry(folder, FILE)
+    url = pin["url"] if pin and not repin else newest(get(PAGE))
+    records = records_of(get(url))
     forms = [parse(record) for record in records]
     if not any(form.abbreviations for form in forms):
-        raise LinkgraphError(f"none of the {len(forms)} legal forms from {URL} has an abbreviation: the response was misread")
+        raise LinkgraphError(f"none of the {len(forms)} legal forms from {url} has an abbreviation: the response was misread")
     raw = json.dumps({"data": records}, ensure_ascii=False, sort_keys=True, indent=0).encode("utf-8")
-    return pinned.record(folder, FILE, raw, URL, repin=repin)
+    return pinned.record(folder, FILE, raw, url, repin=repin)
 
 
 def spellings(text: str) -> set[tuple[str, ...]]:
@@ -139,7 +157,8 @@ def table_of(forms: Iterable[LegalForm]) -> Table:
 
 
 @functools.cache
-def _table(path: Path) -> Table:
+def _table(folder: Path) -> Table:
+    path = folder / FILE
     if not path.exists():
         raise LinkgraphError(f"{path} is missing: the ISO 20275 legal forms are read from it. Fetch it with `{FETCH_COMMAND}`")
     return table_of(parse(record) for record in json.loads(pinned.read(path))["data"])
@@ -151,7 +170,8 @@ def table() -> Table:
     Raises:
         LinkgraphError: the file is missing, unpinned, or no longer matches its pin.
     """
-    return _table(FOLDER / FILE)
+    # Keyed by the folder, as a path built afresh for every name would be hashed afresh too.
+    return _table(FOLDER)
 
 
 def abbreviations() -> frozenset[tuple[str, ...]]:

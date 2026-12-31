@@ -19,6 +19,6 @@ SUBDIVISIONS = {"subdivisions": {"localeDisplayNames": {"subdivisions": {
 def install() -> Path:
     folder = Path(tempfile.mkdtemp())
     for name, document in ((places.TERRITORIES_FILE, TERRITORIES), (places.SUBDIVISIONS_FILE, SUBDIVISIONS)):
-        pinned.record(folder, name, json.dumps(document).encode("utf-8"), places.RELEASE)
+        pinned.record(folder, name, json.dumps(document).encode("utf-8"), "https://example.test/" + name)
     places.FOLDER = folder
     return folder

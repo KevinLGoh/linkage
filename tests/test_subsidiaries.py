@@ -42,7 +42,9 @@ class PlacesTest(unittest.TestCase):
 
     def get(self, documents):
         def get(url):
-            return json.dumps(documents[url.rsplit("/", 1)[1]]).encode("utf-8")
+            self.asked.append(url)
+            return json.dumps({"package.json": {"version": "50.0.0"}, **documents}[url.rsplit("/", 1)[1]]).encode("utf-8")
+        self.asked = []
         return get
 
     def test_territories_keep_countries_and_their_alternates_but_not_regions(self):
@@ -69,6 +71,10 @@ class PlacesTest(unittest.TestCase):
         self.assertEqual(set(written), {places.TERRITORIES_FILE, places.SUBDIVISIONS_FILE})
         self.assertIn("State 3", places.names(self.folder))
         self.assertIn("Land 200", places.names(self.folder))
+        self.assertTrue(all(entry["url"].startswith(places.REPOSITORY + "50.0.0/") for entry in written.values()))
+        self.asked.clear()
+        places.save(self.folder, get=get)
+        self.assertEqual(self.asked, [entry["url"] for entry in written.values()])      # the pinned release, not a newer one
 
     def test_a_file_with_too_few_names_is_not_pinned(self):
         with self.assertRaisesRegex(LinkgraphError, "misread"):
