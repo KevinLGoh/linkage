@@ -87,6 +87,13 @@ class PlacesTest(unittest.TestCase):
 
 
 class SplitTest(unittest.TestCase):
+    def test_an_aside_gives_a_jurisdiction_whatever_it_calls_the_company(self):
+        known = ex21.Places(["Kingdom", "United Kingdom", "Singapore"])
+        for aside, place in (("(a Singapore company)", "Singapore"), ("(A Branch of a Singapore Company)", "Singapore"),
+                             ("(a United Kingdom société anonyme)", "United Kingdom"), ("(a Chinese joint venture)", "Chinese")):
+            self.assertEqual(ex21._split(f"Foo Ltd. {aside}", known), ("Foo Ltd", place), aside)
+        self.assertEqual(ex21._split("Foo Ltd. (a wholly owned subsidiary of the Company)", known)[1], "")
+
     def test_a_known_place_is_split_off_longest_first(self):
         known = ex21.Places(["Kingdom", "United Kingdom"])
         self.assertEqual(ex21._split("Foo Ltd United Kingdom", known), ("Foo Ltd", "United Kingdom"))

@@ -38,7 +38,10 @@ LETTER_MARK = re.compile(r"^(?:[ivx]{1,4}|[a-z]|\([^\s()]{1,3}\))\s+(?=[A-Z0-9])
 # its Unicode category, punctuation or symbol.
 REPEATED_MARK = re.compile(r"^(\S)\1*\s+(?=[A-Z0-9])")
 # "UCT Thermal Solutions, Inc. (a Delaware corporation)"
-ASIDE = re.compile(r"\s*\(an? ([A-Z][\w.' ]+?) (?:company|corporation|limited liability company|partnership|limited company)\)", re.IGNORECASE)
+ASIDE = re.compile(r"\s*\(an?\s+([^()]+)\)", re.IGNORECASE)
+# The capitalised words an aside opens with, before what it calls the company in lower case: "Swiss" in "a Swiss limited
+# liability company".
+CAPITALISED = re.compile(r"((?:[A-Z][\w.'’-]*\s+)+)(?=[a-z])")
 
 JURISDICTION_QUESTION = judge.Question("ex21_jurisdiction", """You read the end of a line in a company's list of
 subsidiaries (Exhibit 21 to an SEC filing). Say whether the text, taken whole, names the jurisdiction a company is organised
@@ -77,10 +80,22 @@ class Places:
         ordered = sorted({n for n in names if n.strip()}, key=len, reverse=True)
         either = "|".join(re.escape(n) for n in ordered) or "(?!)"
         self.ending = re.compile(r"[,(\s]+(" + either + r")\)?\.?$", re.IGNORECASE)
+        self.inside = re.compile(r"(?<!\w)(?:" + either + r")(?!\w)", re.IGNORECASE)
         self.whole = re.compile(r"\(?(?:" + either + r")\)?\.?", re.IGNORECASE)
 
     def is_place(self, text: str) -> bool:
         return self.whole.fullmatch(text.strip()) is not None
+
+    def aside(self, line: str) -> tuple[int, str] | None:
+        """Where an aside that gives the jurisdiction starts, and the jurisdiction: the longest place it names, "Singapore"
+        in "(a branch of a Singapore company)", else the capitalised words it opens with, "Chinese" in "(a Chinese
+        corporation)". Another aside, "(a subsidiary of the Company)", is None."""
+        for found in ASIDE.finditer(line):
+            named = [place for place in self.inside.findall(found[1]) if place[0].isupper()]
+            opening = CAPITALISED.match(found[1])
+            if named or opening:
+                return found.start(), max(named, key=len) if named else opening[1].strip()
+        return None
 
     def ends_in_place(self, text: str) -> bool:
         """Whether the text is a place or ends in one: "Delaware", "USA (Delaware)"."""
@@ -164,9 +179,9 @@ def unmarked(line: str) -> str:
 
 def _split(line: str, places: Places) -> tuple[str, str]:
     line = unmarked(line)
-    aside = ASIDE.search(line)
+    aside = places.aside(line)
     if aside:
-        return line[:aside.start()].strip(" ,."), aside.group(1)
+        return line[:aside[0]].strip(" ,."), aside[1]
     match = places.ending.search(line)
     if not match or match.start() == 0:
         return line.strip(" ,."), ""
@@ -250,10 +265,10 @@ def subsidiaries(read: Any, registrant: str = "", *, reading: Reading | None = N
                 # The row gives the jurisdiction its own cell, so a place in the name cell is part of the name:
                 # "Xilinx Ireland | Ireland".
                 name = unmarked(cells[0])
-                aside = ASIDE.search(name)
+                aside = places.aside(name)
                 if aside:
-                    name = name[:aside.start()]
-                found.append(Subsidiary(name.strip(" ,."), aside.group(1) if aside else cells[-1], line))
+                    name = name[:aside[0]]
+                found.append(Subsidiary(name.strip(" ,."), aside[1] if aside else cells[-1], line))
     own = registrant.lower().split()[0] if registrant else ""
     split = [(line, kind, *_split(line, places)) for line, kind in text_lines(read, kinds=True) if _named(line)]
     placed = any(place for *_, place in split)
