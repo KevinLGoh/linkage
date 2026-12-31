@@ -13,7 +13,7 @@ from unittest import mock
 
 from linkgraph.store import Store
 from linkgraph.store.temporal import STALE_AFTER, CheckOutcome, Provenance
-from linkgraph.store.export import (_filer_label, _most_used, _told_apart, adds_a_description, known_as, registrant_known,
+from linkgraph.store.export import (_filer_label, _most_used, _share_tickers, _told_apart, adds_a_description, known_as, registrant_known,
                                      without_form)
 from linkgraph.store.master import build as build_master
 from linkgraph.store import view_pack
@@ -42,6 +42,13 @@ def held(html: str) -> dict:
 
 def quotes(html: str) -> set[str]:
     return {claim["quote"] for claim in held(html)["claims"].values()}
+
+
+class ShareTickers(unittest.TestCase):
+    def test_a_long_alphabetical_list_that_never_shortens_the_name_is_of_notes(self):
+        self.assertEqual(_share_tickers(["AMUB", "BDCX", "BDCZ"], "UBS AG"), [])
+        self.assertEqual(_share_tickers(["GOOGL", "GOOG", "GOOGM"], "Alphabet Inc."), ["GOOGL", "GOOG"])
+        self.assertEqual(_share_tickers(["LBTYA", "LBTYB", "LBTYK"], "Liberty Global Ltd."), ["LBTYA", "LBTYB"])
 
 
 class Built(unittest.TestCase):
